@@ -22,8 +22,26 @@ int main(void) {
   assert(clone01SeloY(100.0f, 30.0f) == 146.0f);
   assert(clone01SeloY(100.0f, 30.0f) - (100.0f + 30.0f) == 16.0f);
   assert(clone01SeloGap() != PS_SELO_GAP * 0.5f);
+  // components-04.css .profile-pin-keypad is a 3-column grid filled in DOM
+  // order 1-9, delete, 0; .profile-pin-key:last-child { grid-column: 2 }
+  // pins 0 to the middle, so the bottom row is delete, 0, empty. Clone builds
+  // must use that row, and the D-pad must follow it.
+  assert(PS_PIN_APAGAR == 9);
+  assert(PS_PIN_ZERO == 10);
+  assert(PS_PIN_VAZIO == 11);
+  pinFoco = 6; eventoPin(SDLK_DOWN); assert(pinFoco == PS_PIN_APAGAR);  // 7 -> delete
+  pinFoco = 7; eventoPin(SDLK_DOWN); assert(pinFoco == PS_PIN_ZERO);    // 8 -> 0
+  pinFoco = 8; eventoPin(SDLK_DOWN); assert(pinFoco == PS_PIN_ZERO);    // 9 -> blank cell, remapped to 0
+  pinFoco = PS_PIN_ZERO; eventoPin(SDLK_RIGHT); assert(pinFoco == PS_PIN_ZERO);  // empty cell, no move
+  pinFoco = PS_PIN_ZERO; eventoPin(SDLK_LEFT); assert(pinFoco == PS_PIN_APAGAR);
+  pinFoco = PS_PIN_APAGAR; eventoPin(SDLK_RIGHT); assert(pinFoco == PS_PIN_ZERO);
+  strcpy(pin, "12"); pinFoco = PS_PIN_APAGAR; eventoPin(SDLK_RETURN);
+  assert(!strcmp(pin, "1"));
+  pin[0] = 0;
   puts("PASS CLONE-01 profile chooser official copy");
 #else
+  // Legacy keeps the phone row: blank, 0, delete.
+  assert(PS_PIN_VAZIO == 9 && PS_PIN_ZERO == 10 && PS_PIN_APAGAR == 11);
   puts("PASS CLONE-01 legacy chooser smoke");
 #endif
   return 0;

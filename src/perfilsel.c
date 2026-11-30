@@ -178,6 +178,19 @@ static float muralLuzTempo;
 #define PS_PIN_VAZIO        9   // no key: focus never lands here
 #define PS_PIN_ZERO        10
 #define PS_PIN_APAGAR      11
+#ifdef NV_TPK_NUVIO_HOME
+// CLONE-01 parity with the official PIN overlay. components-04.css builds a
+// 3-column grid from the DOM order 1-9, delete, 0, and
+// `.profile-pin-key:last-child { grid-column: 2 }` pins 0 to the middle, so the
+// official bottom row is delete, 0, empty. The native phone order (blank, 0,
+// delete, #289) stays for Legacy builds.
+#undef PS_PIN_VAZIO
+#undef PS_PIN_ZERO
+#undef PS_PIN_APAGAR
+#define PS_PIN_APAGAR       9
+#define PS_PIN_ZERO        10
+#define PS_PIN_VAZIO       11
+#endif
 #define PS_PIN_INICIO       4   // "5", the middle of the pad
 #define PS_PONTO        22.0f    // diametro do ponto que mascara um digito
 #define PS_PONTO_PASSO  40.0f
@@ -935,6 +948,10 @@ static void eventoPin(SDL_Keycode k) {
     if (pinFoco % PS_TECLA_COLS > 0 && pinFoco - 1 != PS_PIN_VAZIO) pinFoco--;
     return;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // The official bottom row ends with an empty cell; do not focus it.
+  if (k == SDLK_RIGHT && pinFoco + 1 == PS_PIN_VAZIO) return;
+#endif
   if (k == SDLK_RIGHT) { if (pinFoco % PS_TECLA_COLS < PS_TECLA_COLS - 1) pinFoco++; return; }
   if (k == SDLK_UP)    { if (pinFoco >= PS_TECLA_COLS) pinFoco -= PS_TECLA_COLS; return; }
   if (k == SDLK_DOWN)  {
@@ -1297,7 +1314,12 @@ static TxtLinha pinTitulo(const char *nome) {
 
 static void desenhaPin(void) {
   static const char *ROT[PS_TECLA_COLS * PS_TECLA_LINS] =
+#ifdef NV_TPK_NUVIO_HOME
+    // Official bottom row: delete, 0, empty (components-04.css).
+    { "1","2","3", "4","5","6", "7","8","9", "←","0","" };
+#else
     { "1","2","3", "4","5","6", "7","8","9", "","0","←" };
+#endif
   const ContaPerfil *p = perfis_item(pinDe);
   float largura = PS_TECLA_COLS * PS_TECLA + (PS_TECLA_COLS - 1) * PS_TECLA_GAP;
   float x0 = (NV_TELA_W - largura) * 0.5f;
