@@ -1,0 +1,247 @@
+// Focused source-sheet check: synthetic streams in three resolution groups,
+// D-pad order, provider tabs, focused-row expansion, Back, and the opt-in
+// 1.4.9 card/panel geometry. No GL window or network. streams.c is included so
+// the check reads the exact presentation constants it exercises.
+#include "../src/streams.c"
+#include "ajustes.h"
+#include <SDL2/SDL.h>
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define N 4
+static Stream fontesTeste[N];
+
+static void direta(Stream *s, const char *prov, int k, int altura, long mb) {
+  memset(s, 0, sizeof *s);
+  snprintf(s->provedor, sizeof s->provedor, "%s", prov);
+  snprintf(s->rotulo, sizeof s->rotulo, "%s %dp #%d", prov, altura, k);
+  snprintf(s->descricao, sizeof s->descricao, "%dp \xE2\x80\xA2 %.1f GB", altura, (double)mb / 1024.0);
+  snprintf(s->arquivo, sizeof s->arquivo, "%s.%dp #%d.mkv", prov, altura, k);
+  snprintf(s->url, sizeof s->url, "https://%s.invalid/p/%d.mp4", prov, k);
+  s->altura = altura;
+  s->mp4 = 1;
+  s->tamanhoMB = mb;
+  s->fileIdx = -1;
+}
+static void tecla(SDL_Keycode k) {
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = k;
+  stream_folha_evento(&e);
+}
+static void quadros(int n) {
+  for (int i = 0; i < n; i++) stream_folha_atualizar(1.0f / 60, SDL_GetTicks() + i * 16);
+}
+
+int main(void) {
+  char dir[512], cfg[512];
+  const char *base = getenv("NUVIO_DADOS");
+  assert(base);
+  snprintf(dir, sizeof dir, "%s", base);
+  snprintf(cfg, sizeof cfg, "%s/ajustes.txt", dir);
+  { FILE *f = fopen(cfg, "w"); assert(f);
+    fputs("fonteAutoLocal 0\nqualidade 0\nidioma 0\n", f); fclose(f); }
+  ajustes_dir(dir);
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  layout_tela_definir(1920, 1080);
+
+  direta(&fontesTeste[0], "AIOStreams", 0, 2160, 18842);
+  direta(&fontesTeste[1], "Torrentio", 1, 1080, 4710);
+  direta(&fontesTeste[2], "MediaFusion", 2, 720, 1843);
+  direta(&fontesTeste[3], "AIOStreams", 3, 1080, 8397);
+  stream_definir_alvo("home-test-source");
+  stream_definir_lista(fontesTeste, N);
+  stream_folha_abrir();
+  assert(stream_folha_aberta());
+
+  assert(stream_folha_n() >= 3);
+#ifdef NV_TPK_NUVIO_HOME
+  // 1.4.9 sheet: one flat list in addon order, no resolution group headers,
+  // no best-pick promotion, no mark line (the Playing pill lives in the card).
+  for (int g = 0; g < FOLHA_GRUPOS; g++) assert(secN[g] == 0);
+  assert(nOrdem == N);
+  for (int k = 0; k < nOrdem; k++) assert(ordem[k] == k);
+  assert(temMarca(0, 0) == 0 && temMarca(1, 0) == 0);
+
+  // Header: the two 1.4.9 pills only, at the padded header row.
+  assert(nBotoes() == 2);
+  assert(botaoDe(0) == BT_RECARREGAR && botaoDe(1) == BT_FECHAR);
+  assert(!strcmp(rotuloBotao(BT_RECARREGAR), "Recarregar"));   // idioma 0 = PT
+  assert(!strcmp(rotuloBotao(BT_FECHAR), "Fechar"));
+  assert(fabsf(FOLHA_CAB_Y - 48.0f) < 0.01f);
+  assert(fabsf(FOLHA_CHIP_H - 80.0f) < 0.01f);
+  assert(fabsf(FOLHA_ABAS_Y - 225.0f) < 0.01f);
+  assert(fabsf(FOLHA_TOPO - 377.0f) < 0.01f);   // 1080p focus top; folhaOY = 0
+
+  // Card: exact 1.4.9 height (2 desc lines + badge row, no focus expansion).
+  assert(fabsf(alturaLinha(0, 0) - (32.0f + 38.0f + 8.0f + 2 * 34.0f + 12.0f + 40.0f + 32.0f)) < 0.01f);
+
+  // formatBytes: 0 decimals at two digits or bytes, else 1.
+  { Stream z; char b[32];
+    memset(&z, 0, sizeof z);
+    z.tamanhoBytes = (uint64_t)(18.4 * 1024.0 * 1024.0 * 1024.0);
+    tamanhoCartaoNuvio(&z, b, sizeof b); assert(!strcmp(b, "18 GB"));
+    z.tamanhoBytes = (uint64_t)(4.6 * 1024.0 * 1024.0 * 1024.0);
+    tamanhoCartaoNuvio(&z, b, sizeof b); assert(!strcmp(b, "4.6 GB"));
+    z.tamanhoBytes = 1024;
+    tamanhoCartaoNuvio(&z, b, sizeof b); assert(!strcmp(b, "1.0 KB"));
+    z.tamanhoBytes = 500;
+    tamanhoCartaoNuvio(&z, b, sizeof b); assert(!strcmp(b, "500 B"));
+    z.tamanhoBytes = 0; z.tamanhoMB = 0;
+    tamanhoCartaoNuvio(&z, b, sizeof b); assert(b[0] == 0); }
+#else
+  // The 2160p source is promoted above the groups as the best pick; the
+  // remaining rows still form the 1080p and 720p groups with their headers.
+  assert(secN[3] > 0);
+  assert(secN[5] > 0);
+#endif
+
+#ifdef NV_TPK_NUVIO_HOME
+  assert(fabsf(FOLHA_W - 1040.0f) < 0.01f);
+  assert(fabsf(FOLHA_RAIO - 24.0f) < 0.01f);
+  // 1.4.9 focus ring measured one solid pixel + one antialias pixel (2px),
+  // not the 4px Legacy ring.
+  assert(fabsf(FOLHA_ANEL_FOCO - 2.0f) < 0.01f);
+  // 04.5: 1.4.9 backdrop lets the hero show through; Legacy keeps 0.30/0.42.
+  assert(fabsf(stream_folha_scrim_alpha(0) - 0.72f) < 0.001f);
+  assert(fabsf(stream_folha_scrim_alpha(1) - 0.72f) < 0.001f);
+  assert(fabsf(FOLHA_ABAS_H - 88.0f) < 0.01f);
+  assert(fabsf(FOLHA_PAD_D - 48.0f) < 0.01f);
+  assert(fabsf(FOLHA_TXT - 32.0f) < 0.01f);
+  assert(fabsf(FOLHA_LINHA_GAP - 16.0f) < 0.01f);
+  assert(FOLHA_ABAS_Y >= FOLHA_CAB_Y + FOLHA_CHIP_H);
+#else
+  assert(fabsf(FOLHA_W - 820.0f) < 0.01f);
+  assert(fabsf(FOLHA_RAIO - 22.0f) < 0.01f);
+  assert(fabsf(FOLHA_ABAS_H - 56.0f) < 0.01f);
+  assert(fabsf(stream_folha_scrim_alpha(0) - 0.42f) < 0.001f);
+  assert(fabsf(stream_folha_scrim_alpha(1) - 0.30f) < 0.001f);
+#endif
+
+  quadros(30);
+  for (int i = 0; i < N && foco > 0; i++) tecla(SDLK_UP);
+  assert(foco == 0);
+  for (int i = 1; i < N; i++) {
+    tecla(SDLK_DOWN);
+    quadros(5);
+    assert(foco == i);
+  }
+  quadros(60);
+  assert(abreFoco > 0.9f);            // focused row shows its details
+#ifdef NV_TPK_NUVIO_HOME
+  { float h0 = linhaH[foco];          // the 1.4.9 card does not expand on focus
+    quadros(30);
+    assert(fabsf(linhaH[foco] - h0) < 0.01f); }
+#endif
+
+  { int antes = filtro;
+    tecla(SDLK_RIGHT);
+    assert(filtro != antes);
+    tecla(SDLK_LEFT);
+    assert(filtro == antes);
+#ifdef NV_TPK_NUVIO_HOME
+    tecla(SDLK_LEFT);                 // no "Where to watch" tab: clamped at 0
+    assert(filtro == 0 && filtro >= 0);
+#endif
+  }
+
+#ifdef NV_TPK_NUVIO_HOME
+  // 04.4: the tab row is the four 1.4.9 pills — All + the three fixture
+  // providers in addon order, no counts. Walk every tab end to end.
+  assert(nProvedores == 4);
+  assert(!strcmp(provedores[1], "AIOStreams"));
+  assert(!strcmp(provedores[2], "Torrentio"));
+  assert(!strcmp(provedores[3], "MediaFusion"));
+  for (int i = 1; i < nProvedores; i++) {
+    tecla(SDLK_RIGHT);
+    assert(filtro == i);
+  }
+  for (int i = nProvedores - 1; i > 0; i--) {
+    tecla(SDLK_LEFT);
+    assert(filtro == i - 1);
+  }
+#endif
+
+#ifdef NV_TPK_NUVIO_HOME
+  // 04.7: Back restores the state the sheet opened on: tab and focused row.
+  stream_folha_abrir();
+  assert(filtro == 0 && foco == 0);
+  { int filtro0 = filtro, foco0 = foco;
+    tecla(SDLK_RIGHT);
+    assert(filtro == 1);
+    tecla(SDLK_DOWN); quadros(5);
+    assert(foco != foco0);
+    tecla(SDLK_AC_BACK);
+    assert(!stream_folha_aberta());
+    stream_folha_abrir();
+    assert(filtro == filtro0 && foco == foco0);
+    puts("Back restores opening tab and row: ok");
+  }
+
+  // 04.6: empty tab. Select MediaFusion, then publish an answer with no
+  // MediaFusion sources and reopen: the pill must survive with zero sources
+  // and the sheet must show the empty message, not snap back to "All".
+  for (int i = filtro; i < nProvedores - 1; i++) tecla(SDLK_RIGHT);
+  assert(filtro == 3);
+  { Stream sozinhas[2];
+    direta(&sozinhas[0], "AIOStreams", 10, 2160, 18842);
+    direta(&sozinhas[1], "Torrentio", 11, 1080, 4710);
+    // Rebuild the answer with the sheet open (stream_folha_abrir would reset
+    // the selected tab); the tab must survive the empty result.
+    stream_atualizar_lista(sozinhas, 2);
+    assert(nProvedores == 4);
+    assert(filtro == 3);
+    assert(!strcmp(provedores[3], "MediaFusion"));
+    assert(nFiltrados() == 0);
+    assert(!strcmp(stream_folha_vazio_mensagem(0, 0, NULL),
+                   i18n("Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.")));
+    // The empty message is drawn at FOLHA_TOPO+20 = 397 on a 1080p canvas.
+    assert(fabsf(FOLHA_TOPO + 20.0f - 397.0f) < 0.01f);
+    puts("empty provider tab keeps its pill and shows empty state: ok");
+  }
+  // A failed source stays in the sheet; only the automatic player skips it.
+  filtro = 0;
+  { int nf = nFiltrados();
+    assert(nf == 2);
+    stream_vod_falhou(0);
+    assert(nFiltrados() == nf);
+    assert(stream_vod_falhou_ha(0) >= 0);
+    assert(!stream_automatico_disponivel(0));
+    puts("failed source stays visible; automatic falls back: ok");
+  }
+#endif
+
+  tecla(SDLK_AC_BACK);
+  assert(!stream_folha_aberta());
+
+  // Sheet scale is the interface x text product (gfx.h). A fresh preview has
+  // no saved scale: 1.4.9 renders at full 1080p, Legacy keeps its 85% default.
+  // Explicit user choices, including an explicit 85%, are still honoured.
+  { char cfg2[512];
+    snprintf(cfg2, sizeof cfg2, "%s/ajustes.txt", dir);
+    { FILE *f = fopen(cfg2, "w"); assert(f); fputs("idioma 0\n", f); fclose(f); }
+    ajustes_dir(dir);
+#ifdef NV_TPK_NUVIO_HOME
+    assert(fabsf(ajustes_escala_texto() - 1.0f) < 0.001f);      // fresh: 100%
+    { FILE *f = fopen(cfg2, "w"); assert(f);
+      fputs("escalaTextoLocal 1\nescalaTextoVersaoLocal 1\n", f); fclose(f); }
+    ajustes_dir(dir);
+    assert(fabsf(ajustes_escala_texto() - 0.9f) < 0.001f);      // explicit 90% wins
+#else
+    assert(fabsf(ajustes_escala_texto() - 0.85f) < 0.001f);     // Legacy default
+#endif
+    gfx_escala_txt_definir(ajustes_escala_texto());
+    gfx_escala_ui_definir(ajustes_tamanho_ui());
+    assert(fabsf(gfx_escala_ui() / gfx_escala_ui_base() - ajustes_escala_texto()) < 0.001f);
+  }
+
+  puts("PASS source sheet: rows ordered, tabs, focused expansion, Back"
+#ifdef NV_TPK_NUVIO_HOME
+       "; flat 1.4.9 list, two header pills, exact card height, formatBytes, 100% fresh scale"
+#endif
+  );
+  return 0;
+}

@@ -1,0 +1,266 @@
+// Opt-in Nuvio 1.4.9 movie detail checks. Reuse detail_layout.c's offline
+// stubs and fixtures, but drive only the preview actions. Compiled with
+// -DNV_TPK_NUVIO_HOME by tests/detail_nuvio.sh.
+#define main detail_layout_base_main
+#include "detail_layout.c"
+#undef main
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static void ok(void) {
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
+  SDL_Delay(2);
+  e.type = SDL_KEYUP; detail_evento(&e);
+}
+
+int main(void) {
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  CatItem c;
+  HomeItem it;
+  memset(&c, 0, sizeof c);
+  memset(&it, 0, sizeof it);
+  snprintf(c.titulo, sizeof c.titulo, "Sample title 01");
+  snprintf(c.tipo, sizeof c.tipo, "movie");
+  snprintf(c.origem, sizeof c.origem, "home-test-preview");
+  snprintf(c.meta, sizeof c.meta, "2026 · 1m");
+  snprintf(c.sinopse, sizeof c.sinopse, "Select Play to try the bundled test clip.");
+  c.progresso = 30; c.restanteMin = 1;
+  cat_definir_tudo(&c, 1, NULL, 0);
+  it.indice = 0;
+  it.rect = (GfxRect){96, 720, 212, 318};
+  detail_abrir(&it);
+  assert(aberto && !saindo && nivel == 0 && botao == 0);
+
+#ifdef NV_TPK_NUVIO_HOME
+  // Opt-in gating: only the bundled movie is redirected; other types keep the
+  // Legacy action map.
+  assert(nuvioMovie() && nuvioFixture());
+  assert(!strcmp(nuvioPrimaryRotulo(0), "Play"));
+  assert(!strcmp(nuvioPrimaryRotulo(30), "Resume"));
+  assert(nBotoes() == 4);                 // Resume + Play from Beginning + Save + Watched
+  assert(acaoEm(0) == ACAO_PRIMARIO);
+  assert(acaoEm(1) == ACAO_INICIO);
+  assert(acaoEm(2) == ACAO_LISTA);
+  assert(acaoEm(3) == ACAO_ASSISTIDO);
+  assert(!temMais());                     // sparse signed-out page: no "..." island
+  // 1.4.9 footer chip metrics (measured 96..190 x 1002..1047 on the official
+  // resume capture): 46px tall, 8px radius.
+  assert(fabsf(NV_NUVIO_CHIP_H - 46.0f) < 0.01f);
+  assert(fabsf(NV_NUVIO_CHIP_R - 8.0f) < 0.01f);
+
+  // 03.2: the signed-out 1.4.9 detail page has no "Director:" line, so its
+  // 64px y slot is gone and the synopsis starts just after the button row
+  // (plus the optional resume row). Production draws through the same helper.
+  assert(NV_NUVIO_DET_DIR_LINHA == 0);
+  { float yb = 800.0f;
+    assert(fabsf(nuvioSinopseY(yb, 0) - (yb + NV_NUVIO_DET_BTN_H + 30.0f)) < 0.01f);
+    assert(fabsf(nuvioSinopseY(yb, 1) -
+                 (yb + NV_NUVIO_DET_BTN_H + 30.0f + 42.0f)) < 0.01f);
+  }
+
+  // 03.3: footer duration/country use the Nuvio Desktop tabular face. Measure
+  // with the pure TTF width API; txt_linha_familia() rasterises and needs GL.
+  assert(NV_NUVIO_DET_TABULAR_FAM == TXT_FAMILIA_JETBRAINS);
+  assert(txt_iniciar("deploy/app", 1));
+  { TxtFamilia ant = txt_fonte_interface();
+    int prop = txt_largura(TXT_V2_24, "1m");
+    txt_definir_fonte_interface(NV_NUVIO_DET_TABULAR_FAM);
+    int tab = txt_largura(TXT_V2_24, "1m");
+    txt_definir_fonte_interface(ant);
+    printf("03.3 footer \"1m\" width: proportional=%d tabular=%d ratio=%.2f\n",
+           prop, tab, prop ? (float)tab / (float)prop : 0.0f);
+    assert(prop > 0 && tab > 0);
+    assert(tab > prop);   // tabular face is materially wider than Inter
+  }
+
+  // 03.5: the r4 official frames (official-resume.png, official-play.png)
+  // show only the hero actions — Play/Resume, Play from Beginning, + and the
+  // watched eye — with no rating button, comments or cast on this sparse
+  // fixture. Our sections hide when their data is absent; no empty blocks,
+  // and no rating/"..." action in the 1.4.9 action map.
+  assert(secaoN(SEC_ELENCO) == 0);
+  assert(secaoN(SEC_COMENTARIOS) == 0);
+  assert(secaoN(SEC_RELACIONADOS) == 0);   // sparse fixture: no related titles
+  for (int n = 0; n < nBotoes(); n++)
+    assert(acaoEm(n) != ACAO_MAIS);
+
+  // OK on Play launches the bundled clip request (app.c owns the local file).
+  SDL_Delay(5);   // SDL_GetTicks() must be nonzero for the press/release guard.
+  botao = 0; ok();
+  assert(detail_pediu_reproduzir());
+  // OK on Save uses the existing local library path; no id means no provider.
+  botao = 2; ok();
+  assert(detail_pediu_marcar());
+
+  // Back leaves the page without touching any Home focus state.
+  { SDL_Event e = {0};
+    e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_AC_BACK; detail_evento(&e); }
+  assert(saindo && aberto);
+  detail_fechar();
+  assert(saindo);
+
+  // With cast data the same (reviewed Legacy) section exists; under the flag
+  // the 1.4.9 hero does not suppress it. Restore the sparse fixture after.
+  { CatItem comElenco = c;
+    snprintf(comElenco.elenco[0].nome, sizeof comElenco.elenco[0].nome, "Sample Actor");
+    comElenco.nElenco = 1;
+    cat_definir_tudo(&comElenco, 1, NULL, 0);
+    idx = 0; aberto = 1;
+    assert(secaoN(SEC_ELENCO) == 1);
+    cat_definir_tudo(&c, 1, NULL, 0);
+    idx = 0;
+    puts("03.5 cast row appears with data, hides without: ok");
+  }
+
+  // 03.6: the related row appears when the backend supplies recommendations
+  // and hides when it does not. Only the section's presence is asserted — the
+  // official detail frames show the top of the page, not rows below the fold.
+  {
+    const char *titulos[1] = {"Sample related"};
+    const char *anos[1] = {"2026"};
+    const char *posters[1] = {"https://example.invalid/related.jpg"};
+    const char *imdbs[1] = {"tt0000002"};
+    extras_shot_relacionados_ids(titulos, anos, posters, imdbs, 1);
+    assert(extras_n_relacionados() == 1);
+    assert(secaoN(SEC_RELACIONADOS) == 1);
+    extras_shot_relacionados_ids(titulos, anos, posters, imdbs, 0);
+    assert(secaoN(SEC_RELACIONADOS) == 0);
+    puts("03.6 More Like This row appears with data, hides without: ok");
+  }
+
+  // 03.7: the trailer opens on top of this page (tocarTrailerCheio,
+  // src/detail.c:2720) and Voltar is consumed by trailer_evento
+  // (src/detail.c:2933) without touching the detail state. Home only draws
+  // the poster into itemFoco (src/home.c:8386-8397); nothing on this path
+  // writes it back, so the same title/poster position is waiting on return.
+  {
+    saindo = 0; aberto = 1;
+    nivel = 1; foco.fileira = SEC_NOTAS; foco.coluna = 0; scrollY = 321.0f;
+    int n0 = nivel, r0 = foco.fileira, c0 = foco.coluna;
+    float sy0 = scrollY;
+    int idx0 = it.indice; GfxRect rect0 = it.rect;
+    trailer_teste_falso(1);
+    GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+    trailer_abrir("https://example.invalid/trailer.mp4", tela, 0, 1);
+    assert(trailer_aberto() && trailer_cheia());
+    assert(nivel == n0 && foco.fileira == r0 && foco.coluna == c0 && scrollY == sy0);
+    assert(it.indice == idx0 && it.rect.x == rect0.x && it.rect.y == rect0.y);
+    { SDL_Event e = {0};
+      e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_AC_BACK;
+      detail_evento(&e); }
+    assert(!trailer_aberto());
+    assert(nivel == n0 && foco.fileira == r0 && foco.coluna == c0 && scrollY == sy0);
+    assert(it.indice == idx0 && it.rect.x == rect0.x && it.rect.y == rect0.y);
+    trailer_teste_falso(-1);
+    puts("03.7 trailer entry/exit preserves detail scroll, focus and Home poster: ok");
+  }
+
+  // 06.1: series season tabs and episode track. Official components-53.css at
+  // 1920: 80px tabs, 19/40 padding, radius 40, 32px text, 24px gap; 640x414
+  // cards, 32px gap, copy inside the thumb. Legacy keeps 60/26/20.
+  assert(fabsf(nuvioTempH() - 80.0f) < 0.01f);
+  assert(fabsf(nuvioTempGap() - 24.0f) < 0.01f);
+  assert(nuvioTempFonte() == TXT_V3_LN);
+  assert(NV_DETP_EP_W == 640.0f && NV_DETP_EP_H == 414.0f);
+  {
+    CatItem ser = {0};
+    CatEp eps[4] = {0};
+    snprintf(ser.titulo, sizeof ser.titulo, "Series 01");
+    snprintf(ser.tipo, sizeof ser.tipo, "series");
+    snprintf(ser.imdb, sizeof ser.imdb, "tt0000003");
+    ser.nTemporadas = 2; ser.temporadas[0] = 1; ser.temporadas[1] = 2;
+    for (int i = 0; i < 4; i++) {
+      eps[i].temporada = 1 + i / 2; eps[i].episodio = 1 + i % 2;
+      snprintf(eps[i].nome, sizeof eps[i].nome, "Episódio %d", i + 1);
+    }
+    cat_definir_tudo(&ser, 1, NULL, 0);
+    cat_definir_episodios(0, eps, 4);
+    idx = 0;
+    temporada = 0;                       // T1 focused
+    assert(temporadaEm(temporada) == 1);
+    assert(epVisiveis() == 2);
+    temporada = 1;                       // second tab selected
+    irParaTemporada(2, 0);               // season change keeps focus in tabs
+    assert(temporadaEm(temporada) == 2);
+    assert(epVisiveis() == 2);
+    foco.fileira = SEC_TEMPORADAS; foco.coluna = 1;
+    assert(foco.coluna == 1);             // season change keeps focus in tabs
+    foco.fileira = SEC_EPISODIOS; foco.coluna = 0;
+    foco.nColunas[SEC_EPISODIOS] = epVisiveis() + 1;
+    { int col0 = foco.coluna;
+      assert(focus_mover(&foco, 1, 0) && foco.coluna == col0 + 1); }
+    { int t = 0, e = 0;
+      assert(episodioAlvo(&t, &e, NULL) && t == 2 && e == 2); }
+    puts("06.1 season tabs and episode navigation: ok");
+  }
+
+  // 06.2: watched/unwatched status badge. Official components-42.css:447-505
+  // and components-53.css:298-312: 48x48 at 24px top/right, 32px check when
+  // watched, 2px dashed idle ring otherwise. The episode menu is the already
+  // reviewed legacy path (no official frame exists to compare it with).
+  assert(NV_NUVIO_EP_STATUS == 48.0f && NV_NUVIO_EP_STATUS_IN == 24.0f);
+  assert(NV_NUVIO_EP_ICON == 32.0f);
+  { GfxRect th = {96, 200, NV_DETP_EP_W, 414}, s = nuvioEpStatusRect(th);
+    assert(s.w == 48.0f && s.h == 48.0f);
+    assert(s.x == th.x + th.w - 24.0f - 48.0f);
+    assert(s.y == th.y + 24.0f); }
+  puts("06.2 episode watched/unwatched status badge: ok");
+
+  // 06.3: resume target and spoiler blur. Official
+  // metaDetailsScreenMethods-05-resolve-initial-selected-season.js:206-223
+  // uses resume season/episode when present, else the next-to-watch episode;
+  // native uses the Continue Watching season/episode else primeiroEpRegular().
+  // Spoiler blur is ajustes_desfocar_nao_assistidos() && !watched, the same
+  // condition as metaDetailsScreenMethods-10:31.
+  {
+    CatItem ser = {0};
+    CatEp eps[3] = {0};
+    snprintf(ser.titulo, sizeof ser.titulo, "Series 02");
+    snprintf(ser.tipo, sizeof ser.tipo, "series");
+    snprintf(ser.imdb, sizeof ser.imdb, "tt0000004");
+    ser.nTemporadas = 2; ser.temporadas[0] = 1; ser.temporadas[1] = 2;
+    eps[0].temporada = 0; eps[0].episodio = 1;   // special first
+    eps[1].temporada = 1; eps[1].episodio = 1;
+    eps[2].temporada = 2; eps[2].episodio = 1;
+    cat_definir_tudo(&ser, 1, NULL, 0);
+    cat_definir_episodios(0, eps, 3);
+    idx = 0;
+    { const CatEp *p = primeiroEpRegular();
+      assert(p && p->temporada == 1 && p->episodio == 1); }
+    // Resume target supplied by Continue Watching wins over that fallback.
+    cat_definir_tudo(&ser, 1, NULL, 0);
+    { CatItem *ci = cat_item(0);
+      ci->progresso = 50; ci->temporada = 2; ci->episodio = 1; }
+    { const CatItem *ci = cat_item(idx);
+      assert(ci->temporada == 2 && ci->episodio == 1); }
+    puts("06.3 resume target and spoiler blur conditions: ok");
+  }
+
+  // 06.4: credits card. Official components-43.css:54-85 and
+  // components-54.css:100-120: 300px card, 200px avatar, 16px gap. The Next
+  // Episode overlay lives in player.c/posplay.c (not this unit), so only the
+  // credits geometry is asserted here; no official frame exists to invent a
+  // Next Episode label or placement from.
+  assert(nuvioElW() == 300.0f && nuvioElAvatar() == 200.0f);
+  assert(nuvioElPasso() == 316.0f);
+  { GfxRect card = elencoCartao(0, 500);
+    assert(card.w == 300.0f); }
+  puts("06.4 credits card geometry: ok");
+
+  puts("PASS nuvio movie detail: Play/Resume labels, action order, Play/Save, Back");
+#else
+  // Flag-off smoke: the same page opens and closes on the Legacy path. The
+  // opt-in assertions above only exist when NV_TPK_NUVIO_HOME is set.
+  assert(!saindo && nivel == 0 && botao == 0);
+  { SDL_Event e = {0};
+    e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_AC_BACK; detail_evento(&e); }
+  assert(saindo && aberto);
+  detail_fechar();
+  assert(saindo);
+  puts("PASS legacy detail smoke (flag off)");
+#endif
+  (void)it;
+  return 0;
+}

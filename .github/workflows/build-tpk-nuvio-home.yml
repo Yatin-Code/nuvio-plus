@@ -1,0 +1,162 @@
+name: Build Tizen 6 Nuvio Home TPK
+
+# Manual, GitHub-hosted build of the NuvioTpk60 host with the native-clone /
+# 1.4.9 parity compile flag (NV_TPK_NUVIO_HOME). This is the same opt-in path
+# that produced the local Nuvio-Home-Test-*.tpk: tools/tpk.sh selects the
+# NuvioTpk60 package, adds -DNV_TPK_NUVIO_HOME to libnuvio.so, renames the app
+# to NvHomeTest.Nuvio / "Nuvio Home Test" so it can sit beside the release app,
+# and writes build/tpk/home-test/.
+#
+# No local.properties or account/API secret is needed or created: tools/env.sh
+# treats an absent configuration as an empty sample-data build (it warns and
+# continues). Installing the .tpk on a TV remains a manual step.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-tpk-nuvio-home-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # Cold-cache runs build SDL2/libass/FFmpeg under ARM emulation; warm-cache
+    # runs only rebuild libnuvio.so and the .NET host.
+    timeout-minutes: 240
+    env:
+      # The opt-in clone path: tools/tpk.sh forces PACOTES=NuvioTpk60 and
+      # SAIDA=build/tpk/home-test when this is 1.
+      NV_TPK_NUVIO_HOME: "1"
+      NV_TPK_PACOTES: NuvioTpk60
+      # The P2P engine is built from the owner's local tree, not this repo.
+      NUVIO_P2P_MOTOR: "none"
+      # Docker is the default on Linux; set it explicitly for tools/ctr.sh.
+      NUVIO_CTR: docker
+      # CI has no account/server properties. Keep the documented empty-config
+      # path instead of failing as a release build would.
+      NUVIO_REQUIRE_ALL: "0"
+      DOTNET_ROOT: ${{ github.workspace }}/.dotnet
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      NUVIO_TPK_CACHE: ${{ github.workspace }}/.cache/nuvio-tpk
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # This is the no-account build: tools/env.sh must see an empty
+      # configuration. A tracked local.properties would embed credentials in
+      # libnuvio.so, so fail before the build if one appears.
+      - name: Ensure no local.properties is present
+        run: |
+          if [ -e local.properties ]; then
+            echo "local.properties is present; this workflow must not embed account/API secrets" >&2
+            exit 1
+          fi
+
+      # tools/tpk.sh compiles libnuvio.so inside an ARM32 container.
+      - name: Enable ARM emulation for Docker
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      # Static SDL2/libass/etc. take a long time to build; reuse them.
+      # restore + save are split so the cache is saved even when a later step
+      # fails (plain actions/cache skips the save on failure).
+      - name: Restore static dependencies cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}
+          key: tpk-deps-${{ hashFiles('tools/tpk/Dockerfile', 'tools/tpk/deps.sh') }}
+
+      # The static FFmpeg for DTS/TrueHD -> AC3 (tools/build-dts-ffmpeg.sh,
+      # built by tools/tpk.sh into $NUVIO_TPK_CACHE/prefix-dts) takes long under
+      # ARM emulation. Its own cache, keyed on its script.
+      - name: Restore FFmpeg (DTS) cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}/prefix-dts
+          key: tpk-dts-ffmpeg-${{ hashFiles('tools/build-dts-ffmpeg.sh') }}
+
+      # NuvioTpk60 uses the old Tizen.NET.Sdk/tizen80 TFM through NuGet and
+      # does not need the Samsung workload (unlike NuvioTpk's
+      # net6.0-tizen8.0).
+      - name: Install .NET 8 SDK
+        run: |
+          curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 8.0 --install-dir "$DOTNET_ROOT"
+          export PATH="$DOTNET_ROOT:$PATH"
+          dotnet --info
+
+      # tizen-art.sh converts webp to png with ffmpeg, and the home-test
+      # package adds a 10 s testsrc2/sine clip with libx264/aac.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      # The emulation does not accept the linux/arm/v5 platform name; use
+      # linux/arm. TPK_PLATFORM lives in tools/tpk/sdk.sh; tools/tpk.sh is
+      # patched too for older copies that carried it there.
+      - name: Use linux/arm instead of linux/arm/v5
+        run: |
+          sed -i 's#linux/arm/v5#linux/arm#g' tools/tpk.sh tools/tpk/sdk.sh
+
+      # The workflow file alone is not enough: the NV_TPK_NUVIO_HOME branch in
+      # tools/tpk.sh (and the flag-gated source edits) must be committed.
+      - name: Verify the NV_TPK_NUVIO_HOME build path exists
+        run: |
+          grep -q 'NV_TPK_NUVIO_HOME' tools/tpk.sh || {
+            echo "tools/tpk.sh has no NV_TPK_NUVIO_HOME support; commit the home-test changes before running this workflow" >&2
+            exit 1
+          }
+
+      - name: Build the Tizen 6 Nuvio Home TPK
+        run: |
+          export PATH="$DOTNET_ROOT:$PATH"
+          set -o pipefail
+          bash tools/tpk.sh 2>&1 | tee build.log
+
+      # On failure, show the last lines of the build at the top of the run page.
+      - name: Show build error summary
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            {
+              echo '### Build failed - last 60 lines'
+              echo '```'
+              tail -n 60 build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Upload before the cache-save steps: a cache-service hiccup must not
+      # discard a .tpk that already built successfully.
+      - name: Upload TPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NuvioTpk60-home
+          path: build/tpk/home-test/*.tpk
+          if-no-files-found: error
+
+      - name: Save static dependencies cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}
+          key: tpk-deps-${{ hashFiles('tools/tpk/Dockerfile', 'tools/tpk/deps.sh') }}
+
+      # Only a finished FFmpeg build (tpk.sh writes .carimbo last) is cached.
+      - name: Check FFmpeg (DTS) build
+        id: dts
+        if: always()
+        run: |
+          if [ -f "$NUVIO_TPK_CACHE/prefix-dts/.carimbo" ]; then echo "pronto=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save FFmpeg (DTS) cache
+        if: always() && steps.dts.outputs.pronto == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}/prefix-dts
+          key: tpk-dts-ffmpeg-${{ hashFiles('tools/build-dts-ffmpeg.sh') }}
