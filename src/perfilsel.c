@@ -61,6 +61,14 @@ static const char *clone01Titulo(void) { return i18n("Quem está assistindo?"); 
 static const char *clone01Subtitulo(void) { return CLONE01_SUBTITULO; }
 static const char *clone01Primario(void) { return CLONE01_PRIMARIO; }
 static const char *clone01Dica(void) { return CLONE01_DICA; }
+// components-03.css .profile-badge: margin-top 16px under the name. The native
+// PIN pill uses PS_SELO_GAP (12px); the PRIMARY badge had half of that (6px),
+// which left the yellow label almost touching the name.
+#define CLONE01_SELO_GAP   16.0f
+static float clone01SeloGap(void) { return CLONE01_SELO_GAP; }
+static float clone01SeloY(float nomeTopo, float nomeH) {
+  return nomeTopo + nomeH + CLONE01_SELO_GAP;
+}
 #endif
 
 #define PS_TITULO_Y     148.0f
@@ -1512,7 +1520,8 @@ void perfilsel_desenhar(Uint32 agora) {
     if (p->primario) {
       TxtLinha pri = txt_linha(TXT_CAPTION, clone01Primario(), 255, 214, 79, 255);
       txt_desenhar_alpha(pri, px + (d - pri.w) * 0.5f,
-                         y + d + PS_NOME_GAP + (float)nome.h + PS_SELO_GAP * 0.5f, a);
+                         clone01SeloY(y + d + PS_NOME_GAP - NV_FOCO_LIFT * f * 0.5f,
+                                      (float)nome.h), a);
     }
 #endif
 

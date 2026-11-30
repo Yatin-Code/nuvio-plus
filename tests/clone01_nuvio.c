@@ -16,6 +16,12 @@ int main(void) {
   // Generic fixtures only: no real profile names from the photos.
   assert(strstr(clone01Subtitulo(), "Yatin") == NULL);
   assert(strstr(clone01Dica(), "mummy") == NULL);
+  // components-03.css .profile-badge { margin-top: 16px }: the yellow PRIMARY
+  // label clears the name by 16 px, not by the old PS_SELO_GAP * 0.5f (6 px).
+  assert(clone01SeloGap() == 16.0f);
+  assert(clone01SeloY(100.0f, 30.0f) == 146.0f);
+  assert(clone01SeloY(100.0f, 30.0f) - (100.0f + 30.0f) == 16.0f);
+  assert(clone01SeloGap() != PS_SELO_GAP * 0.5f);
   puts("PASS CLONE-01 profile chooser official copy");
 #else
   puts("PASS CLONE-01 legacy chooser smoke");
