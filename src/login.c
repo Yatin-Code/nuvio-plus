@@ -85,6 +85,21 @@ static int nvLoginFoco;
 static int nvLoginServerFoco;
 static int nvLoginServerAberto;
 
+// 07.2: QR status/expiry. sessao.c owns the real 600 s window and the poll
+// loop but exposes neither the server expiresAt nor a remaining-time value, so
+// this route mirrors that window for the official countdown and switches to
+// the expired/retry state the session reports. components-01.css .qr-status:
+// 22px, 18px/24px padding, 24px radius; .qr-expiry 18px secondary;
+// .qr-login-error 18px #ff8a80.
+#define NV_LOGIN_QR_EXPIRA_MS 600000u
+#define NV_LOGIN_STATUS_RAIO 24.0f
+#define NV_LOGIN_STATUS_PAD_V 18.0f
+#define NV_LOGIN_STATUS_PAD_H 24.0f
+static Uint32 nvLoginQrInicioMs;
+static int nvLoginQrContando;
+static int nvLoginQrExpirou;
+static int nvLoginQrTinhaRetry;
+
 static int nvLoginN(void) {
   if (modo == LG_EMAIL) return 7;
   return qrTemRetry() ? 4 : 3;
@@ -120,6 +135,61 @@ static void nvLoginFocarTipo(int tipo) {
   }
   nvLoginFoco = nvLoginLimita(nvLoginFoco);
 }
+static void nvLoginQrReiniciar(void) {
+  nvLoginQrInicioMs = 0;
+  nvLoginQrContando = 0;
+  nvLoginQrExpirou = 0;
+}
+static unsigned nvLoginQrRestante(Uint32 agora) {
+  Uint32 passado;
+  if (!nvLoginQrContando) return NV_LOGIN_QR_EXPIRA_MS;
+  passado = agora - nvLoginQrInicioMs;
+  if (passado >= NV_LOGIN_QR_EXPIRA_MS) return 0;
+  return NV_LOGIN_QR_EXPIRA_MS - passado;
+}
+// Official formatDuration: floor to seconds and print mm:ss.
+static void nvLoginQrDuracao(unsigned restanteMs, char *dst, size_t tam) {
+  unsigned seg = restanteMs / 1000u;
+  snprintf(dst, tam, "%02u:%02u", seg / 60u, seg % 60u);
+}
+// Official strings: auth_qr_generating, auth.qr.waitingApproval,
+// auth_qr_finishing, qr_login_success, qr_login_expired and
+// auth.qr.serviceUnavailable. The session error is already user-facing.
+static const char *nvLoginQrStatus(SesEstado st, int expirou) {
+  if (expirou && (st == SES_AGUARDANDO || st == SES_ERRO || st == SES_DESLOGADO))
+    return "QR login expired. Generate a new code.";
+  switch (st) {
+    case SES_PEDINDO: return "Generating QR…";
+    case SES_AGUARDANDO: return "Waiting for approval on your phone...";
+    case SES_TROCANDO: return "Finishing sign in…";
+    case SES_LOGADO: return "Signed in successfully";
+    case SES_ERRO:
+    case SES_DESLOGADO:
+      return sessao_erro()[0] ? sessao_erro()
+        : "QR sign-in is temporarily unavailable. Please try again later.";
+    default: return "";
+  }
+}
+// sessao.c sets SES_ERRO for both expiry and transport errors; its message is
+// the only signal exposed here (it contains "expir" in the shipped locales).
+static int nvLoginQrExpirouDe(SesEstado st, const char *erro) {
+  return st == SES_ERRO && erro && strstr(erro, "expir") != NULL;
+}
+// The frame, URL and countdown disappear the moment the local countdown or the
+// session reports expiry; the status card and retry row stay visible.
+static int nvLoginQrMostraFrame(SesEstado st, int expirou, int temUrl) {
+  return !expirou && st == SES_AGUARDANDO && temUrl;
+}
+// The retry row is inserted at index 1 when the QR fails. Keep the same action
+// focused instead of letting the index point at its neighbour.
+static void nvLoginQrAjusteFoco(int tinhaRetry, int temRetry) {
+  if (tinhaRetry == temRetry) return;
+  if (temRetry) {
+    if (nvLoginFoco >= 1) nvLoginFoco++;
+  } else if (nvLoginFoco > 1) {
+    nvLoginFoco--;
+  }
+}
 #endif
 
 // O e-mail: minusculas (o servidor compara sem caixa), digitos e o que um
@@ -151,6 +221,11 @@ static void voltarQr(void) {
       sessao_estado() != SES_PEDINDO && sessao_estado() != SES_EMAIL)
     sessao_login_comecar();
 }
+#ifdef NV_TPK_NUVIO_HOME
+// A new QR flow starts here (email -> QR, Back, server menu): drop the previous
+// countdown/expired state so the status line reflects the new request.
+static void nvLoginVoltarQr(void) { voltarQr(); nvLoginQrReiniciar(); }
+#endif
 static void abrirCampo(int c) {
   campoAberto = c;
   if (c == LE_EMAIL) {
@@ -260,9 +335,11 @@ void login_iniciar(void) {
   nvLoginFoco = 0;
   nvLoginServerFoco = 0;
   nvLoginServerAberto = 0;
+  nvLoginQrReiniciar();
   apagarTexto(senha, sizeof senha);
   if (!sessao_logada()) sessao_login_comecar();
   nvLoginFocarTipo(qrTemRetry() ? NV_LOGIN_F_RETRY : NV_LOGIN_F_MODE);
+  nvLoginQrTinhaRetry = qrTemRetry();
 #else
   animBotao = 0.0f;
   pulso = 0.0f;
@@ -296,7 +373,7 @@ void login_evento(const SDL_Event *e) {
       nvLoginServerAberto = 0;
       nvLoginZona = NV_LOGIN_Z_MAIN;
       if (modo == LG_EMAIL) {
-        voltarQr();
+        nvLoginVoltarQr();
         nvLoginFocarTipo(NV_LOGIN_F_MODE);
       } else if (nuvem_pronta()) {
         abrirEmail();
@@ -311,7 +388,7 @@ void login_evento(const SDL_Event *e) {
   if (voltar) {
     // Native login is an app gate, so Back returns from email to the unified
     // QR surface. The visible Back action follows the same safe local route.
-    if (modo == LG_EMAIL) { voltarQr(); nvLoginFocarTipo(NV_LOGIN_F_MODE); }
+    if (modo == LG_EMAIL) { nvLoginVoltarQr(); nvLoginFocarTipo(NV_LOGIN_F_MODE); }
     return;
   }
   if (k == SDLK_UP) {
@@ -343,14 +420,19 @@ void login_evento(const SDL_Event *e) {
     case NV_LOGIN_F_PASSWORD:
       foco = LE_SENHA; abrirCampo(LE_SENHA); return;
     case NV_LOGIN_F_SUBMIT:
-      foco = LE_ENTRAR; enviar(); return;
+      foco = LE_ENTRAR; enviar();
+      // Official render() puts initial focus on #auth-email-input after the
+      // required-fields error; the legacy foco stays on the missing field.
+      if (aviso[0]) nvLoginFocarTipo(NV_LOGIN_F_EMAIL);
+      return;
     case NV_LOGIN_F_RETRY:
+      nvLoginQrReiniciar();
       if (sessao_estado() == SES_ERRO || sessao_estado() == SES_DESLOGADO)
         sessao_login_comecar();
       return;
     case NV_LOGIN_F_MODE:
       if (modo == LG_EMAIL) {
-        voltarQr();
+        nvLoginVoltarQr();
         nvLoginFocarTipo(NV_LOGIN_F_MODE);
       } else if (nuvem_pronta()) {
         abrirEmail();
@@ -358,7 +440,7 @@ void login_evento(const SDL_Event *e) {
       }
       return;
     case NV_LOGIN_F_BACK:
-      if (modo == LG_EMAIL) { voltarQr(); nvLoginFocarTipo(NV_LOGIN_F_MODE); }
+      if (modo == LG_EMAIL) { nvLoginVoltarQr(); nvLoginFocarTipo(NV_LOGIN_F_MODE); }
       return;
     case NV_LOGIN_F_TERMS:
     default:
@@ -431,10 +513,28 @@ void login_atualizar(float dt, Uint32 agora) {
   if (esperando && sessao_estado() != SES_EMAIL) {
     esperando = 0;
     if (modo == LG_EMAIL && !sessao_logada()) foco = LE_SENHA;
+#ifdef NV_TPK_NUVIO_HOME
+    // Official render() after a failed submit starts at #auth-email-input.
+    if (modo == LG_EMAIL && !sessao_logada()) nvLoginFocarTipo(NV_LOGIN_F_EMAIL);
+#endif
   }
   if (focoQr >= qrN() && qrN()) focoQr = qrN() - 1;
 #ifdef NV_TPK_NUVIO_HOME
-  if (!nvLoginServerAberto) nvLoginFoco = nvLoginLimita(nvLoginFoco);
+  {
+    SesEstado st = sessao_estado();
+    if (st == SES_AGUARDANDO && sessao_url_login()[0]) {
+      if (!nvLoginQrContando) { nvLoginQrContando = 1; nvLoginQrInicioMs = agora; }
+      if (nvLoginQrRestante(agora) == 0) nvLoginQrExpirou = 1;
+    } else if (st == SES_PEDINDO || st == SES_TROCANDO || st == SES_LOGADO) {
+      nvLoginQrReiniciar();
+    }
+    if (modo == LG_QR) {
+      int temRetry = qrTemRetry();
+      nvLoginQrAjusteFoco(nvLoginQrTinhaRetry, temRetry);
+      nvLoginQrTinhaRetry = temRetry;
+    }
+    if (!nvLoginServerAberto) nvLoginFoco = nvLoginLimita(nvLoginFoco);
+  }
 #endif
   for (i = 0; i < LE_N; i++)
     animFoco[i] = anim_mola(animFoco[i], modo == LG_EMAIL && foco == i && !teclado_aberto() ? 1.0f : 0.0f,
@@ -587,13 +687,26 @@ static void nvLoginCampo(float x, float y, float w, int tipo, const char *rot,
     txt_desenhar_alpha(t, x + 20.0f, r.y + (r.h - t.h) * 0.5f, 1.0f);
   }
 }
+static void nvLoginStatus(float cx, float w, float y, const char *texto) {
+  TxtLinha t;
+  GfxRect r;
+  if (!texto || !texto[0]) return;
+  t = txt_linha_corta(TXT_CAPTION, texto, 176, 178, 186, 255,
+                      w - 2.0f * NV_LOGIN_STATUS_PAD_H);
+  r = (GfxRect){ cx - w * 0.5f, y, w, t.h + 2.0f * NV_LOGIN_STATUS_PAD_V };
+  // .qr-status: 100% width, 1px rgb(51 51 51 / .35) border, centred copy.
+  gfx_cor((GfxRect){ r.x - 1.0f, r.y - 1.0f, r.w + 2.0f, r.h + 2.0f },
+          NV_LOGIN_STATUS_RAIO + 1.0f, 0.20f, 0.20f, 0.20f, 1.0f);
+  gfx_cor(r, NV_LOGIN_STATUS_RAIO, 0.067f, 0.067f, 0.067f, 1.0f);
+  txt_desenhar_alpha(t, cx - t.w * 0.5f,
+                     r.y + NV_LOGIN_STATUS_PAD_V, 1.0f);
+}
 static void loginNuvioDesenhar(Uint32 agora) {
   SesEstado st = sessao_estado();
   float cardX = nvLoginCardX(), cardW = nvLoginCardW();
   float cardH = NV_LOGIN_CARD_H, cardY;
   float leftW = cardX - NV_LOGIN_LAYOUT_PAD - NV_LOGIN_LAYOUT_GAP;
   float cx = cardX + cardW * 0.5f;
-  (void)agora;
   if (cardH > NV_TELA_H - 72.0f) cardH = NV_TELA_H - 72.0f;
   cardY = (NV_TELA_H - cardH) * 0.5f;
 
@@ -646,7 +759,8 @@ static void loginNuvioDesenhar(Uint32 agora) {
     y += 48.0f;
     if (aviso[0] || (st != SES_EMAIL && sessao_erro_email()[0])) {
       const char *msg = aviso[0] ? aviso : sessao_erro_email();
-      TxtLinha t = txt_linha_corta(TXT_BODY, msg, 236, 108, 108, 255, w);
+      // .qr-login-error: 18px #ff8a80.
+      TxtLinha t = txt_linha_corta(TXT_CAPTION2, msg, 255, 138, 128, 255, w);
       txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f); y += t.h + 18.0f;
     }
     nvLoginBotao(x, cardY + cardH - 2.0f * NV_LOGIN_ACTION_H - 34.0f,
@@ -655,24 +769,33 @@ static void loginNuvioDesenhar(Uint32 agora) {
                  w, "Voltar", nvLoginFocado(NV_LOGIN_F_BACK));
   } else {
     float y = cardY + 156.0f;
-    if (st == SES_AGUARDANDO && sessao_url_login()[0]) {
+    int expirou = nvLoginQrExpirou || nvLoginQrExpirouDe(st, sessao_erro());
+    if (nvLoginQrMostraFrame(st, expirou, sessao_url_login()[0] != 0)) {
       gerarTexQr(sessao_url_login());
       if (texQr) {
-        GfxRect r = { cx - 180.0f, y, 360.0f, 360.0f };
-        gfx_cor((GfxRect){ r.x - 16.0f, r.y - 16.0f, r.w + 32.0f, r.h + 32.0f },
-                NV_RAIO_CARD, 1.0f, 1.0f, 1.0f, 1.0f);
+        // .qr-code-frame: 360x360 box, 18px padding, 18px radius; the symbol
+        // itself is the 324x324 content box.
+        GfxRect frame = { cx - 180.0f, y, 360.0f, 360.0f };
+        GfxRect r = { frame.x + 18.0f, frame.y + 18.0f, 324.0f, 324.0f };
+        gfx_cor(frame, 18.0f, 1.0f, 1.0f, 1.0f, 1.0f);
         gfx_tex_aspect_atual = 0.0f;
         gfx_rect(r, texQr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, 1.0f);
       }
-      y += 402.0f;
-      { TxtLinha t = txt_linha_corta(TXT_CAPTION, sessao_url_login(), 150, 152, 160, 255, cardW - 68.0f);
+      y += 366.0f;
+      { TxtLinha t = txt_linha_corta(TXT_CAPTION2, sessao_url_login(), 150, 152, 160, 255, cardW - 68.0f);
         txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f); }
+      y += 26.0f;
+      { char dur[16], linha[48];
+        nvLoginQrDuracao(nvLoginQrRestante(agora), dur, sizeof dur);
+        snprintf(linha, sizeof linha, "Expires in %s", dur);
+        TxtLinha t = txt_linha(TXT_CAPTION2, linha, 176, 178, 186, 255);
+        txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f); }
+      y += 30.0f;
+      nvLoginStatus(cx, cardW - 68.0f, y, nvLoginQrStatus(st, expirou));
     } else {
       const char *msg = !nuvem_pronta() ? "Este pacote foi montado sem servidor."
-        : (st == SES_ERRO ? sessao_erro() : "Preparando o código…");
-      TxtLinha t = txt_linha_corta(TXT_HEADLINE, msg, st == SES_ERRO ? 236 : 210,
-                                   st == SES_ERRO ? 108 : 212, st == SES_ERRO ? 108 : 220, 255, cardW - 68.0f);
-      txt_desenhar_alpha(t, cx - t.w * 0.5f, y + 100.0f, 1.0f);
+                                        : nvLoginQrStatus(st, expirou);
+      nvLoginStatus(cx, cardW - 68.0f, y + 96.0f, msg);
     }
     if (qrTemRetry())
       nvLoginBotao(cardX + 34.0f, cardY + cardH - 3.0f * NV_LOGIN_ACTION_H - 56.0f,
