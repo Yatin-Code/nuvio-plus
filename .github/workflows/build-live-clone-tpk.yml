@@ -1,0 +1,240 @@
+name: Build Live Clone TPK (NuvioTpk60 + parity flag, live backend)
+
+# Manual, GitHub-hosted build of the STANDARD Tizen 6 package (NuvioTpk60)
+# with the native-clone / 1.4.9 parity compile flag, configured for a LIVE
+# backend: real Supabase URL + anon key and the TV login web base URL are
+# compiled into libnuvio.so so sign-in and account data work on the TV.
+#
+# Same package identity and output path as build-clone-tpk.yml:
+#
+#   NV_TPK_PACOTES=NuvioTpk60
+#   NUVIO_EXTRA_CFLAGS=-DNV_TPK_NUVIO_HOME
+#   NV_TPK_NUVIO_HOME -> 0 (unset)
+#
+# The only difference from build-clone-tpk.yml is the runner-local
+# local.properties. Its three core properties come from repository Actions
+# secrets:
+#
+#   NUVIO_SUPABASE_URL
+#   NUVIO_SUPABASE_ANON_KEY
+#   TV_LOGIN_WEB_BASE_URL
+#
+# tools/env.sh reads that file and tpk.sh forwards the values as -D macros to
+# the ARM container. The file is written with umask 077 / mode 0600, is never
+# printed, and is removed after the build. No user account credential or token
+# is embedded: only the project's public Supabase anon key and the login base
+# URL, which is what the app needs to reach the live backend. Trakt, Simkl and
+# TMDB stay optional (NUVIO_REQUIRE_ALL=0).
+#
+# This workflow does not touch build-tpk.yml (release), build-tpk-nuvio-home.yml
+# (renamed Home Test app) or build-clone-tpk.yml (empty-config clone build).
+# Installing the .tpk on a TV remains a manual step.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-live-clone-tpk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # Cold-cache runs build SDL2/libass/FFmpeg under ARM emulation; warm-cache
+    # runs only rebuild libnuvio.so and the .NET host.
+    timeout-minutes: 240
+    env:
+      # Standard package, normal app identity and output dir (build/tpk/).
+      NV_TPK_PACOTES: NuvioTpk60
+      # Explicitly off: the home-test branch renames the app and changes SAIDA.
+      NV_TPK_NUVIO_HOME: "0"
+      # The only difference from a release NuvioTpk60 build.
+      NUVIO_EXTRA_CFLAGS: "-DNV_TPK_NUVIO_HOME"
+      # The P2P engine is built from the owner's local tree, not this repo.
+      NUVIO_P2P_MOTOR: "none"
+      # Docker is the default on Linux; set it explicitly for tools/ctr.sh.
+      NUVIO_CTR: docker
+      # Trakt/Simkl/TMDB remain optional; only the three core secrets below
+      # are required (enforced by tools/env.sh --require-core).
+      NUVIO_REQUIRE_ALL: "0"
+      DOTNET_ROOT: ${{ github.workspace }}/.dotnet
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      NUVIO_TPK_CACHE: ${{ github.workspace }}/.cache/nuvio-tpk
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # A tracked local.properties would embed whatever it holds in the
+      # package; this workflow writes its own ephemeral copy instead.
+      - name: Ensure local.properties is not tracked
+        run: |
+          if git ls-files --error-unmatch local.properties >/dev/null 2>&1; then
+            echo "local.properties is tracked; it must stay out of the repo" >&2
+            exit 1
+          fi
+
+      # GitHub substitutes an empty string for a missing secret. Fail with the
+      # property name only, never the value, so the build cannot silently ship
+      # without a live backend.
+      - name: Verify live backend secrets are set
+        env:
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+        run: |
+          faltando=0
+          for k in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY TV_LOGIN_WEB_BASE_URL; do
+            eval "v=\${$k:-}"
+            if [ -z "$v" ]; then
+              echo "secret ausente: $k" >&2
+              faltando=1
+            fi
+          done
+          exit "$faltando"
+
+      # Runner-local only. umask 077 + chmod 600 keep it unreadable to other
+      # users; nothing echoes the values. Never add this file to the repo.
+      - name: Write runner-local local.properties
+        env:
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+        run: |
+          umask 077
+          {
+            printf 'NUVIO_SUPABASE_URL=%s\n' "$NUVIO_SUPABASE_URL"
+            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$NUVIO_SUPABASE_ANON_KEY"
+            printf 'TV_LOGIN_WEB_BASE_URL=%s\n' "$TV_LOGIN_WEB_BASE_URL"
+          } > local.properties
+          chmod 600 local.properties
+
+      # Fail early instead of producing a plain package that silently lacks the
+      # clone code: the flag has to reach the compiler, and the sources have to
+      # carry the guards.
+      - name: Verify the clone build inputs exist
+        run: |
+          grep -q 'NUVIO_EXTRA_CFLAGS' tools/tpk.sh || {
+            echo "tools/tpk.sh does not forward NUVIO_EXTRA_CFLAGS" >&2
+            exit 1
+          }
+          grep -rq 'NV_TPK_NUVIO_HOME' src/ || {
+            echo "no NV_TPK_NUVIO_HOME guard in src/; commit the clone changes first" >&2
+            exit 1
+          }
+
+      # tpk.sh calls env.sh without --require-core, so enforce the three core
+      # properties here, before the long ARM build. On success env.sh prints
+      # the -D flags with their values, so discard stdout; on failure it names
+      # the missing properties on stderr and exits non-zero.
+      - name: Require core live-backend configuration
+        run: tools/env.sh --require-core >/dev/null
+
+      # tools/tpk.sh compiles libnuvio.so inside an ARM32 container.
+      - name: Enable ARM emulation for Docker
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      # Static SDL2/libass/etc. take a long time to build; reuse them. Same
+      # cache key as the other TPK workflows: the dependencies are identical.
+      # restore + save are split so the cache is saved even when a later step
+      # fails (plain actions/cache skips the save on failure).
+      - name: Restore static dependencies cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}
+          key: tpk-deps-${{ hashFiles('tools/tpk/Dockerfile', 'tools/tpk/deps.sh') }}
+
+      # The static FFmpeg for DTS/TrueHD -> AC3 (tools/build-dts-ffmpeg.sh,
+      # built by tools/tpk.sh into $NUVIO_TPK_CACHE/prefix-dts) takes long under
+      # ARM emulation. Its own cache, keyed on its script.
+      - name: Restore FFmpeg (DTS) cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}/prefix-dts
+          key: tpk-dts-ffmpeg-${{ hashFiles('tools/build-dts-ffmpeg.sh') }}
+
+      # NuvioTpk60 uses the old Tizen.NET.Sdk/tizen80 TFM through NuGet and
+      # does not need the Samsung workload (unlike NuvioTpk's
+      # net6.0-tizen8.0).
+      - name: Install .NET 8 SDK
+        run: |
+          curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 8.0 --install-dir "$DOTNET_ROOT"
+          export PATH="$DOTNET_ROOT:$PATH"
+          dotnet --info
+
+      # tools/tizen-art.sh converts the art from webp to png and needs ffmpeg.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      # The emulation does not accept the linux/arm/v5 platform name; use
+      # linux/arm. TPK_PLATFORM lives in tools/tpk/sdk.sh; tools/tpk.sh is
+      # patched too for older copies that carried it there.
+      - name: Use linux/arm instead of linux/arm/v5
+        run: |
+          sed -i 's#linux/arm/v5#linux/arm#g' tools/tpk.sh tools/tpk/sdk.sh
+
+      - name: Build the NuvioTpk60 live clone TPK
+        run: |
+          export PATH="$DOTNET_ROOT:$PATH"
+          set -o pipefail
+          bash tools/tpk.sh 2>&1 | tee build.log
+
+      # On failure, show the last lines of the build at the top of the run page.
+      - name: Show build error summary
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            {
+              echo '### Build failed - last 60 lines'
+              echo '```'
+              tail -n 60 build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # The runner is ephemeral, but the config is no longer needed once the
+      # package exists, so drop it even on failure.
+      - name: Remove generated local.properties
+        if: always()
+        run: rm -f local.properties
+
+      # The standard package lands in build/tpk/, not build/tpk/home-test/.
+      - name: Show produced TPK
+        if: success()
+        run: ls -la build/tpk/*-NuvioTpk60.tpk
+
+      # Only the .tpk is uploaded; local.properties is already gone and was
+      # never in build/.
+      - name: Upload TPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NuvioTpk60-live-clone
+          path: build/tpk/Nuvio-*-NuvioTpk60.tpk
+          if-no-files-found: error
+
+      - name: Save static dependencies cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}
+          key: tpk-deps-${{ hashFiles('tools/tpk/Dockerfile', 'tools/tpk/deps.sh') }}
+
+      # Only a finished FFmpeg build (tpk.sh writes .carimbo last) is cached.
+      - name: Check FFmpeg (DTS) build
+        id: dts
+        if: always()
+        run: |
+          if [ -f "$NUVIO_TPK_CACHE/prefix-dts/.carimbo" ]; then echo "pronto=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save FFmpeg (DTS) cache
+        if: always() && steps.dts.outputs.pronto == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}/prefix-dts
+          key: tpk-dts-ffmpeg-${{ hashFiles('tools/build-dts-ffmpeg.sh') }}
