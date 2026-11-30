@@ -37,18 +37,45 @@
 // segmentado das temporadas, EP_VIS linhas de EP_ROW (still 240x135 com o
 // progresso e o disco de assistido sobre ela) e o rodape com a posicao e a
 // dica do "Segure OK". O menu de visto continua MODAL, dentro da ilha.
+// 05.5 — o painel de episodios do 1.4.9 (components-45.css:398-473 e
+// components-46.css:1-120): 520 px de largura, 24 px de recuo, raio 16 so a
+// esquerda, abas e acoes de 40 px, linha com 10 px de recuo, 14 px de vao e
+// still de 130x90. O caminho opt-in usa estes numeros; o ramo Legacy logo
+// abaixo continua a ilha de vidro aprovada (820/18/22/54/160), byte a byte.
+#ifdef NV_TPK_NUVIO_HOME
+#define EP_W       520.0f
+#define EP_PAD_X    24.0f
+#define EP_PAD_Y    24.0f
+#define EP_TIT_H    40.0f
+#define EP_SEG_H    48.0f   // 40 da aba + 4+4 do recuo da faixa
+#define EP_ROW     122.0f   // 110 da linha + 12 da margem
+#define EP_THUMB_W 130.0f
+#define EP_THUMB_H  90.0f
+#define EP_ITEM_PAD 10.0f
+#define EP_ITEM_GAP 14.0f
+#define EP_ITEM_RAIO 16.0f
+// Miolo fixo: recuos (48) + cabecalho (40) + 16 + abas (48) + 12 + 16 + rodape
+// (47). A altura da lista nao entra.
+#define EP_FIXO    227.0f
+#else
 #define EP_W     820.0f
 #define EP_PAD_X  18.0f
 #define EP_PAD_Y  22.0f
 #define EP_TIT_H  42.0f
 #define EP_SEG_H  54.0f
 #define EP_ROW   160.0f
+#endif
 // Linhas a vista: 4, ou menos quando a ilha nao cabe na altura da tela virtual
 // (escala.h: 3 em 120%, 2 em 150%). O miolo fixo da ilha sao 251, a pilula da
 // hora por cima ~60, e as margens de cima e de baixo.
 static int epVis(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  int n = (int)((NV_TELA_H - 48.0f - 40.0f - 60.0f - EP_FIXO) / EP_ROW);
+  return n > 5 ? 5 : n < 2 ? 2 : n;
+#else
   int n = (int)((NV_TELA_H - 48.0f - 40.0f - 60.0f - 251.0f) / 160.0f);
   return n > 4 ? 4 : n < 2 ? 2 : n;
+#endif
 }
 #define EP_VIS    epVis()
 #define EP_PE_H   47.0f
@@ -326,6 +353,41 @@ static int numTemporada(int i) {
   const CatItem *c = cat_item(titulo);
   return c && c->nTemporadas > 0 ? c->temporadas[i] : atualT;
 }
+#ifdef NV_TPK_NUVIO_HOME
+// 05.5 — os numeros do painel 1.4.9 num lugar so, para o desenho e o teste
+// lerem o mesmo. Onde o oficial nao tem medida (o rodape com a dica do gesto,
+// que e do desenho nativo) nada aqui manda.
+static int   epNuvioTemAbas(void)  { return nTemporadas() > 1; }   // JS: hasSeasonTabs
+static float epNuvioAbaH(void)     { return 40.0f; }
+static float epNuvioAbaGap(void)   { return 12.0f; }
+static float epNuvioAbaPad(void)   { return 20.0f; }
+static float epNuvioItemH(void)    { return EP_ROW - 12.0f; }
+static float epNuvioRaio(void)     { return EP_ITEM_RAIO; }
+static float epNuvioAcaoH(void)    { return 40.0f; }   // fechar / acao de fonte
+static float epNuvioAcaoRaio(void) { return 12.0f; }
+// A aba do oficial nao tem contagem: so o rotulo, 0 20 px de recuo.
+static float epAbaLargura(int i) {
+  char nome[40];
+  snprintf(nome, sizeof nome, i18n("Temporada %d"), numTemporada(i));
+  return txt_linha(TXT_AJ_MINI13, nome, 243, 242, 239, 255).w + epNuvioAbaPad() * 2.0f;
+}
+static void epAbaDesenhar(int i, float x, float y, float a) {
+  char nome[40];
+  float sw = epAbaLargura(i), raio = 24.0f / epNuvioAbaH();
+  int sel = i == temporada, foc = sel && grupo == 0, tinta = plrui_tinta();
+  GfxRect r = { x, y, sw, epNuvioAbaH() };
+  snprintf(nome, sizeof nome, i18n("Temporada %d"), numTemporada(i));
+  if (sel) gfx_cor(r, raio, 0.96f, 0.96f, 0.96f, a);
+  else gfx_cor(r, raio, 1, 1, 1, 0.06f * a);
+  if (foc) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_cor(r, raio, ar, ag, ab, a); }
+  gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.16f * a);
+  if (foc) gfx_anel(r, raio, 2.0f, 1, 1, 1, a);
+  { int cr = foc ? tinta : 243, cg = foc ? tinta : 242, cb = foc ? tinta : 239;
+    int ca = foc ? 255 : (sel ? 245 : 184);
+    TxtLinha lt = txt_linha(TXT_AJ_MINI13, nome, cr, cg, cb, ca);
+    txt_desenhar_alpha(lt, x + (sw - lt.w) * 0.5f, y + (epNuvioAbaH() - lt.h) * 0.5f, a); }
+}
+#endif
 static const CatEp *epLinha(int linha) {
   int n = cat_n_episodios(titulo);
   for (int i = 0, j = 0; i < n; i++) {
@@ -832,6 +894,33 @@ void episodios_evento(const SDL_Event *ev) {
   if (k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE || k == SDLK_AC_BACK) {
     aberto = 0; return;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // 05.5 — zonas do oficial (playerScreenMethods-66:219-320): fechar, abas e
+  // lista. Sem abas (uma temporada so) a zona das abas nao existe: em cima do
+  // primeiro episodio o CIMA vai para o fechar, e o BAIXO do fechar cai direto
+  // na lista. A ESQUERDA no primeiro episodio sobe para as abas.
+  int nt = nTemporadas(), n = nLinhas(), abas = epNuvioTemAbas();
+  if (k == SDLK_UP) {
+    if (grupo == 1) { if (foco > 0) foco--; else grupo = abas ? 0 : -1; }
+    else if (grupo == 0) grupo = -1;
+  }
+  if (k == SDLK_DOWN) {
+    if (grupo == -1) grupo = abas ? 0 : 1;
+    else if (grupo == 0) grupo = 1;
+    else if (foco < n - 1) foco++;
+  }
+  if (grupo >= 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    int nova = temporada + (k == SDLK_RIGHT ? 1 : -1);
+    if (nova >= 0 && nova < nt) {
+      temporada = nova; foco = 0; scroll = 0;
+      // TROCAR DE ABA E UM PEDIDO EXPLICITO de recomecar a lista.
+      localizarAtual = 0; semMolaScroll = 1;
+      desc_episodios(titulo, numTemporada(temporada));
+    } else if (k == SDLK_LEFT && grupo == 1 && abas) {
+      grupo = 0;
+    }
+  }
+#else
   int nt = nTemporadas(), n = nLinhas();
   if (k == SDLK_UP) { if (grupo == 1 && foco > 0) foco--; else grupo--; }
   if (k == SDLK_DOWN) { if (grupo < 1) grupo++; else if (foco < n - 1) foco++; }
@@ -852,6 +941,7 @@ void episodios_evento(const SDL_Event *ev) {
       desc_episodios(titulo, numTemporada(temporada));
     }
   }
+#endif
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (grupo == -1) aberto = 0;
     else if (grupo == 0) {
@@ -951,7 +1041,14 @@ static float alturaLista(void) {
   return v > 0 ? v * EP_ROW : EP_VAZIO;
 }
 static float alturaCorpo(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  // components-45.css:411-414 / 468-473: 24 de recuo, 16 ate as abas, 12 ate
+  // a lista (a lista sem abas fica a 16) e 16 antes do rodape.
+  float meio = epNuvioTemAbas() ? 16.0f + EP_SEG_H + 12.0f : 16.0f;
+  float h = EP_PAD_Y + EP_TIT_H + meio + alturaLista() + 16.0f + EP_PE_H + EP_PAD_Y;
+#else
   float h = EP_PAD_Y + EP_TIT_H + 14.0f + EP_SEG_H + 14.0f + alturaLista() + 14.0f + EP_PE_H + EP_PAD_Y;
+#endif
   // Com o menu de visto aberto a ilha tem de caber o modal inteiro.
   if (vmAberto && !vmSo) {
     float m = VM_TOPO_ILHA - 64.0f + menuAltura() + 40.0f;
@@ -962,6 +1059,90 @@ static float alturaCorpo(void) {
 
 static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float topo, float base,
                     int ptr, float a) {
+#ifdef NV_TPK_NUVIO_HOME
+  // 05.5 — a linha do painel 1.4.9 (components-46.css:44-120): cartao de 110 px
+  // com 10 de recuo, still 130x90 raio 12, vao 14, codigo do episodio sobre a
+  // still (8/8, 12 px), check de 22 no que esta tocando (6/6), titulo 16/24,
+  // data 12/16 e sinopse em duas linhas. Foco = fundo de foco + anel de 2 px.
+  const CatEp *ep = epLinha(i);
+  float selF = (i == focoLinIdx) ? focoLin : (i == focoLinAntIdx ? focoLinAnt : 0.0f);
+  int sel = selF > 0.5f;
+  int vid = ajustes_vidro();
+  GfxRect row = { lx, y, lw, epNuvioItemH() };
+  float raio = epNuvioRaio() / row.h;
+  float fade = anim_clamp((base - (y + 30.0f)) / 70.0f, 0.0f, 1.0f), ra = a * fade;
+  if (!ep) return;
+  if (ptr) {
+    float t = y < topo ? topo : y;
+    float b = y + row.h > base ? base : y + row.h;
+    if (b > t) ponteiro_alvo(row.x, t, row.w, b - t, ponteiroEpLinha, NULL, i, 0);
+  }
+  gfx_cor(row, raio, 1, 1, 1, 0.05f * ra);
+  if (selF > 0.005f) {
+    gfx_cor(row, raio, 1, 1, 1, 0.12f * ra * selF);
+    gfx_anel(row, raio, 2.0f, 1, 1, 1, 0.90f * ra * selF);
+  }
+  const char *arte = ep->thumb[0] ? ep->thumb : (ci ? ci->backdrop : "");
+  GLuint tex = tex_obter_larg(arte, 130);
+  // Still que nao existe (nem metahub nem TMDB): o fundo da serie.
+  if (!tex && ep->thumb[0] && tex_falhou(ep->thumb) && ci) {
+    const char *res = ci->backdrop[0] ? ci->backdrop : ci->poster;
+    GLuint t3 = res[0] ? tex_obter_larg(res, 130) : 0;
+    if (t3) { arte = res; tex = t3; }
+  }
+  GfxRect tr = { lx + EP_ITEM_PAD, y + EP_ITEM_PAD, EP_THUMB_W, EP_THUMB_H };
+  float trR = 12.0f / EP_THUMB_H;
+  int atual = ep->temporada == atualT && ep->episodio == atualE;
+  int visto = ci ? vistoep_estado(ci->imdb, ep->temporada, ep->episodio) : -1;
+  if (vid) gfx_cor(tr, trR, 1, 1, 1, 0.06f * ra);
+  else gfx_cor(tr, trR, 0.125f, 0.129f, 0.153f, ra);
+  // DESFOCAR NAO ASSISTIDOS (#133): so o que o mapa afirma como visto fica
+  // nitido — e o que esta tocando agora, que a pessoa ja esta vendo.
+  if (tex && ajustes_desfocar_nao_assistidos() && !atual && visto != 1) tex = gfx_desfocado(tex, arte);
+  if (tex) { gfx_tex_aspect_atual = tex_aspecto(arte); gfx_rect(tr, tex, GFX_CARD, 0, 0, 0, trR, 0, 0, 0, ra); gfx_tex_aspect_atual = 0; }
+  // O PROGRESSO NA STILL: o ponto salvo deste episodio, branco; no que esta
+  // tocando, no acento.
+  { char chave[96]; ProgRegistro pr;
+    if (ci && visto != 1) {
+      prog_chave(chave, sizeof chave, ci->imdb, ep->temporada, ep->episodio);
+      if (prog_por_chave(chave, &pr) && pr.durSeg > 1.0 && pr.posSeg > 1.0) {
+        float f = (float)(pr.posSeg / pr.durSeg), ar, ag, ab;
+        if (f > 1.0f) f = 1.0f;
+        if (atual) ajustes_acento(&ar, &ag, &ab); else ar = ag = ab = 1.0f;
+        plrui_trilho((GfxRect){ tr.x + 8.0f, tr.y + tr.h - 10.0f, tr.w - 16.0f, 3.0f }, f, ar, ag, ab, ra);
+      } } }
+  // .player-episode-code: 8 do canto, 4/8 de recuo, raio 6, 12 px. O formato
+  // curto e o do app (i18n "T%dE%d" / "S%dE%d"), nao um rotulo novo.
+  { char cod[32];
+    snprintf(cod, sizeof cod, i18n("T%dE%d"), ep->temporada, ep->episodio);
+    TxtLinha lc = txt_linha(TXT_AJ_MINI12, cod, 243, 242, 239, 255);
+    GfxRect cd = { tr.x + 8.0f, tr.y + tr.h - 8.0f - (lc.h + 8.0f), lc.w + 16.0f, lc.h + 8.0f };
+    gfx_cor(cd, 6.0f / cd.h, 0, 0, 0, 0.62f * ra);
+    txt_desenhar_alpha(lc, cd.x + 8.0f, cd.y + 4.0f, ra); }
+  // .player-episode-current: 22x22 a 6/6 com o check, so no que esta tocando.
+  // O disco de assistido (34) continua nos outros ja vistos.
+  if (atual) {
+    GfxRect d = { tr.x + tr.w - 6.0f - 22.0f, tr.y + 6.0f, 22.0f, 22.0f };
+    gfx_cor(d, 0.5f, 0, 0, 0, 0.62f * ra);
+    gfx_icone((GfxRect){ d.x + 4.0f, d.y + 4.0f, 14.0f, 14.0f }, "pl_check", 1, 1, 1, ra);
+  } else if (visto == 1) {
+    GfxRect d = { tr.x + tr.w - 44.0f, tr.y + 10.0f, 34.0f, 34.0f };
+    if (vid) gfx_vidro_chip(d, 0.5f, 0.78f, ra);
+    else gfx_cor(d, 0.5f, 0.082f, 0.086f, 0.102f, ra);
+    gfx_icone((GfxRect){ d.x + 8.0f, d.y + 8.0f, 18.0f, 18.0f }, "pl_check", 1, 1, 1, ra);
+  }
+  { float tx = tr.x + tr.w + EP_ITEM_GAP, w = row.x + row.w - EP_ITEM_PAD - tx, ty = y + EP_ITEM_PAD + 2.0f;
+    char num[48];
+    snprintf(num, sizeof num, i18n("Episódio %d"), ep->episodio);
+    { TxtLinha l = txt_linha_corta(TXT_ILHA_APOIO, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
+      txt_desenhar_alpha(l, tx, ty, ra); ty += (float)l.h + 4.0f; }
+    if (ep->data[0]) {
+      txt_desenhar_alpha(txt_linha_corta(TXT_AJ_MINI13, ep->data, 243, 242, 239, 128, w), tx, ty, ra);
+      ty += 16.0f + 4.0f;
+    }
+    if (ep->sinopse[0])
+      sinopse_bloco_corta(TXT_AJ_MINI13, ep->sinopse, 243, 242, 239, tx, ty, w, 16.0f, ra * 0.72f, 2); }
+#else
   const CatEp *ep = epLinha(i);
   // REALCE EM MOLA: a linha em foco acende, a anterior apaga (pos-brilho);
   // cores de texto trocam no ponto medio (rasterizado nao recolore por quadro).
@@ -1036,6 +1217,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     if (selF > 0.02f && ep->sinopse[0])
       sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
   }
+#endif
 }
 
 #ifdef NV_TOUCH_UI
@@ -1093,6 +1275,24 @@ static void corpoIlha(GfxRect c, float a, void *u) {
     ponteiro_alvo(ilha.x, ilha.y, ilha.w, ilha.h, NULL, NULL, 0, 0);
   }
   // CABECALHO: kicker com a serie, "Episodios"; o fechar e um disco (grupo -1).
+#ifdef NV_TPK_NUVIO_HOME
+  // 05.5 — titulo 24/32 e "Fechar" como pilula de 40 px, raio 12, 0 16 de
+  // recuo (components-45.css:432-466). O disco com X e o do Legacy.
+  { TxtLinha lt = txt_linha(TXT_ILHA_NOME, i18n("Episódios"), 243, 242, 239, 255);
+    txt_desenhar_alpha(lt, x0, y + (EP_TIT_H - (float)lt.h) * 0.5f, a); }
+  { const char *rot = i18n("Fechar");
+    TxtLinha lb = txt_linha(TXT_AJ_MINI13, rot, 243, 242, 239, 255);
+    float bh = epNuvioAcaoH(), bw = lb.w + 32.0f;
+    GfxRect d = { x0 + w - bw, y + (EP_TIT_H - bh) * 0.5f, bw, bh };
+    int f = grupo == -1, tinta = plrui_tinta();
+    if (f) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+             gfx_cor(d, epNuvioAcaoRaio() / bh, ar, ag, ab, a);
+             gfx_anel(d, epNuvioAcaoRaio() / bh, 2.0f, 1, 1, 1, a); }
+    else gfx_cor(d, epNuvioAcaoRaio() / bh, 1, 1, 1, 0.08f * a);
+    { TxtLinha lc = txt_linha(TXT_AJ_MINI13, rot, f ? tinta : 243, f ? tinta : 242, f ? tinta : 239, f ? 255 : 184);
+      txt_desenhar_alpha(lc, d.x + (d.w - lc.w) * 0.5f, d.y + (d.h - (float)lc.h) * 0.5f, a); }
+    if (ptr) ponteiro_alvo(d.x, d.y, d.w, d.h, ponteiroEpFechar, NULL, 0, 0); }
+#else
   txt_desenhar_alpha(txt_linha(TXT_ILHA_PERGUNTA, "Episódios", 243, 242, 239, 255), x0 + 10.0f, y, a);
   { GfxRect d = { x0 + w - 10.0f - 56.0f, y - 7.0f, 56.0f, 56.0f };
     int f = grupo == -1;
@@ -1100,6 +1300,34 @@ static void corpoIlha(GfxRect c, float a, void *u) {
     if (f) plrui_pilula_foco(d, a); else plrui_botao_repouso(d, a);
     gfx_icone((GfxRect){ d.x + 16.0f, d.y + 16.0f, 24.0f, 24.0f }, "pl_x", k, k, k, a);
     if (ptr) ponteiro_alvo(d.x, d.y, d.w, d.h, ponteiroEpFechar, NULL, 0, 0); }
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+  // 05.5 — abas do oficial: 40 px de altura, 0 20 de recuo, raio 24, sem
+  // contagem, e so quando ha mais de uma temporada (JS hasSeasonTabs). A
+  // janela comeca uma antes da selecionada, como a lista.
+  y += EP_TIT_H + 16.0f;
+  if (epNuvioTemAbas()) {
+    float sx = x0;
+    int ns = 0, ini = temporada > 1 ? temporada - 1 : 0;
+    for (i = ini; i < nTemporadas() && ns < 4; i++) {
+      float sw = epAbaLargura(i);
+      if (ns && sx + sw > x0 + w) break;
+      ns++;
+      sx += sw + epNuvioAbaGap();
+    }
+    gfx_recorte(x0 - 4.0f, y, w + 8.0f, EP_SEG_H);
+    for (i = 0, sx = x0; i < ns; i++) {
+      int idx = ini + i;
+      float sw = epAbaLargura(idx);
+      epAbaDesenhar(idx, sx, y + 4.0f, a);
+      if (ptr) { ponteiro_alvo(sx, y + 4.0f, sw, epNuvioAbaH(), NULL, ponteiroEpTemporada, idx, 0);
+                 ponteiro_alvo_segurar(ponteiroEpTemporada); }
+      sx += sw + epNuvioAbaGap();
+    }
+    gfx_recorte(ilha.x, ilha.y, ilha.w, ilha.h);
+    y += EP_SEG_H + 12.0f;
+  }
+#else
   y += EP_TIT_H + 14.0f;
   // TEMPORADAS no segmentado, com a contagem de episodios das que a lista ja
   // tem; uma janela que cabe na ilha, comecando antes da selecionada.
@@ -1148,6 +1376,7 @@ static void corpoIlha(GfxRect c, float a, void *u) {
         xx += sw + 4.0f;
       } } }
   y += EP_SEG_H + 14.0f;
+#endif
   topo = y; base = y + alturaLista();
   n = nLinhas();
   #ifdef NV_TOUCH_UI
