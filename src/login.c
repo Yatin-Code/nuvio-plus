@@ -54,6 +54,74 @@ static float animFoco[LE_N], animFocoQr[2];
 static int esperando;            // pedido de e-mail saiu, resposta ainda nao veio
 static int senhaVisivel;         // "Mostrar" na senha (campo e modal)
 
+#ifdef NV_TPK_NUVIO_HOME
+// 07.1: the Smart TV route is one QR/email shell.  Keep the old state machine
+// and session calls, but give the TV a stable focus model that mirrors the
+// official DOM order (server menu, form/action controls, terms, mode, Back).
+static int qrTemRetry(void);
+enum {
+  NV_LOGIN_F_SERVER = 0,
+  NV_LOGIN_F_EMAIL,
+  NV_LOGIN_F_PASSWORD,
+  NV_LOGIN_F_SUBMIT,
+  NV_LOGIN_F_TERMS,
+  NV_LOGIN_F_MODE,
+  NV_LOGIN_F_BACK,
+  NV_LOGIN_F_RETRY
+};
+enum { NV_LOGIN_Z_MAIN = 0, NV_LOGIN_Z_SERVER };
+
+// CSS components-01.css: qr-layout padding/gap, card/input/action metrics.
+#define NV_LOGIN_LAYOUT_PAD 48.0f
+#define NV_LOGIN_LAYOUT_GAP 36.0f
+#define NV_LOGIN_CARD_W 876.0f
+#define NV_LOGIN_CARD_H 852.0f
+#define NV_LOGIN_INPUT_H 66.0f
+#define NV_LOGIN_ACTION_H 78.0f
+#define NV_LOGIN_SERVER_D 58.0f
+
+static int nvLoginZona;
+static int nvLoginFoco;
+static int nvLoginServerFoco;
+static int nvLoginServerAberto;
+
+static int nvLoginN(void) {
+  if (modo == LG_EMAIL) return 7;
+  return qrTemRetry() ? 4 : 3;
+}
+static int nvLoginLimita(int i) {
+  int n = nvLoginN();
+  if (i < 0) return 0;
+  return i >= n ? n - 1 : i;
+}
+static int nvLoginTipo(void) {
+  if (modo == LG_EMAIL) {
+    static const int ordem[] = { NV_LOGIN_F_SERVER, NV_LOGIN_F_EMAIL,
+      NV_LOGIN_F_PASSWORD, NV_LOGIN_F_SUBMIT, NV_LOGIN_F_TERMS,
+      NV_LOGIN_F_MODE, NV_LOGIN_F_BACK };
+    return ordem[nvLoginLimita(nvLoginFoco)];
+  }
+  if (qrTemRetry()) {
+    static const int ordem[] = { NV_LOGIN_F_SERVER, NV_LOGIN_F_RETRY,
+      NV_LOGIN_F_MODE, NV_LOGIN_F_BACK };
+    return ordem[nvLoginLimita(nvLoginFoco)];
+  }
+  {
+    static const int ordem[] = { NV_LOGIN_F_SERVER, NV_LOGIN_F_MODE,
+      NV_LOGIN_F_BACK };
+    return ordem[nvLoginLimita(nvLoginFoco)];
+  }
+}
+static void nvLoginFocarTipo(int tipo) {
+  int i;
+  for (i = 0; i < nvLoginN(); i++) {
+    nvLoginFoco = i;
+    if (nvLoginTipo() == tipo) return;
+  }
+  nvLoginFoco = nvLoginLimita(nvLoginFoco);
+}
+#endif
+
 // O e-mail: minusculas (o servidor compara sem caixa), digitos e o que um
 // endereco usa. A senha: todo ASCII imprimivel, com espaco — e a senha que a
 // pessoa criou no site, nao uma que o app escolhe.
@@ -183,6 +251,19 @@ static void gerarTexQr(const char *texto) {
 }
 
 void login_iniciar(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  animBotao = 0.0f;
+  pulso = 0.0f;
+  modo = LG_QR; foco = LE_EMAIL; focoQr = 0; campoAberto = -1;
+  aviso[0] = 0; esperando = 0; senhaVisivel = 0;
+  nvLoginZona = NV_LOGIN_Z_MAIN;
+  nvLoginFoco = 0;
+  nvLoginServerFoco = 0;
+  nvLoginServerAberto = 0;
+  apagarTexto(senha, sizeof senha);
+  if (!sessao_logada()) sessao_login_comecar();
+  nvLoginFocarTipo(qrTemRetry() ? NV_LOGIN_F_RETRY : NV_LOGIN_F_MODE);
+#else
   animBotao = 0.0f;
   pulso = 0.0f;
   modo = LG_QR; foco = LE_EMAIL; focoQr = 0; campoAberto = -1; aviso[0] = 0; esperando = 0;
@@ -192,9 +273,98 @@ void login_iniciar(void) {
   // nao tem nada para decidir nesta tela, e um botao "entrar" antes do codigo
   // so acrescenta um toque e uns segundos de espera depois dele.
   if (!sessao_logada()) sessao_login_comecar();
+#endif
 }
 
 void login_evento(const SDL_Event *e) {
+#ifdef NV_TPK_NUVIO_HOME
+  SDL_Keycode k;
+  int ok, voltar;
+  if (teclado_aberto()) { teclado_evento(e); return; }
+  if (e->type != SDL_KEYDOWN) return;
+  k = e->key.keysym.sym;
+  ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
+  voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK;
+
+  // The server menu is deliberately limited to the auth-mode switch in this
+  // checkpoint; server settings/profiles remain owned by their existing routes.
+  if (nvLoginServerAberto) {
+    if (voltar) { nvLoginServerAberto = 0; nvLoginZona = NV_LOGIN_Z_MAIN; nvLoginFocarTipo(NV_LOGIN_F_SERVER); return; }
+    if (k == SDLK_UP) nvLoginServerFoco = 0;
+    else if (k == SDLK_DOWN) nvLoginServerFoco = 0;
+    else if (ok && nvLoginServerFoco == 0) {
+      nvLoginServerAberto = 0;
+      nvLoginZona = NV_LOGIN_Z_MAIN;
+      if (modo == LG_EMAIL) {
+        voltarQr();
+        nvLoginFocarTipo(NV_LOGIN_F_MODE);
+      } else if (nuvem_pronta()) {
+        abrirEmail();
+        nvLoginFocarTipo(NV_LOGIN_F_EMAIL);
+      } else {
+        nvLoginFocarTipo(NV_LOGIN_F_SERVER);
+      }
+    }
+    return;
+  }
+
+  if (voltar) {
+    // Native login is an app gate, so Back returns from email to the unified
+    // QR surface. The visible Back action follows the same safe local route.
+    if (modo == LG_EMAIL) { voltarQr(); nvLoginFocarTipo(NV_LOGIN_F_MODE); }
+    return;
+  }
+  if (k == SDLK_UP) {
+    nvLoginFoco = nvLoginLimita(nvLoginFoco - 1);
+    return;
+  }
+  if (k == SDLK_DOWN) {
+    nvLoginFoco = nvLoginLimita(nvLoginFoco + 1);
+    return;
+  }
+  if (modo == LG_EMAIL && k == SDLK_RIGHT && nvLoginTipo() == NV_LOGIN_F_PASSWORD) {
+    foco = LE_MOSTRAR;
+    return;
+  }
+  if (modo == LG_EMAIL && k == SDLK_LEFT && foco == LE_MOSTRAR) {
+    foco = LE_SENHA;
+    return;
+  }
+  if (!ok) return;
+
+  switch (nvLoginTipo()) {
+    case NV_LOGIN_F_SERVER:
+      nvLoginServerAberto = 1;
+      nvLoginZona = NV_LOGIN_Z_SERVER;
+      nvLoginServerFoco = 0;
+      return;
+    case NV_LOGIN_F_EMAIL:
+      foco = LE_EMAIL; abrirCampo(LE_EMAIL); return;
+    case NV_LOGIN_F_PASSWORD:
+      foco = LE_SENHA; abrirCampo(LE_SENHA); return;
+    case NV_LOGIN_F_SUBMIT:
+      foco = LE_ENTRAR; enviar(); return;
+    case NV_LOGIN_F_RETRY:
+      if (sessao_estado() == SES_ERRO || sessao_estado() == SES_DESLOGADO)
+        sessao_login_comecar();
+      return;
+    case NV_LOGIN_F_MODE:
+      if (modo == LG_EMAIL) {
+        voltarQr();
+        nvLoginFocarTipo(NV_LOGIN_F_MODE);
+      } else if (nuvem_pronta()) {
+        abrirEmail();
+        nvLoginFocarTipo(NV_LOGIN_F_EMAIL);
+      }
+      return;
+    case NV_LOGIN_F_BACK:
+      if (modo == LG_EMAIL) { voltarQr(); nvLoginFocarTipo(NV_LOGIN_F_MODE); }
+      return;
+    case NV_LOGIN_F_TERMS:
+    default:
+      return; // Terms is an official focusable link; no browser route on TV yet.
+  }
+#else
   SDL_Keycode k;
   int ok, voltar;
   if (teclado_aberto()) { teclado_evento(e); return; }
@@ -226,6 +396,7 @@ void login_evento(const SDL_Event *e) {
     if (sessao_estado() == SES_ERRO || sessao_estado() == SES_DESLOGADO)
       sessao_login_comecar();
   }
+#endif
 }
 
 void login_atualizar(float dt, Uint32 agora) {
@@ -262,6 +433,9 @@ void login_atualizar(float dt, Uint32 agora) {
     if (modo == LG_EMAIL && !sessao_logada()) foco = LE_SENHA;
   }
   if (focoQr >= qrN() && qrN()) focoQr = qrN() - 1;
+#ifdef NV_TPK_NUVIO_HOME
+  if (!nvLoginServerAberto) nvLoginFoco = nvLoginLimita(nvLoginFoco);
+#endif
   for (i = 0; i < LE_N; i++)
     animFoco[i] = anim_mola(animFoco[i], modo == LG_EMAIL && foco == i && !teclado_aberto() ? 1.0f : 0.0f,
                             dt, NV_MOLA_FOCO);
@@ -362,7 +536,171 @@ static void desenharEmail(float y, Uint32 agora) {
   }
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static int nvLoginFocado(int tipo) { return !nvLoginServerAberto && nvLoginTipo() == tipo; }
+
+static float nvLoginCardX(void) {
+  float disponivel = NV_TELA_W - 2.0f * NV_LOGIN_LAYOUT_PAD - NV_LOGIN_LAYOUT_GAP;
+  float esquerda = disponivel * 0.45f;
+  float direita = disponivel - esquerda;
+  float largura = direita < NV_LOGIN_CARD_W ? direita : NV_LOGIN_CARD_W;
+  return NV_LOGIN_LAYOUT_PAD + esquerda + NV_LOGIN_LAYOUT_GAP + (direita - largura) * 0.5f;
+}
+static float nvLoginCardW(void) {
+  float disponivel = NV_TELA_W - 2.0f * NV_LOGIN_LAYOUT_PAD - NV_LOGIN_LAYOUT_GAP;
+  float direita = disponivel * 0.55f;
+  return direita < NV_LOGIN_CARD_W ? direita : NV_LOGIN_CARD_W;
+}
+static void nvLoginFocoRect(GfxRect r, int focado) {
+  float ar, ag, ab;
+  if (!focado) return;
+  ajustes_acento(&ar, &ag, &ab);
+  gfx_vidro_aro((GfxRect){ r.x - 6.0f, r.y - 6.0f, r.w + 12.0f, r.h + 12.0f },
+                NV_RAIO_CARD, 2.5f, ar, ag, ab, 0.95f);
+}
+static void nvLoginBotao(float x, float y, float w, const char *rot, int focado) {
+  GfxRect r = { x, y, w, NV_LOGIN_ACTION_H };
+  TxtLinha t;
+  gfx_cor(r, NV_RAIO_PILL, 1.0f, 1.0f, 1.0f, focado ? 0.92f : 0.12f);
+  nvLoginFocoRect(r, focado);
+  t = txt_linha_corta(TXT_BODY, rot, focado ? 24 : 220, focado ? 24 : 220,
+                      focado ? 24 : 220, 255, w - 48.0f);
+  txt_desenhar_alpha(t, x + (w - t.w) * 0.5f, y + (NV_LOGIN_ACTION_H - t.h) * 0.5f, 1.0f);
+}
+static void nvLoginCampo(float x, float y, float w, int tipo, const char *rot,
+                         const char *valor, int oculto) {
+  GfxRect r = { x, y + 26.0f, w, NV_LOGIN_INPUT_H };
+  TxtLinha label = txt_linha(TXT_CAPTION, rot, 176, 178, 186, 255);
+  txt_desenhar_alpha(label, x + 4.0f, y, 1.0f);
+  gfx_cor(r, NV_RAIO_CARD, 1.0f, 1.0f, 1.0f, nvLoginFocado(tipo) ? 0.13f : 0.07f);
+  nvLoginFocoRect(r, nvLoginFocado(tipo));
+  if (valor && valor[0]) {
+    char pontos[TECLADO_LONGO * 3 + 1];
+    const char *texto = valor;
+    TxtLinha t;
+    if (oculto) {
+      size_t i, n = strlen(valor);
+      for (i = 0; i < n && i < TECLADO_LONGO; i++) memcpy(pontos + i * 3, "\xE2\x80\xA2", 3);
+      pontos[i * 3] = 0; texto = pontos;
+    }
+    t = txt_linha_corta(TXT_HEADLINE, texto, 240, 242, 248, 255, w - 40.0f);
+    txt_desenhar_alpha(t, x + 20.0f, r.y + (r.h - t.h) * 0.5f, 1.0f);
+  }
+}
+static void loginNuvioDesenhar(Uint32 agora) {
+  SesEstado st = sessao_estado();
+  float cardX = nvLoginCardX(), cardW = nvLoginCardW();
+  float cardH = NV_LOGIN_CARD_H, cardY;
+  float leftW = cardX - NV_LOGIN_LAYOUT_PAD - NV_LOGIN_LAYOUT_GAP;
+  float cx = cardX + cardW * 0.5f;
+  (void)agora;
+  if (cardH > NV_TELA_H - 72.0f) cardH = NV_TELA_H - 72.0f;
+  cardY = (NV_TELA_H - cardH) * 0.5f;
+
+  { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (!login_fundo_desenhar(1.0f))
+      gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f); }
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+
+  // Official qr-layout: server trigger at 48/28, left copy, right card.
+  { GfxRect b = { NV_LOGIN_LAYOUT_PAD, 28.0f, NV_LOGIN_SERVER_D, NV_LOGIN_SERVER_D };
+    gfx_cor(b, NV_RAIO_PILL, 1.0f, 1.0f, 1.0f,
+            nvLoginFocado(NV_LOGIN_F_SERVER) ? 0.92f : 0.12f);
+    nvLoginFocoRect(b, nvLoginFocado(NV_LOGIN_F_SERVER));
+    { TxtLinha t = txt_linha(TXT_HEADLINE, "...", 220, 220, 220, 255);
+      txt_desenhar_alpha(t, b.x + (b.w - t.w) * 0.5f, b.y + (b.h - t.h) * 0.5f, 1.0f); } }
+  logoapp_marca((GfxRect){ NV_LOGIN_LAYOUT_PAD, NV_LOGIN_LAYOUT_PAD + 86.0f, 72.0f, 72.0f }, 1.0f);
+  { float y = NV_TELA_H * 0.36f;
+    TxtLinha t = txt_linha_corta(TXT_TITULO1, "Entrar na sua conta", 255, 255, 255, 255, leftW);
+    txt_desenhar_alpha(t, NV_LOGIN_LAYOUT_PAD + (leftW - t.w) * 0.5f, y, 1.0f);
+    t = txt_linha_corta(TXT_BODY,
+      modo == LG_EMAIL ? "Use o e-mail e a senha da sua conta Nuvio."
+                        : "Aponte a câmera do celular para entrar.",
+      176, 178, 186, 255, leftW);
+    txt_desenhar_alpha(t, NV_LOGIN_LAYOUT_PAD + (leftW - t.w) * 0.5f, y + 76.0f, 1.0f); }
+
+  // Card metrics follow components-01.css: 876x852 cap, 34px side padding.
+  gfx_cor((GfxRect){ cardX, cardY, cardW, cardH }, NV_RAIO_CARD, 0.067f, 0.067f, 0.067f, 1.0f);
+  { TxtLinha t = txt_linha_corta(TXT_TITULO2, "Conta Nuvio", 255, 255, 255, 255, cardW - 68.0f);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, cardY + 44.0f, 1.0f); }
+  { TxtLinha t = txt_linha_corta(TXT_BODY,
+      modo == LG_EMAIL ? "Enter your email and password to continue."
+                        : "Scan the QR code or enter the short code in your browser.",
+      176, 178, 186, 255, cardW - 68.0f);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, cardY + 104.0f, 1.0f); }
+
+  if (modo == LG_EMAIL) {
+    float x = cardX + 34.0f, w = cardW - 68.0f, y = cardY + 156.0f;
+    nvLoginCampo(x, y, w, NV_LOGIN_F_EMAIL, "E-mail", email, 0);
+    y += 112.0f;
+    nvLoginCampo(x, y, w, NV_LOGIN_F_PASSWORD, "Senha", senha, !senhaVisivel);
+    y += 112.0f;
+    nvLoginBotao(x, y, w, st == SES_EMAIL ? "Entrando…" : "Entrar", nvLoginFocado(NV_LOGIN_F_SUBMIT));
+    y += NV_LOGIN_ACTION_H + 22.0f;
+    { TxtLinha t = txt_linha_corta(TXT_CAPTION, "Ao entrar, você concorda com os Termos.",
+                                    nvLoginFocado(NV_LOGIN_F_TERMS) ? 245 : 150,
+                                    nvLoginFocado(NV_LOGIN_F_TERMS) ? 245 : 150,
+                                    nvLoginFocado(NV_LOGIN_F_TERMS) ? 245 : 150, 255, w);
+      txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f); }
+    y += 48.0f;
+    if (aviso[0] || (st != SES_EMAIL && sessao_erro_email()[0])) {
+      const char *msg = aviso[0] ? aviso : sessao_erro_email();
+      TxtLinha t = txt_linha_corta(TXT_BODY, msg, 236, 108, 108, 255, w);
+      txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f); y += t.h + 18.0f;
+    }
+    nvLoginBotao(x, cardY + cardH - 2.0f * NV_LOGIN_ACTION_H - 34.0f,
+                 w, "Usar o código QR", nvLoginFocado(NV_LOGIN_F_MODE));
+    nvLoginBotao(x, cardY + cardH - NV_LOGIN_ACTION_H - 24.0f,
+                 w, "Voltar", nvLoginFocado(NV_LOGIN_F_BACK));
+  } else {
+    float y = cardY + 156.0f;
+    if (st == SES_AGUARDANDO && sessao_url_login()[0]) {
+      gerarTexQr(sessao_url_login());
+      if (texQr) {
+        GfxRect r = { cx - 180.0f, y, 360.0f, 360.0f };
+        gfx_cor((GfxRect){ r.x - 16.0f, r.y - 16.0f, r.w + 32.0f, r.h + 32.0f },
+                NV_RAIO_CARD, 1.0f, 1.0f, 1.0f, 1.0f);
+        gfx_tex_aspect_atual = 0.0f;
+        gfx_rect(r, texQr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, 1.0f);
+      }
+      y += 402.0f;
+      { TxtLinha t = txt_linha_corta(TXT_CAPTION, sessao_url_login(), 150, 152, 160, 255, cardW - 68.0f);
+        txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f); }
+    } else {
+      const char *msg = !nuvem_pronta() ? "Este pacote foi montado sem servidor."
+        : (st == SES_ERRO ? sessao_erro() : "Preparando o código…");
+      TxtLinha t = txt_linha_corta(TXT_HEADLINE, msg, st == SES_ERRO ? 236 : 210,
+                                   st == SES_ERRO ? 108 : 212, st == SES_ERRO ? 108 : 220, 255, cardW - 68.0f);
+      txt_desenhar_alpha(t, cx - t.w * 0.5f, y + 100.0f, 1.0f);
+    }
+    if (qrTemRetry())
+      nvLoginBotao(cardX + 34.0f, cardY + cardH - 3.0f * NV_LOGIN_ACTION_H - 56.0f,
+                   cardW - 68.0f, "Tentar de novo", nvLoginFocado(NV_LOGIN_F_RETRY));
+    nvLoginBotao(cardX + 34.0f, cardY + cardH - 2.0f * NV_LOGIN_ACTION_H - 42.0f,
+                 cardW - 68.0f, "Entrar com e-mail e senha", nvLoginFocado(NV_LOGIN_F_MODE));
+    nvLoginBotao(cardX + 34.0f, cardY + cardH - NV_LOGIN_ACTION_H - 24.0f,
+                 cardW - 68.0f, "Voltar", nvLoginFocado(NV_LOGIN_F_BACK));
+  }
+
+  if (nvLoginServerAberto) {
+    GfxRect menu = { NV_LOGIN_LAYOUT_PAD, 96.0f, 380.0f, 112.0f };
+    gfx_cor(menu, NV_RAIO_CARD, 0.10f, 0.10f, 0.10f, 1.0f);
+    { TxtLinha t = txt_linha(TXT_CAPTION, "Opções do servidor", 176, 178, 186, 255);
+      txt_desenhar_alpha(t, menu.x + 18.0f, menu.y + 14.0f, 1.0f); }
+    nvLoginBotao(menu.x + 14.0f, menu.y + 42.0f, menu.w - 28.0f,
+                 modo == LG_EMAIL ? "Usar o código QR" : "Entrar com e-mail",
+                 nvLoginZona == NV_LOGIN_Z_SERVER && nvLoginServerFoco == 0);
+  }
+}
+#endif
+
 void login_desenhar(Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  loginNuvioDesenhar(agora);
+  return;
+}
+#else
   SesEstado st = sessao_estado();
   float y;
   (void)agora;
@@ -468,5 +806,7 @@ void login_desenhar(Uint32 agora) {
     }
   }
 }
+
+#endif
 
 int login_concluido(void) { return sessao_logada(); }
