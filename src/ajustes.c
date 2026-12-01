@@ -3,6 +3,10 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "experiencia.h"   // o estado experiencia/layout oficial que o blob aplica e costura
+static int experienciaAplicarBlob(const char *json);   // definida junto das bordas do blob, adiante
+#endif
 #include "logrede.h"
 #include "jsw.h"
 #include <limits.h>
@@ -5839,6 +5843,9 @@ int ajustes_aplicar_blob(const char *json) {
   printf("[ajustes] blob da conta: %d chave(s) reconhecida(s), %d mudou(aram)\n",
          reconhecidas, mudou);
   mudou += ajustesExtrasAplicar(original, web);
+#ifdef NV_TPK_NUVIO_HOME
+  mudou += experienciaAplicarBlob(original);
+#endif
   free(web);
   return mudou;
 }
@@ -6241,6 +6248,293 @@ static int acharValor(const char *ini, const char *fim, const char *chave,
   return 0;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- A EXPERIENCIA E O LAYOUT INICIAL NO BLOB (11.2) --------------------------
+// As duas features oficiais do web: `experience_settings` (mode,
+// addon_setup_skipped — profileSettingsSyncFeature-experience-settings.js:95) e
+// `layout_settings` (selected_layout, has_chosen_layout —
+// profileSettingsSyncFeature-layout-settings.js:96), valores embrulhados em
+// {type,value} como os das ~40 opcoes. O estado vive em experiencia.c; aqui
+// ficam so as duas bordas do blob: aplicar o que a conta manda e costurar o
+// que esta TV escolheu por cima do que a conta ja tem.
+//
+// O `mode` e procurado DENTRO da feature dele: nome curto demais para a busca
+// no documento inteiro que o laco das opcoes faz.
+
+// O objeto da feature `feature` no blob: *fa no '{', *fb depois do '}' final.
+static int experienciaFeature(const char *json, const char *fim, const char *feature,
+                              const char **fa, const char **fb) {
+  if (!acharValor(json, fim, feature, fa, fb) || **fa != '{') return 0;
+  if (*fb > fim) *fb = fim;
+  return 1;
+}
+
+// A chave `chave` dentro do objeto [objIni, objFim), desembrulhada do
+// {type,value}: *vi no primeiro caractere, *vf depois do ultimo. 0 quando a
+// chave nao existe.
+static int experienciaChave(const char *objIni, const char *objFim, const char *chave,
+                            const char **vi, const char **vf) {
+  const char *ei, *ef;
+  if (!acharValor(objIni, objFim, chave, vi, vf)) return 0;
+  if (**vi == '{' && acharValor(*vi, *vf, "value", &ei, &ef)) { *vi = ei; *vf = ef; }
+  return 1;
+}
+
+// O valor de `chave` dentro da feature `feature` no blob, desembrulhado do
+// {type,value}: *vi no primeiro caractere, *vf depois do ultimo. 0 quando a
+// feature ou a chave nao existe.
+static int experienciaAchar(const char *json, const char *fim, const char *feature,
+                            const char *chave, const char **vi, const char **vf) {
+  const char *a, *b;
+  if (!experienciaFeature(json, fim, feature, &a, &b)) return 0;
+  return experienciaChave(a, b, chave, vi, vf);
+}
+
+// A CAIXA DO QUE O SERVIDOR JA GUARDA (a regra de textoDoValor): o literal
+// sobe maiusculo quando o valor existente e todo maiusculo, minusculo quando
+// ele e minusculo. Os exportadores do web escrevem maiusculas; a folga e para
+// blob de versao que nao a usou.
+static void experienciaCaixa(char *dst, const char *vi, const char *vf) {
+  size_t i;
+  int maiuscula = 0, temBaixa = 0;
+  for (i = 1; vi + i + 1 < vf; i++) {
+    if (vi[i] >= 'a' && vi[i] <= 'z') temBaixa = 1;
+    if (vi[i] >= 'A' && vi[i] <= 'Z') maiuscula = 1;
+  }
+  if (maiuscula && !temBaixa) return;
+  for (i = 0; dst[i]; i++) if (dst[i] >= 'A' && dst[i] <= 'Z') dst[i] = (char)(dst[i] - 'A' + 'a');
+}
+
+// O QUE A CONTA MANDA: cada chave presente e aplicada ao estado do perfil; as
+// ausentes e as formas desconhecidas nao mexem — a mesma regra do laco das
+// opcoes: chave ausente nao inventa escolha.
+static int experienciaAplicarBlob(const char *json) {
+  const char *fim, *vi, *vf;
+  char texto[32];
+  int temModo = 0, modo = EXP_MODO_NENHUM, temDes = 0, des = 0;
+  int temLay = 0, lay = 0, temGrav = 0, grav = 0, m, n;
+  if (!json || !*json) return 0;
+  fim = json + strlen(json);
+  if (experienciaAchar(json, fim, "experience_settings", "mode", &vi, &vf) && *vi == '"') {
+    n = (int)(vf - vi);
+    if (n > 1 && n - 2 < (int)sizeof texto) {
+      memcpy(texto, vi + 1, (size_t)(n - 2)); texto[n - 2] = 0;
+      // experienceModeStore.js: so ESSENTIAL e ADVANCED sao validos.
+      // (igualSemCaixa e strcmp: 0 quando iguais.)
+      if (!igualSemCaixa(texto, "ESSENTIAL")) { temModo = 1; modo = EXP_MODO_ESSENCIAL; }
+      else if (!igualSemCaixa(texto, "ADVANCED")) { temModo = 1; modo = EXP_MODO_AVANCADO; }
+    }
+  }
+  if (experienciaAchar(json, fim, "experience_settings", "addon_setup_skipped", &vi, &vf)) {
+    n = (int)(vf - vi);
+    if (n == 4 && !strncmp(vi, "true", 4)) { temDes = 1; des = 1; }
+    else if (n == 5 && !strncmp(vi, "false", 5)) { temDes = 1; des = 0; }
+  }
+  if (experienciaAchar(json, fim, "layout_settings", "selected_layout", &vi, &vf) && *vi == '"') {
+    n = (int)(vf - vi);
+    if (n > 1 && n - 2 < (int)sizeof texto) {
+      memcpy(texto, vi + 1, (size_t)(n - 2)); texto[n - 2] = 0;
+      // layoutPreferences.js: modern, grid e classic — a conta guarda
+      // selected_layout em maiusculas (normalizeHomeLayoutForAndroid).
+      if (!igualSemCaixa(texto, "MODERN")) { temLay = 1; lay = EXP_ESCOLHA_MODERNO; }
+      else if (!igualSemCaixa(texto, "GRID")) { temLay = 1; lay = EXP_ESCOLHA_GRADE; }
+      else if (!igualSemCaixa(texto, "CLASSIC")) { temLay = 1; lay = EXP_ESCOLHA_CLASSICO; }
+    }
+  }
+  if (experienciaAchar(json, fim, "layout_settings", "has_chosen_layout", &vi, &vf)) {
+    n = (int)(vf - vi);
+    if (n == 4 && !strncmp(vi, "true", 4)) { temGrav = 1; grav = 1; }
+    else if (n == 5 && !strncmp(vi, "false", 5)) { temGrav = 1; grav = 0; }
+  }
+  if (!temModo && !temDes && !temLay && !temGrav) return 0;
+  m = experiencia_conta_aplicar(modo, temModo, des, temDes, lay, temLay, grav, temGrav);
+  if (m) printf("[ajustes] experiencia/layout do perfil: %d chave(s) da conta aplicadas\n", m);
+  return m;
+}
+
+// A COSTURA DA EXPERIENCIA, no contrato do buildOutgoingBlob oficial
+// (profileSettingsSyncServiceHelpers-05-supported-feature-names.js:97-119):
+// os valores do export de cada feature suportada entram nela — chave ausente
+// e PREENCHIDA, feature ausente e CRIADA (profileSettingsSyncFeature-
+// experience-settings.js:95-126 e profileSettingsSyncFeature-layout-settings.js:96-155)
+// — e o que ja existe de desconhecido (outras chaves, outras features,
+// vizinhos) fica intocado. O valor novo segue o formato do
+// encodeFeaturePayload: embrulhado em {type,value}. Limite registrado: o
+// export oficial da layout_settings carrega ~50 chaves; a nativa so gerencia
+// as duas dela, e uma feature criada aqui nasce so com elas.
+typedef struct { const char *vi, *vf; char texto[320]; } ExpTroca;
+
+// Objeto sem membro nenhum (so espaco entre as chaves)?
+static int expObjetoVazio(const char *fa, const char *fb) {
+  const char *q;
+  for (q = fa + 1; q < fb - 1; q++)
+    if ((unsigned char)*q > ' ') return 0;
+  return 1;
+}
+
+static int experienciaMesclar(const char *base, char **saida) {
+  static const char *const FEATURES[2] = { "experience_settings", "layout_settings" };
+  struct { const char *chave; char nu[32]; char embrulhado[96]; int eTexto; } exp[2][2];
+  int ne[2] = { 0, 0 };
+  ExpTroca troca[4];
+  const char *fim, *p, *vi, *vf, *fea, *feb;
+  char *out;
+  size_t cap, w = 0;
+  int n = 0, i, j, f, modo, des, lay, grav, inseriuFeatures = 0, temFeatures;
+  if (!base || !*base || !saida) return 0;
+  *saida = NULL;
+  fim = base + strlen(base);
+  modo = experiencia_modo();
+  des = experiencia_addon_desprezado();
+  lay = experiencia_layout_oficial();
+  grav = experiencia_layout_gravado();
+
+  // Os exports das duas features, de uma vez: a chave, o valor nu (para
+  // reescrita) e o embrulhado (para preencher/criar — o formato do
+  // encodeFeaturePayload). O mode so com valor valido: o export oficial omite
+  // a chave sem modo. selected_layout segue SEMPRE
+  // (profileSettingsSyncFeature-layout-settings.js:96-104), com o padrao
+  // oficial modern quando nada foi escolhido (layoutPreferences.js:10-22:
+  // homeLayout "modern", hasChosenLayout false).
+  for (f = 0; f < 2; f++) {
+    if (FEATURES[f][0] == 'e') {   // experience_settings
+      if (modo == EXP_MODO_ESSENCIAL || modo == EXP_MODO_AVANCADO) {
+        exp[f][ne[f]].chave = "mode"; exp[f][ne[f]].eTexto = 1;
+        snprintf(exp[f][ne[f]].nu, sizeof exp[f][ne[f]].nu, "\"%s\"",
+                 modo == EXP_MODO_ESSENCIAL ? "ESSENTIAL" : "ADVANCED");
+        snprintf(exp[f][ne[f]].embrulhado, sizeof exp[f][ne[f]].embrulhado,
+                 "\"mode\":{\"type\":\"string\",\"value\":%s}", exp[f][ne[f]].nu);
+        ne[f]++;
+      }
+      exp[f][ne[f]].chave = "addon_setup_skipped"; exp[f][ne[f]].eTexto = 0;
+      snprintf(exp[f][ne[f]].nu, sizeof exp[f][ne[f]].nu, "%s", des ? "true" : "false");
+      snprintf(exp[f][ne[f]].embrulhado, sizeof exp[f][ne[f]].embrulhado,
+               "\"addon_setup_skipped\":{\"type\":\"boolean\",\"value\":%s}", exp[f][ne[f]].nu);
+      ne[f]++;
+    } else {                        // layout_settings
+      exp[f][ne[f]].chave = "selected_layout"; exp[f][ne[f]].eTexto = 1;
+      snprintf(exp[f][ne[f]].nu, sizeof exp[f][ne[f]].nu, "\"%s\"",
+               lay == EXP_ESCOLHA_GRADE ? "GRID" :
+               lay == EXP_ESCOLHA_CLASSICO ? "CLASSIC" : "MODERN");
+      snprintf(exp[f][ne[f]].embrulhado, sizeof exp[f][ne[f]].embrulhado,
+               "\"selected_layout\":{\"type\":\"string\",\"value\":%s}", exp[f][ne[f]].nu);
+      ne[f]++;
+      exp[f][ne[f]].chave = "has_chosen_layout"; exp[f][ne[f]].eTexto = 0;
+      snprintf(exp[f][ne[f]].nu, sizeof exp[f][ne[f]].nu, "%s", grav ? "true" : "false");
+      snprintf(exp[f][ne[f]].embrulhado, sizeof exp[f][ne[f]].embrulhado,
+               "\"has_chosen_layout\":{\"type\":\"boolean\",\"value\":%s}", exp[f][ne[f]].nu);
+      ne[f]++;
+    }
+  }
+
+  temFeatures = experienciaFeature(base, fim, "features", &fea, &feb);
+  if (!temFeatures) {
+    // O base pode chegar SEM "features": o "{}" que o sync semeia num pull
+    // vazio (sync.c:1083-1092) e o contrato c_* nunca criou o objeto. O
+    // buildOutgoingBlob oficial normaliza baseBlob||{} e popula as features
+    // suportadas de todo jeito (profileSettingsSyncServiceHelpers-05:97-119),
+    // e o normalizeBlob dele aceita version ausente
+    // (profileSettingsSyncServiceHelpers-01-pull-rpc.js:145) — entao uma
+    // unica insercao cria o objeto com as duas features inteiras, sem
+    // inventar payload alem do formato medido.
+    char objeto[300];
+    int virgula, k;
+    if (*base != '{' || fim <= base + 1 || fim[-1] != '}' || n >= 4) return 0;
+    objeto[0] = 0;
+    for (f = 0; f < 2; f++) {
+      if (f) strncat(objeto, ",", sizeof objeto - strlen(objeto) - 1);
+      strncat(objeto, "\"", sizeof objeto - strlen(objeto) - 1);
+      strncat(objeto, FEATURES[f], sizeof objeto - strlen(objeto) - 1);
+      strncat(objeto, "\":{", sizeof objeto - strlen(objeto) - 1);
+      for (k = 0; k < ne[f]; k++) {
+        if (k) strncat(objeto, ",", sizeof objeto - strlen(objeto) - 1);
+        strncat(objeto, exp[f][k].embrulhado, sizeof objeto - strlen(objeto) - 1);
+      }
+      strncat(objeto, "}", sizeof objeto - strlen(objeto) - 1);
+    }
+    virgula = !expObjetoVazio(base, fim);
+    snprintf(troca[n].texto, sizeof troca[n].texto, "%s\"features\":{%s}",
+             virgula ? "," : "", objeto);
+    troca[n].vi = troca[n].vf = fim - 1; n++;
+  } else {
+    for (f = 0; f < 2; f++) {
+      const char *fa, *fb2;
+      int inseriuAqui = 0;
+      if (experienciaFeature(base, fim, FEATURES[f], &fa, &fb2)) {
+        // Feature presente: reescreve a chave que existe (so o interior, o
+        // embrulho do blob fica) e preenche a que falta.
+        for (j = 0; j < ne[f]; j++) {
+          if (n >= 4) break;
+          if (experienciaChave(fa, fb2, exp[f][j].chave, &vi, &vf)) {
+            int forma = (vf - vi == 4 && !strncmp(vi, "true", 4)) ||
+                        (vf - vi == 5 && !strncmp(vi, "false", 5));
+            if (exp[f][j].eTexto ? (*vi == '"') : forma) {
+              snprintf(troca[n].texto, sizeof troca[n].texto, "%s", exp[f][j].nu);
+              if (exp[f][j].eTexto) experienciaCaixa(troca[n].texto, vi, vf);
+              troca[n].vi = vi; troca[n].vf = vf; n++;
+            }
+          } else {
+            int virgula = !expObjetoVazio(fa, fb2) || inseriuAqui;
+            snprintf(troca[n].texto, sizeof troca[n].texto, "%s%s",
+                     virgula ? "," : "", exp[f][j].embrulhado);
+            troca[n].vi = troca[n].vf = fb2 - 1; n++;
+            inseriuAqui = 1;
+          }
+        }
+      } else {
+        // Feature ausente: criada dentro de "features" com o export inteiro.
+        char objeto[220];
+        int virgula, k;
+        if (n >= 4) continue;
+        objeto[0] = 0;
+        for (k = 0; k < ne[f]; k++) {
+          if (k) strncat(objeto, ",", sizeof objeto - strlen(objeto) - 1);
+          strncat(objeto, exp[f][k].embrulhado, sizeof objeto - strlen(objeto) - 1);
+        }
+        virgula = !expObjetoVazio(fea, feb) || inseriuFeatures;
+        snprintf(troca[n].texto, sizeof troca[n].texto, "%s\"%s\":{%s}",
+                 virgula ? "," : "", FEATURES[f], objeto);
+        troca[n].vi = troca[n].vf = feb - 1; n++;
+        inseriuFeatures = 1;
+      }
+    }
+  }
+
+  // Ja igual: nao entra na costura (o freio de ajustesMesclarWeb).
+  for (i = 0; i < n; i++) {
+    if ((size_t)(troca[i].vf - troca[i].vi) == strlen(troca[i].texto) &&
+        !strncmp(troca[i].vi, troca[i].texto, strlen(troca[i].texto))) {
+      troca[i] = troca[n - 1]; n--; i--;
+    }
+  }
+  if (!n) return 0;
+  // Por posicao, para a costura ser uma passada so (mesma regra de cima); o
+  // insertion sort e estavel, entao duas insercoes no mesmo ponto guardam a
+  // ordem em que entraram (mode antes de addon_setup_skipped, etc.).
+  for (i = 1; i < n; i++) {
+    for (j = i; j > 0 && troca[j - 1].vi > troca[j].vi; j--) {
+      ExpTroca t = troca[j - 1]; troca[j - 1] = troca[j]; troca[j] = t;
+    }
+  }
+  cap = strlen(base) + 1;
+  for (i = 0; i < n; i++) cap += strlen(troca[i].texto);
+  out = (char *)malloc(cap);
+  if (!out) return 0;
+  p = base;
+  for (i = 0; i < n; i++) {
+    size_t pre = (size_t)(troca[i].vi - p), t = strlen(troca[i].texto);
+    memcpy(out + w, p, pre); w += pre;
+    memcpy(out + w, troca[i].texto, t); w += t;
+    p = troca[i].vf;
+  }
+  memcpy(out + w, p, (size_t)(fim - p)); w += (size_t)(fim - p);
+  out[w] = 0;
+  *saida = out;
+  printf("[ajustes] %d chave(s)/preenchimento(s) da experiencia/layout entram no blob da conta\n", n);
+  return n;
+}
+#endif
+
 // O valor local de `op` no MESMO formato do que ja esta no blob. 0 quando nao
 // da para escrever com fidelidade — e ai a chave nao e tocada, que e sempre a
 // resposta certa: mandar um tipo diferente do que o servidor guarda faria o app
@@ -6341,7 +6635,17 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
     troca[n].vi = vi; troca[n].vf = vf;
     n++;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (!n) {
+    int m = fonteregra_mesclar(base, saida);
+    char *exp = NULL;
+    int e = experienciaMesclar(*saida ? *saida : base, &exp);
+    if (exp) { free(*saida); *saida = exp; return m + e; }
+    return m;
+  }
+#else
   if (!n) return fonteregra_mesclar(base, saida);
+#endif
 
   // Por posicao, para a costura ser uma passada so. n e pequeno (dezenas) e a
   // insercao simples e mais curta de conferir que a alternativa.
@@ -6370,6 +6674,14 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
   // costurado: a mesma regra, so chave que existe e no mesmo tipo.
   { char *mais = NULL;
     int m = fonteregra_mesclar(out, &mais);
+#ifdef NV_TPK_NUVIO_HOME
+    char *exp = NULL;
+    int e = experienciaMesclar(mais ? mais : out, &exp);
+    if (exp) {
+      free(mais); free(out);
+      *saida = exp; n += m + e;
+    } else
+#endif
     if (m > 0 && mais) { free(out); *saida = mais; n += m; } }
   printf("[ajustes] %d ajuste(s) desta TV entram no blob da conta\n", n);
   return n;

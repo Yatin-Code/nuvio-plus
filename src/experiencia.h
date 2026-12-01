@@ -51,6 +51,51 @@ const char *experiencia_cartao_sub(int i);   // span; NULL na etapa de layout
 float experiencia_carta_x(int i);
 float experiencia_carta_w(int i);
 float experiencia_carta_h(int i);
+
+// --- SUBETAPA 11.2: ESTADO DO PERFIL E ROTA ----------------------------------
+// O que o perfil guarda, como o web guarda por perfil (experienceModeStore.js
+// e layoutPreferences.js): o modo (so ESSENTIAL/ADVANCED sao validos), se a
+// pessoa despazou o setup inicial de addons, o layout oficial escolhido
+// (modern/grid/classic) e se ja escolheu. Persistido em experiencia-p<N>.txt
+// e espelhado nas features oficiais do blob de ajustes (`experience_settings`
+// e `layout_settings`) por ajustes_aplicar_blob/ajustes_mesclar_blob.
+enum { EXP_MODO_NENHUM = 0, EXP_MODO_ESSENCIAL = 1, EXP_MODO_AVANCADO = 2 };
+
+// A rota de primeira execucao (experienceModeRouting.js resolveExperienceRoute):
+// sem modo efetivo -> ESCOLHA (esta tela); Essential sem addon configurado
+// LIGADO e sem desprezo -> ADDONS (o essentialAddonSetup official); resto ->
+// HOME.
+enum { EXP_ROTA_ESCOLHA = 0, EXP_ROTA_ADDONS = 1, EXP_ROTA_HOME = 2 };
+
+// Le o estado do perfil (0: zera o estado em memoria). Quem chama e o app a
+// cada abertura/troca de sessao de perfil (perfilAbrirSessao).
+void experiencia_perfil_carregar(int perfil);
+
+int  experiencia_modo(void);              // EXP_MODO_* (experienceModeStore)
+int  experiencia_addon_desprezado(void);  // addonSetupSkipped
+int  experiencia_layout_oficial(void);    // homeLayout: EXP_ESCOLHA_MODERNO/GRADE/CLASSICO ou NENHUMA
+int  experiencia_layout_gravado(void);    // hasChosenLayout
+
+// Aplica SO as chaves presentes no blob da conta; devolve quantas mudaram. As
+// ausentes nao mexem no estado — a mesma regra das ~40 opcoes: chave ausente
+// nao inventa escolha. Os ints `tem*` dizem quais vieram.
+int  experiencia_conta_aplicar(int modo, int temModo, int desprezado, int temDesprezado,
+                               int layout, int temLayout, int gravado, int temGravado);
+
+// chooseMode("ESSENTIAL") / chooseLayout(layout) OFICIAIS
+// (experienceModeSelectionScreen.js:65-96): gravam o estado do perfil. O push
+// das settings do perfil (sync_proteger_ajustes_locais) e de quem chama, no
+// app — e a mesma porta que todo ajuste local desta TV usa.
+void experiencia_escolher_essencial(void);
+void experiencia_escolher_layout(int layout);
+
+// resolveExperienceRoute (experienceModeRouting.js:5-23) com o estado deste
+// perfil. O predigado nativo cobre so a metade "URL configurada LIGADA"
+// (isAddonEnabled, addons_ativo sob a trava da lista): o lado "addons em
+// cache" do web (getCachedInstalledAddons) nao tem loja nativa propria —
+// lista so de desligados abre o setup, onde o oficial poderia ir para a Home
+// pelo cache. Limite registrado, nao um equivalente.
+int  experiencia_rota(void);
 #endif
 
 #endif

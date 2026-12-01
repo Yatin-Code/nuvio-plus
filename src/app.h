@@ -24,6 +24,9 @@ typedef enum {
   TELA_PLAYER, TELA_SOCIAL, TELA_ADDONS, TELA_AGENDA,
   TELA_LIVETV_DIAG,  // diagnostico da Live TV (livetvdiag.c)
   TELA_PLUGINS       // plugins Nuvio (pluginsui.c, F09)
+#ifdef NV_TPK_NUVIO_HOME
+  ,TELA_ESCOLHA_EXPERIENCIA  // escolha da experiencia/primeiro layout (experiencia.c, 11.x)
+#endif
 } Tela;
 
 int  app_iniciar(const char *dirArte);

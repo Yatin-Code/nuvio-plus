@@ -21,8 +21,14 @@
 #include "ajustes.h"
 #include "logoapp.h"
 #include "tex_cache.h"
+#include "addons.h"
+#include "dados.h"
 
+#include <pthread.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 // --- COPIA OFFICIAL -----------------------------------------------------------
 // Os fallbacks em ingles do proprio arquivo official (nenhum destes textos tem
@@ -73,6 +79,176 @@ static int etapa;       // EXP_ETAPA_MODO | EXP_ETAPA_LAYOUT
 static int foco;        // data-index do cartao focado
 static int escolhido;   // o OK de uma carta final fechou a escolha
 static int escolhaVal;  // EXP_ESCOLHA_* da escolha fechada
+
+// --- SUBETAPA 11.2: ESTADO DO PERFIL ------------------------------------------
+// O par do localStorage por perfil do web (experienceModeStore.js/
+// layoutPreferences.js): modo valido, desprezo do setup de addons, layout
+// oficial e se ja foi escolhido. O aplicador do blob roda no fio do sync e o
+// app le no fio do desenho: uma trava, como a de fonteregra.
+static pthread_mutex_t travaPerfil = PTHREAD_MUTEX_INITIALIZER;
+static int perfilCarregado;  // o perfil dono do estado em memoria (0: nenhum)
+static int modoPerfil;       // EXP_MODO_* (experienceModeStore.js: so 2 validos)
+static int addonDesprezado;  // addonSetupSkipped
+static int layoutPerfil;     // homeLayout: EXP_ESCOLHA_MODERNO/GRADE/CLASSICO
+static int layoutGravado;    // hasChosenLayout (layoutPreferences.js)
+
+static void expNomePerfil(char *dst, size_t tam, int perfil) {
+  snprintf(dst, tam, "experiencia-p%d.txt", perfil);
+}
+
+// Estado zerado. E o "sem escolha" do web: a rota cai na tela de escolha.
+static void expZerarPerfil(void) {
+  perfilCarregado = 0;
+  modoPerfil = EXP_MODO_NENHUM;
+  addonDesprezado = 0;
+  layoutPerfil = EXP_ESCOLHA_NENHUMA;
+  layoutGravado = 0;
+}
+
+void experiencia_perfil_carregar(int perfil) {
+  char nome[40], *t;
+  int m = EXP_MODO_NENHUM, d = 0, l = EXP_ESCOLHA_NENHUMA, g = 0;
+  if (perfil <= 0) {
+    pthread_mutex_lock(&travaPerfil);
+    expZerarPerfil();
+    pthread_mutex_unlock(&travaPerfil);
+    return;
+  }
+  expNomePerfil(nome, sizeof nome, perfil);
+  t = dados_ler(nome);
+  // Uma linha: "modo %d desprezado %d layout %d gravado %d". Arquivo ausente
+  // ou truncado = sem escolha, como o localStorage vazio do web.
+  if (t && sscanf(t, "modo %d desprezado %d layout %d gravado %d",
+                  &m, &d, &l, &g) == 4) {
+    if (m < EXP_MODO_ESSENCIAL || m > EXP_MODO_AVANCADO) m = EXP_MODO_NENHUM;
+    if (d != 0 && d != 1) d = 0;
+    // layout fora dos tres oficiais (ou gravado sem layout) = sem escolha.
+    if (l < EXP_ESCOLHA_MODERNO || l > EXP_ESCOLHA_CLASSICO) { l = EXP_ESCOLHA_NENHUMA; g = 0; }
+    if (g != 0 && g != 1) g = 0;
+  } else {
+    m = EXP_MODO_NENHUM; d = 0; l = EXP_ESCOLHA_NENHUMA; g = 0;
+  }
+  free(t);
+  pthread_mutex_lock(&travaPerfil);
+  perfilCarregado = perfil;
+  modoPerfil = m;
+  addonDesprezado = d;
+  layoutPerfil = l;
+  layoutGravado = g;
+  pthread_mutex_unlock(&travaPerfil);
+}
+
+// Grava o estado do perfil. CHAMAR COM A TRAVA.
+static void expGravarPerfil(void) {
+  char nome[40], linha[80];
+  if (perfilCarregado <= 0) return;
+  expNomePerfil(nome, sizeof nome, perfilCarregado);
+  snprintf(linha, sizeof linha, "modo %d desprezado %d layout %d gravado %d",
+           modoPerfil, addonDesprezado, layoutPerfil, layoutGravado);
+  dados_gravar(nome, linha);
+}
+
+int experiencia_modo(void) {
+  int v;
+  pthread_mutex_lock(&travaPerfil); v = modoPerfil; pthread_mutex_unlock(&travaPerfil);
+  return v;
+}
+
+int experiencia_addon_desprezado(void) {
+  int v;
+  pthread_mutex_lock(&travaPerfil); v = addonDesprezado; pthread_mutex_unlock(&travaPerfil);
+  return v;
+}
+
+int experiencia_layout_oficial(void) {
+  int v;
+  pthread_mutex_lock(&travaPerfil); v = layoutPerfil; pthread_mutex_unlock(&travaPerfil);
+  return v;
+}
+
+int experiencia_layout_gravado(void) {
+  int v;
+  pthread_mutex_lock(&travaPerfil); v = layoutGravado; pthread_mutex_unlock(&travaPerfil);
+  return v;
+}
+
+int experiencia_conta_aplicar(int modo, int temModo, int desprezado, int temDesprezado,
+                              int layout, int temLayout, int gravado, int temGravado) {
+  int mudou = 0;
+  pthread_mutex_lock(&travaPerfil);
+  // Cada chave presente muda so a si mesma (mesma regra do laco das ~40
+  // opcoes); valores invalidos sao ignorados, como o normalize do web.
+  if (temModo && (modo == EXP_MODO_ESSENCIAL || modo == EXP_MODO_AVANCADO) &&
+      modo != modoPerfil) { modoPerfil = modo; mudou++; }
+  if (temDesprezado && (desprezado == 0 || desprezado == 1) &&
+      desprezado != addonDesprezado) { addonDesprezado = desprezado; mudou++; }
+  if (temLayout && layout >= EXP_ESCOLHA_MODERNO && layout <= EXP_ESCOLHA_CLASSICO &&
+      layout != layoutPerfil) { layoutPerfil = layout; mudou++; }
+  if (temGravado && (gravado == 0 || gravado == 1) && gravado != layoutGravado) {
+    layoutGravado = gravado; mudou++;
+  }
+  if (mudou) expGravarPerfil();
+  pthread_mutex_unlock(&travaPerfil);
+  return mudou;
+}
+
+// chooseMode("ESSENTIAL") (experienceModeSelectionScreen.js:68-70): o layout
+// vai para modern com hasChosenLayout=true e o modo para ESSENTIAL.
+void experiencia_escolher_essencial(void) {
+  pthread_mutex_lock(&travaPerfil);
+  layoutPerfil = EXP_ESCOLHA_MODERNO;
+  layoutGravado = 1;
+  modoPerfil = EXP_MODO_ESSENCIAL;
+  expGravarPerfil();
+  pthread_mutex_unlock(&travaPerfil);
+}
+
+// chooseLayout(layout) (:84-86): o layout escolhido com hasChosenLayout=true e
+// o modo para ADVANCED.
+void experiencia_escolher_layout(int layout) {
+  if (layout < EXP_ESCOLHA_MODERNO || layout > EXP_ESCOLHA_CLASSICO) return;
+  pthread_mutex_lock(&travaPerfil);
+  layoutPerfil = layout;
+  layoutGravado = 1;
+  modoPerfil = EXP_MODO_AVANCADO;
+  expGravarPerfil();
+  pthread_mutex_unlock(&travaPerfil);
+}
+
+// experienceModeRouting.js:13-20: o setup so abre sem addon instalado no cache
+// E sem URL configurada LIGADA (isAddonEnabled). Entrada desligada nao conta
+// como configurada — e o que addons_n() sozinho nao distingue. O lado
+// "cachedAddons" do oficial nao tem loja nativa propria (a lista nativa e a
+// lista configurada da conta), entao uma lista so de desligados abre o setup;
+// registrar como limite, nao adivinhar um cache.
+//
+// A leitura corre por dentro de addons_lista_travar() (a mesma listaTrava dos
+// escritores da conta): addons_n()/addons_ativo() leem nAddon/addon[] sem
+// trava propria, e a lista muda sob esse mutex no sync. Secao curta: so o
+// scan, sem rede nem alocacao.
+static int temAddonLigado(void) {
+  int i, n, ligado = 0;
+  addons_lista_travar();
+  n = addons_n();
+  for (i = 0; i < n && !ligado; i++) ligado = addons_ativo(i) ? 1 : 0;
+  addons_lista_destravar();
+  return ligado;
+}
+
+int experiencia_rota(void) {
+  int m, d, g;
+  pthread_mutex_lock(&travaPerfil);
+  m = modoPerfil; d = addonDesprezado; g = layoutGravado;
+  pthread_mutex_unlock(&travaPerfil);
+  // effectiveMode (experienceModeRouting.js:8): o modo, ou ADVANCED quando so
+  // o layout foi escolhido um dia.
+  if (m == EXP_MODO_NENHUM && g) m = EXP_MODO_AVANCADO;
+  if (m == EXP_MODO_NENHUM) return EXP_ROTA_ESCOLHA;
+  // Essential sem desprezo e sem addon configurado LIGADO vai ao setup
+  // (:13-20).
+  if (m == EXP_MODO_ESSENCIAL && !d && !temAddonLigado()) return EXP_ROTA_ADDONS;
+  return EXP_ROTA_HOME;
+}
 
 void experiencia_iniciar(void) {
   aberto = 1;
