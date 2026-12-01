@@ -231,6 +231,38 @@ static float muralLuzTempo;
 #ifdef NV_TPK_NUVIO_HOME
 #define CLONE01_PIN_CURSOR_W 4.0f
 #define CLONE01_PIN_CURSOR_H 80.0f
+#define CLONE01_PIN_BOX_N 4
+#define CLONE01_PIN_BOX_W 236.0f
+#define CLONE01_PIN_BOX_H 236.0f
+#define CLONE01_PIN_BOX_GAP 28.0f
+#define CLONE01_PIN_BOX_RADIUS (4.0f / CLONE01_PIN_BOX_H)
+#define CLONE01_PIN_BOX_BORDER 2.0f
+#define CLONE01_PIN_BOX_ACTIVE_BORDER 4.0f
+#define CLONE01_PIN_BOX_TOP 84.0f
+#define CLONE01_PIN_SUPPORT_TOP 52.0f
+#define CLONE01_PIN_KEYPAD_TOP 32.0f
+#define CLONE01_PIN_FORGOT_TOP 20.0f
+#define CLONE01_PIN_BACK_TOP 28.0f
+static float clone01PinBoxRowW(void) {
+  return CLONE01_PIN_BOX_N * CLONE01_PIN_BOX_W
+       + (CLONE01_PIN_BOX_N - 1) * CLONE01_PIN_BOX_GAP;
+}
+static float clone01PinBoxX(float indice) {
+  return (NV_TELA_W - clone01PinBoxRowW()) * 0.5f
+       + indice * (CLONE01_PIN_BOX_W + CLONE01_PIN_BOX_GAP);
+}
+static int clone01PinBoxAtiva(int indice, size_t n, int erro, int verificando) {
+  return !erro && !verificando && n < PS_PIN_LEN && indice == (int)n;
+}
+static float clone01PinBoxBorda(int indice, size_t n, int erro, int verificando) {
+  return (erro || (int)indice == (int)n && n < PS_PIN_LEN && !verificando)
+       ? CLONE01_PIN_BOX_ACTIVE_BORDER : CLONE01_PIN_BOX_BORDER;
+}
+static float clone01PinCursorAlpha(void) {
+  float fase = (float)(SDL_GetTicks() % 520u) / 520.0f;
+  float t = 0.5f - 0.5f * cosf(fase * 6.2831853f);
+  return 0.25f + 0.75f * t;
+}
 static int clone01PinCursorVisivel(size_t n, int erro, int verificando) {
   return n < PS_PIN_LEN && !erro && !verificando;
 }
@@ -1382,6 +1414,112 @@ static void desenhaPin(void) {
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, 0.02f, 0.02f, 0.025f, 0.88f * a); }
   if (!p) return;
+
+#ifdef NV_TPK_NUVIO_HOME
+  // Official profile-pin overlay (components-04.css).  The web app lays out
+  // the heading, 236px box row, support line, keypad and hints as one centred
+  // stack.  Keep that stack intact here instead of squeezing the row into the
+  // old native dot-only positions; the latter clipped the keypad and made the
+  // focus state impossible to read on a 1080p TV.
+  { TxtLinha titulo = pinTitulo(p->nome);
+    TxtLinha suporte = txt_linha(TXT_BODY,
+                                  verificando ? clone01PinVerificando()
+                                    : pinRede ? clone01PinFalha()
+                                    : pinErrado ? clone01PinErro()
+                                    : clone01PinSuporte(),
+                                  (verificando || !pinRede && !pinErrado) ? 200 : 255,
+                                  (verificando || !pinRede && !pinErrado) ? 202 : 142,
+                                  (verificando || !pinRede && !pinErrado) ? 210 : 142,
+                                  255);
+    TxtLinha esqueci = txt_linha(TXT_BODY, clone01PinEsqueci(), 170, 175, 185, 255);
+    TxtLinha voltar = txt_linha(TXT_BODY, clone01PinVoltar(), 170, 175, 185, 255);
+    float total = (float)titulo.h + CLONE01_PIN_BOX_TOP + CLONE01_PIN_BOX_H
+                + CLONE01_PIN_SUPPORT_TOP + (float)suporte.h + CLONE01_PIN_KEYPAD_TOP
+                + (float)(PS_TECLA_LINS * PS_TECLA_ALT
+                          + (PS_TECLA_LINS - 1) * PS_TECLA_GAP)
+                + CLONE01_PIN_FORGOT_TOP + (float)esqueci.h
+                + CLONE01_PIN_BACK_TOP + (float)voltar.h;
+    float topo = (NV_TELA_H - total) * 0.5f;
+    float boxY, suporteY, padY, esqueciY, voltarY;
+    size_t n = strlen(pin);
+    int erro = pinErrado || pinRede;
+    int k;
+    if (topo < 20.0f) topo = 20.0f;
+    boxY = topo + (float)titulo.h + CLONE01_PIN_BOX_TOP;
+    suporteY = boxY + CLONE01_PIN_BOX_H + CLONE01_PIN_SUPPORT_TOP;
+    padY = suporteY + (float)suporte.h + CLONE01_PIN_KEYPAD_TOP;
+    esqueciY = padY + (float)(PS_TECLA_LINS * PS_TECLA_ALT
+                              + (PS_TECLA_LINS - 1) * PS_TECLA_GAP)
+             + CLONE01_PIN_FORGOT_TOP;
+    voltarY = esqueciY + (float)esqueci.h + CLONE01_PIN_BACK_TOP;
+
+    txt_desenhar_alpha(titulo, (NV_TELA_W - titulo.w) * 0.5f, topo, a);
+
+    // Error state colors every box; otherwise filled boxes get a white dot,
+    // the active box gets a 4px white border and the remaining boxes keep the
+    // 2px translucent border from .profile-pin-box.
+    for (k = 0; k < CLONE01_PIN_BOX_N; k++) {
+      GfxRect b = { clone01PinBoxX((float)k), boxY,
+                    CLONE01_PIN_BOX_W, CLONE01_PIN_BOX_H };
+      int ativo = clone01PinBoxAtiva(k, n, erro, verificando);
+      float borda = clone01PinBoxBorda(k, n, erro, verificando);
+      float br = 1.0f, bg = 1.0f, bb = 1.0f, ba = 0.0f;
+      if (erro) {
+        br = 49.0f / 255.0f; bg = 24.0f / 255.0f; bb = 24.0f / 255.0f; ba = 0.76f;
+      } else if (ativo) {
+        ba = 0.04f;
+      } else if (k < (int)n) {
+        ba = 0.07f;
+      }
+      if (ba > 0.0f) gfx_cor(b, CLONE01_PIN_BOX_RADIUS, br, bg, bb, ba * a);
+      if (erro) gfx_anel_fora(b, CLONE01_PIN_BOX_RADIUS, 0.0f, borda,
+                               0.89f, 0.36f, 0.36f, a);
+      else gfx_anel_fora(b, CLONE01_PIN_BOX_RADIUS, 0.0f, borda,
+                         1.0f, 1.0f, 1.0f, (ativo ? 1.0f : 0.72f) * a);
+      if (k < (int)n) {
+        GfxRect d = { b.x + (b.w - 32.0f) * 0.5f,
+                      b.y + (b.h - 32.0f) * 0.5f, 32.0f, 32.0f };
+        gfx_cor(d, 0.5f, erro ? 0.89f : 1.0f, erro ? 0.36f : 1.0f,
+                erro ? 0.36f : 1.0f, 0.96f * a);
+      }
+      if (clone01PinCursorVisivel(n, erro, verificando) && ativo) {
+        GfxRect c = { b.x + (b.w - CLONE01_PIN_CURSOR_W) * 0.5f,
+                      b.y + (b.h - CLONE01_PIN_CURSOR_H) * 0.5f,
+                      CLONE01_PIN_CURSOR_W, CLONE01_PIN_CURSOR_H };
+        gfx_cor(c, 0.5f, 1.0f, 1.0f, 1.0f,
+                clone01PinCursorAlpha() * a);
+      }
+    }
+
+    txt_desenhar_alpha(suporte, (NV_TELA_W - suporte.w) * 0.5f, suporteY, a);
+
+    for (k = 0; k < PS_TECLA_COLS * PS_TECLA_LINS; k++) {
+      int col = k % PS_TECLA_COLS, lin = k / PS_TECLA_COLS;
+      GfxRect r = { (NV_TELA_W - (PS_TECLA_COLS * PS_TECLA
+                                  + (PS_TECLA_COLS - 1) * PS_TECLA_GAP)) * 0.5f
+                    + col * (PS_TECLA + PS_TECLA_GAP),
+                    padY + lin * (PS_TECLA_ALT + PS_TECLA_GAP),
+                    PS_TECLA, PS_TECLA_ALT };
+      int f = (k == pinFoco && !verificando);
+      TxtLinha l;
+      if (k == PS_PIN_VAZIO) continue;
+      if (pinDe >= 0 && !verificando && !preparando)
+        ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, k, pinDe);
+      if (f) {
+        gfx_cor(r, PS_TECLA_RAIO, NV_COR_FOCO_R, NV_COR_FOCO_G, NV_COR_FOCO_B, a);
+        { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+          gfx_anel_fora(r, PS_TECLA_RAIO, 0.0f, NV_ANEL_FOCO, ar, ag, ab, a); }
+      } else gfx_cor(r, PS_TECLA_RAIO, 1.0f, 1.0f, 1.0f, 0.09f * a);
+      l = txt_linha(PS_TECLA_TXT, ROT[k], f ? 255 : 214, f ? 255 : 216,
+                    f ? 255 : 224, 255);
+      txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f,
+                         r.y + (r.h - l.h) * 0.5f, a);
+    }
+    txt_desenhar_alpha(esqueci, (NV_TELA_W - esqueci.w) * 0.5f, esqueciY, a);
+    txt_desenhar_alpha(voltar, (NV_TELA_W - voltar.w) * 0.5f, voltarY, a);
+  }
+  return;
+#endif
 
   // Quem esta sendo destravado, com a cara dele. Sem o avatar aqui o teclado
   // pode ser o de qualquer perfil, e num teclado numerico nao ha nada na tela

@@ -33,6 +33,20 @@ int main(void) {
   assert(!clone01PinCursorVisivel(0, 1, 0));
   assert(!clone01PinCursorVisivel(0, 0, 1));
   assert(clone01PinCursorX(100.0f, 2) == 189.0f);
+  // components-04.css .profile-pin-box-row/.profile-pin-box: four 236px
+  // boxes, 28px gaps, 4px radius, 2px idle/4px active or error border.
+  assert(CLONE01_PIN_BOX_N == 4);
+  assert(CLONE01_PIN_BOX_W == 236.0f && CLONE01_PIN_BOX_H == 236.0f);
+  assert(CLONE01_PIN_BOX_GAP == 28.0f);
+  assert(CLONE01_PIN_BOX_RADIUS == 4.0f / 236.0f);
+  assert(clone01PinBoxRowW() == 1028.0f);
+  assert(clone01PinBoxX(0.0f) == (NV_TELA_W - 1028.0f) * 0.5f);
+  assert(clone01PinBoxAtiva(0, 0, 0, 0));
+  assert(!clone01PinBoxAtiva(0, 4, 0, 0));
+  assert(!clone01PinBoxAtiva(0, 0, 1, 0));
+  assert(clone01PinBoxBorda(0, 0, 0, 0) == 4.0f);
+  assert(clone01PinBoxBorda(0, 4, 0, 0) == 2.0f);
+  assert(clone01PinBoxBorda(0, 0, 1, 0) == 4.0f);
   // components-03.css .profile-badge { margin-top: 16px }: the yellow PRIMARY
   // label clears the name by 16 px, not by the old PS_SELO_GAP * 0.5f (6 px).
   assert(clone01SeloGap() == 16.0f);
