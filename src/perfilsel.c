@@ -173,6 +173,23 @@ static float muralLuzTempo;
 #define PS_PIN_LEN       4
 #define PS_TECLA        96.0f
 #define PS_TECLA_GAP    18.0f
+#ifdef NV_TPK_NUVIO_HOME
+// CLONE-01 parity with components-04.css .profile-pin-key/.profile-pin-keypad:
+// keys are min(5.21vw,100px) x min(3.65vw,70px) with a min(.73vw,14px) gap, a
+// min(.63vw,12px) radius and a 36px label (TXT_HEADLINE, 38px, is the closest
+// native style). The native pad was 96x96 with an 18px gap and pill keys.
+#undef PS_TECLA
+#undef PS_TECLA_GAP
+#define PS_TECLA        100.0f
+#define PS_TECLA_ALT     70.0f
+#define PS_TECLA_GAP     14.0f
+#define PS_TECLA_RAIO   (12.0f / PS_TECLA_ALT)
+#define PS_TECLA_TXT    TXT_HEADLINE
+#else
+#define PS_TECLA_ALT    PS_TECLA
+#define PS_TECLA_RAIO   NV_RAIO_PILL
+#define PS_TECLA_TXT    TXT_TITULO3
+#endif
 #define PS_TECLA_COLS       3
 #define PS_TECLA_LINS       4
 #define PS_PIN_VAZIO        9   // no key: focus never lands here
@@ -1372,7 +1389,7 @@ static void desenhaPin(void) {
   for (i = 0; i < PS_TECLA_COLS * PS_TECLA_LINS; i++) {
     int col = i % PS_TECLA_COLS, lin = i / PS_TECLA_COLS;
     GfxRect r = { x0 + col * (PS_TECLA + PS_TECLA_GAP),
-                  y0 + lin * (PS_TECLA + PS_TECLA_GAP), PS_TECLA, PS_TECLA };
+                  y0 + lin * (PS_TECLA_ALT + PS_TECLA_GAP), PS_TECLA, PS_TECLA_ALT };
     int f = (i == pinFoco && !verificando);
     if (i == PS_PIN_VAZIO) continue;
     if (pinDe >= 0 && !verificando && !preparando)
@@ -1383,13 +1400,13 @@ static void desenhaPin(void) {
     // texto preto —, que e exatamente o padrao que a nota de NV_COR_FOCO em
     // layout.h descreve como o errado e manda nao repetir.
     if (f) {
-      gfx_cor(r, NV_RAIO_PILL, NV_COR_FOCO_R, NV_COR_FOCO_G, NV_COR_FOCO_B, a);
+      gfx_cor(r, PS_TECLA_RAIO, NV_COR_FOCO_R, NV_COR_FOCO_G, NV_COR_FOCO_B, a);
       float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
-      gfx_anel_fora(r, NV_RAIO_PILL, 0.0f, NV_ANEL_FOCO, ar, ag, ab, a);
+      gfx_anel_fora(r, PS_TECLA_RAIO, 0.0f, NV_ANEL_FOCO, ar, ag, ab, a);
     } else {
-      gfx_cor(r, NV_RAIO_PILL, 1.0f, 1.0f, 1.0f, 0.09f * a);
+      gfx_cor(r, PS_TECLA_RAIO, 1.0f, 1.0f, 1.0f, 0.09f * a);
     }
-    l = txt_linha(TXT_TITULO3, ROT[i], f ? 255 : 214, f ? 255 : 216, f ? 255 : 224, 255);
+    l = txt_linha(PS_TECLA_TXT, ROT[i], f ? 255 : 214, f ? 255 : 216, f ? 255 : 224, 255);
     txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a);
   }
 }

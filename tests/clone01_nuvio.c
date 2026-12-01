@@ -38,10 +38,23 @@ int main(void) {
   strcpy(pin, "12"); pinFoco = PS_PIN_APAGAR; eventoPin(SDLK_RETURN);
   assert(!strcmp(pin, "1"));
   pin[0] = 0;
+  // components-04.css .profile-pin-key: min(5.21vw,100px) x min(3.65vw,70px),
+  // gap min(.73vw,14px), radius min(.63vw,12px), font 36px. gfx_cor takes the
+  // corner radius as a fraction of the rect height, so 12px on a 70px key is
+  // 12/70. Pad: 3*100+2*14 = 328 wide, 4*70+3*14 = 322 tall.
+  assert(PS_TECLA == 100.0f);
+  assert(PS_TECLA_ALT == 70.0f);
+  assert(PS_TECLA_GAP == 14.0f);
+  assert(PS_TECLA_TXT == TXT_HEADLINE);
+  assert(PS_TECLA_RAIO == 12.0f / 70.0f);
+  assert(PS_TECLA_COLS * PS_TECLA + (PS_TECLA_COLS - 1) * PS_TECLA_GAP == 328.0f);
+  assert(PS_TECLA_LINS * PS_TECLA_ALT + (PS_TECLA_LINS - 1) * PS_TECLA_GAP == 322.0f);
   puts("PASS CLONE-01 profile chooser official copy");
 #else
   // Legacy keeps the phone row: blank, 0, delete.
   assert(PS_PIN_VAZIO == 9 && PS_PIN_ZERO == 10 && PS_PIN_APAGAR == 11);
+  assert(PS_TECLA == 96.0f && PS_TECLA_ALT == 96.0f && PS_TECLA_GAP == 18.0f);
+  assert(PS_TECLA_RAIO == NV_RAIO_PILL && PS_TECLA_TXT == TXT_TITULO3);
   puts("PASS CLONE-01 legacy chooser smoke");
 #endif
   return 0;
