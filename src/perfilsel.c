@@ -100,6 +100,16 @@ static const char *clone01PinSalvo(const char *nome) {
   snprintf(t, sizeof t, "PIN saved for %s.", nome && nome[0] ? nome : "profile");
   return t;
 }
+// 10.13 Change PIN (PROFILE_PIN_TEXT): the locked profile's dialog label and
+// the verify-change overlay's copy.
+static const char *clone01PinBotaoMudar(void) { return "Change PIN"; }
+static const char *clone01PinTituloMudar(const char *nome) {
+  static char t[128];
+  snprintf(t, sizeof t, "Enter current PIN to change PIN for %s.", nome && nome[0] ? nome : "profile");
+  return t;
+}
+static const char *clone01PinSuporteMudar(void) { return "Enter the current 4-digit PIN before setting a new one."; }
+static const char *clone01PinErroAtual(void) { return "Current PIN is incorrect."; }
 static const char *clone01PinEsqueci(void) { return "Forgot PIN? Reset it from your Nuvio account page."; }
 static const char *clone01PinVoltar(void) { return "Press back to cancel"; }
 static void clone01PinDotCor(int erro, float *r, float *g, float *b) {
@@ -656,7 +666,11 @@ static pthread_t fioPin;
 static int verificando;
 static _Atomic int resultadoPin; // 0 pendente, 1 ok, -1 PIN incorreto, -2 rede
 static _Atomic unsigned pinGeracao;
+#ifdef NV_TPK_NUVIO_HOME
+typedef struct { unsigned geracao; int slot, indice; char valor[PS_PIN_MAX + 1]; char pinAtual[PS_PIN_MAX + 1]; } PinTarefa;
+#else
 typedef struct { unsigned geracao; int slot, indice; char valor[PS_PIN_MAX + 1]; } PinTarefa;
+#endif
 #ifdef NV_TPK_NUVIO_HOME
 static int cloneEditorAberto;
 static int cloneEditorSlot = -1;
@@ -699,6 +713,13 @@ static unsigned pinAtrasadoGeracao;
 static int pinAtrasadoSlot = -1;           // -1 = no cancelled save pending
 static _Atomic int resultadoPinAtrasado;
 
+// 10.13 Change PIN state (official pinOverlayState type "verify-change"):
+// pinMudar marks the current-PIN stage running on the plain verify overlay;
+// pinAtualTela carries the verified current PIN from that stage into the
+// save RPC, and is wiped on every close.
+static int pinMudar;
+static char pinAtualTela[PS_PIN_MAX + 1];
+
 // The PIN overlay's support line copy, in official priority order: an
 // operation state first (Verifying during the unlock check, Saving during
 // the save RPC), then the error slots, then the per-stage support text.
@@ -706,7 +727,8 @@ static const char *clone01PinSuporteLinha(void) {
   if (verificando) return clone01PinVerificando();
   if (pinGravando) return clone01PinGravando();
   if (pinRede) return pinSetEtapa ? clone01PinFalhaGravar() : clone01PinFalha();
-  if (pinErrado) return pinSetEtapa == 1 ? clone01PinDivergente() : clone01PinFalhaGravar();
+  if (pinErrado) return pinMudar ? clone01PinErroAtual() : pinSetEtapa == 0 ? clone01PinErro() : pinSetEtapa == 1 ? clone01PinDivergente() : clone01PinFalhaGravar();
+  if (pinMudar) return clone01PinSuporteMudar();
   if (pinSetEtapa == 2) return clone01PinSuporteConfirmar();
   if (pinSetEtapa == 1) return clone01PinSuporteCriar();
   return clone01PinSuporte();
@@ -1362,6 +1384,7 @@ void perfilsel_iniciar(void) {
   psOkDesde = 0; psOkSlot = -1; psOkTentou = 0; psLeitura = 0;
   psOpcoesSuprimir = 0;
   pinSetEtapa = 0; pinRascunho[0] = 0; pinGravando = 0; pinAvisoOk[0] = 0;
+  pinMudar = 0; pinAtualTela[0] = 0;
   pinAtrasadoSlot = -1; atomic_store(&resultadoPinAtrasado, 0);
 #endif
   animEntrada = 0.0f;
@@ -1422,8 +1445,12 @@ static void *fioDefinir(void *u) {
   // perfis_definir_pin answers a boolean: 1 accepted, 0 any failure
   // (perfis.c:598-611) — unlike perfis_verificar_pin there is no negative
   // network sentinel at this boundary, so every 0 is the saveFailed state.
-  int v = perfis_definir_pin(t->indice, t->valor, NULL);
+  // The Change PIN flow hands the verified current PIN to the same RPC
+  // (Methods-06:27 setProfilePin(id, pin, state.currentPin)); a plain set
+  // passes NULL.
+  int v = perfis_definir_pin(t->indice, t->valor, t->pinAtual[0] ? t->pinAtual : NULL);
   memset(t->valor, 0, sizeof t->valor);
+  memset(t->pinAtual, 0, sizeof t->pinAtual);
   if (t->geracao == atomic_load(&pinGeracao) && pinDe == t->slot && pinGravando) {
     atomic_store(&resultadoPin, v > 0 ? 1 : -1);
   } else if (v > 0 && pinDe < 0 && t->geracao == pinAtrasadoGeracao
@@ -1476,6 +1503,16 @@ static void pinVerificar(void) {
 }
 
 #ifdef NV_TPK_NUVIO_HOME
+// The state a save leaves when it never gets an answer to consume: the
+// typed value is cleared (official pinValue = "" on save failure,
+// Methods-06:39-45) while the confirm stage, the draft and the verified
+// current PIN stay for the retry, and the screen reports its network state.
+static void pinFalhaLancamento(void) {
+  memset(pin, 0, sizeof pin);
+  pinGravando = 0;
+  pinRede = 1;
+}
+
 // The save launcher, the twin of pinVerificar for the "set" flow.
 static void pinGravar(void) {
   PinTarefa *t;
@@ -1485,11 +1522,21 @@ static void pinGravar(void) {
   if (!t || !p) { free(t); pinRede = 1; return; }
   t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = p->indice;
   snprintf(t->valor, sizeof t->valor, "%s", pin);
+  snprintf(t->pinAtual, sizeof t->pinAtual, "%s", pinAtualTela);
   pinGravando = 1;
   pinErrado = pinRede = 0;
   atomic_store(&resultadoPin, 0);
   if (pthread_create(&fioPin, NULL, fioDefinir, t) == 0) pthread_detach(fioPin);
-  else { memset(t->valor, 0, sizeof t->valor); free(t); pinGravando = 0; pinRede = 1; }
+  else {
+    // Every PIN the task carries dies here: the new one AND the verified
+    // current one the Change flow handed over. pthread_create cannot be
+    // forced from the harness, so the task wipe stays unexercised; the
+    // screen state is asserted through pinFalhaLancamento.
+    memset(t->valor, 0, sizeof t->valor);
+    memset(t->pinAtual, 0, sizeof t->pinAtual);
+    free(t);
+    pinFalhaLancamento();
+  }
 }
 
 // handleCompletedPinEntry for type "set" (Methods-06:122-143): the first
@@ -1510,6 +1557,20 @@ static void pinEtapaCompleta(void) {
   pinSetEtapa = 1;
   pinErrado = 1;
   pinTremor = ajustes_animacoes_reduzidas() ? 0.0f : 0.40f;
+}
+
+// The verify-change stage accepted the current PIN (Methods-06:107-115
+// openPinOverlay("set", profile, pin)): the overlay reopens as the two-entry
+// set flow, carrying the verified current PIN for the save RPC. Nothing is
+// unlocked here — the same overlay just changes mode.
+static void pinMudarSeguir(void) {
+  snprintf(pinAtualTela, sizeof pinAtualTela, "%s", pin);
+  memset(pin, 0, sizeof pin);
+  pinRascunho[0] = 0;
+  pinFoco = PS_PIN_INICIO;
+  pinErrado = pinRede = 0;
+  pinMudar = 0;
+  pinSetEtapa = 1;
 }
 #endif
 
@@ -1571,6 +1632,7 @@ static void eventoPin(SDL_Keycode k) {
       atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
       pinGravando = 0; pinRede = 0; pinErrado = 0;
       pinSetEtapa = 0; pinRascunho[0] = 0;
+      pinMudar = 0; pinAtualTela[0] = 0;
       memset(pin, 0, sizeof pin);
       pinDe = -1;
       return;
@@ -1580,6 +1642,23 @@ static void eventoPin(SDL_Keycode k) {
   }
 #endif
   if (verificando) {
+#ifdef NV_TPK_NUVIO_HOME
+    // Official handlePinOverlayKeyDown (Methods-06:167-189): Back closes the
+    // overlay even while the verify runs, and the D-pad still routes — only
+    // entry, delete and activate are blocked. closePinOverlay
+    // (Methods-05:308-342) resets the change stage and the carried PIN, and
+    // the generation bump strands the in-flight reply.
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
+      atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
+      verificando = 0; pinRede = 0; pinErrado = 0;
+      pinDe = -1;
+      pinSetEtapa = 0; pinRascunho[0] = 0;
+      pinMudar = 0; pinAtualTela[0] = 0;
+      memset(pin, 0, sizeof pin);
+      return;
+    }
+    if (pinMover(k)) return;
+#endif
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
       atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
       verificando = 0; pinRede = 0; pinErrado = 0;
@@ -1594,6 +1673,7 @@ static void eventoPin(SDL_Keycode k) {
     // digit-first Back.
     pinDe = -1;
     pinSetEtapa = 0; pinRascunho[0] = 0;
+    pinMudar = 0; pinAtualTela[0] = 0;
     memset(pin, 0, sizeof pin);
     pinErrado = pinRede = 0;
     return;
@@ -1784,11 +1864,17 @@ static void cloneOpcoesEditar(void) {
   cloneEditorAbrir(slot);
 }
 
-// The PIN action exists only for an unlocked profile: the official button
-// list branches on pinEnabled and this checkpoint exposes only the Set
-// action (PERFIL_ACAO_ENTRAR); Change/Remove stay out.
+// The PIN row exists for every profile: an unlocked one (PERFIL_ACAO_ENTRAR)
+// offers the set flow (10.12), a locked one (PERFIL_ACAO_PIN) the
+// verify-change flow (10.13) — official
+// pinEnabled ? PROFILE_PIN_TEXT.change : PROFILE_PIN_TEXT.set
+// (Methods-05:124-131). Remove/Delete/Copy Settings stay out.
 static int cloneOpcoesTemPin(int slot) {
   return perfis_acao(slot) == PERFIL_ACAO_ENTRAR;
+}
+static int cloneOpcoesLinhaPin(int slot) {
+  int a = perfis_acao(slot);
+  return a == PERFIL_ACAO_ENTRAR || a == PERFIL_ACAO_PIN;
 }
 
 // Official NuvioDialog arrow navigation clamps at the stack's ends.
@@ -1799,24 +1885,28 @@ static int clone01OpcoesFocoMover(int foco, int linhas, int delta) {
   return alvo;
 }
 
-// Methods-05 PIN button for an unlocked profile: the dialog closes and the
-// pin overlay opens in the two-entry "set" flow (openPinOverlay type "set",
-// Methods-05:273-306 arming).
+// Methods-05 PIN button (Methods-05:124-131): the dialog closes and the pin
+// overlay opens in the flow the live lock state picks — the two-entry "set"
+// flow for an unlocked profile (openPinOverlay type "set", 10.12) or the
+// current-PIN "verify-change" stage for a locked one (10.13).
 static void cloneOpcoesDefinir(void) {
   int slot = cloneOpcoesSlot;
-  // The Set row's eligibility is decided per draw, but activation can arrive
-  // after that render: recheck it before launching, or a profile that turned
-  // locked in the meantime would get the set overlay. A stale no keeps the
-  // dialog open, where the row list recomputes on the next draw.
-  if (!cloneOpcoesTemPin(slot)) return;
+  // The PIN row's eligibility is decided per draw, but activation can arrive
+  // after that render: recheck the live lock state before launching — the
+  // set flow must not launch for a profile that turned locked, nor the
+  // change flow for one that turned unlocked. A stale no keeps the dialog
+  // open, where the row list recomputes on the next draw.
+  if (!cloneOpcoesLinhaPin(slot)) return;
   cloneOpcoesFechar();
   if (!perfis_item(slot)) return;
   pinDe = slot;
   pin[0] = 0;
   pinFoco = PS_PIN_INICIO;
   pinErrado = pinRede = 0;
-  pinSetEtapa = 1;
   pinRascunho[0] = 0;
+  pinAtualTela[0] = 0;
+  if (cloneOpcoesTemPin(slot)) { pinMudar = 0; pinSetEtapa = 1; }
+  else { pinMudar = 1; pinSetEtapa = 0; }
 }
 
 static void cloneOpcoesFocarAlvo(int a, int b) {
@@ -1840,7 +1930,7 @@ static void cloneOpcoesEvento(const SDL_Event *e) {
   if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) {
     // Official NuvioDialog (nuvioDialog.js:296-325): Down and Right share
     // _focusIndex(+1), Up and Left share -1; the stack ends clamp.
-    int linhas = 1 + (cloneOpcoesSlot >= 0 && cloneOpcoesTemPin(cloneOpcoesSlot));
+    int linhas = 1 + (cloneOpcoesSlot >= 0 && cloneOpcoesLinhaPin(cloneOpcoesSlot));
     cloneOpcoesFoco = clone01OpcoesFocoMover(cloneOpcoesFoco, linhas,
                                              k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : -1);
     return;
@@ -1868,7 +1958,7 @@ static void cloneOpcoesDesenha(float a) {
   int linhas, l;
   if (!perfis_item(cloneOpcoesSlot)) return;
   ponteiro_camada();
-  linhas = 1 + (cloneOpcoesTemPin(cloneOpcoesSlot) ? 1 : 0);
+  linhas = 1 + (cloneOpcoesLinhaPin(cloneOpcoesSlot) ? 1 : 0);
   titulo = txt_linha(TXT_ILHA_TITULO, "Profile Options", 255, 255, 255, 255);
   acao = txt_linha(TXT_CALLOUT, "Edit", 255, 255, 255, 255);
   bh = clone01OpcoesBotaoH((float)acao.h);
@@ -1889,7 +1979,9 @@ static void cloneOpcoesDesenha(float a) {
                      panel.y + CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP,
                      w - 2.0f * CLONE01_OPCOES_PAD, bh };
   for (l = 0; l < linhas; l++) {
-    const char *rotulo = l == 0 ? "Edit" : clone01PinBotaoSet();
+    const char *rotulo = l == 0 ? "Edit"
+                       : cloneOpcoesTemPin(cloneOpcoesSlot) ? clone01PinBotaoSet()
+                       : clone01PinBotaoMudar();
     acao = txt_linha(TXT_CALLOUT, rotulo,
                      cloneOpcoesFoco == l ? 18 : 255,
                      cloneOpcoesFoco == l ? 18 : 255,
@@ -2162,6 +2254,13 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   if (verificando && resultado) {
     atomic_store(&resultadoPin, 0);
     verificando = 0;
+#ifdef NV_TPK_NUVIO_HOME
+    // Change PIN (Methods-06:107-115): a verified current PIN unlocks
+    // nothing — the same overlay reopens as the set flow, carrying the
+    // verified PIN into the save RPC.
+    if (resultado == 1 && pinMudar) pinMudarSeguir();
+    else
+#endif
     if (resultado == 1) {
       const ContaPerfil *p = perfis_item(pinDe);
       // Gravar o perfil ativo e do fio de desenho, nunca do fio da rede: e ele
@@ -2215,6 +2314,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
       memset(pin, 0, sizeof pin);
       pinRascunho[0] = 0;
       pinSetEtapa = 0;
+      pinAtualTela[0] = 0;
       pinDe = -1;
     } else {
       // Boolean contract: every non-acceptance is the official save failure,
@@ -2384,8 +2484,10 @@ static void desenhaFundo(void) {
 static TxtLinha pinTitulo(const char *nome) {
   char t[128];
 #ifdef NV_TPK_NUVIO_HOME
-  // headingConfirm / headingSet / headingUnlock (PROFILE_PIN_TEXT).
-  if (pinSetEtapa == 2) snprintf(t, sizeof t, "%s", clone01PinTituloConfirmar());
+  // headingConfirm / headingSet / headingUnlock / headingVerifyChange
+  // (PROFILE_PIN_TEXT).
+  if (pinMudar) snprintf(t, sizeof t, "%s", clone01PinTituloMudar(nome));
+  else if (pinSetEtapa == 2) snprintf(t, sizeof t, "%s", clone01PinTituloConfirmar());
   else if (pinSetEtapa == 1) snprintf(t, sizeof t, "%s", clone01PinTituloCriar(nome));
   else snprintf(t, sizeof t, "%s", clone01PinTitulo(nome));
 #else

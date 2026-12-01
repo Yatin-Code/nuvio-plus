@@ -15,8 +15,12 @@
 // no case can inject a negative. On the TV the real definition provides the
 // symbol and the lock flip on success alone.
 static int clone01DefinirResposta = 1;
+static char clone01DefinirAtual[16];      // the p_current_pin the API saw
+static int clone01DefinirSemAtual;        // 1 = the API got no current PIN
 int perfis_definir_pin(int indice, const char *pin, const char *pin_atual) {
-  (void)indice; (void)pin; (void)pin_atual;
+  (void)indice; (void)pin;
+  clone01DefinirSemAtual = pin_atual == NULL;
+  snprintf(clone01DefinirAtual, sizeof clone01DefinirAtual, "%s", pin_atual ? pin_atual : "");
   return clone01DefinirResposta;
 }
 #endif
@@ -377,6 +381,9 @@ int main(void) {
       assert(!strcmp(clone01PinSuporteLinha(), "PINs did not match. Enter a new PIN again."));
       pinSetEtapa = 2;
       assert(!strcmp(clone01PinSuporteLinha(), "Could not save PIN. Try again."));
+      pinSetEtapa = 0;
+      assert(!strcmp(clone01PinSuporteLinha(), "Invalid PIN. Try again."));
+      pinSetEtapa = 2;
       pinErrado = 0;
       assert(!strcmp(clone01PinSuporteLinha(), "Re-enter the same 4 digits to finish setup."));
       pinSetEtapa = 1;
@@ -605,6 +612,195 @@ int main(void) {
     pinDe = 0; pinSetEtapa = 2; strcpy(pinRascunho, "1234"); strcpy(pin, "9");
     eventoPin(SDLK_AC_BACK);
     assert(pinDe == -1 && pinSetEtapa == 0 && pin[0] == 0 && pinRascunho[0] == 0);
+  }
+  { // 10.13 Change PIN from Profile Options (Methods-05:113-131,273-306
+    // verify-change arming; Methods-06:20-49,71-95,107-115,117-143): the
+    // locked profile verifies the current PIN, then the same create/confirm
+    // set flow runs with the verified PIN carried into the save RPC.
+    assert(!strcmp(clone01PinBotaoMudar(), "Change PIN"));
+    assert(!strcmp(clone01PinTituloMudar("Yatin"), "Enter current PIN to change PIN for Yatin."));
+    assert(!strcmp(clone01PinTituloMudar(""), "Enter current PIN to change PIN for profile."));
+    assert(!strcmp(clone01PinSuporteMudar(), "Enter the current 4-digit PIN before setting a new one."));
+    assert(!strcmp(clone01PinErroAtual(), "Current PIN is incorrect."));
+    // The support line in the change stage: the verify-change copy while
+    // idle, incorrectCurrent for a refused current PIN; Verifying and the
+    // verify network failure are shared with the unlock overlay.
+    { int v0 = verificando, g0 = pinGravando, e0 = pinErrado, r0 = pinRede,
+          s0 = pinSetEtapa, m0 = pinMudar;
+      verificando = 0; pinGravando = 0; pinErrado = 0; pinRede = 0;
+      pinSetEtapa = 0; pinMudar = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Enter the current 4-digit PIN before setting a new one."));
+      verificando = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Verifying…"));
+      verificando = 0; pinRede = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Could not verify PIN. Try again."));
+      pinRede = 0; pinErrado = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Current PIN is incorrect."));
+      verificando = v0; pinGravando = g0; pinErrado = e0; pinRede = r0;
+      pinSetEtapa = s0; pinMudar = m0;
+    }
+    // Without a profile row the PIN action refuses and the dialog stays
+    // open (the row list recomputes on the next draw).
+    cloneOpcoesAberto = 1; cloneOpcoesSlot = 0; cloneOpcoesFoco = 1;
+    cloneOpcoesDefinir();
+    assert(cloneOpcoesAberto == 1 && pinDe == -1 && pinMudar == 0 && pinSetEtapa == 0);
+    cloneOpcoesAberto = 0; cloneOpcoesSlot = -1;
+    // The locked profile's PIN action arms the verify-change stage: the
+    // plain verify overlay (single-entry) in change mode.
+    pinDe = 0; pin[0] = 0; pinFoco = PS_PIN_INICIO;
+    pinErrado = pinRede = 0; pinRascunho[0] = 0; pinAtualTela[0] = 0;
+    pinMudar = 1; pinSetEtapa = 0;
+    // The 4th digit runs the verify route — the set stage's create/confirm
+    // stays off (pinVerificar's pinSetEtapa guard).
+    strcpy(pin, "123");
+    pinDigito(4);
+    assert(pinRede == 1 && pinSetEtapa == 0 && pinGravando == 0 && pinMudar == 1);
+    pinRede = 0;
+    // The verify RPC failing to answer (Methods-06:110-113, !verification
+    // → verifyFailed): the worker maps the real perfis_verificar_pin's
+    // network sentinel (-1) to the -2 state, and the change stage survives
+    // for the retry. No test may call the worker itself — its RPC reaches
+    // for the session — so both answers enter through the result slot.
+    verificando = 1; pinErrado = 0; pinRede = 0;
+    atomic_store(&resultadoPin, -2);
+    perfilsel_atualizar(1.0f / 60.0f, 9200);
+    assert(verificando == 0 && pinRede == 1 && pinErrado == 0);
+    assert(pinMudar == 1 && pinSetEtapa == 0 && pinDe == 0 && pin[0] == 0);
+    assert(!strcmp(clone01PinSuporteLinha(), "Could not verify PIN. Try again."));
+    // A REFUSED current PIN (verification present, unlocked false —
+    // Methods-06:114-131, incorrectCurrent): the offline RPC cannot produce
+    // that answer, so the worker's refused value (-1) is placed directly
+    // and the shared consumer error path runs in the change stage.
+    verificando = 1; pinRede = 0; pinErrado = 0;
+    atomic_store(&resultadoPin, -1);
+    perfilsel_atualizar(1.0f / 60.0f, 9208);
+    assert(verificando == 0 && pinErrado == 1 && pinRede == 0);
+    assert(pinMudar == 1 && pinSetEtapa == 0 && pinDe == 0 && pin[0] == 0);
+    assert(!strcmp(clone01PinSuporteLinha(), "Current PIN is incorrect."));
+    // Methods-06:167-189 with a verify in flight: the D-pad still routes
+    // (handleDpadNavigation) while entry, delete and activate stay blocked;
+    // Escape/Tizen Back closes the overlay anyway, resetting the stage, the
+    // draft and the carried PIN, and the generation bump strands the
+    // waiting reply.
+    pinDe = 0; pin[0] = 0; pinFoco = PS_PIN_INICIO;
+    pinErrado = pinRede = 0; pinRascunho[0] = 0; pinAtualTela[0] = 0;
+    pinMudar = 0; pinSetEtapa = 0; verificando = 1;
+    atomic_store(&resultadoPin, -1);           // a reply already waiting
+    eventoPin(SDLK_DOWN);
+    assert(pinFoco == PS_PIN_INICIO + PS_TECLA_COLS);   // focus still moves
+    eventoPin(SDLK_RIGHT);
+    assert(pinFoco == PS_PIN_INICIO + PS_TECLA_COLS + 1);
+    strcpy(pin, "1234");
+    eventoPin(SDLK_5);
+    assert(!strcmp(pin, "1234"));              // entry blocked
+    eventoPin(SDLK_BACKSPACE);
+    assert(!strcmp(pin, "1234"));              // delete blocked
+    eventoPin(SDLK_RETURN);
+    assert(!strcmp(pin, "1234") && verificando == 1);   // activate blocked
+    eventoPin(SDLK_ESCAPE);                    // Back closes even in flight
+    assert(pinDe == -1 && verificando == 0 && atomic_load(&resultadoPin) == 0);
+    assert(pin[0] == 0 && pinMudar == 0 && pinSetEtapa == 0 && pinRascunho[0] == 0);
+    assert(pinAtualTela[0] == 0 && pinErrado == 0 && pinRede == 0);
+    // The change stage closes the same way.
+    pinDe = 0; pinMudar = 1; verificando = 1; strcpy(pin, "9");
+    strcpy(pinAtualTela, "1234");
+    eventoPin(SDLK_AC_BACK);
+    assert(pinDe == -1 && verificando == 0 && pinMudar == 0);
+    assert(pin[0] == 0 && pinAtualTela[0] == 0 && pinErrado == 0 && pinRede == 0);
+    // The accepted current PIN (Methods-06:107-115): the consumer flips the
+    // same overlay into the set flow and carries the verified PIN — no
+    // activation, no toast, focus back on the first key. The worker cannot
+    // answer 1 offline, so the consumer is driven through its result slot.
+    strcpy(pin, "1234");
+    concluido = 0;
+    pinDe = 0; pinMudar = 1; pinSetEtapa = 0; pinRascunho[0] = 0;
+    pinAtualTela[0] = 0; pinFoco = PS_PIN_INICIO;
+    verificando = 1; pinErrado = 0; pinRede = 0;
+    atomic_store(&resultadoPin, 1);
+    perfilsel_atualizar(1.0f / 60.0f, 9216);
+    assert(verificando == 0 && pinMudar == 0 && pinSetEtapa == 1);
+    assert(!strcmp(pinAtualTela, "1234") && pin[0] == 0 && pinRascunho[0] == 0);
+    assert(pinErrado == 0 && pinRede == 0 && pinDe == 0 && !concluido);
+    assert(pinAvisoOk[0] == 0 && pinFoco == PS_PIN_INICIO);
+    // Create/confirm on the carried-over overlay, then the save: the
+    // verified current PIN must reach the API as its current PIN
+    // (Methods-06:27 setProfilePin(id, pin, state.currentPin)). No fixture
+    // keeps the launcher itself off (asserted in 10.12), so the task is
+    // filled the way pinGravar fills it — pinAtual from pinAtualTela.
+    strcpy(pin, "5678");
+    pinEtapaCompleta();                        // create -> confirm
+    assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "5678") && pin[0] == 0);
+    strcpy(pin, "5678");
+    pinEtapaCompleta();                        // match -> save route
+    assert(pinRede == 1 && pinGravando == 0);  // launcher refused (no fixture)
+    { PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      snprintf(t->pinAtual, sizeof t->pinAtual, "%s", pinAtualTela);
+      pinRede = 0; pinGravando = 1; pinErrado = 0;
+      atomic_store(&resultadoPin, 0);
+      clone01DefinirResposta = 1;
+      fioDefinir(t);
+      assert(!strcmp(clone01DefinirAtual, "1234") && !clone01DefinirSemAtual);
+      assert(atomic_load(&resultadoPin) == 1);
+      perfilsel_atualizar(1.0f / 60.0f, 9232);
+      assert(pinGravando == 0 && pinDe == -1 && pinSetEtapa == 0);
+      assert(!strcmp(pinAvisoOk, "PIN saved for profile."));
+      assert(pinAtualTela[0] == 0);            // the carried PIN is wiped on close
+    }
+    // The refused save keeps the confirm stage, the draft and the carried
+    // PIN for the retry (Methods-06:39-45).
+    pinDe = 0; pinSetEtapa = 2; strcpy(pinRascunho, "5678"); strcpy(pin, "5678");
+    strcpy(pinAtualTela, "1234");
+    pinErrado = pinRede = 0; pinGravando = 1;
+    { PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&pinGeracao); t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      snprintf(t->pinAtual, sizeof t->pinAtual, "%s", pinAtualTela);
+      clone01DefinirResposta = 0;
+      atomic_store(&resultadoPin, 0);
+      fioDefinir(t);
+      assert(atomic_load(&resultadoPin) == -1);
+      perfilsel_atualizar(1.0f / 60.0f, 9248);
+      assert(pinErrado == 1 && pinRede == 0 && pinGravando == 0);
+      assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "5678"));
+      assert(!strcmp(pinAtualTela, "1234"));
+      assert(!strcmp(clone01PinSuporteLinha(), "Could not save PIN. Try again."));
+      clone01DefinirResposta = 1;
+    }
+    // A save that never launches leaves the same failure state (the
+    // pthread_create branch itself is not harness-drivable): the typed
+    // value is cleared (Methods-06:39-45), while the confirm stage, the
+    // draft and the verified current PIN stay for the retry.
+    strcpy(pin, "5678");
+    pinGravando = 1; pinRede = 0;
+    pinFalhaLancamento();
+    assert(pin[0] == 0 && pinGravando == 0 && pinRede == 1);
+    assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "5678") && !strcmp(pinAtualTela, "1234"));
+    // A plain set (10.12) still calls the API with NO current PIN.
+    { PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&pinGeracao); t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "1234");
+      t->pinAtual[0] = 0;
+      pinDe = 0; pinSetEtapa = 2; pinGravando = 1; pinErrado = pinRede = 0;
+      pinAtualTela[0] = 0;
+      atomic_store(&resultadoPin, 0);
+      fioDefinir(t);
+      assert(clone01DefinirSemAtual == 1 && clone01DefinirAtual[0] == 0);
+      assert(atomic_load(&resultadoPin) == 1);
+      perfilsel_atualizar(1.0f / 60.0f, 9264);
+      assert(pinGravando == 0 && pinDe == -1 && pinSetEtapa == 0 && pinAtualTela[0] == 0);
+    }
+    // Back on the change overlay clears the stage and the carried PIN
+    // (closePinOverlay reset, Methods-05:308-342), with digits typed.
+    pinDe = 0; pinMudar = 1; pinSetEtapa = 0;
+    strcpy(pin, "12"); strcpy(pinAtualTela, "1234");
+    eventoPin(SDLK_ESCAPE);
+    assert(pinDe == -1 && pinMudar == 0 && pinSetEtapa == 0);
+    assert(pin[0] == 0 && pinAtualTela[0] == 0 && pinErrado == 0 && pinRede == 0);
   }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
