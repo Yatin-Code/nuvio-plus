@@ -152,6 +152,16 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     // aspa nao escapada, por exemplo), a busca falharia e o teste acusaria.
     r = strstr(corpoJson ? corpoJson : "", pinBom) ? "true" : "false";
   }
+#ifdef NV_TPK_NUVIO_HOME
+  else if (!strcmp(funcao, "set_profile_pin")) {
+    assert(corpoJson && strstr(corpoJson, "p_pin") && strstr(corpoJson, "1234"));
+    r = "null";
+  } else if (!strcmp(funcao, "clear_profile_pin")) {
+    assert(corpoJson && strstr(corpoJson, "p_current_pin")
+           && strstr(corpoJson, "1234"));
+    r = "null";
+  }
+#endif
   return r ? strdup(r) : NULL;
 }
 
@@ -216,6 +226,16 @@ static void etapaUm(void) {
   assert(perfis_ativo() == 1);
   assert(perfis_verificar_pin(3, pinBom) == 1);
   assert(pinsPedidos == 2);
+
+#ifdef NV_TPK_NUVIO_HOME
+  // The official editor's set/change/remove routes use the two management
+  // RPCs and change only the lock flag after a successful server response.
+  assert(perfis_definir_pin(3, "1234", NULL) == 1);
+  assert(perfis_item(2)->temPin == 1);
+  assert(perfis_definir_pin(3, "12", NULL) == 0);
+  assert(perfis_remover_pin(3, "1234") == 1);
+  assert(perfis_item(2)->temPin == 0);
+#endif
 
   //    E O DEFEITO QUE ISTO GUARDA: sem rede, o resultado tem de ser -1 e NAO
   //    0. Com os dois juntos, a TV desconectada dizia "PIN incorreto" a quem

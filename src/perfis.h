@@ -147,6 +147,13 @@ PerfilAcao perfis_acao(int i);
 // certo, e manda essa pessoa tentar de novo para sempre.
 int  perfis_verificar_pin(int indice, const char *pin);
 
+#ifdef NV_TPK_NUVIO_HOME
+// RPCs used by the official editor's set/change/remove PIN routes. Clone-only
+// declarations keep the Legacy preprocessed source unchanged.
+int  perfis_definir_pin(int indice, const char *pin, const char *pin_atual);
+int  perfis_remover_pin(int indice, const char *pin_atual);
+#endif
+
 // Esquece os perfis, o dono e a escolha gravada. Chamado ao SAIR: manter a
 // escolha faria a conta seguinte comecar sincronizando o `p_profile_id` da
 // conta anterior — ou seja, ESCREVENDO progresso no perfil errado.

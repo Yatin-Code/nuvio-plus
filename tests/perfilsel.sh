@@ -47,8 +47,13 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 cc ${flags[@]+"${flags[@]}"} src/perfis.c src/js.c src/jsw.c tests/perfilsel.c \
   -Isrc -o ${TMPDIR:-/tmp}/nuvio-perfilsel-tests -O1 -g \
   -Wall -Wno-deprecated-declarations -Wno-macro-redefined
+cc ${flags[@]+"${flags[@]}"} src/perfis.c src/js.c src/jsw.c tests/perfilsel.c \
+  -DNV_TPK_NUVIO_HOME -Isrc -o ${TMPDIR:-/tmp}/nuvio-perfilsel-tests-clone -O1 -g \
+  -Wall -Wno-deprecated-declarations -Wno-macro-redefined
 
 DIR=$(mktemp -d); trap 'rm -rf "$DIR"' EXIT
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests dois
+NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests-clone
+NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests-clone dois
 echo "perfilsel: tudo ok"

@@ -567,6 +567,49 @@ int perfis_verificar_pin(int indice, const char *pin) {
   return ok;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static int pinQuatroDigitos(const char *pin) {
+  int i;
+  if (!pin || strlen(pin) != 4) return 0;
+  for (i = 0; i < 4; i++) if (pin[i] < '0' || pin[i] > '9') return 0;
+  return 1;
+}
+
+static int pinRpcAceita(const char *funcao, int indice, const char *pin,
+                        const char *pinAtual) {
+  Jsw w;
+  char *r;
+  int st = 0;
+  if (indice <= 0 || (pin && !pinQuatroDigitos(pin))
+      || (pinAtual && pinAtual[0] && !pinQuatroDigitos(pinAtual))) return 0;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "p_profile_id", indice);
+  if (pin) jsw_cs(&w, "p_pin", pin);
+  if (pinAtual && pinAtual[0]) jsw_cs(&w, "p_current_pin", pinAtual);
+  jsw_obj_fim(&w);
+  r = sessao_rpc(funcao, jsw_texto_final(&w), &st);
+  jsw_livre(&w);
+  if (!r || st < 200 || st >= 300) { free(r); return 0; }
+  free(r);
+  return 1;
+}
+
+int perfis_definir_pin(int indice, const char *pin, const char *pin_atual) {
+  int i;
+  if (!pinRpcAceita("set_profile_pin", indice, pin, pin_atual)) return 0;
+  for (i = 0; i < n; i++) if (lista[i].indice == indice) lista[i].temPin = 1;
+  return 1;
+}
+
+int perfis_remover_pin(int indice, const char *pin_atual) {
+  int i;
+  if (!pinRpcAceita("clear_profile_pin", indice, NULL, pin_atual)) return 0;
+  for (i = 0; i < n; i++) if (lista[i].indice == indice) lista[i].temPin = 0;
+  return 1;
+}
+#endif
+
 void perfis_esquecer(void) {
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
