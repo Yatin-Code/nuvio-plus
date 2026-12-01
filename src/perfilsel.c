@@ -76,6 +76,12 @@ static const char *clone01PinSuporte(void) { return "Use your remote or keyboard
 static const char *clone01PinVerificando(void) { return "Verifying…"; }
 static const char *clone01PinErro(void) { return "Invalid PIN. Try again."; }
 static const char *clone01PinFalha(void) { return "Could not verify PIN. Try again."; }
+static const char *clone01PinEsqueci(void) { return "Forgot PIN? Reset it from your Nuvio account page."; }
+static const char *clone01PinVoltar(void) { return "Press back to cancel"; }
+static void clone01PinDotCor(int erro, float *r, float *g, float *b) {
+  if (erro) { *r = 0.89f; *g = 0.36f; *b = 0.36f; }
+  else { *r = 1.0f; *g = 1.0f; *b = 1.0f; }
+}
 static float clone01SeloGap(void) { return CLONE01_SELO_GAP; }
 static float clone01SeloY(float nomeTopo, float nomeH) {
   return nomeTopo + nomeH + CLONE01_SELO_GAP;
@@ -1381,6 +1387,19 @@ static void desenhaPin(void) {
   // seja flutuando no alto da linha, e a fila lia como sujeira em vez de senha.
   mostrar = n > 4 ? n : 4;
   if (mostrar > PS_PIN_MAX) mostrar = PS_PIN_MAX;
+#ifdef NV_TPK_NUVIO_HOME
+  { float total = (float)mostrar * PS_PONTO_PASSO - (PS_PONTO_PASSO - PS_PONTO);
+    float px = (NV_TELA_W - total) * 0.5f;
+    // Wrong PIN: the dots shake sideways and settle (decaying sine, 0.4 s).
+    if (pinTremor > 0.0f) px += sinf(pinTremor * 50.0f) * 18.0f * (pinTremor / 0.40f);
+    size_t k;
+    float dr, dg, db;
+    clone01PinDotCor(pinErrado || pinRede, &dr, &dg, &db);
+    for (k = 0; k < mostrar; k++) {
+      GfxRect d = { px + (float)k * PS_PONTO_PASSO, 434.0f, PS_PONTO, PS_PONTO };
+      gfx_rect(d, 0, GFX_DISCO, 0, 0, 0, 0, dr, dg, db, (k < n ? 0.96f : 0.20f) * a);
+    } }
+#else
   { float total = (float)mostrar * PS_PONTO_PASSO - (PS_PONTO_PASSO - PS_PONTO);
     float px = (NV_TELA_W - total) * 0.5f;
     // Wrong PIN: the dots shake sideways and settle (decaying sine, 0.4 s).
@@ -1390,6 +1409,7 @@ static void desenhaPin(void) {
       GfxRect d = { px + (float)k * PS_PONTO_PASSO, 434.0f, PS_PONTO, PS_PONTO };
       gfx_rect(d, 0, GFX_DISCO, 0, 0, 0, 0, 1, 1, 1, (k < n ? 0.96f : 0.20f) * a);
     } }
+#endif
 
   { const char *aviso = NULL;
     int cr = 236, cg = 108, cb = 108;
@@ -1432,6 +1452,13 @@ static void desenhaPin(void) {
     l = txt_linha(PS_TECLA_TXT, ROT[i], f ? 255 : 214, f ? 255 : 216, f ? 255 : 224, 255);
     txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // Official unlock-only hints below the keypad (components-04.css).
+  { TxtLinha l = txt_linha(TXT_BODY, clone01PinEsqueci(), 170, 175, 185, 255);
+    txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f, 900.0f, a);
+    l = txt_linha(TXT_BODY, clone01PinVoltar(), 170, 175, 185, 255);
+    txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f, PS_DICA_Y, a); }
+#endif
 }
 
 void perfilsel_desenhar(Uint32 agora) {

@@ -22,6 +22,11 @@ int main(void) {
   assert(!strcmp(clone01PinVerificando(), "Verifying…"));
   assert(!strcmp(clone01PinErro(), "Invalid PIN. Try again."));
   assert(!strcmp(clone01PinFalha(), "Could not verify PIN. Try again."));
+  assert(!strcmp(clone01PinEsqueci(), "Forgot PIN? Reset it from your Nuvio account page."));
+  assert(!strcmp(clone01PinVoltar(), "Press back to cancel"));
+  { float r, g, b;
+    clone01PinDotCor(0, &r, &g, &b); assert(r == 1.0f && g == 1.0f && b == 1.0f);
+    clone01PinDotCor(1, &r, &g, &b); assert(r == 0.89f && g == 0.36f && b == 0.36f); }
   // components-03.css .profile-badge { margin-top: 16px }: the yellow PRIMARY
   // label clears the name by 16 px, not by the old PS_SELO_GAP * 0.5f (6 px).
   assert(clone01SeloGap() == 16.0f);
