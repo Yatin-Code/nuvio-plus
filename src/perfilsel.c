@@ -65,6 +65,17 @@ static const char *clone01Dica(void) { return CLONE01_DICA; }
 // PIN pill uses PS_SELO_GAP (12px); the PRIMARY badge had half of that (6px),
 // which left the yellow label almost touching the name.
 #define CLONE01_SELO_GAP   16.0f
+// profileSelectionScreen.js PROFILE_PIN_TEXT: the unlock overlay names the
+// profile directly and gives the TV-specific remote/keyboard instruction.
+static const char *clone01PinTitulo(const char *nome) {
+  static char t[128];
+  snprintf(t, sizeof t, "Enter your PIN to access %s.", nome && nome[0] ? nome : "profile");
+  return t;
+}
+static const char *clone01PinSuporte(void) { return "Use your remote or keyboard to enter 4 digits."; }
+static const char *clone01PinVerificando(void) { return "Verifying…"; }
+static const char *clone01PinErro(void) { return "Invalid PIN. Try again."; }
+static const char *clone01PinFalha(void) { return "Could not verify PIN. Try again."; }
 static float clone01SeloGap(void) { return CLONE01_SELO_GAP; }
 static float clone01SeloY(float nomeTopo, float nomeH) {
   return nomeTopo + nomeH + CLONE01_SELO_GAP;
@@ -1322,7 +1333,11 @@ static void desenhaFundo(void) {
 
 static TxtLinha pinTitulo(const char *nome) {
   char t[128];
+#ifdef NV_TPK_NUVIO_HOME
+  snprintf(t, sizeof t, "%s", clone01PinTitulo(nome));
+#else
   snprintf(t, sizeof t, i18n("PIN de %s"), nome && nome[0] ? nome : i18n("perfil"));
+#endif
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile()) return txt_linha_corta(TXT_TITULO3, t, 255, 255, 255, 255, fmaxf(1.0f, NV_TELA_W - 96.0f));
 #endif
@@ -1378,9 +1393,17 @@ static void desenhaPin(void) {
 
   { const char *aviso = NULL;
     int cr = 236, cg = 108, cb = 108;
+#ifdef NV_TPK_NUVIO_HOME
+    cr = 200; cg = 202; cb = 210;
+    if (verificando)      aviso = clone01PinVerificando();
+    else if (pinRede)     { aviso = clone01PinFalha(); cr = 255; cg = 142; cb = 142; }
+    else if (pinErrado)   { aviso = clone01PinErro(); cr = 255; cg = 142; cb = 142; }
+    else                  aviso = clone01PinSuporte();
+#else
     if (verificando)   { aviso = "verificando…"; cr = 200; cg = 202; cb = 210; }
     else if (pinRede)  { aviso = "Sem conexão. Tente novamente."; cg = 150; cb = 150; }
     else if (pinErrado){ aviso = "PIN incorreto"; }
+#endif
     if (aviso) {
       TxtLinha l = txt_linha(TXT_BODY, aviso, cr, cg, cb, 255);
       txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f, 486.0f, a);

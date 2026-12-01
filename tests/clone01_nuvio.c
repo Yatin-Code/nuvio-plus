@@ -16,6 +16,12 @@ int main(void) {
   // Generic fixtures only: no real profile names from the photos.
   assert(strstr(clone01Subtitulo(), "Yatin") == NULL);
   assert(strstr(clone01Dica(), "mummy") == NULL);
+  // profileSelectionScreen.js PROFILE_PIN_TEXT: unlock copy and status states.
+  assert(!strcmp(clone01PinTitulo("Yatin"), "Enter your PIN to access Yatin."));
+  assert(!strcmp(clone01PinSuporte(), "Use your remote or keyboard to enter 4 digits."));
+  assert(!strcmp(clone01PinVerificando(), "Verifying…"));
+  assert(!strcmp(clone01PinErro(), "Invalid PIN. Try again."));
+  assert(!strcmp(clone01PinFalha(), "Could not verify PIN. Try again."));
   // components-03.css .profile-badge { margin-top: 16px }: the yellow PRIMARY
   // label clears the name by 16 px, not by the old PS_SELO_GAP * 0.5f (6 px).
   assert(clone01SeloGap() == 16.0f);
