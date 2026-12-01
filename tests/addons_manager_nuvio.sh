@@ -19,7 +19,9 @@ objects=()
 for source in src/*.c src/dts/*.c; do
   # addonsui.c e experiencia.c entram PELO TESTE (as estaticas of* e o modo);
   # ajustes.c e recompilado POR MODO (o desenho oficial da rota vive no
-  # ajustes_ux_ilha.inc, codigo guardado).
+  # ajustes_ux_ilha.inc, codigo guardado). catalogos.c fica no laco e compila
+  # VAZIO sem a flag — a prova de que o modulo novo nao preprocessa nada fora
+  # do Nuvio Home.
   case "$source" in src/main.c|src/experiencia.c|src/addonsui.c|src/ajustes.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"

@@ -70,24 +70,35 @@ int main(void) {
   assert(!addonsui_oficial());
   addonsui_abrir();                       // mount (pluginScreen.js:38-48)
   assert(addonsui_oficial());
-  assert(addonsui_linhas() == 2);         // 14/15 e colecoes: planos proprios
+  // 14: no Advanced a linha reorder_home_catalogs entra (pluginScreen.js:285-
+  // 299); Add-on order e Collections seguem nos passos 15/23 — sem linha morta.
+  assert(addonsui_linhas() == 3);
   assert(!addonsui_overlay());
   assert(addonsui_linha_foco() == 0);
   assert(!addonsui_pediu_relogio());      // UP na borda NAO pede o relogio
+  assert(!addonsui_pediu_catalogos());    // nada pedido ainda
 
   // A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26)
   assert(!strcmp(addonsui_url_celular(), "https://nuvio.tv/account?tab=addons"));
 
-  // A copia oficial, variante avancada (fallbacks de pluginScreen.js)
+  // A copia oficial, variante avancada (fallbacks de pluginScreen.js:288-297,
+  // :315-323, :326-342). A linha do refresh e a ULTIMA (2), nao a 1.
   assert(!strcmp(addonsui_linha_titulo(0), "Manage from phone"));
   assert(!strcmp(addonsui_linha_sub(0),
                  "Scan a QR code to manage addons, catalogs, and collections from your phone"));
-  assert(!strcmp(addonsui_linha_titulo(1), "Refresh Addons"));
-  assert(!strcmp(addonsui_linha_sub(1), "Pull latest addon changes for current profile"));
+  assert(!strcmp(addonsui_linha_titulo(1), "Reorder home catalogs"));
+  assert(!strcmp(addonsui_linha_sub(1), "Controls catalog and collection row order on Home"));
+  assert(!strcmp(addonsui_linha_titulo(2), "Refresh Addons"));
+  assert(!strcmp(addonsui_linha_sub(2), "Pull latest addon changes for current profile"));
   assert(!strcmp(addonsui_qr_instrucao(),
                  "Scan with your phone to manage addons, catalogs, and collections"));
-  assert(!addonsui_linha_titulo(-1) && !addonsui_linha_titulo(2));
-  assert(!addonsui_linha_sub(-1) && !addonsui_linha_sub(2));
+  // Icones/tail da linha nova, com as substituicoes registradas do 12.1
+  assert(!strcmp(addonsui_linha_icone(1), "aj_sliders-horizontal"));   // tune
+  assert(!strcmp(addonsui_linha_tail(1), "aj_chevron-right"));
+  assert(!strcmp(addonsui_linha_icone(2), "aj_rotate-cw"));
+  assert(!strcmp(addonsui_linha_tail(2), "aj_rotate-cw"));
+  assert(!addonsui_linha_titulo(-1) && !addonsui_linha_titulo(3));
+  assert(!addonsui_linha_sub(-1) && !addonsui_linha_sub(3));
 
   // buildSyncStatusText (pluginScreen.js:76-91): os cinco casos, na ordem
   assert(!strcmp(addonsui_status_de(1, 0, 0, 0), "Syncing addons..."));
@@ -101,16 +112,20 @@ int main(void) {
   assert(!strcmp(addonsui_status_texto(), "Sign in on your phone to link addons."));
 
   // D-pad oficial (onKeyDown 488-495): 38/40 movem com batida na borda, sem
-  // volta; 37/39 nao fazem nada (uma coluna); nada pede o relogio
+  // volta; 37/39 nao fazem nada (uma coluna); nada pede o relogio. A borda de
+  // baixo agora e a linha 2 (o Advanced tem 3 linhas).
   { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 0 && !addonsui_pediu_relogio());
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 1);
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
-  assert(addonsui_linha_foco() == 1);
+  assert(addonsui_linha_foco() == 2);
+  { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
+  assert(addonsui_linha_foco() == 2);
   { SDL_Event e = tecla(SDLK_LEFT); addonsui_evento(&e); }
   { SDL_Event e = tecla(SDLK_RIGHT); addonsui_evento(&e); }
-  assert(addonsui_linha_foco() == 1 && !addonsui_quer_sair());
+  assert(addonsui_linha_foco() == 2 && !addonsui_quer_sair());
+  { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 0);
 
@@ -128,9 +143,19 @@ int main(void) {
   { SDL_Event e = tecla(SDLK_RETURN); addonsui_evento(&e); }
   assert(!addonsui_overlay());
 
-  // OK na linha 1 sem conta: o puxar nativo nao parte, nada em ar
+  // OK na linha 1 (reorder_home_catalogs): o pedido da rota catalogOrder
+  // (pluginScreen.js:215-217), que o app.c consome — nada abre aqui. Uma
+  // leitura so: o edge e o pediu_relogio de cima.
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 1);
+  { SDL_Event e = tecla(SDLK_RETURN); addonsui_evento(&e); }
+  assert(addonsui_pediu_catalogos() == 1);
+  assert(addonsui_pediu_catalogos() == 0);
+  assert(!addonsui_quer_sair() && !addonsui_overlay());
+
+  // OK na linha 2 sem conta: o puxar nativo nao parte, nada em ar
+  { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
+  assert(addonsui_linha_foco() == 2);
   { SDL_Event e = tecla(SDLK_RETURN); addonsui_evento(&e); }
   assert(!sync_manual_addons_rodando());
 
@@ -141,25 +166,49 @@ int main(void) {
   assert(!addonsui_oficial());
   assert(addonsui_quer_sair() == 0);
 
-  // Reabrir: estado zero de mount
+  // Reabrir: o foco NAO recomeca — o mount oficial guarda o contentRow
+  // (singleton, pluginScreen.js:40-41) e o normalizeFocus (:133-137) grampa
+  // para uma linha que exista. Aqui a linha 2 continua existindo.
   addonsui_abrir();
-  assert(addonsui_oficial() && !addonsui_overlay() && addonsui_linha_foco() == 0);
+  assert(addonsui_oficial() && !addonsui_overlay() && addonsui_linha_foco() == 2);
+  { SDL_Event e = tecla(SDLK_AC_BACK); addonsui_evento(&e); }
+  assert(addonsui_quer_sair() == 1);
+  assert(addonsui_quer_sair() == 0);
 
   // PERFIL ESSENCIAL (perfil 9, na pasta temporaria): a copia troca de variante
   experiencia_perfil_carregar(9);
   experiencia_escolher_essencial();
   assert(experiencia_modo() == EXP_MODO_ESSENCIAL);
+  // O Essential so tem manage + refresh (pluginScreen.js:342): 2 linhas, e a
+  // linha do refresh e a 1. O mount grampa o foco guardado (2) para a 0 —
+  // normalizeFocus para uma linha que exista.
+  assert(addonsui_linhas() == 2);
+  addonsui_abrir();
+  assert(addonsui_oficial() && addonsui_linha_foco() == 0);
   assert(!strcmp(addonsui_linha_sub(0),
                  "Scan a QR code to install or remove add-ons from your phone"));
+  assert(!strcmp(addonsui_linha_titulo(1), "Refresh Addons"));
+  assert(!strcmp(addonsui_linha_sub(1), "Pull latest addon changes for current profile"));
+  assert(!addonsui_linha_titulo(2));
   assert(!strcmp(addonsui_qr_instrucao(),
                  "Scan with your phone to install or remove add-ons"));
-  // E de volta ao avancado (chooseLayout grava modo ADVANCED)
+  // E de volta ao avancado (chooseLayout grava modo ADVANCED): a linha da
+  // reordenacao volta, e o foco (0, dentro do alcance) nao mexe.
   experiencia_escolher_layout(EXP_ESCOLHA_MODERNO);
   assert(experiencia_modo() == EXP_MODO_AVANCADO);
+  assert(addonsui_linhas() == 3 && addonsui_linha_foco() == 0);
   assert(!strcmp(addonsui_linha_sub(0),
                  "Scan a QR code to manage addons, catalogs, and collections from your phone"));
   assert(!strcmp(addonsui_qr_instrucao(),
                  "Scan with your phone to manage addons, catalogs, and collections"));
+  { SDL_Event e = tecla(SDLK_AC_BACK); addonsui_evento(&e); }
+  assert(addonsui_quer_sair() == 1);
+  assert(addonsui_quer_sair() == 0);
+
+  // A rota precisa estar EM CENA para o atualizar correr (o cleanup oficial
+  // mata o timer fora dela): reabre para as provas de timer.
+  addonsui_abrir();
+  assert(addonsui_oficial());
 
   // TIMER DO MOUNT (scheduleInitialRefresh): pendente ate 430 ms, dispara UMA
   // vez dentro da janela de 2000 ms, expira fora dela. A diferenca e sempre

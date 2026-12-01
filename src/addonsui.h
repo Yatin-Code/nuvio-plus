@@ -34,11 +34,20 @@ int  addonsui_addon_ao_vivo(int i);
 // O DESENHO da rota mora em ajustes_ux_ilha.inc (ajustes_desenhar_addons_oficial),
 // que tem as pecas da ilha; o estado e tudo o que ha aqui.
 int  addonsui_oficial(void);   // 1 com o shell official em cena (apos abrir)
-int  addonsui_linhas(void);    // linhas focaveis (2 neste checkpoint: 14/15 e
-                               // colecoes entram nos planos proprios)
+int  addonsui_linhas(void);    // linhas focaveis: 2 no Essential (o oficial so
+                               // tem manage + refresh, pluginScreen.js:342) e
+                               // 3 no Advanced (entra a linha
+                               // reorder_home_catalogs, :285-299; Add-on order
+                               // e Collections sao os passos 15/23 e nao tem
+                               // linha morta aqui)
 int  addonsui_overlay(void);   // overlay do QR aberto (openQrOverlay oficial)
 int  addonsui_linha_foco(void);  // a linha focada da rota oficial (o
                                  // addonsui_foco de cima e o foco da lista Glass)
+
+// Enter na linha reorder_home_catalogs (só no Advanced): o pedido da rota
+// oficial Router.navigate("catalogOrder") (pluginScreen.js:215-217). Leva o
+// pedido e zera, como o pediu_relogio de cima. O app.c e quem abre a tela.
+int  addonsui_pediu_catalogos(void);
 
 // A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26).
 const char *addonsui_url_celular(void);
@@ -52,6 +61,13 @@ const char *addonsui_status_texto(void);
 const char *addonsui_linha_titulo(int i);   // strong; NULL fora do intervalo
 const char *addonsui_linha_sub(int i);      // small/lede; NULL fora
 const char *addonsui_qr_instrucao(void);    // .addons-qr-instruction, por modo
+
+// Os icones de cada linha (a substituicao registrada do 12.1, agora por modo:
+// tune -> aj_sliders-horizontal e chevron_right -> aj_chevron-right na linha
+// nova; o refresh mantem aj_rotate-cw/aj_loader). O desenho da ilha escolhe
+// por indice — quando o passo dele entrar, sao estes acessores que mandam.
+const char *addonsui_linha_icone(int i);    // o icone da esquerda
+const char *addonsui_linha_tail(int i);     // o tail da direita
 
 // Desenho da rota (definido em ajustes_ux_ilha.inc, dentro de ajustes.c):
 // fundo #0d0d0d, painel 960 centrado, linhas de 144px e o overlay do QR
