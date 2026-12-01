@@ -27,6 +27,12 @@ int main(void) {
   { float r, g, b;
     clone01PinDotCor(0, &r, &g, &b); assert(r == 1.0f && g == 1.0f && b == 1.0f);
     clone01PinDotCor(1, &r, &g, &b); assert(r == 0.89f && g == 0.36f && b == 0.36f); }
+  assert(CLONE01_PIN_CURSOR_W == 4.0f && CLONE01_PIN_CURSOR_H == 80.0f);
+  assert(clone01PinCursorVisivel(0, 0, 0));
+  assert(!clone01PinCursorVisivel(4, 0, 0));
+  assert(!clone01PinCursorVisivel(0, 1, 0));
+  assert(!clone01PinCursorVisivel(0, 0, 1));
+  assert(clone01PinCursorX(100.0f, 2) == 189.0f);
   // components-03.css .profile-badge { margin-top: 16px }: the yellow PRIMARY
   // label clears the name by 16 px, not by the old PS_SELO_GAP * 0.5f (6 px).
   assert(clone01SeloGap() == 16.0f);

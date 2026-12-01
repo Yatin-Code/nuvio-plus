@@ -228,6 +228,16 @@ static float muralLuzTempo;
 #define PS_PIN_INICIO       4   // "5", the middle of the pad
 #define PS_PONTO        22.0f    // diametro do ponto que mascara um digito
 #define PS_PONTO_PASSO  40.0f
+#ifdef NV_TPK_NUVIO_HOME
+#define CLONE01_PIN_CURSOR_W 4.0f
+#define CLONE01_PIN_CURSOR_H 80.0f
+static int clone01PinCursorVisivel(size_t n, int erro, int verificando) {
+  return n < PS_PIN_LEN && !erro && !verificando;
+}
+static float clone01PinCursorX(float px, size_t indice) {
+  return px + (float)indice * PS_PONTO_PASSO + (PS_PONTO - CLONE01_PIN_CURSOR_W) * 0.5f;
+}
+#endif
 
 static int foco;
 static int concluido, sair, repetir;
@@ -1398,6 +1408,10 @@ static void desenhaPin(void) {
     for (k = 0; k < mostrar; k++) {
       GfxRect d = { px + (float)k * PS_PONTO_PASSO, 434.0f, PS_PONTO, PS_PONTO };
       gfx_rect(d, 0, GFX_DISCO, 0, 0, 0, 0, dr, dg, db, (k < n ? 0.96f : 0.20f) * a);
+    }
+    if (clone01PinCursorVisivel(n, pinErrado || pinRede, verificando)) {
+      GfxRect c = { clone01PinCursorX(px, n), 405.0f, CLONE01_PIN_CURSOR_W, CLONE01_PIN_CURSOR_H };
+      gfx_rect(c, 0, GFX_DISCO, 0, 0, 0, 0, 1, 1, 1, 0.90f * a);
     } }
 #else
   { float total = (float)mostrar * PS_PONTO_PASSO - (PS_PONTO_PASSO - PS_PONTO);
