@@ -111,8 +111,9 @@ int main(void) {
   assert(experiencia_rota() == EXP_ROTA_HOME);
 
   // --- ROTA: ESSENTIAL SEM ADDON VAI AO SETUP; O DESPREZO VOLTA PARA A HOME --
-  // (routing.js:13-19; o setup oficial e a etapa 13 do plano, o alvo nativo
-  // hoje e a tela de addons — o app.c que decide a TELA).
+  // (routing.js:13-19; o setup oficial e a etapa 13 — a tela essencial.c abre
+  // por EXP_ROTA_ADDONS, e o app.c que decide a TELA; os valores da rota nao
+  // mudam com o checkpoint 13).
   experiencia_perfil_carregar(0);
   assert(experiencia_conta_aplicar(EXP_MODO_ESSENCIAL, 1, 0, 0, 0, 0, 0, 0) == 1);
   assert(experiencia_rota() == EXP_ROTA_ADDONS);

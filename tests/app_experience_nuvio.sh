@@ -17,7 +17,11 @@ base=(-O1 -g -Isrc "${sdlCflags[@]}"
       -Wno-deprecated-declarations -Wno-macro-redefined)
 objects=()
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/experiencia.c|src/ajustes.c) continue;; esac
+  # addonsui.c tambem e recompilado POR MODO (o desenho oficial da rota de
+  # addons, no ajustes_ux_ilha.inc do 12.1, referencia os acessores dele sob a
+  # flag — o padrao do addons_manager): o objeto flag-less nao resolve o link
+  # do modo ligado.
+  case "$source" in src/main.c|src/experiencia.c|src/ajustes.c|src/addonsui.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -30,8 +34,9 @@ for modo in off on; do
   # clone01 — incluir o modulo — nao serve para o modulo da tabela inteira
   # de opcoes).
   cc "${base[@]}" "${opt[@]}" -c src/ajustes.c -o "$work/ajustes-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/addonsui.c -o "$work/addonsui-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c tests/app_experience_nuvio.c -o "$work/test-$modo.o"
-  cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/test-$modo.o" \
+  cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/addonsui-$modo.o" "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
   echo "== app_experience flag=$modo"
   "$work/test-$modo"

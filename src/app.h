@@ -26,6 +26,7 @@ typedef enum {
   TELA_PLUGINS       // plugins Nuvio (pluginsui.c, F09)
 #ifdef NV_TPK_NUVIO_HOME
   ,TELA_ESCOLHA_EXPERIENCIA  // escolha da experiencia/primeiro layout (experiencia.c, 11.x)
+  ,TELA_ESSENCIAL_SETUP      // setup inicial de addons do Essential (essencial.c, 13)
 #endif
 } Tela;
 

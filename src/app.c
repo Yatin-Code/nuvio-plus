@@ -46,6 +46,7 @@
 #include "perfilsel.h"
 #ifdef NV_TPK_NUVIO_HOME
 #include "experiencia.h"   // a escolha da experiencia e a rota de primeira execucao
+#include "essencial.h"     // o setup inicial de addons do Essential (etapa 13)
 #endif
 #include "perfisessao.h"
 #include "sync.h"
@@ -3610,13 +3611,12 @@ static void perfilEncerrarSessao(void) {
 #ifdef NV_TPK_NUVIO_HOME
 // A TELA DA ROTA DA EXPERIENCIA (experienceModeRouting.js resolveExperienceRoute,
 // js/app.js:449 e profileSelectionScreenMethods-07:184): sem modo efetivo, a
-// escolha da experiencia; Essential sem addon configurado, o setup inicial —
-// que ainda nao existe nativo (etapa 13 do plano) e abre a tela de addons; e a
-// home para todo o resto.
+// escolha da experiencia; Essential sem addon configurado, o setup inicial
+// (essentialAddonSetupScreen.js, etapa 13); e a home para todo o resto.
 static int telaDaRotaExperiencia(void) {
   int rota = experiencia_rota();
   return rota == EXP_ROTA_ESCOLHA ? TELA_ESCOLHA_EXPERIENCIA :
-         rota == EXP_ROTA_ADDONS  ? TELA_ADDONS : TELA_HOME;
+         rota == EXP_ROTA_ADDONS  ? TELA_ESSENCIAL_SETUP : TELA_HOME;
 }
 #endif
 
@@ -3917,9 +3917,11 @@ int app_iniciar(const char *dirArte) {
       // PRIMEIRA EXECUCAO NO ARRANQUE (js/app.js:449): a rota da experiencia
       // decide a primeira tela tambem quando a sessao volta sem escolher
       // perfil. Um perfil ainda sem escolha abre a pergunta; Essential sem
-      // addon abre o setup (hoje a tela de addons); o resto, a home.
+      // addon abre o setup inicial (essentialAddonSetupScreen.js); o resto, a
+      // home.
       tela = telaDaRotaExperiencia();
       if (tela == TELA_ESCOLHA_EXPERIENCIA) experiencia_iniciar();
+      if (tela == TELA_ESSENCIAL_SETUP) essencial_iniciar();
 #endif
     }
   } else {
@@ -3949,7 +3951,7 @@ static int spotAtalho(const SDL_Event *e) {
 static int spotPode(void) {
   return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && !player_aberto() &&
 #ifdef NV_TPK_NUVIO_HOME
-         tela != TELA_ESCOLHA_EXPERIENCIA &&
+         tela != TELA_ESCOLHA_EXPERIENCIA && tela != TELA_ESSENCIAL_SETUP &&
 #endif
          !spainel_aberto() && !guia_overlay_aberta();
 }
@@ -4175,7 +4177,7 @@ static int relogioFocoPermitido(void) {
       !login_concluido() || !perfilsel_concluido() ||
       tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
 #ifdef NV_TPK_NUVIO_HOME
-      tela == TELA_ESCOLHA_EXPERIENCIA ||
+      tela == TELA_ESCOLHA_EXPERIENCIA || tela == TELA_ESSENCIAL_SETUP ||
 #endif
       player_aberto() || player_mini_ativo() || menu_aberto() ||
       spainel_aberto() || central_aberta() || ilha_modal_aberto() ||
@@ -4454,6 +4456,7 @@ void app_evento(const SDL_Event *e) {
   if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_evento(e); return; }
 #ifdef NV_TPK_NUVIO_HOME
   if (tela == TELA_ESCOLHA_EXPERIENCIA) { experiencia_evento(e); return; }
+  if (tela == TELA_ESSENCIAL_SETUP)     { essencial_evento(e);   return; }
 #endif
 
   // O SPOTLIGHT ABERTO e dono de todo o teclado: e uma caixa modal por cima da
@@ -5146,6 +5149,7 @@ void app_atualizar(float dt, Uint32 agora) {
         // rota da experiencia decide o que abre, nao sempre a home.
         tela = telaDaRotaExperiencia();
         if (tela == TELA_ESCOLHA_EXPERIENCIA) experiencia_iniciar();
+        if (tela == TELA_ESSENCIAL_SETUP) essencial_iniciar();
 #else
         tela = TELA_HOME;
 #endif
@@ -5160,6 +5164,7 @@ void app_atualizar(float dt, Uint32 agora) {
 #ifdef NV_TPK_NUVIO_HOME
       tela = telaDaRotaExperiencia();
       if (tela == TELA_ESCOLHA_EXPERIENCIA) experiencia_iniciar();
+      if (tela == TELA_ESSENCIAL_SETUP) essencial_iniciar();
 #else
       tela = TELA_HOME;
 #endif
@@ -5183,11 +5188,41 @@ void app_atualizar(float dt, Uint32 agora) {
       if (esc == EXP_ESCOLHA_ESSENCIAL) {
         experiencia_escolher_essencial();
         sync_proteger_ajustes_locais();
-        tela = experiencia_rota() == EXP_ROTA_ADDONS ? TELA_ADDONS : TELA_HOME;
+        tela = experiencia_rota() == EXP_ROTA_ADDONS ? TELA_ESSENCIAL_SETUP : TELA_HOME;
+        if (tela == TELA_ESSENCIAL_SETUP) essencial_iniciar();
       } else if (esc >= EXP_ESCOLHA_MODERNO && esc <= EXP_ESCOLHA_CLASSICO) {
         experiencia_escolher_layout(esc);
         sync_proteger_ajustes_locais();
         tela = TELA_HOME;
+      }
+    }
+    return;
+  }
+
+  // O SETUP INICIAL DE ADDONS DO ESSENTIAL FECHOU (finish,
+  // essentialAddonSetupScreen.js:38-49): o desprezo (addonSetupSkipped do
+  // experienceModeStore.js) grava no perfil pela porta da experiencia — a
+  // mesma de todo ajuste local — e o push oficial
+  // ProfileSettingsSyncService.push e o sync_proteger_ajustes_locais de
+  // sempre. O cartao de addons abre a rota plugin oficial (TELA_ADDONS, 12.1)
+  // com {essentialSetup:true}; o de continuar vai para a home com
+  // {forceReload:true} — nativamente a home que ja se montou escondida por
+  // tras da tela; replaceHistory/skipStackPush nao tem pilha nativa.
+  if (tela == TELA_ESSENCIAL_SETUP) {
+    sync_passo((unsigned)agora);
+    home_oculta(1);          // montada, nao pintada: o destaque nao gira
+    home_atualizar(dt, agora);
+    home_oculta(0);
+    if (essencial_escolhido()) {
+      int esc = essencial_escolha();
+      experiencia_conta_aplicar(EXP_MODO_NENHUM, 0, esc == ESS_ESCOLHA_PULAR, 1,
+                                EXP_ESCOLHA_NENHUMA, 0, 0, 0);
+      sync_proteger_ajustes_locais();
+      if (esc == ESS_ESCOLHA_PULAR) {
+        trocarTela(TELA_HOME);
+      } else {
+        addonsui_abrir();
+        trocarTela(TELA_ADDONS);
       }
     }
     return;
@@ -5549,7 +5584,7 @@ void app_atualizar(float dt, Uint32 agora) {
   { DeepLink dl;
     if (tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
 #ifdef NV_TPK_NUVIO_HOME
-        tela != TELA_ESCOLHA_EXPERIENCIA &&
+        tela != TELA_ESCOLHA_EXPERIENCIA && tela != TELA_ESSENCIAL_SETUP &&
 #endif
         !desc_titulo_buscando() && deeplink_pegar(&dl)) deeplinkAbrir(&dl); }
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
@@ -7270,6 +7305,7 @@ static void desenharTelas(Uint32 agora) {
   if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_desenhar(agora); return; }
 #ifdef NV_TPK_NUVIO_HOME
   if (tela == TELA_ESCOLHA_EXPERIENCIA) { experiencia_desenhar(agora); return; }
+  if (tela == TELA_ESSENCIAL_SETUP)     { essencial_desenhar(agora);   return; }
 #endif
 
   // A HOME PODE FICAR PRONTA DEPOIS DO ARRANQUE, e ate agora ninguem reparava.
@@ -7753,7 +7789,7 @@ int app_central_pode(void) {
   if (central_aberta()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
   return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && login_concluido() &&
 #ifdef NV_TPK_NUVIO_HOME
-         tela != TELA_ESCOLHA_EXPERIENCIA &&
+         tela != TELA_ESCOLHA_EXPERIENCIA && tela != TELA_ESSENCIAL_SETUP &&
 #endif
          perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
