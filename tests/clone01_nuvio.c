@@ -219,6 +219,34 @@ int main(void) {
     assert(clone01EditorCategoriaSelecionada(CLONE01_EDITOR_CATEGORY, 0, 0) == 1);
     assert(clone01EditorCategoriaSelecionada(CLONE01_EDITOR_CATEGORY, 0, 1) == 0);
   }
+  { // 10.10 Profile Options hold entry.  Official hold delay is 650ms
+    // (PROFILE_HOLD_DELAY_MS, profileSelectionScreen.js:84); the finger
+    // threshold actually in force is the shared pointer clock NV_HOLD_MS.
+    assert(NV_HOLD_MS == 700);
+    // components-05.css:400-460 NuvioDialog shell: the options dialog panel
+    // is 37.5vw wide (360dp at the 960dp reference screen -> 720px at 1920),
+    // inside a 0.84-black backdrop with 48px side padding; the panel carries
+    // 48px padding, a 32px column gap and a 32px radius.
+    assert(CLONE01_OPCOES_W_VW == 37.5f);
+    assert(clone01OpcoesPainelW(1920.0f) == 720.0f);
+    assert(CLONE01_OPCOES_BG == 0.84f);
+    assert(CLONE01_OPCOES_PAD == 48.0f);
+    assert(CLONE01_OPCOES_GAP == 32.0f);
+    assert(CLONE01_OPCOES_RAIO == 32.0f);
+    // components-06.css .nuvio-dialog-button: full-width pill, 20px/32px
+    // padding, min-height 80px — the min wins for a 28px TXT_CALLOUT line.
+    assert(CLONE01_OPCOES_BOTAO_MIN == 80.0f);
+    assert(CLONE01_OPCOES_BOTAO_PAD_V == 20.0f);
+    assert(CLONE01_OPCOES_BOTAO_PAD_X == 32.0f);
+    assert(clone01OpcoesBotaoH(34.0f) == 80.0f);
+    assert(clone01OpcoesBotaoH(45.0f) == 85.0f);
+    // closeOptionsDialog: back/dismiss restores focus to the held profile;
+    // a vanished profile falls back to the first card ("profile:1").
+    assert(clone01OpcoesRestaurarFoco(2, 5) == 2);
+    assert(clone01OpcoesRestaurarFoco(0, 5) == 0);
+    assert(clone01OpcoesRestaurarFoco(9, 5) == 0);
+    assert(clone01OpcoesRestaurarFoco(-1, 0) == -1);
+  }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
   // Legacy keeps the phone row: blank, 0, delete.
