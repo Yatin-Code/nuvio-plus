@@ -641,6 +641,53 @@ static char cloneEditorNome[64];
 static int cloneOpcoesAberto;
 static int cloneOpcoesSlot = -1;   // slot whose card was held
 static int cloneOpcoesFoco;        // action row; 0 = Edit (the only action)
+
+// 10.11 remote long-Enter: the official PROFILE_HOLD_DELAY_MS
+// (profileSelectionScreen.js:84).  The pointer/touch hold keeps the shared
+// NV_HOLD_MS (700ms, layout.h) — 50ms later than the official keyboard path.
+#define CLONE01_HOLD_MS 650
+static Uint32 psOkDesde;           // RETURN held on a card (0 = desarmado)
+static int psOkSlot = -1;          // card the hold started on
+static int psOkTentou;             // the once-per-press timer already fired
+static Uint32 psLeitura;           // `agora` of the last atualizar cycle
+static int psOpcoesSuprimir;       // Enter of the press that opened the
+                                   // Options dialog is still down (official
+                                   // NuvioDialog _enterSuppressed)
+
+// The segurar.h #387 property at the official 650ms: measured against the
+// frame clock taken just after the event poll (the `agora` app.c hands
+// perfilsel_atualizar — the same instant segurar_quadro records), a queued-
+// but-unread KEYUP cannot fake a short press, and a real hold fires while
+// the key is still down.  Signed compare survives the Uint32 wraparound.
+static int clone01SeguroVenceu(Uint32 agora, Uint32 desde) {
+  if (!desde) return 0;
+  return (Sint32)(agora - desde) >= (Sint32)CLONE01_HOLD_MS;
+}
+
+// Official decide-at-release rule (Methods-05 completePendingProfileHold):
+// 1 opens the Profile Options dialog; 0 is the short release that activates
+// the profile.  `venceu` carries the per-frame verdict (the hold already
+// crossed the threshold at the last event read); `duracaoMs` the raw press
+// duration measured at the release — the official keyDownDurationMs, the
+// same shape as avisos soltarOk.
+static int clone01SoltarVeredito(int venceu, Uint32 duracaoMs) {
+  return venceu || duracaoMs >= CLONE01_HOLD_MS;
+}
+
+// Methods-07 keydown arming (activate-focused-node.js:255): a hold starts
+// only when !event.repeat && !hasPendingProfileHold(currentProfileCard).
+// Firmware that repeats a held key as separate repeat=0 KEYDOWNs must not
+// restart the clock for the same focused card — a real hold would never
+// cross 650ms; a newly focused card replaces the pending target.  The card
+// bounds live at the call site (the official arm runs only for a real
+// card), so tests can drive this without profile fixtures.
+static void psArmarOk(int repetido, int focoNovo, Uint32 agora) {
+  if (repetido || focoNovo < 0) return;
+  if (psOkDesde && psOkSlot == focoNovo) return;
+  psOkDesde = agora ? agora : 1;  // 0 = desarmado
+  psOkSlot = focoNovo;
+  psOkTentou = 0;
+}
 #endif
 
 static unsigned muralSorteio(unsigned *estado) {
@@ -1254,6 +1301,8 @@ void perfilsel_iniciar(void) {
   cloneOpcoesAberto = 0;
   cloneOpcoesSlot = -1;
   cloneOpcoesFoco = 0;
+  psOkDesde = 0; psOkSlot = -1; psOkTentou = 0; psLeitura = 0;
+  psOpcoesSuprimir = 0;
 #endif
   animEntrada = 0.0f;
   animPin = 0.0f;
@@ -1506,6 +1555,7 @@ static void cloneOpcoesFechar(void) {
   cloneOpcoesAberto = 0;
   cloneOpcoesSlot = -1;
   cloneOpcoesFoco = 0;
+  psOpcoesSuprimir = 0;  // the latch dies with the dialog
 }
 
 // Pointer hold entry (startPendingProfileHold -> openOptionsDialog): the
@@ -1517,6 +1567,12 @@ static void cloneOpcoesAbrir(int slot) {
   cloneOpcoesAberto = 1;
   cloneOpcoesSlot = slot;
   cloneOpcoesFoco = 0;
+  // Official NuvioDialog constructs with _enterSuppressed =
+  // suppressEnterUntilKeyUp, always true for Profile Options
+  // (nuvioDialog.js:78-85, Methods-05:181-182): every open arms the latch,
+  // including a release-open whose triggering keyup was already dispatched
+  // and never reached this dialog.
+  psOpcoesSuprimir = 1;
 }
 
 // Methods-07 "open-edit-profile": the dialog closes and the editor opens for
@@ -1544,6 +1600,11 @@ static void cloneOpcoesEvento(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    // Official NuvioDialog _enterSuppressed (nuvioDialog.js:85,331,349): the
+    // Enter press that opened this dialog — a TV firmware repeat delivered
+    // as another repeat=0 KEYDOWN included — is blocked until its KEYUP; a
+    // fresh press after that keyup activates Edit.
+    if (psOpcoesSuprimir || e->key.repeat) return;
     if (cloneOpcoesFoco == 0) cloneOpcoesEditar();
     return;
   }
@@ -1611,9 +1672,54 @@ static void perfisRetentar(int a, int b) {
   if (!preparando && !perfis_n() && sync_estado() == SYNC_FALHOU) repetir = 1;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// Methods-05 completePendingProfileHold at KEYUP: the release of the held
+// Enter decides.  650ms or more on the card the hold started on
+// (hasPendingProfileHold) opens the Profile Options dialog and the release
+// is consumed — it can neither choose the profile nor press Edit; a quicker
+// release (or a long hold whose card lost focus) is the ordinary choice,
+// the official activateFocusedNode(node).  Runs before the legacy
+// KEYDOWN-only gate, which stays untouched for the flag-off build.
+static int psSoltarOk(const SDL_Event *e) {
+  Uint32 desde, duracao;
+  SDL_Keycode k;
+  int slot, longa;
+  if (e->type != SDL_KEYUP || !psOkDesde) return 0;
+  k = e->key.keysym.sym;
+  if (k != SDLK_RETURN && k != SDLK_KP_ENTER) return 0;
+  desde = psOkDesde;
+  slot = psOkSlot;
+  duracao = SDL_GetTicks() - desde;
+  psOkDesde = 0; psOkSlot = -1;  // uma decisao por pressao
+  if (preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto ||
+      foco < 0 || foco >= perfis_n())
+    return 0;
+  longa = clone01SoltarVeredito(
+      clone01SeguroVenceu(psLeitura ? psLeitura : SDL_GetTicks(), desde),
+      duracao);
+  if (!longa || slot != foco) { escolher(foco); return 1; }
+  cloneOpcoesAbrir(foco);
+  return 1;  // consumida: o cartao nao abre nem o Edit do dialogo
+}
+#endif
+
 void perfilsel_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int m = perfis_n();
+#ifdef NV_TPK_NUVIO_HOME
+  // Official NuvioDialog _onKeyUp (nuvioDialog.js:349): the first Enter
+  // keyup clears _enterSuppressed.  This consumes the release of the press
+  // that opened the dialog; releases of unarmed presses still belong to
+  // psSoltarOk below.
+  if (e->type == SDL_KEYUP && psOpcoesSuprimir &&
+      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
+    psOpcoesSuprimir = 0;
+    return;
+  }
+  // 10.11: the held Enter's release decides (psSoltarOk), so the KEYUP
+  // route runs before the legacy KEYDOWN-only gate, which stays untouched.
+  if (psSoltarOk(e)) return;
+#endif
   if (e->type != SDL_KEYDOWN) return;
 #ifdef NV_TOUCH_UI
   if (psToqueLivre && psToquePasso > 0.0f && m > 0) {
@@ -1647,6 +1753,16 @@ void perfilsel_evento(const SDL_Event *e) {
     cloneOpcoesAbrir(foco);
     return;
   }
+  // 10.11 remote long-Enter (Methods-05 startPendingProfileHold /
+  // completePendingProfileHold): the keydown arms via psArmarOk (Methods-07
+  // activate-focused-node.js:255 — a pending hold on the same focused card
+  // keeps its clock; a newly focused card replaces the pending target) and
+  // the release decides in psSoltarOk.  The legacy escolher() branch below
+  // stays only for the flag-off build.
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (foco >= 0 && foco < m) psArmarOk(e->key.repeat, foco, SDL_GetTicks());
+    return;
+  }
 #endif
   if (k == SDLK_RIGHT) { if (foco < m - 1) foco++; }
   else if (k == SDLK_LEFT) { if (foco > 0) foco--; }
@@ -1657,6 +1773,26 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   int i, reduzida = ajustes_animacoes_reduzidas();
   float dtCru = dt;
   (void)agora;
+#ifdef NV_TPK_NUVIO_HOME
+  // 10.11: record the post-poll frame clock (the segurar.h leitura) and give
+  // the hold timer its once-per-press fire (Methods-05 startPendingProfileHold
+  // setTimeout): the held card must still be focused (hasPendingProfileHold)
+  // and 650ms must have passed at this read — a queued-but-unread KEYUP
+  // cannot fake a short press, and a real hold opens the dialog while the
+  // key is still down, consuming the later release (suppressEnterUntilKeyUp).
+  psLeitura = agora;
+  if (psOkDesde && !psOkTentou && clone01SeguroVenceu(agora, psOkDesde)) {
+    // The timer is spent at the first read past 650ms even when the checks
+    // below fail (official setTimeout): the pending hold then survives for
+    // the release decision.
+    psOkTentou = 1;
+    if (!preparando && pinDe < 0 && !cloneEditorAberto && !cloneOpcoesAberto &&
+        foco >= 0 && foco < perfis_n() && psOkSlot == foco) {
+      psOkDesde = 0;
+      cloneOpcoesAbrir(foco);
+    }
+  }
+#endif
 
   // Medir antes do limite para detectar lentidao real. Um intervalo longo e
   // uma pausa/resume, nao pressao sustentada; ele limpa o acumulador.

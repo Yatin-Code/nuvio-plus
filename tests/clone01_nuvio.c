@@ -247,6 +247,83 @@ int main(void) {
     assert(clone01OpcoesRestaurarFoco(9, 5) == 0);
     assert(clone01OpcoesRestaurarFoco(-1, 0) == -1);
   }
+  { // 10.11 remote long-Enter (Methods-05:213-261).  The keyboard hold uses
+    // the official PROFILE_HOLD_DELAY_MS of 650ms
+    // (profileSelectionScreen.js:84); the pointer/touch hold keeps the
+    // shared NV_HOLD_MS of 700ms (documented delta, unchanged).
+    assert(CLONE01_HOLD_MS == 650);
+    assert(NV_HOLD_MS == 700);
+    // Slow-frame-safe per-frame verdict (the segurar.h #387 property at the
+    // official 650ms): measured from the last event read, not the call
+    // instant; the signed compare survives the Uint32 wraparound.
+    assert(clone01SeguroVenceu(0, 1) == 0);
+    assert(clone01SeguroVenceu(650, 1) == 0);
+    assert(clone01SeguroVenceu(651, 1) == 1);
+    assert(clone01SeguroVenceu(50, (Uint32)-100) == 0);   // 150ms held
+    assert(clone01SeguroVenceu(650, (Uint32)-100) == 1);  // 750ms held
+    // completePendingProfileHold decide-at-release: the per-frame verdict
+    // alone opens the dialog; a short raw duration does not; the official
+    // 650 boundary goes long.
+    assert(clone01SoltarVeredito(0, 0) == 0);
+    assert(clone01SoltarVeredito(0, 649) == 0);
+    assert(clone01SoltarVeredito(0, 650) == 1);
+    assert(clone01SoltarVeredito(1, 0) == 1);
+    // The held key's KEYUP is consumed either way: with no profiles on the
+    // host the guards reject, but the clock is disarmed — one decision per
+    // press.
+    { SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYUP;
+      ev.key.keysym.sym = SDLK_RETURN;
+      psOkDesde = 1000; psOkSlot = 0; psOkTentou = 0; psLeitura = 0;
+      psOpcoesSuprimir = 0;
+      assert(psSoltarOk(&ev) == 0);
+      assert(psOkDesde == 0 && psOkSlot == -1);
+    }
+    // Methods-07:255 keydown arming: the first arm starts the clock; a
+    // repeat=0 KEYDOWN for the same focused card preserves it (some TV
+    // firmware repeats a held key as separate repeat=0 events — restarting
+    // would keep a real hold from crossing 650ms); a real SDL repeat never
+    // touches it; a newly focused card re-arms and replaces the target.
+    psOkDesde = 0; psOkSlot = -1; psOkTentou = 1;
+    psArmarOk(0, 2, 5000);   // first arm
+    assert(psOkDesde == 5000 && psOkSlot == 2 && psOkTentou == 0);
+    psOkTentou = 1;          // pretend the timer already fired
+    psArmarOk(0, 2, 6200);   // same card, firmware repeat=0: preserved
+    assert(psOkDesde == 5000 && psOkSlot == 2 && psOkTentou == 1);
+    psArmarOk(1, 2, 6300);   // a real SDL repeat: preserved too
+    assert(psOkDesde == 5000 && psOkSlot == 2);
+    psArmarOk(0, 3, 6400);   // focus moved: re-arm, pending target replaced
+    assert(psOkDesde == 6400 && psOkSlot == 3 && psOkTentou == 0);
+    psOkDesde = 0; psOkSlot = -1;
+    // Official NuvioDialog _enterSuppressed (nuvioDialog.js:78-85,331,349):
+    // every successful cloneOpcoesAbrir arms the latch (Methods-05:181-182
+    // always passes suppressEnterUntilKeyUp: true), including a release-open
+    // whose triggering keyup was already dispatched — so the FIRST post-open
+    // Enter is blocked through its KEYUP, and a subsequent fresh Enter
+    // activates Edit.  The host sets the state a successful open produces
+    // (no profile fixture to drive cloneOpcoesAbrir itself); the block/clear
+    // accept transitions below are the real code paths.
+    { SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.key.keysym.sym = SDLK_RETURN;
+      cloneOpcoesAberto = 1; cloneOpcoesSlot = 0; cloneOpcoesFoco = 0;
+      psOpcoesSuprimir = 1;      // armed by the open (nuvioDialog.js:85)
+      ev.type = SDL_KEYDOWN; ev.key.repeat = 0;
+      cloneOpcoesEvento(&ev);
+      assert(cloneOpcoesAberto == 1);    // first post-open Enter: blocked
+      ev.key.repeat = 1;
+      cloneOpcoesEvento(&ev);
+      assert(cloneOpcoesAberto == 1);    // a platform repeat: blocked too
+      ev.type = SDL_KEYUP; ev.key.repeat = 0;
+      perfilsel_evento(&ev);
+      assert(psOpcoesSuprimir == 0);     // that press's KEYUP clears
+      ev.type = SDL_KEYDOWN;
+      cloneOpcoesEvento(&ev);            // subsequent fresh Enter: accepted
+      assert(cloneOpcoesAberto == 0 && cloneOpcoesSlot == -1);
+      psOpcoesSuprimir = 0;
+    }
+  }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
   // Legacy keeps the phone row: blank, 0, delete.
