@@ -24,4 +24,41 @@ int  addonsui_foco(void);
 int  addonsui_ao_vivo(void);
 int  addonsui_addon_ao_vivo(int i);
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- 12.1: A ROTA `plugin` OFICIAL (js/ui/screens/plugin/pluginScreen.js) ----
+// Com a flag, TELA_ADDONS E a rota plugin do app oficial: painel centrado com
+// as acoes (Manage from phone, Refresh), overlay do QR para gerir do celular e
+// as teclas oficiais (pluginScreen.js:460-509). A lista Glass desta tela fica
+// para o Legacy (sem flag) — a oficial gere addons pelo celular, nao na TV.
+//
+// O DESENHO da rota mora em ajustes_ux_ilha.inc (ajustes_desenhar_addons_oficial),
+// que tem as pecas da ilha; o estado e tudo o que ha aqui.
+int  addonsui_oficial(void);   // 1 com o shell official em cena (apos abrir)
+int  addonsui_linhas(void);    // linhas focaveis (2 neste checkpoint: 14/15 e
+                               // colecoes entram nos planos proprios)
+int  addonsui_overlay(void);   // overlay do QR aberto (openQrOverlay oficial)
+int  addonsui_linha_foco(void);  // a linha focada da rota oficial (o
+                                 // addonsui_foco de cima e o foco da lista Glass)
+
+// A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26).
+const char *addonsui_url_celular(void);
+// buildSyncStatusText (pluginScreen.js:76-91): a tabela oficial, pura para o
+// teste; addonsui_status_texto le o estado vivo (sync/sessao/addons).
+const char *addonsui_status_de(int rodando, int autenticado, int falhou, int nAddons);
+const char *addonsui_status_texto(void);
+// A copia das linhas e do overlay (os fallbacks em ingles do proprio arquivo,
+// regra CLONE-01: nenhum tem chave em idioma_tab.h). `sub` da linha 0 e o
+// lede do painel (o oficial reusa a mesma chave nas duas).
+const char *addonsui_linha_titulo(int i);   // strong; NULL fora do intervalo
+const char *addonsui_linha_sub(int i);      // small/lede; NULL fora
+const char *addonsui_qr_instrucao(void);    // .addons-qr-instruction, por modo
+
+// Desenho da rota (definido em ajustes_ux_ilha.inc, dentro de ajustes.c):
+// fundo #0d0d0d, painel 960 centrado, linhas de 144px e o overlay do QR
+// (components-27.css:357-416 e components-28.css:71,264-370).
+void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
+                                     int nAddons, int rodando,
+                                     const char *status, const char *url);
+#endif
+
 #endif

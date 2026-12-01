@@ -23,6 +23,163 @@
 #define BASE     (NV_TELA_H - NV_MARGEM_Y - 48.0f)
 #define RAIO       0.13f
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- 12.1: A ROTA `plugin` OFICIAL (js/ui/screens/plugin/pluginScreen.js) ----
+// Com a flag, TELA_ADDONS e a rota plugin do app oficial e a lista Glass fica
+// para o Legacy. O estado abaixo e o do PluginScreen: linha focada, overlay do
+// QR, saida (Router.back = voltar a Ajustes, caminho de app.c:5637) e o
+// refresh inicial agendado (scheduleInitialRefresh, 350+80 ms).
+//
+// A COPIA e a oficial em ingles (os fallbacks do proprio arquivo; regra
+// CLONE-01: nenhum destes textos tem chave em idioma_tab.h).
+#include "experiencia.h"
+
+#define ADD_URL_CELULAR   "https://nuvio.tv/account?tab=addons"
+#define ADD_ENTRA_MS      430u   // ADDONS_ROUTE_ENTER_DURATION_MS + 80
+#define ADD_ENTRA_JANELA  2000u  // o cleanup oficial cancela o timer ao sair da
+                                 // rota; disparos DEPOIS dessa janela do mount
+                                 // expiram em vez de sair tarde
+
+static int      ofAberto, ofLinha, ofOverlay, ofSair;
+static unsigned ofEntradaAs;     // tick do MOUNT (nao o prazo): o refresh
+                                 // inicial dispara quando agora - entrada
+                                 // alcaca 430 ms — diferenca sempre para
+                                 // frente, wrap-safe como os timers do app
+static int      ofEntradaPendente;  // o refresh inicial ainda deve partir;
+                                    // separado do tick, pois SDL_GetTicks()
+                                    // pode ser 0 legitimo no mount
+static int      ofRefreshReconcilar;   // refresh explicito ACEITO
+static int      ofRefreshViPedido;     // viu o pedido do puxar em ar (o edge
+                                       // manualPedido 1->0 e o fim dele)
+#ifdef NV_TESTE_HOME
+static int      ofTesteReconcilias;    // host test: o ciclo de descoberta nao
+#endif                                 // roda fora do aparelho
+
+static int ofEssencial(void) { return experiencia_modo() == EXP_MODO_ESSENCIAL; }
+
+int  addonsui_oficial(void) { return ofAberto; }
+int  addonsui_linhas(void) { return 2; }   // 14/15 e colecoes: planos proprios
+int  addonsui_overlay(void) { return ofOverlay; }
+int  addonsui_linha_foco(void) { return ofLinha; }   // a linha focada da rota
+                                                     // (o addonsui_foco e Glass)
+
+const char *addonsui_url_celular(void) { return ADD_URL_CELULAR; }
+
+// buildSyncStatusText (pluginScreen.js:76-91): a MESMA ordem de casos.
+const char *addonsui_status_de(int rodando, int autenticado, int falhou, int nAddons) {
+  if (rodando) return "Syncing addons...";
+  if (!autenticado) return "Sign in on your phone to link addons.";
+  if (falhou) return "Couldn't reach the addon service. Check the TV internet connection and try Refresh.";
+  if (nAddons > 0) return "Addons are up to date.";
+  return "No addons linked yet. Add them on your phone, then press Refresh.";
+}
+// O estado vivo: syncing = puxar manual no ar; erro = o ULTIMO ciclo falhou
+// (sync_estado, que nao consome — o aviso da ilha fica de pe); o resto pela
+// conta. O lado `error` do LibrarySyncService e o resultado do puxar; nativo,
+// o ciclo inteiro e o que falha junto.
+const char *addonsui_status_texto(void) {
+  return addonsui_status_de(sync_manual_addons_rodando(), sessao_logada(),
+                            sync_estado() == SYNC_FALHOU, addons_n());
+}
+
+// O strong da linha 1 troca sozinho enquanto o puxar corre (render do oficial).
+const char *addonsui_linha_titulo(int i) {
+  if (i == 0) return "Manage from phone";
+  if (i == 1) return sync_manual_addons_rodando() ? "Refreshing…" : "Refresh Addons";
+  return NULL;
+}
+const char *addonsui_linha_sub(int i) {
+  if (i == 0) return ofEssencial()
+    ? "Scan a QR code to install or remove add-ons from your phone"
+    : "Scan a QR code to manage addons, catalogs, and collections from your phone";
+  if (i == 1) return "Pull latest addon changes for current profile";
+  return NULL;
+}
+const char *addonsui_qr_instrucao(void) {
+  return ofEssencial()
+    ? "Scan with your phone to install or remove add-ons"
+    : "Scan with your phone to manage addons, catalogs, and collections";
+}
+
+// refresh_addons (pluginScreen.js:107-127): puxar a conta agora e, no fim do
+// ciclo, reconciliar (refreshInstalledAddons + clearCache oficial = o par
+// desc_tirar_fileiras/desc_repetir que a saida da lista Glass ja usa). Sem
+// conta o puxar nativo nao parte, entao nao ha reconcile: nada mudou.
+static void ofRefresh(void) {
+  if (sync_manual_addons_rodando()) return;   // official `if (this.syncing) return`
+  if (sync_manual_addons() != 1) return;
+  // o aceite pode nao ter partido (fio do sync morto, freio de nuvem): se
+  // nada vai rodar, nada ha a reconciliar no fim
+  if (!sync_manual_addons_rodando()) return;
+  ofRefreshReconcilar = 1;
+  ofRefreshViPedido = 0;
+}
+
+// onKeyDown oficial (pluginScreen.js:460-509): overlay aberto, so Voltar e OK
+// (fecham); fora dele, Voltar sai, 38/40 movem a linha com batida na borda
+// (sem volta), 37/39 nao fazem nada (uma coluna) e o OK aciona a linha.
+static void ofEvento(const SDL_Event *e) {
+  SDL_Keycode k;
+  if (e->type != SDL_KEYDOWN) return;
+  k = e->key.keysym.sym;
+  if (ofOverlay) {
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+        k == SDLK_RETURN || k == SDLK_KP_ENTER) ofOverlay = 0;
+    return;
+  }
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+    ofSair = 1;
+    ofEntradaPendente = 0;   // cleanup oficial: o timer morre com a rota
+    ofEntradaAs = 0;
+    return;
+  }
+  switch (k) {
+    case SDLK_UP:   if (ofLinha > 0) ofLinha--; break;
+    case SDLK_DOWN: if (ofLinha < addonsui_linhas() - 1) ofLinha++; break;
+    case SDLK_LEFT: case SDLK_RIGHT: break;
+    case SDLK_RETURN: case SDLK_KP_ENTER:
+      if (ofLinha == 0) ofOverlay = 1;   // manage_from_phone -> openQrOverlay
+      else ofRefresh();                  // refresh_addons
+      break;
+    default: break;
+  }
+}
+
+// scheduleInitialRefresh (pluginScreen.js:33-44) e o finally do refresh
+// explicito (pluginScreen.js:113-126). O refresh inicial dispara UMA vez entre
+// 430 e 2000 ms do mount, se a rota continua no ar: a diferenca e sempre para
+// frente (agora - entrada), wrap-safe como todo timer SDL do app.
+//
+// O finally oficial reconcilia QUANDO o puxar acaba, bem ou mal. O fim dele e
+// o edge manualPedido 1->0; ver o pedido em ar (rodando) e obrigatorio — ele
+// nasce setado na hora do aceite — e o bloco corre enquanto ele vive, sem
+// desvio: FALHOU reconcila igual (removeFileirasDeAddonsAusentes roda no
+// finally, nao no sucesso). Sem ciclo visto, o pedido ainda nem partiu.
+static void ofAtualizar(Uint32 agora) {
+  if (ofEntradaPendente && agora - ofEntradaAs >= ADD_ENTRA_MS) {
+    unsigned decorrido = agora - ofEntradaAs;
+    ofEntradaPendente = 0;
+    ofEntradaAs = 0;
+    if (decorrido < ADD_ENTRA_JANELA &&
+        sessao_logada() && !sync_manual_addons_rodando())
+      sync_manual_addons();
+  }
+  if (ofRefreshReconcilar) {
+    if (sync_manual_addons_rodando()) ofRefreshViPedido = 1;
+    else if (ofRefreshViPedido) {
+      ofRefreshReconcilar = 0;
+      ofRefreshViPedido = 0;
+#ifdef NV_TESTE_HOME
+      ofTesteReconcilias++;   // o ciclo de descoberta nao roda no teste de hospedeiro
+#else
+      desc_tirar_fileiras_de_addons_ausentes();
+      desc_repetir();
+#endif
+    }
+  }
+}
+#endif
+
 static int   foco, sair, pediuRelogio, aoVivo;
 // 1 quando alguem ligou ou desligou algum addon nesta visita. Ver a nota em
 // addonsui_quer_sair.
@@ -31,6 +188,17 @@ static float scrollY;
 static float animFoco[128];
 
 void addonsui_abrir(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  // 12.1: com a flag, TELA_ADDONS E a rota plugin oficial. mount
+  // (pluginScreen.js:38-48): modelo coletado no desenho, overlay fechado e —
+  // so com conta — o refresh inicial agendado. A sonda de manifestos da lista
+  // Glass nao roda aqui: a rota oficial nao mostra capacidades.
+  ofAberto = 1; ofLinha = 0; ofOverlay = 0; ofSair = 0;
+  ofRefreshReconcilar = 0; ofRefreshViPedido = 0;
+  ofEntradaPendente = sessao_logada();
+  ofEntradaAs = ofEntradaPendente ? SDL_GetTicks() : 0;
+  return;
+#endif
   aoVivo = 0; foco = 0; sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
   // Sonda aqui e nao no arranque: sao N viagens de rede, e elas so interessam
   // a quem abriu esta tela. Quem ja respondeu nao e consultado de novo.
@@ -52,6 +220,11 @@ void addonsui_abrir(void) {
 // um ciclo e nao cinco. O ciclo leva ~20 s nesta TV, entao a diferenca nao e
 // teorica.
 int addonsui_quer_sair(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  // A rota oficial nao alterna nada na TV (gerir e no celular), sem ciclo na
+  // saida; o cleanup oficial (pluginScreen.js:513-518) para aqui.
+  if (ofAberto || ofSair) { int v = ofSair; ofSair = 0; if (v) ofAberto = 0; return v; }
+#endif
   if (sair && mexeu) { mexeu = 0; desc_tirar_fileiras_de_addons_ausentes(); desc_repetir(); }
   return sair;
 }
@@ -89,6 +262,9 @@ static void alternarAoVivo(int i) {
   stream_filtro_atualizar();
 }
 void addonsui_evento(const SDL_Event *e) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (ofAberto) { ofEvento(e); return; }
+#endif
   int n = addons_n();
   int ultimo = aoVivo ? (n > 0 ? n - 1 : 0) : n + 1;
   if (foco > ultimo) foco = ultimo;
@@ -115,6 +291,10 @@ void addonsui_evento(const SDL_Event *e) {
 // setas). O desenho mora em ajustes_ux_ilha.inc (ajSubLista).
 void addonsui_ponteiro(int i, int b) {
   (void)b;
+#ifdef NV_TPK_NUVIO_HOME
+  // PONTEIRO na rota oficial: a linha sob o cursor, sem tocar o estado Glass.
+  if (ofAberto) { if (i >= 0 && i < addonsui_linhas()) ofLinha = i; return; }
+#endif
   int n = addons_n(), ultimo = aoVivo ? n - 1 : n + 1;
   if (sair || i < 0 || i > ultimo || i == foco) return;
   foco = i;
@@ -122,6 +302,9 @@ void addonsui_ponteiro(int i, int b) {
 int addonsui_foco(void) { return foco; }
 
 void addonsui_atualizar(float dt, Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (ofAberto) { ofAtualizar(agora); (void)dt; return; }
+#endif
   int i, n = addons_n();
   float alvo;
   (void)agora;
@@ -159,6 +342,16 @@ static const char *capacidades(int i) {
 // arranjo de ilhas de Ajustes, desenhado por ajustes.c (que tem as pecas).
 void addonsui_desenhar(Uint32 agora) {
   (void)agora;
+#ifdef NV_TPK_NUVIO_HOME
+  // 12.1: a rota plugin oficial (o desenho mora em ajustes_ux_ilha.inc, que
+  // tem as pecas da ilha); o estado vivo e lido aqui, uma vez por quadro.
+  if (ofAberto) {
+    ajustes_desenhar_addons_oficial(ofLinha, ofOverlay, ofEssencial(), addons_n(),
+                                    sync_manual_addons_rodando(),
+                                    addonsui_status_texto(), addonsui_url_celular());
+    return;
+  }
+#endif
   ajustes_desenhar_addons(foco);
 }
 

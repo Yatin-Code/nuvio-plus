@@ -2285,3 +2285,199 @@ static void ajGraficoMemoria(const long *hist, int nh, long teto, float x, float
 void ajustes_teste_mem_fixa(int liga) { ajMemFixa = liga; }
 #endif
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- 12.1: A ROTA `plugin` OFICIAL (js/ui/screens/plugin/pluginScreen.js) ----
+// O desenho da rota de Add-ons do app oficial: fundo #0d0d0d, painel de 960px
+// centrado (titulo 48/64, lede 28/40 na largura 760, meta 22/32, status 18/26)
+// e as linhas de acao de 144px (raio 36, fundo #222222, grade 56|1fr|40 com
+// vao 32 e padding 0 40, foco #303030 com anel interno de 2px e escala 1.01),
+// com o overlay do QR (preto 0.85, instrucao 32/40, QR 440x440, url 28/40 e a
+// pilula Close de 80px). Medidas de components-27.css:357-416 e
+// components-28.css:71,264-370 a 1920x1080.
+//
+// Desenho PURO: o estado vem de addonsui.c por parametro e a copia, dos
+// acessores de la (os fallbacks em ingles do proprio arquivo oficial; regra
+// CLONE-01). A rota desenha em tela cheia, FORA da escala das ilhas — como a
+// tela da experiencia (11.1).
+//
+// ICONES: a pasta de icones nao tem o qr_code_2 e o phone_android do oficial;
+// aj_puzzle (a marca nativa de addons) e aj_smartphone entram no lugar, e o
+// tail do refresh usa aj_rotate-cw. Substituicao registrada, nao equivalente.
+
+// #b3b3b3, #808080, #222222, #303030, #0d0d0d
+#define AJ_OF_SEC    0.702f
+#define AJ_OF_TER    0.502f
+#define AJ_OF_CARD   0.133f
+#define AJ_OF_FOCO   0.188f
+#define AJ_OF_FUNDO  0.051f
+
+// Texto centrado em cx, quebrado por palavras na largura maxW (o white-space
+// normal do CSS; o lede oficial quebra em 2 linhas na largura 760). A medida
+// e SEM corte (txt_linha): cortar antes de medir nunca estoura, e a quebra
+// nao aconteceria. Devolve a altura usada, em linhas de `lh`.
+static float ajOfCentro(TxtEstilo e, const char *s, float cx, float y, float maxW,
+                        float lh, int tr, int tg, int tb, float a) {
+  char lin[192];
+  const char *p = s;
+  size_t nl = 0;
+  float y0 = y;
+  if (!s || !s[0]) return 0.0f;
+  lin[0] = 0;
+  while (*p) {
+    size_t np = strcspn(p, " ");
+    size_t antes = nl;
+    TxtLinha candidata;
+    if (np >= sizeof lin - 1) np = sizeof lin - 1;
+    if (nl && nl + 1 + np >= sizeof lin) {  // buffer cheio: descarrega a linha
+                                            // antes de estourar (a copia fixa
+                                            // nunca chega aqui; cinto)
+      lin[antes] = 0;
+      { TxtLinha l = txt_linha(e, lin, tr, tg, tb, 255);
+        txt_desenhar_alpha(l, cx - l.w * 0.5f, y, a); }
+      y += lh;
+      nl = 0;
+      antes = 0;
+    }
+    if (nl) { lin[nl++] = ' '; memcpy(lin + nl, p, np); nl += np; lin[nl] = 0; }
+    else    { memcpy(lin, p, np); nl = np; lin[nl] = 0; }
+    candidata = txt_linha(e, lin, tr, tg, tb, 255);
+    if (candidata.w > maxW && antes) {   // estourou COM a palavra: solta a
+      lin[antes] = 0;                    // linha anterior; a palavra segue
+      { TxtLinha l = txt_linha(e, lin, tr, tg, tb, 255);
+        txt_desenhar_alpha(l, cx - l.w * 0.5f, y, a); }
+      y += lh;
+      memmove(lin, lin + antes + 1, nl - antes - 1);
+      nl -= antes + 1;
+      lin[nl] = 0;
+    }
+    p += np;
+    while (*p == ' ') p++;
+  }
+  if (nl) {
+    TxtLinha l = txt_linha(e, lin, tr, tg, tb, 255);
+    txt_desenhar_alpha(l, cx - l.w * 0.5f, y, a);
+    y += lh;
+  }
+  return y - y0;
+}
+
+// O QR do overlay, pela mesma receita do QR do vinculo (ajustes.c): NEAREST,
+// fundo claro, zona de silencio de 4 modulos. Textura PROPRIA, para nao
+// brigarem pela de la; cachada pela URL (a URL da rota e fixa).
+static GLuint ajOfQrTex;
+static char   ajOfQrDe[128];
+static void ajOfQrTexOficial(const char *texto) {
+  Qr q;
+  int lado, x, y;
+  unsigned char *px;
+  if (!texto || !texto[0]) return;
+  if (!strcmp(ajOfQrDe, texto) && ajOfQrTex) return;
+  if (!qr_gerar(&q, texto)) return;
+  lado = q.lado + 8;
+  px = (unsigned char *)malloc((size_t)lado * lado * 3);
+  if (!px) return;
+  memset(px, 255, (size_t)lado * lado * 3);
+  for (y = 0; y < q.lado; y++)
+    for (x = 0; x < q.lado; x++)
+      if (qr_modulo(&q, x, y)) {
+        size_t i = ((size_t)(y + 4) * lado + (x + 4)) * 3;
+        px[i] = px[i + 1] = px[i + 2] = 0;
+      }
+  if (!ajOfQrTex) glGenTextures(1, &ajOfQrTex);
+  glBindTexture(GL_TEXTURE_2D, ajOfQrTex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, lado, lado, 0, GL_RGB,
+               GL_UNSIGNED_BYTE, px);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  free(px);
+  snprintf(ajOfQrDe, sizeof ajOfQrDe, "%s", texto);
+}
+
+void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
+                                     int nAddons, int rodando,
+                                     const char *status, const char *url) {
+  float cx = NV_TELA_W * 0.5f, y = 56.0f;   // padding-top do .addons-route-shell
+  int i, linhas = addonsui_linhas();
+  (void)essencial;   // a copia das linhas/instrucao ja sai por modo dos acessores
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
+          AJ_OF_FUNDO, AJ_OF_FUNDO, AJ_OF_FUNDO, 1.0f);
+
+  { // O PAINEL: .addons-hero-card de 960px centrado, coluna ao centro.
+    TxtLinha t = txt_linha(TXT_V2_A3TIT, "Addons", 255, 255, 255, 255);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, y, 1.0f);
+  }
+  y += 64.0f + 16.0f;   // line-height do titulo + margem (title-centered)
+  y += ajOfCentro(TXT_V2_28, addonsui_linha_sub(0), cx, y, 760.0f, 40.0f,
+                  179, 179, 179, 1.0f);
+  { char meta[64];
+    TxtLinha t;
+    snprintf(meta, sizeof meta, "%d addon%s currently linked",
+             nAddons, nAddons == 1 ? "" : "s");
+    t = txt_linha(TXT_CAPTION, meta, 128, 128, 128, 255);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, y + 20.0f, 1.0f);
+  }
+  y += 20.0f + 32.0f;
+  { TxtLinha t = txt_linha(TXT_AJ_ESTADO, status ? status : "", 128, 128, 128, 255);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, y + 8.0f, 1.0f); }
+  y += 8.0f + 26.0f;
+
+  for (i = 0; i < linhas; i++) {   // .addons-large-row-centered: 880px, topo 28
+    GfxRect b = { cx - 440.0f, y + 28.0f, 880.0f, 144.0f };
+    int f = i == linha;
+    const char *ic = i == 0 ? "aj_puzzle" : (rodando ? "aj_loader" : "aj_rotate-cw");
+    const char *tail = i == 0 ? "aj_smartphone" : "aj_rotate-cw";
+    if (f) {   // .focused: scale(1.01) do centro
+      b.w *= 1.01f; b.h *= 1.01f;
+      b.x -= (b.w - 880.0f) * 0.5f;
+      b.y -= (b.h - 144.0f) * 0.5f;
+    }
+    gfx_cor(b, 36.0f / 144.0f, f ? AJ_OF_FOCO : AJ_OF_CARD,
+            f ? AJ_OF_FOCO : AJ_OF_CARD, f ? AJ_OF_FOCO : AJ_OF_CARD, 1.0f);
+    if (f) gfx_anel(b, 36.0f / 144.0f, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+    gfx_icone((GfxRect){ b.x + 44.0f, b.y + 48.0f, 48.0f, 48.0f }, ic,
+              f ? 1.0f : AJ_OF_SEC, f ? 1.0f : AJ_OF_SEC, f ? 1.0f : AJ_OF_SEC, 1.0f);
+    { TxtLinha t = txt_linha_corta(TXT_G28B, addonsui_linha_titulo(i) ? addonsui_linha_titulo(i) : "",
+                                   255, 255, 255, 255, b.w - 128.0f - 100.0f);
+      txt_desenhar_alpha(t, b.x + 128.0f, b.y + 38.0f, 1.0f); }
+    { TxtLinha t = txt_linha_corta(TXT_V3_BEN, addonsui_linha_sub(i) ? addonsui_linha_sub(i) : "",
+                                   179, 179, 179, 255, b.w - 128.0f - 100.0f);
+      txt_desenhar_alpha(t, b.x + 128.0f, b.y + 78.0f, 1.0f); }
+    gfx_icone((GfxRect){ b.x + b.w - 40.0f - 42.0f, b.y + (b.h - 42.0f) * 0.5f, 42.0f, 42.0f },
+              tail, f ? 1.0f : AJ_OF_SEC, f ? 1.0f : AJ_OF_SEC,
+              f ? 1.0f : AJ_OF_SEC, 1.0f);
+    y += 28.0f + 144.0f;
+  }
+
+  if (overlay) {   // .addons-qr-overlay: preto 0.85, caixa centrada na tela
+    float h = 40.0f + 20.0f + 440.0f + 14.0f + 40.0f + 22.0f + 80.0f;
+    float dy = (NV_TELA_H - h) * 0.5f;
+    TxtLinha t;
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.0f, 0.85f);
+    t = txt_linha(TXT_V3_VAL, addonsui_qr_instrucao(), 179, 179, 179, 255);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, dy, 1.0f);
+    ajOfQrTexOficial(url);
+    if (ajOfQrTex) {
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect((GfxRect){ cx - 220.0f, dy + 60.0f, 440.0f, 440.0f }, ajOfQrTex,
+               GFX_TEXTO, 0, 0, 0, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    t = txt_linha(TXT_V2_28, url ? url : "", 128, 128, 128, 255);
+    txt_desenhar_alpha(t, cx - t.w * 0.5f, dy + 60.0f + 440.0f + 14.0f, 1.0f);
+    { // .addons-qr-close: a pilula em foco (applyFocus oficial foca ela sozinha)
+      const char *rotulo = "Close";
+      TxtLinha l = txt_linha(TXT_V2_LN, rotulo, 255, 255, 255, 255);
+      float w = 32.0f + 12.0f + l.w + 64.0f, bx = cx - w * 0.5f;
+      float by = dy + 60.0f + 440.0f + 14.0f + 40.0f + 22.0f;
+      GfxRect p = { bx, by, w, 80.0f };
+      gfx_cor(p, 0.5f, AJ_OF_FOCO, AJ_OF_FOCO, AJ_OF_FOCO, 1.0f);
+      gfx_anel(p, 0.5f, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+      gfx_icone((GfxRect){ bx + 32.0f, by + 24.0f, 32.0f, 32.0f }, "aj_x", 1, 1, 1, 1);
+      txt_desenhar_alpha(l, bx + 32.0f + 32.0f + 12.0f, by + (80.0f - l.h) * 0.5f, 1.0f);
+    }
+  }
+}
+#endif
+
