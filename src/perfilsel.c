@@ -79,6 +79,27 @@ static const char *clone01PinSuporte(void) { return "Use your remote or keyboard
 static const char *clone01PinVerificando(void) { return "Verifying…"; }
 static const char *clone01PinErro(void) { return "Invalid PIN. Try again."; }
 static const char *clone01PinFalha(void) { return "Could not verify PIN. Try again."; }
+// 10.12 Set PIN (PROFILE_PIN_TEXT): the two-entry create/confirm overlay,
+// its progress and error slots, and the dialog's button label.
+static const char *clone01PinTituloCriar(const char *nome) {
+  static char t[128];
+  snprintf(t, sizeof t, "Create a 4-digit PIN for %s.", nome && nome[0] ? nome : "profile");
+  return t;
+}
+static const char *clone01PinTituloConfirmar(void) { return "Confirm your new PIN."; }
+static const char *clone01PinSuporteCriar(void) { return "This PIN will be required before opening this profile."; }
+static const char *clone01PinSuporteConfirmar(void) { return "Re-enter the same 4 digits to finish setup."; }
+static const char *clone01PinGravando(void) { return "Saving…"; }
+static const char *clone01PinDivergente(void) { return "PINs did not match. Enter a new PIN again."; }
+static const char *clone01PinFalhaGravar(void) { return "Could not save PIN. Try again."; }
+static const char *clone01PinBotaoSet(void) { return "Set PIN"; }
+// PROFILE_PIN_TEXT.saved (profileSelectionScreen.js:107): the toast the
+// official set route shows on acceptance (Methods-06:36).
+static const char *clone01PinSalvo(const char *nome) {
+  static char t[128];
+  snprintf(t, sizeof t, "PIN saved for %s.", nome && nome[0] ? nome : "profile");
+  return t;
+}
 static const char *clone01PinEsqueci(void) { return "Forgot PIN? Reset it from your Nuvio account page."; }
 static const char *clone01PinVoltar(void) { return "Press back to cancel"; }
 static void clone01PinDotCor(int erro, float *r, float *g, float *b) {
@@ -562,6 +583,13 @@ static float muralLuzTempo;
 #define CLONE01_PIN_KEYPAD_TOP 32.0f
 #define CLONE01_PIN_FORGOT_TOP 20.0f
 #define CLONE01_PIN_BACK_TOP 28.0f
+// .profile-pin-toast (components-04.css:160-174): a screen-level fixed pill
+// centered 34px from the bottom, 14px/24px padding, 1px 14%-white ring on
+// 78% black. setPinActionMessage expires it after 2600ms (Methods-05:344-359).
+#define CLONE01_PIN_TOAST_BOTTOM 34.0f
+#define CLONE01_PIN_TOAST_PAD_X  24.0f
+#define CLONE01_PIN_TOAST_PAD_Y  14.0f
+#define CLONE01_PIN_TOAST_MS     2600
 static float clone01PinBoxRowW(void) {
   return CLONE01_PIN_BOX_N * CLONE01_PIN_BOX_W
        + (CLONE01_PIN_BOX_N - 1) * CLONE01_PIN_BOX_GAP;
@@ -653,6 +681,36 @@ static Uint32 psLeitura;           // `agora` of the last atualizar cycle
 static int psOpcoesSuprimir;       // Enter of the press that opened the
                                    // Options dialog is still down (official
                                    // NuvioDialog _enterSuppressed)
+
+// 10.12 Set PIN state (official pinOverlayState type "set"): the two-entry
+// create/confirm flow runs on the same overlay the unlock verify uses.
+// pinSetEtapa: 0 = not a set overlay (Legacy unlock/verify flow), 1 = create
+// (official pinEntryStage "create"), 2 = confirm ("confirm").
+static int pinSetEtapa;
+static char pinRascunho[PS_PIN_MAX + 1];   // official pinDraftValue
+static int pinGravando;                    // official isPinOperationInProgress
+static char pinAvisoOk[128];               // official pinActionMessage (toast)
+static Uint32 pinAvisoOkAte;               // frame-clock expiry, +2600ms
+// The save that Back cancelled while its RPC was still running: its identity
+// is kept so a late SUCCESS can still raise the official toast (Methods-06
+// run to the end after the await); the answer crosses to the UI thread only
+// through the atomic below.
+static unsigned pinAtrasadoGeracao;
+static int pinAtrasadoSlot = -1;           // -1 = no cancelled save pending
+static _Atomic int resultadoPinAtrasado;
+
+// The PIN overlay's support line copy, in official priority order: an
+// operation state first (Verifying during the unlock check, Saving during
+// the save RPC), then the error slots, then the per-stage support text.
+static const char *clone01PinSuporteLinha(void) {
+  if (verificando) return clone01PinVerificando();
+  if (pinGravando) return clone01PinGravando();
+  if (pinRede) return pinSetEtapa ? clone01PinFalhaGravar() : clone01PinFalha();
+  if (pinErrado) return pinSetEtapa == 1 ? clone01PinDivergente() : clone01PinFalhaGravar();
+  if (pinSetEtapa == 2) return clone01PinSuporteConfirmar();
+  if (pinSetEtapa == 1) return clone01PinSuporteCriar();
+  return clone01PinSuporte();
+}
 
 // The segurar.h #387 property at the official 650ms: measured against the
 // frame clock taken just after the event poll (the `agora` app.c hands
@@ -1303,6 +1361,8 @@ void perfilsel_iniciar(void) {
   cloneOpcoesFoco = 0;
   psOkDesde = 0; psOkSlot = -1; psOkTentou = 0; psLeitura = 0;
   psOpcoesSuprimir = 0;
+  pinSetEtapa = 0; pinRascunho[0] = 0; pinGravando = 0; pinAvisoOk[0] = 0;
+  pinAtrasadoSlot = -1; atomic_store(&resultadoPinAtrasado, 0);
 #endif
   animEntrada = 0.0f;
   animPin = 0.0f;
@@ -1352,6 +1412,34 @@ static void *fioVerificar(void *u) {
   return NULL;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// The save side of the same contract, for the Set PIN RPC (Methods-06
+// submitCompletedPin's "set" branch calls ProfileSyncService.setProfilePin
+// with no current PIN).  perfis.c updates the profile's lock only when the
+// server accepts — the lock state changes on success alone.
+static void *fioDefinir(void *u) {
+  PinTarefa *t = u;
+  // perfis_definir_pin answers a boolean: 1 accepted, 0 any failure
+  // (perfis.c:598-611) — unlike perfis_verificar_pin there is no negative
+  // network sentinel at this boundary, so every 0 is the saveFailed state.
+  int v = perfis_definir_pin(t->indice, t->valor, NULL);
+  memset(t->valor, 0, sizeof t->valor);
+  if (t->geracao == atomic_load(&pinGeracao) && pinDe == t->slot && pinGravando) {
+    atomic_store(&resultadoPin, v > 0 ? 1 : -1);
+  } else if (v > 0 && pinDe < 0 && t->geracao == pinAtrasadoGeracao
+             && t->slot == pinAtrasadoSlot) {
+    // Back closed the overlay while this RPC ran and it still succeeded:
+    // official continues after the await (Methods-06:34-41) — keep the
+    // completion for the toast, without reopening anything.
+    atomic_store(&resultadoPinAtrasado, 1);
+  }
+  // Every other reply is stale — a fresh overlay or session owns the screen
+  // now — and a late FAILURE reopens nothing; both are dropped here.
+  free(t);
+  return NULL;
+}
+#endif
+
 static void escolher(int i) {
   const ContaPerfil *p = perfis_item(i);
   switch (perfis_acao(i)) {
@@ -1372,6 +1460,9 @@ static void escolher(int i) {
 static void pinVerificar(void) {
   PinTarefa *t;
   const ContaPerfil *p = perfis_item(pinDe);
+#ifdef NV_TPK_NUVIO_HOME
+  if (pinSetEtapa) return;   // Set PIN drives create/confirm/save instead
+#endif
   if (!pin[0]) return;
   t = malloc(sizeof *t);
   if (!t || !p) { free(t); pinRede = 1; return; }
@@ -1384,6 +1475,44 @@ static void pinVerificar(void) {
   else { memset(t->valor, 0, sizeof t->valor); free(t); verificando = 0; pinRede = 1; }
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// The save launcher, the twin of pinVerificar for the "set" flow.
+static void pinGravar(void) {
+  PinTarefa *t;
+  const ContaPerfil *p = perfis_item(pinDe);
+  if (!pin[0]) return;
+  t = malloc(sizeof *t);
+  if (!t || !p) { free(t); pinRede = 1; return; }
+  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = p->indice;
+  snprintf(t->valor, sizeof t->valor, "%s", pin);
+  pinGravando = 1;
+  pinErrado = pinRede = 0;
+  atomic_store(&resultadoPin, 0);
+  if (pthread_create(&fioPin, NULL, fioDefinir, t) == 0) pthread_detach(fioPin);
+  else { memset(t->valor, 0, sizeof t->valor); free(t); pinGravando = 0; pinRede = 1; }
+}
+
+// handleCompletedPinEntry for type "set" (Methods-06:122-143): the first
+// full entry is stashed and the overlay moves to confirm; a matching
+// confirmation submits the save; a mismatch restarts create with the
+// official copy and shake.
+static void pinEtapaCompleta(void) {
+  if (pinSetEtapa == 1) {
+    snprintf(pinRascunho, sizeof pinRascunho, "%s", pin);
+    memset(pin, 0, sizeof pin);
+    pinErrado = pinRede = 0;
+    pinSetEtapa = 2;
+    return;
+  }
+  if (strcmp(pinRascunho, pin) == 0) { pinGravar(); return; }
+  memset(pin, 0, sizeof pin);
+  pinRascunho[0] = 0;
+  pinSetEtapa = 1;
+  pinErrado = 1;
+  pinTremor = ajustes_animacoes_reduzidas() ? 0.0f : 0.40f;
+}
+#endif
+
 // One digit, from the pad or the remote's number keys. The 4th one verifies.
 static void pinDigito(int digito) {
   size_t z = strlen(pin);
@@ -1391,9 +1520,65 @@ static void pinDigito(int digito) {
   pin[z] = (char)('0' + digito); pin[z + 1] = 0;
   pinErrado = pinRede = 0;
   if (z + 1 == PS_PIN_LEN) pinVerificar();
+#ifdef NV_TPK_NUVIO_HOME
+  // Set mode: the 4th digit drives create/confirm instead of the verify RPC.
+  if (pinSetEtapa && z + 1 == PS_PIN_LEN) pinEtapaCompleta();
+#endif
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// D-pad movement on the keypad grid, shared by the normal flow and the
+// save-in-progress flow: the official keydown handler still routes arrows to
+// the keypad navigation while the save RPC runs (Methods-06:184-189), with
+// only entry/delete/activate blocked. Returns 1 when k was an arrow.
+static int pinMover(SDL_Keycode k) {
+  if (k == SDLK_LEFT) {
+    if (pinFoco % PS_TECLA_COLS > 0 && pinFoco - 1 != PS_PIN_VAZIO) pinFoco--;
+    return 1;
+  }
+  // The official bottom row ends with an empty cell; do not focus it.
+  if (k == SDLK_RIGHT && pinFoco + 1 == PS_PIN_VAZIO) return 1;
+  if (k == SDLK_RIGHT) { if (pinFoco % PS_TECLA_COLS < PS_TECLA_COLS - 1) pinFoco++; return 1; }
+  if (k == SDLK_UP)    { if (pinFoco >= PS_TECLA_COLS) pinFoco -= PS_TECLA_COLS; return 1; }
+  if (k == SDLK_DOWN)  {
+    if (pinFoco + PS_TECLA_COLS < PS_TECLA_COLS * PS_TECLA_LINS) {
+      pinFoco += PS_TECLA_COLS;
+      if (pinFoco == PS_PIN_VAZIO) pinFoco = PS_PIN_ZERO;   // "7" goes down to "0"
+    }
+    return 1;
+  }
+  return 0;
+}
+#endif
+
 static void eventoPin(SDL_Keycode k) {
+#ifdef NV_TPK_NUVIO_HOME
+  // Official isPinOperationInProgress: no entry, no delete, no activate
+  // while the save RPC runs (Methods-06:170-177,191-196). Two exceptions —
+  // the D-pad still moves the keypad focus (:184-189), and Back closes the
+  // overlay even in flight (:179-182): closePinOverlay resets the
+  // stage/draft and returns focus to the profile card
+  // (Methods-05:308-342), and the in-flight worker's answer is stranded by
+  // the new generation.
+  if (pinGravando) {
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
+      // The RPC keeps running past the close (Methods-06:20-49 continue
+      // after the await): record this worker so a late SUCCESS can still
+      // raise the toast, while the generation bump keeps every other stale
+      // reply stranded.
+      pinAtrasadoGeracao = atomic_load(&pinGeracao);
+      pinAtrasadoSlot = pinDe;
+      atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
+      pinGravando = 0; pinRede = 0; pinErrado = 0;
+      pinSetEtapa = 0; pinRascunho[0] = 0;
+      memset(pin, 0, sizeof pin);
+      pinDe = -1;
+      return;
+    }
+    pinMover(k);
+    return;
+  }
+#endif
   if (verificando) {
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
       atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
@@ -1402,23 +1587,38 @@ static void eventoPin(SDL_Keycode k) {
     return;
   }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
+#ifdef NV_TPK_NUVIO_HOME
+    // Official handlePinOverlayKeyDown (Methods-06:179-182): Escape and
+    // Tizen Back close the overlay immediately, whatever is typed — digit
+    // deletion is Backspace/Delete's job (:170-177). Legacy keeps its
+    // digit-first Back.
+    pinDe = -1;
+    pinSetEtapa = 0; pinRascunho[0] = 0;
+    memset(pin, 0, sizeof pin);
+    pinErrado = pinRede = 0;
+    return;
+#else
     if (pin[0]) { pin[strlen(pin) - 1] = 0; pinErrado = pinRede = 0; }
     else pinDe = -1;
     return;
+#endif
   }
   // The remote's number keys type straight in, wherever the focus is.
   if (k >= SDLK_0 && k <= SDLK_9) { pinDigito((int)(k - SDLK_0)); return; }
   if (k >= SDLK_KP_1 && k <= SDLK_KP_9) { pinDigito((int)(k - SDLK_KP_1) + 1); return; }
   if (k == SDLK_KP_0) { pinDigito(0); return; }
+#ifdef NV_TPK_NUVIO_HOME
+  if (k == SDLK_BACKSPACE || k == SDLK_DELETE) { if (pin[0]) { pin[strlen(pin) - 1] = 0; pinErrado = pinRede = 0; } return; }
+#else
   if (k == SDLK_BACKSPACE) { if (pin[0]) { pin[strlen(pin) - 1] = 0; pinErrado = pinRede = 0; } return; }
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+  if (pinMover(k)) return;
+#else
   if (k == SDLK_LEFT) {
     if (pinFoco % PS_TECLA_COLS > 0 && pinFoco - 1 != PS_PIN_VAZIO) pinFoco--;
     return;
   }
-#ifdef NV_TPK_NUVIO_HOME
-  // The official bottom row ends with an empty cell; do not focus it.
-  if (k == SDLK_RIGHT && pinFoco + 1 == PS_PIN_VAZIO) return;
-#endif
   if (k == SDLK_RIGHT) { if (pinFoco % PS_TECLA_COLS < PS_TECLA_COLS - 1) pinFoco++; return; }
   if (k == SDLK_UP)    { if (pinFoco >= PS_TECLA_COLS) pinFoco -= PS_TECLA_COLS; return; }
   if (k == SDLK_DOWN)  {
@@ -1428,6 +1628,7 @@ static void eventoPin(SDL_Keycode k) {
     }
     return;
   }
+#endif
   if (k != SDLK_RETURN && k != SDLK_KP_ENTER) return;
 
   if (pinFoco == PS_PIN_APAGAR) { if (pin[0]) pin[strlen(pin) - 1] = 0; return; }
@@ -1583,14 +1784,51 @@ static void cloneOpcoesEditar(void) {
   cloneEditorAbrir(slot);
 }
 
+// The PIN action exists only for an unlocked profile: the official button
+// list branches on pinEnabled and this checkpoint exposes only the Set
+// action (PERFIL_ACAO_ENTRAR); Change/Remove stay out.
+static int cloneOpcoesTemPin(int slot) {
+  return perfis_acao(slot) == PERFIL_ACAO_ENTRAR;
+}
+
+// Official NuvioDialog arrow navigation clamps at the stack's ends.
+static int clone01OpcoesFocoMover(int foco, int linhas, int delta) {
+  int alvo = foco + delta;
+  if (alvo < 0) alvo = 0;
+  if (alvo > linhas - 1) alvo = linhas - 1;
+  return alvo;
+}
+
+// Methods-05 PIN button for an unlocked profile: the dialog closes and the
+// pin overlay opens in the two-entry "set" flow (openPinOverlay type "set",
+// Methods-05:273-306 arming).
+static void cloneOpcoesDefinir(void) {
+  int slot = cloneOpcoesSlot;
+  // The Set row's eligibility is decided per draw, but activation can arrive
+  // after that render: recheck it before launching, or a profile that turned
+  // locked in the meantime would get the set overlay. A stale no keeps the
+  // dialog open, where the row list recomputes on the next draw.
+  if (!cloneOpcoesTemPin(slot)) return;
+  cloneOpcoesFechar();
+  if (!perfis_item(slot)) return;
+  pinDe = slot;
+  pin[0] = 0;
+  pinFoco = PS_PIN_INICIO;
+  pinErrado = pinRede = 0;
+  pinSetEtapa = 1;
+  pinRascunho[0] = 0;
+}
+
 static void cloneOpcoesFocarAlvo(int a, int b) {
-  (void)a; (void)b;
-  if (cloneOpcoesAberto) cloneOpcoesFoco = 0;
+  (void)b;
+  if (cloneOpcoesAberto) cloneOpcoesFoco = a;
 }
 
 static void cloneOpcoesAtivarAlvo(int a, int b) {
-  (void)a; (void)b;
-  if (cloneOpcoesAberto) cloneOpcoesEditar();
+  (void)b;
+  if (!cloneOpcoesAberto) return;
+  if (a == 0) cloneOpcoesEditar();
+  else cloneOpcoesDefinir();
 }
 
 static void cloneOpcoesEvento(const SDL_Event *e) {
@@ -1599,16 +1837,24 @@ static void cloneOpcoesEvento(const SDL_Event *e) {
     cloneOpcoesFechar();
     return;
   }
+  if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) {
+    // Official NuvioDialog (nuvioDialog.js:296-325): Down and Right share
+    // _focusIndex(+1), Up and Left share -1; the stack ends clamp.
+    int linhas = 1 + (cloneOpcoesSlot >= 0 && cloneOpcoesTemPin(cloneOpcoesSlot));
+    cloneOpcoesFoco = clone01OpcoesFocoMover(cloneOpcoesFoco, linhas,
+                                             k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : -1);
+    return;
+  }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     // Official NuvioDialog _enterSuppressed (nuvioDialog.js:85,331,349): the
     // Enter press that opened this dialog — a TV firmware repeat delivered
     // as another repeat=0 KEYDOWN included — is blocked until its KEYUP; a
-    // fresh press after that keyup activates Edit.
+    // fresh press after that keyup activates the focused action.
     if (psOpcoesSuprimir || e->key.repeat) return;
     if (cloneOpcoesFoco == 0) cloneOpcoesEditar();
+    else cloneOpcoesDefinir();
     return;
   }
-  // One action row: the D-pad has nowhere to move (official single button).
 }
 
 static void cloneOpcoesDesenha(float a) {
@@ -1618,19 +1864,18 @@ static void cloneOpcoesDesenha(float a) {
   const float px = (vw - w) * 0.5f;
   TxtLinha titulo, acao;
   GfxRect panel, botao;
-  float bh;
+  float bh, topo;
+  int linhas, l;
   if (!perfis_item(cloneOpcoesSlot)) return;
   ponteiro_camada();
+  linhas = 1 + (cloneOpcoesTemPin(cloneOpcoesSlot) ? 1 : 0);
   titulo = txt_linha(TXT_ILHA_TITULO, "Profile Options", 255, 255, 255, 255);
   acao = txt_linha(TXT_CALLOUT, "Edit", 255, 255, 255, 255);
   bh = clone01OpcoesBotaoH((float)acao.h);
-  panel = (GfxRect){ px, (vh - (CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP
-                             + bh + CLONE01_OPCOES_PAD)) * 0.5f, w,
-                     CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP
-                     + bh + CLONE01_OPCOES_PAD };
-  botao = (GfxRect){ panel.x + CLONE01_OPCOES_PAD,
-                     panel.y + CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP,
-                     w - 2.0f * CLONE01_OPCOES_PAD, bh };
+  topo = CLONE01_OPCOES_PAD + titulo.h
+       + (float)linhas * bh + (float)(linhas - 1) * CLONE01_OPCOES_GAP
+       + CLONE01_OPCOES_PAD;
+  panel = (GfxRect){ px, (vh - topo) * 0.5f, w, topo };
   gfx_cor((GfxRect){0, 0, vw, vh}, 0.0f, 0.0f, 0.0f, 0.0f, CLONE01_OPCOES_BG * a);
   gfx_cor(panel, CLONE01_OPCOES_RAIO / panel.h, 0.102f, 0.102f, 0.102f, 1.0f * a);
   gfx_anel_fora(panel, CLONE01_OPCOES_RAIO / panel.h, 0.0f, 2.0f,
@@ -1640,17 +1885,24 @@ static void cloneOpcoesDesenha(float a) {
   // .nuvio-dialog-button: #242424 pill, left-aligned 28px Medium label;
   // focused: white bg, #121212 text (no extra ring — the white fill is the
   // official focus treatment).
-  gfx_cor(botao, 0.5f, 0.141f, 0.141f, 0.141f, 1.0f * a);
-  if (cloneOpcoesFoco == 0) {
-    gfx_cor(botao, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f * a);
-    acao = txt_linha(TXT_CALLOUT, "Edit", 18, 18, 18, 255);
-  } else {
-    acao = txt_linha(TXT_CALLOUT, "Edit", 255, 255, 255, 255);
+  botao = (GfxRect){ panel.x + CLONE01_OPCOES_PAD,
+                     panel.y + CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP,
+                     w - 2.0f * CLONE01_OPCOES_PAD, bh };
+  for (l = 0; l < linhas; l++) {
+    const char *rotulo = l == 0 ? "Edit" : clone01PinBotaoSet();
+    acao = txt_linha(TXT_CALLOUT, rotulo,
+                     cloneOpcoesFoco == l ? 18 : 255,
+                     cloneOpcoesFoco == l ? 18 : 255,
+                     cloneOpcoesFoco == l ? 18 : 255, 255);
+    gfx_cor(botao, 0.5f, cloneOpcoesFoco == l ? 1.0f : 0.141f,
+            cloneOpcoesFoco == l ? 1.0f : 0.141f,
+            cloneOpcoesFoco == l ? 1.0f : 0.141f, 1.0f * a);
+    txt_desenhar_alpha(acao, botao.x + CLONE01_OPCOES_BOTAO_PAD_X,
+                       botao.y + (botao.h - acao.h) * 0.5f, a);
+    ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, cloneOpcoesFocarAlvo,
+                  cloneOpcoesAtivarAlvo, l, 0);
+    botao.y += bh + CLONE01_OPCOES_GAP;
   }
-  txt_desenhar_alpha(acao, botao.x + CLONE01_OPCOES_BOTAO_PAD_X,
-                     botao.y + (botao.h - acao.h) * 0.5f, a);
-  ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, cloneOpcoesFocarAlvo,
-                cloneOpcoesAtivarAlvo, 0, 0);
 }
 #endif
 
@@ -1928,6 +2180,52 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     }
   }
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // setPinActionMessage (Methods-05:344-359): the action toast clears at its
+  // 2600ms deadline. The signed diff survives the Uint32 wraparound, the
+  // same property as the hold clock.
+  if (pinAvisoOk[0] && (int)(agora - pinAvisoOkAte) >= 0) pinAvisoOk[0] = 0;
+  { int atrasado = atomic_load(&resultadoPinAtrasado);
+  if (atrasado) {
+    // Late success of the save Back cancelled: official continues after the
+    // await (Methods-06:34-41) — the lock already changed in perfis.c, the
+    // saved toast still shows and the overlay stays closed. Replies landing
+    // while any overlay is open never reach this slot (fioDefinir drops
+    // them), so a fresh overlay/session cannot be clobbered.
+    const ContaPerfil *p = perfis_item(pinAtrasadoSlot);
+    atomic_store(&resultadoPinAtrasado, 0);
+    pinAtrasadoSlot = -1;
+    snprintf(pinAvisoOk, sizeof pinAvisoOk, "%s", clone01PinSalvo(p ? p->nome : ""));
+    pinAvisoOkAte = agora + CLONE01_PIN_TOAST_MS;
+  }
+  }
+  { int resultado = atomic_load(&resultadoPin);
+  if (pinGravando && resultado) {
+    atomic_store(&resultadoPin, 0);
+    pinGravando = 0;
+    if (resultado == 1) {
+      // Official closePinOverlay({focusKey: profile:<id>}): the overlay
+      // closes and focus stays on the same card.  The lock state changed in
+      // perfis.c only because the RPC accepted — never on a failure. The
+      // accepted route also raises the saved toast
+      // (Methods-06:34-41, mounted screen-level at mount.js:259).
+      const ContaPerfil *p = perfis_item(pinDe);
+      snprintf(pinAvisoOk, sizeof pinAvisoOk, "%s", clone01PinSalvo(p ? p->nome : ""));
+      pinAvisoOkAte = agora + CLONE01_PIN_TOAST_MS;
+      memset(pin, 0, sizeof pin);
+      pinRascunho[0] = 0;
+      pinSetEtapa = 0;
+      pinDe = -1;
+    } else {
+      // Boolean contract: every non-acceptance is the official save failure,
+      // which keeps the confirm stage and the draft (Methods-06:39-45).
+      pinErrado = 1;
+      memset(pin, 0, sizeof pin);
+      pinTremor = reduzida ? 0.0f : 0.40f;
+    }
+  }
+  }
+#endif
   if (foco >= perfis_n()) foco = perfis_n() > 0 ? perfis_n() - 1 : 0;
 
   // NAO concluir enquanto o ciclo que BUSCA os perfis ainda esta rodando E a
@@ -2086,7 +2384,10 @@ static void desenhaFundo(void) {
 static TxtLinha pinTitulo(const char *nome) {
   char t[128];
 #ifdef NV_TPK_NUVIO_HOME
-  snprintf(t, sizeof t, "%s", clone01PinTitulo(nome));
+  // headingConfirm / headingSet / headingUnlock (PROFILE_PIN_TEXT).
+  if (pinSetEtapa == 2) snprintf(t, sizeof t, "%s", clone01PinTituloConfirmar());
+  else if (pinSetEtapa == 1) snprintf(t, sizeof t, "%s", clone01PinTituloCriar(nome));
+  else snprintf(t, sizeof t, "%s", clone01PinTitulo(nome));
 #else
   snprintf(t, sizeof t, i18n("PIN de %s"), nome && nome[0] ? nome : i18n("perfil"));
 #endif
@@ -2126,22 +2427,23 @@ static void desenhaPin(void) {
   // old native dot-only positions; the latter clipped the keypad and made the
   // focus state impossible to read on a 1080p TV.
   { TxtLinha titulo = pinTitulo(p->nome);
-    TxtLinha suporte = txt_linha(TXT_BODY,
-                                  verificando ? clone01PinVerificando()
-                                    : pinRede ? clone01PinFalha()
-                                    : pinErrado ? clone01PinErro()
-                                    : clone01PinSuporte(),
-                                  (verificando || !pinRede && !pinErrado) ? 200 : 255,
-                                  (verificando || !pinRede && !pinErrado) ? 202 : 142,
-                                  (verificando || !pinRede && !pinErrado) ? 210 : 142,
+    // Methods-06 error slots + the set-mode copy (10.12); the line is muted
+    // while an operation runs or no error is showing.
+    TxtLinha suporte = txt_linha(TXT_BODY, clone01PinSuporteLinha(),
+                                  (verificando || pinGravando || !pinRede && !pinErrado) ? 200 : 255,
+                                  (verificando || pinGravando || !pinRede && !pinErrado) ? 202 : 142,
+                                  (verificando || pinGravando || !pinRede && !pinErrado) ? 210 : 142,
                                   255);
+    // The forgot hint belongs to the single-entry (verify) modes only; the
+    // two-entry set flow omits it (render-pin-overlay isSingleEntryMode).
     TxtLinha esqueci = txt_linha(TXT_BODY, clone01PinEsqueci(), 170, 175, 185, 255);
     TxtLinha voltar = txt_linha(TXT_BODY, clone01PinVoltar(), 170, 175, 185, 255);
+    int unica = !pinSetEtapa;
     float total = (float)titulo.h + CLONE01_PIN_BOX_TOP + CLONE01_PIN_BOX_H
                 + CLONE01_PIN_SUPPORT_TOP + (float)suporte.h + CLONE01_PIN_KEYPAD_TOP
                 + (float)(PS_TECLA_LINS * PS_TECLA_ALT
                           + (PS_TECLA_LINS - 1) * PS_TECLA_GAP)
-                + CLONE01_PIN_FORGOT_TOP + (float)esqueci.h
+                + (unica ? CLONE01_PIN_FORGOT_TOP + (float)esqueci.h : 0.0f)
                 + CLONE01_PIN_BACK_TOP + (float)voltar.h;
     float topo = (NV_TELA_H - total) * 0.5f;
     float boxY, suporteY, padY, esqueciY, voltarY;
@@ -2154,8 +2456,8 @@ static void desenhaPin(void) {
     padY = suporteY + (float)suporte.h + CLONE01_PIN_KEYPAD_TOP;
     esqueciY = padY + (float)(PS_TECLA_LINS * PS_TECLA_ALT
                               + (PS_TECLA_LINS - 1) * PS_TECLA_GAP)
-             + CLONE01_PIN_FORGOT_TOP;
-    voltarY = esqueciY + (float)esqueci.h + CLONE01_PIN_BACK_TOP;
+             + (unica ? CLONE01_PIN_FORGOT_TOP : 0.0f);
+    voltarY = esqueciY + (unica ? (float)esqueci.h : 0.0f) + CLONE01_PIN_BACK_TOP;
 
     txt_desenhar_alpha(titulo, (NV_TELA_W - titulo.w) * 0.5f, topo, a);
 
@@ -2219,7 +2521,7 @@ static void desenhaPin(void) {
       txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f,
                          r.y + (r.h - l.h) * 0.5f, a);
     }
-    txt_desenhar_alpha(esqueci, (NV_TELA_W - esqueci.w) * 0.5f, esqueciY, a);
+    if (unica) txt_desenhar_alpha(esqueci, (NV_TELA_W - esqueci.w) * 0.5f, esqueciY, a);
     txt_desenhar_alpha(voltar, (NV_TELA_W - voltar.w) * 0.5f, voltarY, a);
   }
   return;
@@ -2776,6 +3078,21 @@ void perfilsel_desenhar(Uint32 agora) {
   }
   else if (cloneOpcoesAberto) cloneOpcoesDesenha(a);
   else if (animPin > 0.004f) desenhaPin();
+  // .profile-pin-toast: screen-level action toast (mounted at
+  // profileSelectionScreenMethods-01-mount.js:259), fixed bottom-center above
+  // everything; the frame clock cleared pinAvisoOk at its 2600ms deadline.
+  if (pinAvisoOk[0]) {
+    TxtLinha t = txt_linha(TXT_CAPTION, pinAvisoOk, 255, 255, 255, 255);
+    GfxRect pill = { (NV_TELA_W - ((float)t.w + 2.0f * CLONE01_PIN_TOAST_PAD_X)) * 0.5f,
+                     NV_TELA_H - CLONE01_PIN_TOAST_BOTTOM - (float)t.h
+                       - 2.0f * CLONE01_PIN_TOAST_PAD_Y,
+                     (float)t.w + 2.0f * CLONE01_PIN_TOAST_PAD_X,
+                     (float)t.h + 2.0f * CLONE01_PIN_TOAST_PAD_Y };
+    gfx_cor(pill, 0.5f, 0.0f, 0.0f, 0.0f, 0.78f * a);
+    gfx_anel_fora(pill, 0.5f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.14f * a);
+    txt_desenhar_alpha(t, pill.x + CLONE01_PIN_TOAST_PAD_X,
+                       pill.y + (pill.h - (float)t.h) * 0.5f, a);
+  }
 #else
   if (animPin > 0.004f) desenhaPin();
 #endif

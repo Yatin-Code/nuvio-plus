@@ -6,6 +6,21 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef NV_TPK_NUVIO_HOME
+// The harness builds src/perfis.c without NV_TPK_NUVIO_HOME (tests/
+// clone01_nuvio.sh flags only this file), so the guarded Set PIN RPC has no
+// object there and flag=on would not link. This stand-in keeps the call to
+// the real perfis.c contract while letting each case pick the server's
+// answer — which is boolean (perfis.c:598-611: 1 accepted, 0 any failure);
+// no case can inject a negative. On the TV the real definition provides the
+// symbol and the lock flip on success alone.
+static int clone01DefinirResposta = 1;
+int perfis_definir_pin(int indice, const char *pin, const char *pin_atual) {
+  (void)indice; (void)pin; (void)pin_atual;
+  return clone01DefinirResposta;
+}
+#endif
+
 int main(void) {
 #ifdef NV_TPK_NUVIO_HOME
   // Official TV photos 01/02: title, subtitle, PRIMARY badge, hold hint.
@@ -323,6 +338,273 @@ int main(void) {
       assert(cloneOpcoesAberto == 0 && cloneOpcoesSlot == -1);
       psOpcoesSuprimir = 0;
     }
+  }
+  { // 10.12 Set PIN from Profile Options (Methods-05:113-131,273-306;
+    // Methods-06:20-49,117-143).  Copy is the official PROFILE_PIN_TEXT.
+    assert(!strcmp(clone01PinBotaoSet(), "Set PIN"));
+    assert(!strcmp(clone01PinTituloCriar("Yatin"), "Create a 4-digit PIN for Yatin."));
+    assert(!strcmp(clone01PinTituloCriar(""), "Create a 4-digit PIN for profile."));
+    assert(!strcmp(clone01PinTituloConfirmar(), "Confirm your new PIN."));
+    assert(!strcmp(clone01PinSuporteCriar(), "This PIN will be required before opening this profile."));
+    assert(!strcmp(clone01PinSuporteConfirmar(), "Re-enter the same 4 digits to finish setup."));
+    assert(!strcmp(clone01PinGravando(), "Saving…"));
+    assert(!strcmp(clone01PinDivergente(), "PINs did not match. Enter a new PIN again."));
+    assert(!strcmp(clone01PinFalhaGravar(), "Could not save PIN. Try again."));
+    // PROFILE_PIN_TEXT.saved (profileSelectionScreen.js:107) — the toast the
+    // accepted set route raises (Methods-06:36).
+    assert(!strcmp(clone01PinSalvo("Yatin"), "PIN saved for Yatin."));
+    assert(!strcmp(clone01PinSalvo(""), "PIN saved for profile."));
+    // .profile-pin-toast (components-04.css:160-174): fixed 34px from the
+    // bottom, 14px/24px padding; setPinActionMessage expires it at 2600ms.
+    assert(CLONE01_PIN_TOAST_BOTTOM == 34.0f);
+    assert(CLONE01_PIN_TOAST_PAD_X == 24.0f && CLONE01_PIN_TOAST_PAD_Y == 14.0f);
+    assert(CLONE01_PIN_TOAST_MS == 2600);
+    // The support line picks its copy by state: Verifying during the unlock
+    // check is the first branch, then Saving, then the error slots, then the
+    // per-stage support text (Methods-06 error slots + 10.12 set copy).
+    { int v0 = verificando, g0 = pinGravando, e0 = pinErrado, r0 = pinRede, s0 = pinSetEtapa;
+      verificando = 0; pinGravando = 0; pinErrado = 0; pinRede = 0; pinSetEtapa = 0;
+      assert(!strcmp(clone01PinSuporteLinha(), "Use your remote or keyboard to enter 4 digits."));
+      verificando = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Verifying…"));
+      verificando = 0; pinGravando = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Saving…"));
+      pinGravando = 0; pinRede = 1; pinSetEtapa = 2;
+      assert(!strcmp(clone01PinSuporteLinha(), "Could not save PIN. Try again."));
+      pinSetEtapa = 0;
+      assert(!strcmp(clone01PinSuporteLinha(), "Could not verify PIN. Try again."));
+      pinRede = 0; pinErrado = 1; pinSetEtapa = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "PINs did not match. Enter a new PIN again."));
+      pinSetEtapa = 2;
+      assert(!strcmp(clone01PinSuporteLinha(), "Could not save PIN. Try again."));
+      pinErrado = 0;
+      assert(!strcmp(clone01PinSuporteLinha(), "Re-enter the same 4 digits to finish setup."));
+      pinSetEtapa = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "This PIN will be required before opening this profile."));
+      verificando = v0; pinGravando = g0; pinErrado = e0; pinRede = r0; pinSetEtapa = s0;
+    }
+    // Official NuvioDialog arrow navigation clamps at the stack ends; a
+    // single-row stack (locked profile: no Set action) never moves.
+    assert(clone01OpcoesFocoMover(0, 2, 1) == 1);
+    assert(clone01OpcoesFocoMover(1, 2, 1) == 1);
+    assert(clone01OpcoesFocoMover(1, 2, -1) == 0);
+    assert(clone01OpcoesFocoMover(0, 2, -1) == 0);
+    assert(clone01OpcoesFocoMover(0, 1, 1) == 0);
+    assert(clone01OpcoesFocoMover(0, 1, -1) == 0);
+    // NuvioDialog routes Right with Down and Left with Up
+    // (nuvioDialog.js:296-325). With no profiles every dialog is single-row,
+    // so the event route lands clamped on the only row; the two-row end
+    // clamps are the helper asserts above.
+    { SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.repeat = 0;
+      cloneOpcoesAberto = 1; cloneOpcoesSlot = 0; cloneOpcoesFoco = 0;
+      psOpcoesSuprimir = 0;
+      ev.key.keysym.sym = SDLK_RIGHT;
+      cloneOpcoesEvento(&ev);
+      assert(cloneOpcoesFoco == 0);
+      ev.key.keysym.sym = SDLK_LEFT;
+      cloneOpcoesEvento(&ev);
+      assert(cloneOpcoesFoco == 0);
+      cloneOpcoesAberto = 0; cloneOpcoesSlot = -1;
+    }
+    // The Set action exists only for an unlocked profile (PERFIL_ACAO_ENTRAR);
+    // with no profiles on the host every slot is NADA.
+    assert(cloneOpcoesTemPin(0) == 0);
+    // Activation rechecks that eligibility (the draw's row gate can go stale
+    // before Enter or a tap lands): a now-locked or vanished profile keeps
+    // the dialog open and the set flow never arms.
+    cloneOpcoesAberto = 1; cloneOpcoesSlot = 0; cloneOpcoesFoco = 0;
+    pinDe = -1; pinSetEtapa = 0; pin[0] = 0; pinRascunho[0] = 0;
+    cloneOpcoesDefinir();
+    assert(cloneOpcoesAberto == 1 && cloneOpcoesSlot == 0);
+    assert(pinDe == -1 && pinSetEtapa == 0 && pin[0] == 0 && pinRascunho[0] == 0);
+    cloneOpcoesAberto = 0; cloneOpcoesSlot = -1;
+    // The set flow on the shared overlay: create stashes the draft and moves
+    // to confirm; a mismatch restarts create with the error state; a match
+    // routes to the save RPC (here: no profiles, so the launcher refuses
+    // with the network state and never starts a thread).
+    pinDe = 0; pinSetEtapa = 1; pinRascunho[0] = 0; pin[0] = 0;
+    pinErrado = pinRede = 0; pinGravando = 0; pinTremor = 0.0f;
+    strcpy(pin, "1234");
+    pinEtapaCompleta();
+    assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "1234") && pin[0] == 0);
+    strcpy(pin, "9999");
+    pinEtapaCompleta();                        // mismatch
+    assert(pinSetEtapa == 1 && pin[0] == 0 && pinRascunho[0] == 0);
+    assert(pinErrado == 1 && pinRede == 0);
+    strcpy(pin, "1234");
+    pinEtapaCompleta();                        // re-create after the mismatch
+    assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "1234") && pin[0] == 0);
+    strcpy(pin, "1234");
+    pinEtapaCompleta();                        // match -> save route
+    assert(pinRede == 1 && pinGravando == 0);  // no fixture: refused, no thread
+    assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "1234") && !strcmp(pin, "1234"));
+    // isPinOperationInProgress (Methods-06:172-182): entry and delete are
+    // blocked while the save runs; Back is the exception and closes the
+    // overlay anyway — closePinOverlay (Methods-05:308-342) resets the stage
+    // and draft and hands focus back to the profile card.
+    pinGravando = 1;
+    { unsigned g = atomic_load(&pinGeracao);   // the in-flight worker's generation
+      PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = g; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      eventoPin(SDLK_5);
+      assert(strlen(pin) == 4);                // entry blocked
+      eventoPin(SDLK_BACKSPACE);
+      assert(strlen(pin) == 4);                // delete blocked too
+      eventoPin(SDLK_ESCAPE);                  // Back: closes even in flight
+      assert(pinGravando == 0 && pinDe == -1 && pinSetEtapa == 0);
+      assert(pinRascunho[0] == 0 && pin[0] == 0 && pinErrado == 0 && pinRede == 0);
+      fioDefinir(t);                           // the worker lands after Back
+      assert(atomic_load(&resultadoPin) == 0);      // live slot untouched
+      // Methods-06:20-49 run to the end after the await: the late SUCCESS
+      // is kept (the lock already changed in perfis.c), and the next frame
+      // shows the saved toast WITHOUT reopening the overlay.
+      assert(atomic_load(&resultadoPinAtrasado) == 1);
+      assert(pinDe == -1 && pinSetEtapa == 0 && pinGravando == 0);
+      perfilsel_atualizar(1.0f / 60.0f, 8000);
+      assert(!strcmp(pinAvisoOk, "PIN saved for profile."));
+      assert(pinAvisoOkAte == 8000 + CLONE01_PIN_TOAST_MS);
+      assert(pinDe == -1 && pinSetEtapa == 0 && pinGravando == 0);
+      perfilsel_atualizar(1.0f / 60.0f, 8000 + CLONE01_PIN_TOAST_MS);
+      assert(pinAvisoOk[0] == 0);
+    }
+    // A late FAILURE after Back reopens nothing and toasts nothing.
+    pinAvisoOk[0] = 0;
+    pinDe = 0; pinSetEtapa = 1; pin[0] = 0; pinGravando = 1;
+    { unsigned g = atomic_load(&pinGeracao);
+      PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = g; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "1234");
+      eventoPin(SDLK_ESCAPE);                  // cancel -> record + close
+      clone01DefinirResposta = 0;
+      fioDefinir(t);
+      assert(atomic_load(&resultadoPin) == 0
+             && atomic_load(&resultadoPinAtrasado) == 0);  // failure dropped
+      perfilsel_atualizar(1.0f / 60.0f, 8200);
+      assert(pinAvisoOk[0] == 0 && pinDe == -1 && pinSetEtapa == 0);
+      clone01DefinirResposta = 1;
+    }
+    // A fresh session ignores the stale reply: with a NEW overlay open, the
+    // cancelled worker's late success is discarded — no toast, no reopen.
+    pinAvisoOk[0] = 0;
+    pinDe = 0; pinSetEtapa = 1; pin[0] = 0; pinGravando = 1;
+    { unsigned g = atomic_load(&pinGeracao);
+      PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = g; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "1234");
+      eventoPin(SDLK_ESCAPE);                  // cancel -> record + close
+      assert(pinDe == -1 && atomic_load(&resultadoPinAtrasado) == 0);
+      pinDe = 0; pinSetEtapa = 1; pinGravando = 1;   // a new set flow arms
+      fioDefinir(t);
+      assert(atomic_load(&resultadoPinAtrasado) == 0);  // stale: ignored
+      perfilsel_atualizar(1.0f / 60.0f, 8300);
+      assert(pinAvisoOk[0] == 0);
+      pinGravando = 0; pinDe = -1; pinSetEtapa = 0;
+    }
+    // But the D-pad still moves the keypad focus while saving
+    // (Methods-06:184-189); only entry, delete and activate are blocked
+    // (:170-177,191-196), and Back still closes (:179-182).
+    pinDe = 0; pinSetEtapa = 1; pin[0] = 0; pinRascunho[0] = 0;
+    pinErrado = pinRede = 0; pinGravando = 1;
+    pinFoco = PS_PIN_INICIO;
+    eventoPin(SDLK_5);
+    assert(pin[0] == 0);                              // entry blocked
+    eventoPin(SDLK_RIGHT);
+    assert(pinFoco == PS_PIN_INICIO + 1);             // focus still moves
+    eventoPin(SDLK_LEFT);
+    assert(pinFoco == PS_PIN_INICIO);
+    eventoPin(SDLK_DOWN);
+    assert(pinFoco == PS_PIN_INICIO + PS_TECLA_COLS);
+    eventoPin(SDLK_UP);
+    assert(pinFoco == PS_PIN_INICIO);
+    strcpy(pin, "1");
+    eventoPin(SDLK_BACKSPACE);
+    assert(!strcmp(pin, "1"));                        // delete blocked
+    eventoPin(SDLK_RETURN);
+    assert(pinGravando == 1 && !strcmp(pin, "1"));    // activate blocked
+    eventoPin(SDLK_ESCAPE);                           // Back still closes
+    assert(pinGravando == 0 && pinDe == -1 && pinSetEtapa == 0 && pin[0] == 0);
+    pinErrado = pinRede = 0;
+    // Save results. The launcher refuses without a profile row (asserted
+    // above), so the thread body runs directly here — the same function the
+    // pthread would enter — with the stub standing in for the RPC, and the
+    // per-frame consumer in perfilsel_atualizar acting on it. The RPC
+    // contract is boolean (perfis.c:598-611: 1 accepted, 0 any failure —
+    // no negative network sentinel): accepted closes the overlay and leaves
+    // focus on the card (official closePinOverlay({focusKey: profile:<id>}));
+    // every 0 keeps the confirm stage and the draft with the error state.
+    // A stale generation (Back cancelled the save) strands the answer —
+    // resultadoPin never lands.
+    { PinTarefa *t;
+      clone01DefinirResposta = 1;
+      atomic_store(&resultadoPin, 0);
+      pinDe = 0; pinSetEtapa = 2; strcpy(pinRascunho, "1234"); strcpy(pin, "1234");
+      pinErrado = pinRede = 0; pinGravando = 1;
+      t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&pinGeracao); t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      fioDefinir(t);
+      assert(atomic_load(&resultadoPin) == 1);
+      perfilsel_atualizar(1.0f / 60.0f, 9000);
+      assert(pinGravando == 0 && pinDe == -1 && pinSetEtapa == 0);
+      assert(pinRascunho[0] == 0 && pin[0] == 0 && pinErrado == 0 && pinRede == 0);
+      // Accepted -> the saved toast (Methods-06:36) is armed with the
+      // profile's name for 2600ms (Methods-05:344-359); no fixture, so the
+      // fallback name stands in. It survives one frame before the deadline
+      // and is gone at it.
+      assert(!strcmp(pinAvisoOk, "PIN saved for profile."));
+      assert(pinAvisoOkAte == 9000 + CLONE01_PIN_TOAST_MS);
+      perfilsel_atualizar(1.0f / 60.0f, 9000 + CLONE01_PIN_TOAST_MS - 1);
+      assert(pinAvisoOk[0]);
+      perfilsel_atualizar(1.0f / 60.0f, 9000 + CLONE01_PIN_TOAST_MS);
+      assert(pinAvisoOk[0] == 0);
+      clone01DefinirResposta = 0;
+      atomic_store(&resultadoPin, 0);
+      pinDe = 0; pinSetEtapa = 2; strcpy(pinRascunho, "1234"); strcpy(pin, "1234");
+      pinErrado = pinRede = 0; pinGravando = 1;
+      t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&pinGeracao); t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      fioDefinir(t);
+      assert(atomic_load(&resultadoPin) == -1);
+      perfilsel_atualizar(1.0f / 60.0f, 9016);
+      assert(pinErrado == 1 && pinRede == 0 && pinGravando == 0);
+      assert(pinSetEtapa == 2 && !strcmp(pinRascunho, "1234") && pin[0] == 0);
+      // Back while the save runs bumped the generation on the closed
+      // overlay: the stranded worker's answer never lands.
+      atomic_store(&resultadoPin, 0);
+      pinErrado = pinRede = 0; pinGravando = 1;
+      t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&pinGeracao) + 1; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      fioDefinir(t);
+      assert(atomic_load(&resultadoPin) == 0);
+      pinGravando = 0;
+      clone01DefinirResposta = 1;
+    }
+    // Official handlePinOverlayKeyDown (Methods-06:170-182): Backspace and
+    // Delete remove a digit; Escape/Tizen Back closes immediately, even
+    // with digits typed (Legacy keeps digit-first Back).
+    pinDe = 0; pinSetEtapa = 2; strcpy(pinRascunho, "1234"); strcpy(pin, "12");
+    eventoPin(SDLK_BACKSPACE);
+    assert(!strcmp(pin, "1") && pinSetEtapa == 2 && pinDe == 0);
+    eventoPin(SDLK_DELETE);
+    assert(pin[0] == 0 && pinSetEtapa == 2);
+    eventoPin(SDLK_ESCAPE);
+    assert(pinDe == -1 && pinSetEtapa == 0 && pinRascunho[0] == 0);
+    assert(pin[0] == 0 && pinErrado == 0 && pinRede == 0);
+    // The close does not care how many digits are entered.
+    pinDe = 0; pinSetEtapa = 2; strcpy(pinRascunho, "1234"); strcpy(pin, "9");
+    eventoPin(SDLK_AC_BACK);
+    assert(pinDe == -1 && pinSetEtapa == 0 && pin[0] == 0 && pinRascunho[0] == 0);
   }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
