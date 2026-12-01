@@ -80,6 +80,145 @@ int main(void) {
   assert(PS_TECLA_RAIO == 12.0f / 70.0f);
   assert(PS_TECLA_COLS * PS_TECLA + (PS_TECLA_COLS - 1) * PS_TECLA_GAP == 328.0f);
   assert(PS_TECLA_LINS * PS_TECLA_ALT + (PS_TECLA_LINS - 1) * PS_TECLA_GAP == 322.0f);
+  // CLONE-02 editor shell: components-04.css caps the 92vw panel at 1960px,
+  // uses 64px padding/40px radius, a 560px preview column and a 210px avatar.
+  assert(fabsf(clone01EditorPanelW(1920.0f) - 1766.4f) < 0.01f);
+  assert(fabsf(clone01EditorPad(1920.0f) - 63.936f) < 0.01f);
+  assert(fabsf(clone01EditorRadius(1920.0f) - 39.936f) < 0.01f);
+  assert(clone01EditorPreviewW(1920.0f) == 560.0f);
+  assert(clone01EditorAvatar(1920.0f) == 210.0f);
+  assert(clone01EditorBodyH(1920.0f) == 720.0f);
+  { // Focus map against -04 moveEditorFocus.  Grid columns follow the
+    // official panes: avatars 4 columns, backgrounds 3 (components-05.css).
+    // Content moves prefer the is-selected node, else the first
+    // (-03 getPreferredEditorContentButton / -04 getPreferredEditorAvatarButton).
+    Clone01EditorLayout nav = { 0, 1, 0, 3, 6, 0, 4, 3, 1, -1 };
+    Clone01EditorLayout fundo = { 0, 1, 1, 3, 6, 6, 4, 3, 1, 1 };
+    Clone01EditorLayout morto = { 0, 0, 0, 1, 0, 0, 4, 3, 0, -1 };
+    Clone01EditorFocus a, b;
+    a = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+    assert(clone01EditorMove(nav, a, SDLK_UP, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_RIGHT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_TAB_AVATAR, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0)));
+    a = clone01EditorFocus(CLONE01_EDITOR_TAB_AVATAR, 0);
+    assert(clone01EditorMove(nav, a, SDLK_LEFT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_UP, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 0)));
+    a = clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0);
+    assert(clone01EditorMove(nav, a, SDLK_UP, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_TAB_AVATAR, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_LEFT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 0)));
+    { Clone01EditorLayout sel = nav; sel.selectedContent = 3;
+      a = clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0);
+      assert(clone01EditorMove(sel, a, SDLK_DOWN, &b));
+      assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 3)));
+      a = clone01EditorFocus(CLONE01_EDITOR_TAB_AVATAR, 0);
+      assert(clone01EditorMove(sel, a, SDLK_DOWN, &b));
+      assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 3))); }
+    // Avatar grid is 4 columns; up past row 0 rises to the category row
+    // first (-04 avatar up: preferredCategoryButton before preferredTab).
+    a = clone01EditorFocus(CLONE01_EDITOR_AVATAR, 1);
+    assert(clone01EditorMove(nav, a, SDLK_LEFT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 0)));
+    assert(clone01EditorMove(nav, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 5)));
+    assert(clone01EditorMove(nav, a, SDLK_UP, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0)));
+    a = clone01EditorFocus(CLONE01_EDITOR_AVATAR, 3);
+    assert(!clone01EditorMove(nav, a, SDLK_RIGHT, &b));
+    a = clone01EditorFocus(CLONE01_EDITOR_AVATAR, 5);
+    assert(clone01EditorMove(nav, a, SDLK_UP, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_AVATAR, 1)));
+    // Background pane: 3 columns; up past row 0 rises to the tab row first.
+    a = clone01EditorFocus(CLONE01_EDITOR_TAB_BACKGROUND, 0);
+    assert(clone01EditorMove(fundo, a, SDLK_LEFT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_TAB_AVATAR, 0)));
+    assert(clone01EditorMove(fundo, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_BACKGROUND, 1)));
+    a = clone01EditorFocus(CLONE01_EDITOR_BACKGROUND, 2);
+    assert(clone01EditorMove(fundo, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_BACKGROUND, 5)));
+    assert(clone01EditorMove(fundo, a, SDLK_UP, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_TAB_BACKGROUND, 0)));
+    a = clone01EditorFocus(CLONE01_EDITOR_BACKGROUND, 0);
+    assert(clone01EditorMove(fundo, a, SDLK_LEFT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0)));
+    // The real shell: one "all" chip, no catalog tiles, no background tab and
+    // submit pinned disabled (no persist RPC) — the D-pad never lands on the
+    // disabled submit and empty panes hold focus in place.
+    a = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+    assert(!clone01EditorMove(morto, a, SDLK_UP, &b));
+    assert(clone01EditorMove(morto, a, SDLK_RIGHT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0)));
+    assert(clone01EditorMove(morto, a, SDLK_DOWN, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0)));
+    a = clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0);
+    assert(!clone01EditorMove(morto, a, SDLK_DOWN, &b));
+    assert(clone01EditorMove(morto, a, SDLK_LEFT, &b));
+    assert(clone01EditorSameFocus(b, clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0)));
+  }
+  { // Corrected shell geometry, all derived from the official CSS (values in
+    // px at the 1920 viewport).  components-04.css .profile-editor-preview:
+    // 104px top / 48px side padding -> inner width 560-96 = 464.
+    assert(CLONE01_EDITOR_PREVIEW_PAD_TOP == 104.0f);
+    assert(CLONE01_EDITOR_PREVIEW_PAD_X == 48.0f);
+    assert(CLONE01_EDITOR_PREVIEW_GAP == 36.0f);
+    assert(clone01EditorPreviewInnerW(1920.0f) == 464.0f);
+    assert(clone01EditorBodyX(1920.0f) == (1920.0f - clone01EditorPanelW(1920.0f)) * 0.5f
+                                             + clone01EditorPad(1920.0f));
+    // components-05.css .profile-editor-divider: 2px wide, 640px tall, 68px
+    // below the body top, 36px after the preview column and before the pane.
+    assert(CLONE01_EDITOR_DIVIDER_W == 2.0f);
+    assert(CLONE01_EDITOR_DIVIDER_H == 640.0f);
+    assert(CLONE01_EDITOR_DIVIDER_TOP == 68.0f);
+    assert(CLONE01_EDITOR_DIVIDER_GAP == 36.0f);
+    assert(clone01EditorDividerX(1920.0f)
+           == clone01EditorBodyX(1920.0f) + clone01EditorPreviewW(1920.0f) + 36.0f);
+    assert(clone01EditorPickerX(1920.0f)
+           == clone01EditorDividerX(1920.0f) + 2.0f + 36.0f);
+    assert(clone01EditorPickerW(1920.0f)
+           == (1920.0f + clone01EditorPanelW(1920.0f)) * 0.5f
+              - clone01EditorPad(1920.0f) - clone01EditorPickerX(1920.0f));
+    // The old field shell overflowed the preview (512px inside a 560px
+    // column); the corrected one is the full 464px inner width with the
+    // components-05.css field metrics (28px padding, 26px radius, 2px
+    // border) and the cancel button 24px vertical padding, radius 24.
+    assert(CLONE01_EDITOR_FIELD_PAD == 28.0f);
+    assert(CLONE01_EDITOR_FIELD_RADIUS == 26.0f);
+    assert(CLONE01_EDITOR_FIELD_BORDER == 2.0f);
+    assert(CLONE01_EDITOR_BTN_PAD_V == 24.0f);
+    assert(CLONE01_EDITOR_BTN_RADIUS == 24.0f);
+    // components-05.css:30-39 input and :329-339 button text: 30px at
+    // line-height 1.2 -> a 36px line box.  Border-box heights: field
+    // 36 + 2*28 + 2*2 = 96, button 36 + 2*24 + 2*1 = 86.
+    assert(CLONE01_EDITOR_INPUT_LINE == 36.0f);
+    assert(CLONE01_EDITOR_BTN_BORDER == 1.0f);
+    assert(clone01EditorFieldH() == 96.0f);
+    assert(clone01EditorBotaoH() == 86.0f);
+    // components-05.css: 24px pane gaps, 16px row gap with 8px bottom pad,
+    // 188px full-stretch empty card (radius 20) and 8px hint margin.
+    assert(CLONE01_EDITOR_PANE_GAP == 24.0f);
+    assert(CLONE01_EDITOR_ROW_GAP == 16.0f);
+    assert(CLONE01_EDITOR_ROW_PAD_B == 8.0f);
+    assert(CLONE01_EDITOR_EMPTY_H == 188.0f);
+    assert(CLONE01_EDITOR_EMPTY_RADIUS == 20.0f);
+    assert(CLONE01_EDITOR_HINT_GAP == 8.0f);
+    // -02 renderEditorOverlay: the chip's is-selected follows the pinned
+    // "all" category, not focus, so it stays selected even while the name
+    // field holds focus (openEditEditor pins category to "all", index 0).
+    assert(clone01EditorCategoriaSelecionada(CLONE01_EDITOR_NAME, 0, 0) == 1);
+    assert(clone01EditorCategoriaSelecionada(CLONE01_EDITOR_CATEGORY, 0, 0) == 1);
+    assert(clone01EditorCategoriaSelecionada(CLONE01_EDITOR_CATEGORY, 0, 1) == 0);
+  }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
   // Legacy keeps the phone row: blank, 0, delete.

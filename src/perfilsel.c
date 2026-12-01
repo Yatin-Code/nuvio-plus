@@ -19,6 +19,9 @@
 #include "perfilcont.h"
 #include "psparede.h"
 #include "psestilos.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "teclado.h"
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,6 +88,322 @@ static void clone01PinDotCor(int erro, float *r, float *g, float *b) {
 static float clone01SeloGap(void) { return CLONE01_SELO_GAP; }
 static float clone01SeloY(float nomeTopo, float nomeH) {
   return nomeTopo + nomeH + CLONE01_SELO_GAP;
+}
+
+// CLONE-02 (profile editor shell).  These are the ATV values from
+// components-04.css, expressed at the reference 1920x1080 viewport.  The
+// helpers keep the panel geometry deterministic while the real profile/avatar
+// repositories are wired in a later checkpoint.
+#define CLONE01_EDITOR_W_RATIO 0.92f
+#define CLONE01_EDITOR_W_MAX 1960.0f
+#define CLONE01_EDITOR_PAD_RATIO 0.0333f
+#define CLONE01_EDITOR_PAD_MAX 64.0f
+#define CLONE01_EDITOR_RADIUS_RATIO 0.0208f
+#define CLONE01_EDITOR_RADIUS_MAX 40.0f
+#define CLONE01_EDITOR_PREVIEW_W_RATIO 0.2917f
+#define CLONE01_EDITOR_PREVIEW_W_MAX 560.0f
+#define CLONE01_EDITOR_AVATAR_RATIO 0.1094f
+#define CLONE01_EDITOR_AVATAR_MAX 210.0f
+#define CLONE01_EDITOR_BODY_H_RATIO 0.375f
+#define CLONE01_EDITOR_BODY_H_MAX 720.0f
+
+static float clone01EditorPanelW(float viewportW) {
+  return fminf(viewportW * CLONE01_EDITOR_W_RATIO, CLONE01_EDITOR_W_MAX);
+}
+static float clone01EditorPad(float viewportW) {
+  return fminf(viewportW * CLONE01_EDITOR_PAD_RATIO, CLONE01_EDITOR_PAD_MAX);
+}
+static float clone01EditorRadius(float viewportW) {
+  return fminf(viewportW * CLONE01_EDITOR_RADIUS_RATIO, CLONE01_EDITOR_RADIUS_MAX);
+}
+static float clone01EditorPreviewW(float viewportW) {
+  return fminf(viewportW * CLONE01_EDITOR_PREVIEW_W_RATIO, CLONE01_EDITOR_PREVIEW_W_MAX);
+}
+static float clone01EditorAvatar(float viewportW) {
+  return fminf(viewportW * CLONE01_EDITOR_AVATAR_RATIO, CLONE01_EDITOR_AVATAR_MAX);
+}
+static float clone01EditorBodyH(float viewportW) {
+  return fminf(viewportW * CLONE01_EDITOR_BODY_H_RATIO, CLONE01_EDITOR_BODY_H_MAX);
+}
+
+typedef enum {
+  CLONE01_EDITOR_SUBMIT = 0,
+  CLONE01_EDITOR_NAME,
+  CLONE01_EDITOR_COPY,
+  CLONE01_EDITOR_CANCEL,
+  CLONE01_EDITOR_TAB_AVATAR,
+  CLONE01_EDITOR_TAB_BACKGROUND,
+  CLONE01_EDITOR_CATEGORY,
+  CLONE01_EDITOR_AVATAR,
+  CLONE01_EDITOR_BACKGROUND
+} Clone01EditorFocusKind;
+
+typedef struct {
+  Clone01EditorFocusKind kind;
+  int index;
+} Clone01EditorFocus;
+
+typedef struct {
+  int hasCopy;
+  int hasTabs;
+  int backgroundTab;
+  int categoryCount;
+  int avatarCount;
+  int backgroundCount;
+  int avatarColumns;
+  int backgroundColumns;
+  int canSubmit;
+  int selectedContent;   // is-selected content node, -1 none
+} Clone01EditorLayout;
+
+static Clone01EditorFocus clone01EditorFocus(Clone01EditorFocusKind kind, int index) {
+  Clone01EditorFocus f = { kind, index };
+  return f;
+}
+
+static int clone01EditorSameFocus(Clone01EditorFocus a, Clone01EditorFocus b) {
+  return a.kind == b.kind && a.index == b.index;
+}
+
+// -03 getPreferredEditorContentButton / -04 getPreferredEditorAvatarButton:
+// the preferred content node is the is-selected one, else the first.  The
+// middle "nearest by horizontal center" step needs live tile geometry and
+// stays with the catalog checkpoint.
+static int clone01EditorConteudoPreferido(Clone01EditorLayout l,
+                                          Clone01EditorFocus *out) {
+  int count = l.backgroundTab ? l.backgroundCount : l.avatarCount;
+  if (!out || count <= 0) return 0;
+  *out = clone01EditorFocus(
+      l.backgroundTab ? CLONE01_EDITOR_BACKGROUND : CLONE01_EDITOR_AVATAR,
+      l.selectedContent >= 0 && l.selectedContent < count ? l.selectedContent : 0);
+  return 1;
+}
+
+// The shell as the official code renders it with no live catalog:
+// getAvatarCategories([]) is just ["all"], the avatar grid is empty, the
+// background tab needs hasProfileBackgroundAccess (the native profile does
+// not carry it yet) and submit stays in the official disabled state until
+// the profile update RPC exists.
+static Clone01EditorLayout clone01EditorLayoutBase(void) {
+  Clone01EditorLayout l = { 0, 0, 0, 1, 0, 0, 4, 3, 0, -1 };
+  return l;
+}
+
+// Shell metrics in px at the ATV viewport: components-04.css
+// .profile-editor-preview (104px top / 48px side padding, 36px flex gap) and
+// components-05.css field shell, divider, pane gaps and empty state.
+#define CLONE01_EDITOR_PREVIEW_PAD_TOP 104.0f
+#define CLONE01_EDITOR_PREVIEW_PAD_X   48.0f
+#define CLONE01_EDITOR_PREVIEW_GAP     36.0f
+#define CLONE01_EDITOR_PANE_GAP        24.0f
+#define CLONE01_EDITOR_ROW_GAP         16.0f
+#define CLONE01_EDITOR_ROW_PAD_B        8.0f
+#define CLONE01_EDITOR_DIVIDER_GAP     36.0f
+#define CLONE01_EDITOR_DIVIDER_W        2.0f
+#define CLONE01_EDITOR_DIVIDER_H       640.0f
+#define CLONE01_EDITOR_DIVIDER_TOP     68.0f
+#define CLONE01_EDITOR_FIELD_PAD       28.0f
+#define CLONE01_EDITOR_FIELD_RADIUS    26.0f
+#define CLONE01_EDITOR_FIELD_BORDER     2.0f
+#define CLONE01_EDITOR_BTN_PAD_V       24.0f
+#define CLONE01_EDITOR_BTN_RADIUS      24.0f
+#define CLONE01_EDITOR_BTN_BORDER       1.0f
+// Official input/button text is 30px at line-height 1.2 -> a 36px line box
+// (components-05.css:30-39 input, :329-339 button).  Heights below are
+// border-box from that line box, never from native glyph metrics.
+#define CLONE01_EDITOR_INPUT_LINE      36.0f
+#define CLONE01_EDITOR_EMPTY_H        188.0f
+#define CLONE01_EDITOR_EMPTY_RADIUS    20.0f
+#define CLONE01_EDITOR_HINT_GAP         8.0f
+#define CLONE01_EDITOR_HINT_MIN_H      48.0f
+
+static float clone01EditorPreviewInnerW(float viewportW) {
+  return clone01EditorPreviewW(viewportW) - 2.0f * CLONE01_EDITOR_PREVIEW_PAD_X;
+}
+static float clone01EditorBodyX(float viewportW) {
+  return (viewportW - clone01EditorPanelW(viewportW)) * 0.5f
+         + clone01EditorPad(viewportW);
+}
+static float clone01EditorDividerX(float viewportW) {
+  return clone01EditorBodyX(viewportW) + clone01EditorPreviewW(viewportW)
+         + CLONE01_EDITOR_DIVIDER_GAP;
+}
+static float clone01EditorPickerX(float viewportW) {
+  return clone01EditorDividerX(viewportW) + CLONE01_EDITOR_DIVIDER_W
+         + CLONE01_EDITOR_DIVIDER_GAP;
+}
+static float clone01EditorPickerW(float viewportW) {
+  return (viewportW + clone01EditorPanelW(viewportW)) * 0.5f
+         - clone01EditorPad(viewportW) - clone01EditorPickerX(viewportW);
+}
+// Border-box: field 36 + 2*28 + 2*2 = 96; button 36 + 2*24 + 2*1 = 86.
+static float clone01EditorFieldH(void) {
+  return CLONE01_EDITOR_INPUT_LINE + 2.0f * CLONE01_EDITOR_FIELD_PAD
+         + 2.0f * CLONE01_EDITOR_FIELD_BORDER;
+}
+static float clone01EditorBotaoH(void) {
+  return CLONE01_EDITOR_INPUT_LINE + 2.0f * CLONE01_EDITOR_BTN_PAD_V
+         + 2.0f * CLONE01_EDITOR_BTN_BORDER;
+}
+
+// -02 renderEditorOverlay: a chip's is-selected follows editorState.category,
+// not focus, and openEditEditor pins the category to "all" (index 0).
+static int clone01EditorCategoriaSelecionada(int focoKind, int focoIndex,
+                                             int index) {
+  (void)focoKind; (void)focoIndex;
+  return index == 0;
+}
+
+// Mirrors profileSelectionScreenMethods-04's moveEditorFocus for the fixed
+// shell: header/preview controls stay on the left, the tab/category/content
+// pane stays on the right, and grid movement preserves the nearest column
+// where possible.  Returning 0 means the official handler would keep focus in
+// place (including every move onto a disabled submit, which cannot take
+// focus).
+static int clone01EditorMove(Clone01EditorLayout l, Clone01EditorFocus current,
+                             int direction, Clone01EditorFocus *out) {
+  Clone01EditorFocus target = current;
+  int n = l.categoryCount;
+  int contentCount = l.backgroundTab ? l.backgroundCount : l.avatarCount;
+  int cols = l.backgroundTab ? l.backgroundColumns : l.avatarColumns;
+  int row, col, rows;
+  if (!out) return 0;
+  switch (current.kind) {
+    case CLONE01_EDITOR_SUBMIT:
+      if (!l.canSubmit) return 0;
+      if (direction == SDLK_LEFT) target = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+      else if (direction == SDLK_DOWN || direction == SDLK_RIGHT)
+        target = l.hasTabs
+          ? clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                : CLONE01_EDITOR_TAB_AVATAR, 0)
+          : n > 0 ? clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0) : current;
+      else return 0;
+      break;
+    case CLONE01_EDITOR_NAME:
+      if (direction == SDLK_UP) {
+        if (!l.canSubmit) return 0;
+        target = clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0);
+      }
+      else if (direction == SDLK_DOWN)
+        target = l.hasCopy ? clone01EditorFocus(CLONE01_EDITOR_COPY, 0)
+                           : clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0);
+      else if (direction == SDLK_RIGHT)
+        target = l.hasTabs
+          ? clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                : CLONE01_EDITOR_TAB_AVATAR, 0)
+          : n > 0 ? clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0) : current;
+      else return 0;
+      break;
+    case CLONE01_EDITOR_COPY:
+      if (direction == SDLK_UP || direction == SDLK_LEFT)
+        target = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+      else if (direction == SDLK_DOWN)
+        target = clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0);
+      else if (direction == SDLK_RIGHT)
+        target = l.hasTabs
+          ? clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                : CLONE01_EDITOR_TAB_AVATAR, 0)
+          : n > 0 ? clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0) : current;
+      else return 0;
+      break;
+    case CLONE01_EDITOR_CANCEL:
+      if (direction == SDLK_UP)
+        target = l.hasCopy ? clone01EditorFocus(CLONE01_EDITOR_COPY, 0)
+                           : clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+      else if (direction == SDLK_LEFT) target = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+      else if (direction == SDLK_RIGHT || direction == SDLK_DOWN)
+        target = l.hasTabs
+          ? clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                : CLONE01_EDITOR_TAB_AVATAR, 0)
+          : n > 0 ? clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0) : current;
+      else return 0;
+      break;
+    case CLONE01_EDITOR_TAB_AVATAR:
+    case CLONE01_EDITOR_TAB_BACKGROUND:
+      if (direction == SDLK_LEFT) {
+        if (current.kind == CLONE01_EDITOR_TAB_BACKGROUND)
+          target = clone01EditorFocus(CLONE01_EDITOR_TAB_AVATAR, 0);
+        else target = clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0);
+      } else if (direction == SDLK_RIGHT) {
+        if (current.kind == CLONE01_EDITOR_TAB_AVATAR && l.hasTabs)
+          target = clone01EditorFocus(CLONE01_EDITOR_TAB_BACKGROUND, 0);
+        else return 0;
+      } else if (direction == SDLK_UP) {
+        // -04: tab up -> submitButton; a disabled submit takes no focus.
+        if (!l.canSubmit) return 0;
+        target = clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0);
+      } else if (direction == SDLK_DOWN) {
+        // -03 getPreferredEditorContentButton: selected content, else first.
+        if (!clone01EditorConteudoPreferido(l, &target)) return 0;
+      } else return 0;
+      break;
+    case CLONE01_EDITOR_CATEGORY:
+      if (n <= 0 || current.index < 0 || current.index >= n) return 0;
+      if (direction == SDLK_LEFT)
+        target = current.index > 0
+          ? clone01EditorFocus(CLONE01_EDITOR_CATEGORY, current.index - 1)
+          : clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0);
+      else if (direction == SDLK_RIGHT) {
+        if (current.index + 1 >= n) return 0;
+        target = clone01EditorFocus(CLONE01_EDITOR_CATEGORY, current.index + 1);
+      } else if (direction == SDLK_UP)
+        target = l.hasTabs
+          ? clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                : CLONE01_EDITOR_TAB_AVATAR, 0)
+          : l.canSubmit ? clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0) : current;
+      else if (direction == SDLK_DOWN) {
+        // -04: category down -> getPreferredEditorAvatarButton (the selected
+        // avatar, else the first; nearest-by-center needs live geometry).
+        if (!clone01EditorConteudoPreferido(l, &target)) target = current;
+      }
+      else return 0;
+      break;
+    case CLONE01_EDITOR_AVATAR:
+    case CLONE01_EDITOR_BACKGROUND:
+      if (contentCount <= 0 || cols <= 0 || current.index < 0 || current.index >= contentCount) return 0;
+      row = current.index / cols;
+      col = current.index % cols;
+      rows = (contentCount + cols - 1) / cols;
+      if (direction == SDLK_LEFT) {
+        if (col > 0) target = clone01EditorFocus(current.kind, current.index - 1);
+        else target = clone01EditorFocus(CLONE01_EDITOR_CANCEL, 0);
+      } else if (direction == SDLK_RIGHT) {
+        if (col + 1 >= cols || current.index + 1 >= contentCount) return 0;
+        target = clone01EditorFocus(current.kind, current.index + 1);
+      } else if (direction == SDLK_UP) {
+        if (row > 0) {
+          int prior = current.index - cols;
+          if (prior >= contentCount) prior = contentCount - 1;
+          target = clone01EditorFocus(current.kind, prior);
+        } else if (current.kind == CLONE01_EDITOR_AVATAR) {
+          // -04: avatar up past row 0 prefers the category row
+          // (getPreferredEditorCategoryButton: selected, else first), then
+          // the tab row.  The shell's single "all" chip is the selected one.
+          if (n > 0) target = clone01EditorFocus(CLONE01_EDITOR_CATEGORY, 0);
+          else if (l.hasTabs)
+            target = clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                        : CLONE01_EDITOR_TAB_AVATAR, 0);
+          else return 0;
+        } else {
+          // -04: background up past row 0 prefers the tab row, then the
+          // submit button (which takes no focus while disabled).
+          if (l.hasTabs)
+            target = clone01EditorFocus(l.backgroundTab ? CLONE01_EDITOR_TAB_BACKGROUND
+                                                        : CLONE01_EDITOR_TAB_AVATAR, 0);
+          else if (l.canSubmit) target = clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0);
+          else return 0;
+        }
+      } else if (direction == SDLK_DOWN) {
+        int next = current.index + cols;
+        if (row + 1 >= rows || next >= contentCount) return 0;
+        target = clone01EditorFocus(current.kind, next);
+      } else return 0;
+      break;
+    default:
+      return 0;
+  }
+  *out = target;
+  return !clone01EditorSameFocus(current, target);
 }
 #endif
 
@@ -310,6 +629,15 @@ static int verificando;
 static _Atomic int resultadoPin; // 0 pendente, 1 ok, -1 PIN incorreto, -2 rede
 static _Atomic unsigned pinGeracao;
 typedef struct { unsigned geracao; int slot, indice; char valor[PS_PIN_MAX + 1]; } PinTarefa;
+#ifdef NV_TPK_NUVIO_HOME
+static int cloneEditorAberto;
+static int cloneEditorSlot = -1;
+static Clone01EditorFocus cloneEditorFoco = { CLONE01_EDITOR_NAME, 0 };
+static Clone01EditorLayout cloneEditorLayout = {
+  0, 0, 0, 1, 0, 0, 4, 3, 0, -1
+};
+static char cloneEditorNome[64];
+#endif
 
 static unsigned muralSorteio(unsigned *estado) {
   *estado = *estado * 1664525u + 1013904223u;
@@ -913,6 +1241,13 @@ void perfilsel_iniciar(void) {
   pinErrado = 0;
   pinRede = 0;
   verificando = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  cloneEditorAberto = 0;
+  cloneEditorSlot = -1;
+  cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+  cloneEditorNome[0] = 0;
+  cloneEditorLayout = clone01EditorLayoutBase();
+#endif
   animEntrada = 0.0f;
   animPin = 0.0f;
   cachearte_limpar_referencias_grupo(NV_CACHE_ARTE_GRUPO_PERFIL);
@@ -1053,6 +1388,67 @@ static void perfilFocar(int slot, int indice) {
     foco = slot;
   }
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+// Official entry route: the profile-card hold opens the "Profile Options"
+// dialog (profileSelectionScreenMethods-05:213-239) and only its Edit action
+// opens this editor.  That dialog is a later parity row, so nothing opens the
+// shell yet — no hold-to-edit shortcut is wired.  Catalogs and the save RPC
+// are separate parity rows too; the shell starts from the profile's data.
+static void cloneEditorAbrir(int slot) {
+  const ContaPerfil *p = perfis_item(slot);
+  if (!p || preparando || pinDe >= 0) return;
+  cloneEditorSlot = slot;
+  cloneEditorAberto = 1;
+  // Official edit mode (profileSelectionScreenMethods-05 openEditEditor):
+  // focus starts on the name field, the copy-source button is create-only and
+  // the picker starts on the "all" category with nothing selected.
+  cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+  cloneEditorLayout = clone01EditorLayoutBase();
+  snprintf(cloneEditorNome, sizeof cloneEditorNome, "%s", p->nome);
+}
+
+static void cloneEditorFechar(void) {
+  if (teclado_aberto()) {
+    // The shared keyboard owns its own cancel path; the editor remains the
+    // modal behind it until the next Back closes the field.
+    return;
+  }
+  cloneEditorAberto = 0;
+  cloneEditorSlot = -1;
+  cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+}
+
+static void cloneEditorEvento(const SDL_Event *e) {
+  SDL_Keycode k = e ? e->key.keysym.sym : SDLK_UNKNOWN;
+  Clone01EditorFocus seguinte;
+  int r;
+  if (teclado_aberto()) {
+    teclado_evento(e);
+    return;
+  }
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    cloneEditorFechar();
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (cloneEditorFoco.kind == CLONE01_EDITOR_NAME) {
+      teclado_abrir("Profile name", "Enter a name for this profile.", 20);
+      return;
+    }
+    // The submit button stays in the official disabled state
+    // (isEditorSubmitDisabled / .is-disabled styling) because the profile
+    // update RPC is not implemented: activating it does nothing, so nothing
+    // pretends to persist.  Cancel is the only action that closes.
+    if (cloneEditorFoco.kind == CLONE01_EDITOR_CANCEL) cloneEditorFechar();
+    return;
+  }
+  if (k != SDLK_LEFT && k != SDLK_RIGHT && k != SDLK_UP && k != SDLK_DOWN) return;
+  r = clone01EditorMove(cloneEditorLayout, cloneEditorFoco, (int)k, &seguinte);
+  if (r) cloneEditorFoco = seguinte;
+}
+#endif
+
 static void perfilAtivar(int slot, int indice) {
   const ContaPerfil *p = perfis_item(slot);
   if (!preparando && pinDe < 0 && p && p->indice == indice) {
@@ -1086,6 +1482,9 @@ void perfilsel_evento(const SDL_Event *e) {
   // perfil e preparada. O teto de tempo em app.c garante que isto acaba.
   if (preparando) return;
   k = e->key.keysym.sym;
+#ifdef NV_TPK_NUVIO_HOME
+  if (cloneEditorAberto) { cloneEditorEvento(e); return; }
+#endif
   if (pinDe >= 0) { eventoPin(k); return; }
 
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) { sair = 1; return; }
@@ -1127,6 +1526,19 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   ambAtualizar(dt, reduzida);
   muralRecriar();
   contAtualizar();
+#ifdef NV_TPK_NUVIO_HOME
+  if (cloneEditorAberto && teclado_aberto()) {
+    int tr;
+    teclado_atualizar(dt, agora);
+    tr = teclado_resultado();
+    if (tr == TECLADO_PRONTO) {
+      snprintf(cloneEditorNome, sizeof cloneEditorNome, "%s", teclado_texto());
+      teclado_esquecer();
+    } else if (tr == TECLADO_CANCELOU) {
+      teclado_esquecer();
+    }
+  }
+#endif
   // O pedido acontece no ciclo de atualização, nunca no draw. Assim a capa
   // compartilha o tex_cache da Home e o quadro só consulta GLuint pronto.
   for (i = 0; i < muralN; i++) {
@@ -1613,6 +2025,259 @@ static void desenhaPin(void) {
 #endif
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static void cloneEditorFocarAlvo(int kind, int index) {
+  if (!cloneEditorAberto) return;
+  // A disabled submit button cannot take focus (official is-disabled markup).
+  if (kind == CLONE01_EDITOR_SUBMIT && !cloneEditorLayout.canSubmit) return;
+  cloneEditorFoco = clone01EditorFocus((Clone01EditorFocusKind)kind, index);
+}
+
+static void cloneEditorAtivarAlvo(int kind, int index) {
+  if (!cloneEditorAberto) return;
+  if (kind == CLONE01_EDITOR_SUBMIT && !cloneEditorLayout.canSubmit) return;
+  cloneEditorFoco = clone01EditorFocus((Clone01EditorFocusKind)kind, index);
+  if (kind == CLONE01_EDITOR_CANCEL) cloneEditorFechar();
+  else if (kind == CLONE01_EDITOR_NAME) teclado_abrir(
+      "Profile name", "Enter a name for this profile.", 20);
+  else if (kind == CLONE01_EDITOR_TAB_AVATAR || kind == CLONE01_EDITOR_TAB_BACKGROUND)
+    cloneEditorLayout.backgroundTab = kind == CLONE01_EDITOR_TAB_BACKGROUND;
+}
+
+static void cloneEditorDesenha(Uint32 agora, float a) {
+  const ContaPerfil *p = perfis_item(cloneEditorSlot);
+  const float vw = NV_TELA_W;
+  const float vh = NV_TELA_H;
+  const float panelW = clone01EditorPanelW(vw);
+  const float pad = clone01EditorPad(vw);
+  const float radius = clone01EditorRadius(vw);
+  const float previewW = clone01EditorPreviewW(vw);
+  const float bodyH = clone01EditorBodyH(vw);
+  const float panelH = fminf(vh * 0.96f, pad * 2.0f + 72.0f + 48.0f + bodyH);
+  const float panelX = (vw - panelW) * 0.5f;
+  const float panelY = (vh - panelH) * 0.5f;
+  const float headerY = panelY + pad;
+  const float bodyY = headerY + 72.0f + 48.0f;
+  const float bodyX = panelX + pad;
+  const float leftX = bodyX + CLONE01_EDITOR_PREVIEW_PAD_X;
+  const float innerW = clone01EditorPreviewInnerW(vw);
+  const float dividerX = clone01EditorDividerX(vw);
+  const float pickerX = clone01EditorPickerX(vw);
+  const float pickerW = clone01EditorPickerW(vw);
+  int k;
+  TxtLinha l;
+  (void)agora;
+  if (!p) return;
+
+  ponteiro_camada();
+  gfx_cor((GfxRect){0, 0, vw, vh}, 0.0f, 0.0f, 0.0f, 0.0f, 0.72f * a);
+  gfx_cor((GfxRect){panelX, panelY, panelW, panelH}, radius,
+          0.075f, 0.08f, 0.09f, 0.99f * a);
+  gfx_anel_fora((GfxRect){panelX, panelY, panelW, panelH}, radius,
+                0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.12f * a);
+
+  l = txt_linha(TXT_TITULO3, "Edit", 245, 246, 250, 255);
+  txt_desenhar_alpha(l, leftX, headerY + 4.0f, a);
+  l = txt_linha(TXT_HEADLINE, p->nome, 255, 255, 255, 255);
+  txt_desenhar_alpha(l, leftX, headerY + 40.0f, a);
+
+  // Header submit button: components-05.css .profile-editor-header
+  // .profile-overlay-button — padding min(0.94vw,18px) x min(2.29vw,44px),
+  // radius min(1.15vw,22px).  Disabled treatment (.is-disabled): 4% white
+  // fill, plain border, #4d4d4d text.  The shell keeps submit disabled
+  // because the profile update RPC is a later parity row.
+  l = txt_linha(TXT_BODY, "Save",
+                cloneEditorLayout.canSubmit ? 238 : 77,
+                cloneEditorLayout.canSubmit ? 240 : 77,
+                cloneEditorLayout.canSubmit ? 245 : 77, 255);
+  {
+    const float saveW = l.w + 88.0f, saveH = l.h + 36.0f;
+    const float saveX = panelX + panelW - pad - saveW;
+    const float saveY = headerY + 2.0f;
+    const GfxRect save = { saveX, saveY, saveW, saveH };
+    if (cloneEditorLayout.canSubmit)
+      gfx_cor(save, 22.0f / saveH, 0.12f, 0.13f, 0.15f, 0.42f * a);
+    else
+      gfx_cor(save, 22.0f / saveH, 1.0f, 1.0f, 1.0f, 0.04f * a);
+    gfx_anel_fora(save, 22.0f / saveH, 0.0f,
+                  cloneEditorFoco.kind == CLONE01_EDITOR_SUBMIT ? 4.0f : 1.0f,
+                  1.0f, 1.0f, 1.0f,
+                  (cloneEditorLayout.canSubmit ? 0.72f : 0.12f) * a);
+    txt_desenhar_alpha(l, save.x + (save.w - l.w) * 0.5f,
+                       save.y + (save.h - l.h) * 0.5f, a);
+    if (!preparando && cloneEditorLayout.canSubmit)
+      ponteiro_alvo(save.x, save.y, save.w, save.h,
+                    cloneEditorFocarAlvo, cloneEditorAtivarAlvo,
+                    CLONE01_EDITOR_SUBMIT, 0);
+  }
+
+  // Left preview column (components-04.css .profile-editor-preview): 104px
+  // top / 48px side padding, 36px flex gap, children centered on the column.
+  {
+    const float avS = clone01EditorAvatar(vw);
+    float py = bodyY + CLONE01_EDITOR_PREVIEW_PAD_TOP;
+    GfxRect av = { leftX + (innerW - avS) * 0.5f, py, avS, avS };
+    disco(av, p, 1.0f, a, 1);
+    py = av.y + av.h + CLONE01_EDITOR_PREVIEW_GAP;
+    l = txt_linha(TXT_HEADLINE, cloneEditorNome[0] ? cloneEditorNome : "Profile name",
+                  cloneEditorNome[0] ? 255 : 154, cloneEditorNome[0] ? 255 : 162,
+                  cloneEditorNome[0] ? 255 : 172, 255);
+    txt_desenhar_alpha(l, leftX + (innerW - l.w) * 0.5f, py, a);
+    py += l.h + CLONE01_EDITOR_PREVIEW_GAP;
+
+    { // .profile-editor-field-shell: full inner width (464px at 1920), 28px
+      // padding, radius 26, 2px border; focus-within adds the 4px ring.  The
+      // input text is its own TXT_G30M line (official 30px) and the shell
+      // height comes from the official 36px line box, not from these glyphs.
+      TxtLinha campoL = txt_linha(TXT_G30M,
+                                  cloneEditorNome[0] ? cloneEditorNome : "Profile name",
+                                  cloneEditorNome[0] ? 245 : 160,
+                                  cloneEditorNome[0] ? 246 : 170,
+                                  cloneEditorNome[0] ? 250 : 180, 255);
+      GfxRect field = { leftX, py, innerW, clone01EditorFieldH() };
+      gfx_cor(field, CLONE01_EDITOR_FIELD_RADIUS / field.h, 1.0f, 1.0f, 1.0f,
+              cloneEditorFoco.kind == CLONE01_EDITOR_NAME ? 0.12f : 0.06f);
+      gfx_anel_fora(field, CLONE01_EDITOR_FIELD_RADIUS / field.h, 0.0f,
+                    cloneEditorFoco.kind == CLONE01_EDITOR_NAME
+                      ? 4.0f : CLONE01_EDITOR_FIELD_BORDER,
+                    1.0f, 1.0f, 1.0f, 0.72f * a);
+      txt_desenhar_alpha(campoL, field.x + CLONE01_EDITOR_FIELD_PAD,
+                         field.y + (field.h - campoL.h) * 0.5f, a);
+      if (!preparando) ponteiro_alvo(field.x, field.y, field.w, field.h,
+                                     cloneEditorFocarAlvo, cloneEditorAtivarAlvo,
+                                     CLONE01_EDITOR_NAME, 0);
+      py = field.y + field.h + CLONE01_EDITOR_PREVIEW_GAP;
+    }
+
+    { // .profile-editor-preview [data-action="cancel-editor"] { width: 100% }:
+      // a full-width overlay button following the flex gap, not pinned to the
+      // body bottom; label is its own TXT_G30M line, height from the official
+      // 36px line box plus 24px padding and 1px border.
+      TxtLinha cancelL = txt_linha(TXT_G30M, "Cancel", 238, 240, 245, 255);
+      GfxRect cancel = { leftX, py, innerW, clone01EditorBotaoH() };
+      gfx_cor(cancel, CLONE01_EDITOR_BTN_RADIUS / cancel.h,
+              1.0f, 1.0f, 1.0f, 0.06f * a);
+      gfx_anel_fora(cancel, CLONE01_EDITOR_BTN_RADIUS / cancel.h, 0.0f,
+                    cloneEditorFoco.kind == CLONE01_EDITOR_CANCEL ? 4.0f : 1.0f,
+                    1.0f, 1.0f, 1.0f, 0.72f * a);
+      txt_desenhar_alpha(cancelL, cancel.x + (cancel.w - cancelL.w) * 0.5f,
+                         cancel.y + (cancel.h - cancelL.h) * 0.5f, a);
+      if (!preparando) ponteiro_alvo(cancel.x, cancel.y, cancel.w, cancel.h,
+                                     cloneEditorFocarAlvo, cloneEditorAtivarAlvo,
+                                     CLONE01_EDITOR_CANCEL, 0);
+    }
+  }
+
+  // .profile-editor-divider: 2px wide, 640px tall, 68px below the body top,
+  // 36px after the preview column and 36px before the picker pane.
+  gfx_cor((GfxRect){dividerX, bodyY + CLONE01_EDITOR_DIVIDER_TOP,
+                    CLONE01_EDITOR_DIVIDER_W, CLONE01_EDITOR_DIVIDER_H},
+          0.0f, 1.0f, 1.0f, 1.0f, 0.12f * a);
+
+  // Picker pane (components-05.css .profile-editor-picker-pane): flex column
+  // with 24px gaps, children centered on the pane.
+  {
+    float py = bodyY;
+    if (cloneEditorLayout.hasTabs) {
+      // .profile-editor-tabs: centered row, 16px gap, 8px bottom padding.
+      const char *tabs[2] = { "Avatar", "Background" };
+      GfxRect tab;
+      l = txt_linha(TXT_BODY, "Background", 236, 238, 244, 255);
+      tab.w = l.w + 72.0f;
+      tab.h = l.h + 32.0f;
+      for (k = 0; k < 2; k++) {
+        tab.x = pickerX
+                + (pickerW - (2.0f * tab.w + CLONE01_EDITOR_ROW_GAP)) * 0.5f
+                + k * (tab.w + CLONE01_EDITOR_ROW_GAP);
+        tab.y = py;
+        int active = (cloneEditorLayout.backgroundTab ? k == 1 : k == 0);
+        gfx_cor(tab, 40.0f / tab.h, 1.0f, 1.0f, 1.0f, active ? 0.14f * a : 0.05f * a);
+        gfx_anel_fora(tab, 40.0f / tab.h, 0.0f,
+                      ((k == 0 && cloneEditorFoco.kind == CLONE01_EDITOR_TAB_AVATAR) ||
+                       (k == 1 && cloneEditorFoco.kind == CLONE01_EDITOR_TAB_BACKGROUND)) ? 4.0f : 1.0f,
+                      1.0f, 1.0f, 1.0f, 0.72f * a);
+        l = txt_linha(TXT_BODY, tabs[k], 236, 238, 244, 255);
+        txt_desenhar_alpha(l, tab.x + (tab.w - l.w) * 0.5f,
+                           tab.y + (tab.h - l.h) * 0.5f, a);
+        ponteiro_alvo(tab.x, tab.y, tab.w, tab.h, cloneEditorFocarAlvo,
+                      cloneEditorAtivarAlvo,
+                      k ? CLONE01_EDITOR_TAB_BACKGROUND : CLONE01_EDITOR_TAB_AVATAR, 0);
+      }
+      py += tab.h + CLONE01_EDITOR_ROW_PAD_B + CLONE01_EDITOR_PANE_GAP;
+    }
+
+    l = txt_linha(TXT_BODY, cloneEditorLayout.backgroundTab ? "Choose Background" : "Choose Avatar",
+                  240, 242, 248, 255);
+    txt_desenhar_alpha(l, pickerX + (pickerW - l.w) * 0.5f, py, a);
+    py += l.h + CLONE01_EDITOR_PANE_GAP;
+
+    if (!cloneEditorLayout.backgroundTab) {
+      if (cloneEditorLayout.categoryCount > 0) {
+        // Official avatar pane with no live catalog (renderEditorOverlay +
+        // getAvatarCategories([]) -> ["all"]): exactly one centered "All"
+        // chip — .profile-avatar-category padding 16px/36px, radius 40px —
+        // whose is-selected look follows the pinned category, not focus.
+        GfxRect cat;
+        int sel = clone01EditorCategoriaSelecionada(cloneEditorFoco.kind,
+                                                    cloneEditorFoco.index, 0);
+        int foc = cloneEditorFoco.kind == CLONE01_EDITOR_CATEGORY &&
+                  cloneEditorFoco.index == 0;
+        l = txt_linha(TXT_CAPTION, "All", sel ? 245 : 232, sel ? 246 : 235,
+                      sel ? 250 : 242, 255);
+        cat.w = l.w + 72.0f;
+        cat.h = l.h + 32.0f;
+        cat.x = pickerX + (pickerW - cat.w) * 0.5f;
+        cat.y = py;
+        gfx_cor(cat, 40.0f / cat.h, 1.0f, 1.0f, 1.0f, (sel ? 0.14f : 0.06f) * a);
+        gfx_anel_fora(cat, 40.0f / cat.h, 0.0f, foc ? 4.0f : 1.0f,
+                      1.0f, 1.0f, 1.0f, 0.72f * a);
+        txt_desenhar_alpha(l, cat.x + (cat.w - l.w) * 0.5f,
+                           cat.y + (cat.h - l.h) * 0.5f, a);
+        ponteiro_alvo(cat.x, cat.y, cat.w, cat.h, cloneEditorFocarAlvo,
+                      cloneEditorAtivarAlvo, CLONE01_EDITOR_CATEGORY, 0);
+        py += cat.h + CLONE01_EDITOR_ROW_PAD_B + CLONE01_EDITOR_PANE_GAP;
+      }
+      if (cloneEditorLayout.avatarCount <= 0) {
+        // .profile-editor-avatar-empty: a full-pane 188px card, radius 20,
+        // 1px border, tertiary copy; the centered hint below is the official
+        // profile_avatar_focus_hint text (24px pane gap + 8px margin-top).
+        GfxRect vazio = { pickerX, py, pickerW, CLONE01_EDITOR_EMPTY_H };
+        gfx_cor(vazio, CLONE01_EDITOR_EMPTY_RADIUS / CLONE01_EDITOR_EMPTY_H,
+                0.10f, 0.105f, 0.115f, a);
+        gfx_anel_fora(vazio, CLONE01_EDITOR_EMPTY_RADIUS / CLONE01_EDITOR_EMPTY_H,
+                      0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.12f * a);
+        l = txt_linha(TXT_CAPTION, "Choose Avatar", 150, 155, 165, 255);
+        txt_desenhar_alpha(l, vazio.x + (vazio.w - l.w) * 0.5f,
+                           vazio.y + (vazio.h - l.h) * 0.5f, a);
+        py += vazio.h + CLONE01_EDITOR_PANE_GAP + CLONE01_EDITOR_HINT_GAP;
+        l = txt_linha(TXT_CAPTION, "Focus an avatar to view its name", 150, 155, 165, 255);
+        txt_desenhar_alpha(l, pickerX + (pickerW - l.w) * 0.5f, py, a);
+      }
+      // avatarCount > 0 needs the live catalog tiles; drawn nothing until then.
+    } else {
+      // .profile-editor-background-note under the pane title, then the single
+      // official "Default" option (backgroundOptions id "normal") centered.
+      l = txt_linha(TXT_CAPTION, "Supporter backgrounds are available with an active membership.",
+                    150, 155, 165, 255);
+      txt_desenhar_alpha(l, pickerX + (pickerW - l.w) * 0.5f, py, a);
+      py += l.h + CLONE01_EDITOR_PANE_GAP;
+      { GfxRect bg = { pickerX + (pickerW - fminf(pickerW, 260.0f)) * 0.5f, py,
+                       fminf(pickerW, 260.0f), 150.0f };
+        gfx_cor(bg, 0.12f, 0.10f, 0.12f, 0.15f, a);
+        gfx_anel_fora(bg, 0.12f, 0.0f,
+                      cloneEditorFoco.kind == CLONE01_EDITOR_BACKGROUND ? 4.0f : 1.0f,
+                      1.0f, 1.0f, 1.0f, 0.72f * a);
+        l = txt_linha(TXT_BODY, "Default", 232, 235, 242, 255);
+        txt_desenhar_alpha(l, bg.x + (bg.w - l.w) * 0.5f,
+                           bg.y + (bg.h - l.h) * 0.5f, a);
+        ponteiro_alvo(bg.x, bg.y, bg.w, bg.h, cloneEditorFocarAlvo,
+                      cloneEditorAtivarAlvo, CLONE01_EDITOR_BACKGROUND, 0);
+      }
+    }
+  }
+}
+#endif
+
 void perfilsel_desenhar(Uint32 agora) {
   int i, m = perfis_n();
   float d, vao, largura, x, subida, a;
@@ -1804,7 +2469,15 @@ void perfilsel_desenhar(Uint32 agora) {
   { TxtLinha dica = txt_linha(TXT_CAPTION, clone01Dica(), 220, 226, 240, 255);
     txt_desenhar_alpha(dica, (NV_TELA_W - dica.w) * 0.5f, PS_DICA_Y, a); }
 #endif
+#ifdef NV_TPK_NUVIO_HOME
+  if (cloneEditorAberto) {
+    cloneEditorDesenha(agora, a);
+    if (teclado_aberto()) teclado_desenhar(agora);
+  }
+  else if (animPin > 0.004f) desenhaPin();
+#else
   if (animPin > 0.004f) desenhaPin();
+#endif
 }
 
 #ifdef NV_PERFILSEL_TEST
