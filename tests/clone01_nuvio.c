@@ -23,6 +23,15 @@ int perfis_definir_pin(int indice, const char *pin, const char *pin_atual) {
   snprintf(clone01DefinirAtual, sizeof clone01DefinirAtual, "%s", pin_atual ? pin_atual : "");
   return clone01DefinirResposta;
 }
+// Same stand-in shape for the Remove PIN RPC (boolean: 1 cleared, 0 any
+// failure — perfis.c:606-611); the typed current PIN is the whole request.
+static int clone01RemoverResposta = 1;
+static char clone01RemoverValor[16];      // the current PIN the API saw
+int perfis_remover_pin(int indice, const char *pin_atual) {
+  (void)indice;
+  snprintf(clone01RemoverValor, sizeof clone01RemoverValor, "%s", pin_atual ? pin_atual : "");
+  return clone01RemoverResposta;
+}
 #endif
 
 int main(void) {
@@ -801,6 +810,174 @@ int main(void) {
     eventoPin(SDLK_ESCAPE);
     assert(pinDe == -1 && pinMudar == 0 && pinSetEtapa == 0);
     assert(pin[0] == 0 && pinAtualTela[0] == 0 && pinErrado == 0 && pinRede == 0);
+  }
+  { // 10.14 Remove PIN from Profile Options (Methods-05:133-143,273-306
+    // verify-remove arming; Methods-06:51-68,167-189): the protected
+    // profile's third dialog row opens the single-entry overlay whose typed
+    // current PIN is the whole request — perfis_remover_pin verifies and
+    // clears in one boolean RPC, the lock flips on success alone and the
+    // removed toast shows.
+    assert(!strcmp(clone01PinBotaoRemover(), "Remove PIN"));
+    assert(!strcmp(clone01PinTituloRemover("Yatin"), "Enter current PIN to remove lock for Yatin."));
+    assert(!strcmp(clone01PinTituloRemover(""), "Enter current PIN to remove lock for profile."));
+    assert(!strcmp(clone01PinSuporteRemover(), "Enter the current 4-digit PIN to remove this lock."));
+    assert(!strcmp(clone01PinRemovida("Yatin"), "PIN lock removed for Yatin."));
+    assert(!strcmp(clone01PinRemovida(""), "PIN lock removed for profile."));
+    // The support line in the remove stage: the verify-remove copy while
+    // idle, incorrectCurrent for a refusal, the verify network failure —
+    // with the Change copies still selected beside it.
+    { int v0 = verificando, g0 = pinGravando, e0 = pinErrado, r0 = pinRede,
+          s0 = pinSetEtapa, m0 = pinMudar, x0 = pinRemover;
+      verificando = 0; pinGravando = 0; pinErrado = 0; pinRede = 0;
+      pinSetEtapa = 0; pinMudar = 0; pinRemover = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Enter the current 4-digit PIN to remove this lock."));
+      // In flight the single-entry verify-remove shows Verifying
+      // (Methods-03:39-43), unlike the two-entry set flow's Saving.
+      pinGravando = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Verifying…"));
+      pinGravando = 0; pinRemover = 0; pinSetEtapa = 2; pinGravando = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Saving…"));
+      pinGravando = 0; pinSetEtapa = 0; pinRemover = 1;
+      pinErrado = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Current PIN is incorrect."));
+      pinErrado = 0; pinRede = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Could not verify PIN. Try again."));
+      pinRede = 0; pinRemover = 0; pinMudar = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Enter the current 4-digit PIN before setting a new one."));
+      pinMudar = m0; pinRemover = x0;
+      verificando = v0; pinGravando = g0; pinErrado = e0; pinRede = r0;
+      pinSetEtapa = s0;
+    }
+    // Without a profile row the Remove action refuses and the dialog stays
+    // open (the row list recomputes on the next draw).
+    cloneOpcoesAberto = 1; cloneOpcoesSlot = 0; cloneOpcoesFoco = 2;
+    cloneOpcoesRemover();
+    assert(cloneOpcoesAberto == 1 && pinDe == -1 && pinRemover == 0);
+    cloneOpcoesAberto = 0; cloneOpcoesSlot = -1;
+    // The protected profile's Remove action arms the verify-remove stage:
+    // single-entry, no set stage, nothing carried.
+    pinDe = 0; pin[0] = 0; pinFoco = PS_PIN_INICIO;
+    pinErrado = pinRede = 0; pinRascunho[0] = 0; pinAtualTela[0] = 0;
+    pinMudar = 0; pinRemover = 1; pinSetEtapa = 0;
+    // The 4th digit launches the remove route — not the verify or set one;
+    // no fixture, so the launcher refuses with the network state.
+    strcpy(pin, "123");
+    pinDigito(4);
+    assert(pinRede == 1 && pinGravando == 0 && pinSetEtapa == 0 && pinRemover == 1);
+    pinRede = 0;
+    // The accepted remove (Methods-06:51-68): the worker answers through the
+    // shared result slot; the lock flipped in perfis.c, the overlay closes
+    // and the removed toast is armed for 2600ms. The stub records the PIN
+    // the API saw.
+    { PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      strcpy(pin, "9999");
+      t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      pinGravando = 1; pinErrado = pinRede = 0;
+      atomic_store(&resultadoPin, 0);
+      clone01RemoverResposta = 1;
+      fioRemover(t);
+      assert(!strcmp(clone01RemoverValor, "9999"));   // the typed PIN reached the API
+      assert(atomic_load(&resultadoPin) == 1);
+      perfilsel_atualizar(1.0f / 60.0f, 9400);
+      assert(pinGravando == 0 && pinDe == -1 && pinSetEtapa == 0 && pinRemover == 0);
+      assert(!strcmp(pinAvisoOk, "PIN lock removed for profile."));
+      assert(pinAvisoOkAte == 9400 + CLONE01_PIN_TOAST_MS);
+      perfilsel_atualizar(1.0f / 60.0f, 9400 + CLONE01_PIN_TOAST_MS);
+      assert(pinAvisoOk[0] == 0);
+    }
+    // The refused current PIN (Methods-06:64-68): the stage stays armed with
+    // incorrectCurrent, the typed value is cleared.
+    { PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      pinDe = 0; pinRemover = 1; strcpy(pin, "1111");
+      t->geracao = atomic_load(&pinGeracao); t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      pinGravando = 1; pinErrado = pinRede = 0;
+      atomic_store(&resultadoPin, 0);
+      clone01RemoverResposta = 0;
+      fioRemover(t);
+      assert(atomic_load(&resultadoPin) == -1);
+      perfilsel_atualizar(1.0f / 60.0f, 9416);
+      assert(pinErrado == 1 && pinRede == 0 && pinGravando == 0);
+      assert(pinRemover == 1 && pinSetEtapa == 0 && pinDe == 0 && pin[0] == 0);
+      assert(!strcmp(clone01PinSuporteLinha(), "Current PIN is incorrect."));
+      clone01RemoverResposta = 1;
+    }
+    // Back while the remove runs: the overlay closes, the reply is stranded,
+    // and a late SUCCESS still raises the removed toast without reopening
+    // (Methods-06:167-189 close + :51-68 continue after the await; the
+    // atrasado slot carries 2 = removed).
+    pinAvisoOk[0] = 0;
+    pinDe = 0; pinRemover = 1; strcpy(pin, "9999");
+    { unsigned g = atomic_load(&pinGeracao);
+      PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = g; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      pinGravando = 1; pinErrado = pinRede = 0;
+      atomic_store(&resultadoPin, 0);
+      eventoPin(SDLK_ESCAPE);                  // cancel -> record + close
+      assert(pinGravando == 0 && pinDe == -1 && pinRemover == 0);
+      fioRemover(t);
+      assert(atomic_load(&resultadoPin) == 0 && atomic_load(&resultadoPinAtrasado) == 2);
+      perfilsel_atualizar(1.0f / 60.0f, 9432);
+      assert(!strcmp(pinAvisoOk, "PIN lock removed for profile."));
+      assert(pinDe == -1 && pinRemover == 0);
+    }
+    // A late FAILURE after Back reopens nothing and toasts nothing.
+    pinAvisoOk[0] = 0;
+    pinDe = 0; pinRemover = 1; strcpy(pin, "9999");
+    { unsigned g = atomic_load(&pinGeracao);
+      PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = g; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      pinGravando = 1; pinErrado = pinRede = 0;
+      atomic_store(&resultadoPin, 0);
+      eventoPin(SDLK_ESCAPE);
+      clone01RemoverResposta = 0;
+      fioRemover(t);
+      assert(atomic_load(&resultadoPinAtrasado) == 0);
+      perfilsel_atualizar(1.0f / 60.0f, 9448);
+      assert(pinAvisoOk[0] == 0 && pinDe == -1);
+      clone01RemoverResposta = 1;
+    }
+    // A fresh remove in flight ignores the stale reply.
+    pinAvisoOk[0] = 0;
+    pinDe = 0; pinRemover = 1; strcpy(pin, "9999");
+    { unsigned g = atomic_load(&pinGeracao);
+      PinTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = g; t->slot = 0; t->indice = 0;
+      snprintf(t->valor, sizeof t->valor, "%s", pin);
+      pinGravando = 1; pinErrado = pinRede = 0;
+      atomic_store(&resultadoPin, 0);
+      eventoPin(SDLK_ESCAPE);
+      pinDe = 0; pinRemover = 1; pinGravando = 1;   // a new remove arms
+      fioRemover(t);
+      assert(atomic_load(&resultadoPinAtrasado) == 0);
+      perfilsel_atualizar(1.0f / 60.0f, 9464);
+      assert(pinAvisoOk[0] == 0);
+      pinGravando = 0; pinRemover = 0; pinDe = -1;
+    }
+    // In-flight remove keeps the D-pad moving and entry/delete/activate
+    // blocked; Back still closes (Methods-06:167-189, shared machinery).
+    pinDe = 0; pinRemover = 1; pin[0] = 0; pinRascunho[0] = 0;
+    pinErrado = pinRede = 0; pinGravando = 1;
+    pinFoco = PS_PIN_INICIO;
+    eventoPin(SDLK_5);
+    assert(pin[0] == 0);
+    eventoPin(SDLK_DOWN);
+    assert(pinFoco == PS_PIN_INICIO + PS_TECLA_COLS);
+    strcpy(pin, "9");
+    eventoPin(SDLK_BACKSPACE);
+    assert(!strcmp(pin, "9"));
+    eventoPin(SDLK_RETURN);
+    assert(pinGravando == 1 && !strcmp(pin, "9"));
+    eventoPin(SDLK_ESCAPE);
+    assert(pinGravando == 0 && pinDe == -1 && pinRemover == 0 && pin[0] == 0);
   }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
