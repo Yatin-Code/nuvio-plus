@@ -70,35 +70,41 @@ int main(void) {
   assert(!addonsui_oficial());
   addonsui_abrir();                       // mount (pluginScreen.js:38-48)
   assert(addonsui_oficial());
-  // 14: no Advanced a linha reorder_home_catalogs entra (pluginScreen.js:285-
-  // 299); Add-on order e Collections seguem nos passos 15/23 — sem linha morta.
-  assert(addonsui_linhas() == 3);
+  // 15: no Advanced as linhas reorder_home_catalogs (1) e open_addon_order
+  // (2) entram (pluginScreen.js:285-316); Collections segue no passo 23 — sem
+  // linha morta.
+  assert(addonsui_linhas() == 4);
   assert(!addonsui_overlay());
   assert(addonsui_linha_foco() == 0);
   assert(!addonsui_pediu_relogio());      // UP na borda NAO pede o relogio
   assert(!addonsui_pediu_catalogos());    // nada pedido ainda
+  assert(!addonsui_pediu_ordem());
 
   // A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26)
   assert(!strcmp(addonsui_url_celular(), "https://nuvio.tv/account?tab=addons"));
 
   // A copia oficial, variante avancada (fallbacks de pluginScreen.js:288-297,
-  // :315-323, :326-342). A linha do refresh e a ULTIMA (2), nao a 1.
+  // :303-316, :326-342). A linha do refresh e a ULTIMA (3), nao a 1.
   assert(!strcmp(addonsui_linha_titulo(0), "Manage from phone"));
   assert(!strcmp(addonsui_linha_sub(0),
                  "Scan a QR code to manage addons, catalogs, and collections from your phone"));
   assert(!strcmp(addonsui_linha_titulo(1), "Reorder home catalogs"));
   assert(!strcmp(addonsui_linha_sub(1), "Controls catalog and collection row order on Home"));
-  assert(!strcmp(addonsui_linha_titulo(2), "Refresh Addons"));
-  assert(!strcmp(addonsui_linha_sub(2), "Pull latest addon changes for current profile"));
+  assert(!strcmp(addonsui_linha_titulo(2), "Add-on order"));
+  assert(!strcmp(addonsui_linha_sub(2), "Controls which add-on is asked for sources first."));
+  assert(!strcmp(addonsui_linha_titulo(3), "Refresh Addons"));
+  assert(!strcmp(addonsui_linha_sub(3), "Pull latest addon changes for current profile"));
   assert(!strcmp(addonsui_qr_instrucao(),
                  "Scan with your phone to manage addons, catalogs, and collections"));
-  // Icones/tail da linha nova, com as substituicoes registradas do 12.1
+  // Icones/tail das linhas novas, com as substituicoes registradas do 12.1
   assert(!strcmp(addonsui_linha_icone(1), "aj_sliders-horizontal"));   // tune
   assert(!strcmp(addonsui_linha_tail(1), "aj_chevron-right"));
-  assert(!strcmp(addonsui_linha_icone(2), "aj_rotate-cw"));
-  assert(!strcmp(addonsui_linha_tail(2), "aj_rotate-cw"));
-  assert(!addonsui_linha_titulo(-1) && !addonsui_linha_titulo(3));
-  assert(!addonsui_linha_sub(-1) && !addonsui_linha_sub(3));
+  assert(!strcmp(addonsui_linha_icone(2), "aj_arrow-up-down"));         // swap_vert
+  assert(!strcmp(addonsui_linha_tail(2), "aj_chevron-right"));
+  assert(!strcmp(addonsui_linha_icone(3), "aj_rotate-cw"));
+  assert(!strcmp(addonsui_linha_tail(3), "aj_rotate-cw"));
+  assert(!addonsui_linha_titulo(-1) && !addonsui_linha_titulo(4));
+  assert(!addonsui_linha_sub(-1) && !addonsui_linha_sub(4));
 
   // buildSyncStatusText (pluginScreen.js:76-91): os cinco casos, na ordem
   assert(!strcmp(addonsui_status_de(1, 0, 0, 0), "Syncing addons..."));
@@ -113,7 +119,7 @@ int main(void) {
 
   // D-pad oficial (onKeyDown 488-495): 38/40 movem com batida na borda, sem
   // volta; 37/39 nao fazem nada (uma coluna); nada pede o relogio. A borda de
-  // baixo agora e a linha 2 (o Advanced tem 3 linhas).
+  // baixo agora e a linha 3 (o Advanced tem 4 linhas).
   { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 0 && !addonsui_pediu_relogio());
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
@@ -121,10 +127,13 @@ int main(void) {
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 2);
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
-  assert(addonsui_linha_foco() == 2);
+  assert(addonsui_linha_foco() == 3);
+  { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
+  assert(addonsui_linha_foco() == 3);
   { SDL_Event e = tecla(SDLK_LEFT); addonsui_evento(&e); }
   { SDL_Event e = tecla(SDLK_RIGHT); addonsui_evento(&e); }
-  assert(addonsui_linha_foco() == 2 && !addonsui_quer_sair());
+  assert(addonsui_linha_foco() == 3 && !addonsui_quer_sair());
+  { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   { SDL_Event e = tecla(SDLK_UP); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 0);
@@ -153,9 +162,18 @@ int main(void) {
   assert(addonsui_pediu_catalogos() == 0);
   assert(!addonsui_quer_sair() && !addonsui_overlay());
 
-  // OK na linha 2 sem conta: o puxar nativo nao parte, nada em ar
+  // OK na linha 2 (open_addon_order): o pedido da rota addonOrder
+  // (pluginScreen.js:218-226), mesmo contrato de leitura unica.
   { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
   assert(addonsui_linha_foco() == 2);
+  { SDL_Event e = tecla(SDLK_RETURN); addonsui_evento(&e); }
+  assert(addonsui_pediu_ordem() == 1);
+  assert(addonsui_pediu_ordem() == 0);
+  assert(!addonsui_pediu_catalogos() && !addonsui_quer_sair());
+
+  // OK na linha 3 sem conta: o puxar nativo nao parte, nada em ar
+  { SDL_Event e = tecla(SDLK_DOWN); addonsui_evento(&e); }
+  assert(addonsui_linha_foco() == 3);
   { SDL_Event e = tecla(SDLK_RETURN); addonsui_evento(&e); }
   assert(!sync_manual_addons_rodando());
 
@@ -168,9 +186,9 @@ int main(void) {
 
   // Reabrir: o foco NAO recomeca — o mount oficial guarda o contentRow
   // (singleton, pluginScreen.js:40-41) e o normalizeFocus (:133-137) grampa
-  // para uma linha que exista. Aqui a linha 2 continua existindo.
+  // para uma linha que exista. Aqui a linha 3 continua existindo.
   addonsui_abrir();
-  assert(addonsui_oficial() && !addonsui_overlay() && addonsui_linha_foco() == 2);
+  assert(addonsui_oficial() && !addonsui_overlay() && addonsui_linha_foco() == 3);
   { SDL_Event e = tecla(SDLK_AC_BACK); addonsui_evento(&e); }
   assert(addonsui_quer_sair() == 1);
   assert(addonsui_quer_sair() == 0);
@@ -180,7 +198,7 @@ int main(void) {
   experiencia_escolher_essencial();
   assert(experiencia_modo() == EXP_MODO_ESSENCIAL);
   // O Essential so tem manage + refresh (pluginScreen.js:342): 2 linhas, e a
-  // linha do refresh e a 1. O mount grampa o foco guardado (2) para a 0 —
+  // linha do refresh e a 1. O mount grampa o foco guardado (3) para a 0 —
   // normalizeFocus para uma linha que exista.
   assert(addonsui_linhas() == 2);
   addonsui_abrir();
@@ -196,7 +214,7 @@ int main(void) {
   // reordenacao volta, e o foco (0, dentro do alcance) nao mexe.
   experiencia_escolher_layout(EXP_ESCOLHA_MODERNO);
   assert(experiencia_modo() == EXP_MODO_AVANCADO);
-  assert(addonsui_linhas() == 3 && addonsui_linha_foco() == 0);
+  assert(addonsui_linhas() == 4 && addonsui_linha_foco() == 0);
   assert(!strcmp(addonsui_linha_sub(0),
                  "Scan a QR code to manage addons, catalogs, and collections from your phone"));
   assert(!strcmp(addonsui_qr_instrucao(),

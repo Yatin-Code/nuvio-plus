@@ -49,6 +49,11 @@ int  addonsui_linha_foco(void);  // a linha focada da rota oficial (o
 // pedido e zera, como o pediu_relogio de cima. O app.c e quem abre a tela.
 int  addonsui_pediu_catalogos(void);
 
+// Enter na linha open_addon_order (só no Advanced): o pedido da rota oficial
+// Router.navigate("addonOrder") (pluginScreen.js:218-226). Mesmo contrato do
+// de cima; o app.c abre a tela e a consome.
+int  addonsui_pediu_ordem(void);
+
 // A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26).
 const char *addonsui_url_celular(void);
 // buildSyncStatusText (pluginScreen.js:76-91): a tabela oficial, pura para o

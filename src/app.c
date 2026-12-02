@@ -48,6 +48,7 @@
 #include "experiencia.h"   // a escolha da experiencia e a rota de primeira execucao
 #include "essencial.h"     // o setup inicial de addons do Essential (etapa 13)
 #include "catalogos.h"     // reordenar catalogos da home (etapa 14)
+#include "ordemaddons.h"   // ordem dos addons (etapa 15)
 #endif
 #include "perfisessao.h"
 #include "sync.h"
@@ -3954,6 +3955,7 @@ static int spotPode(void) {
 #ifdef NV_TPK_NUVIO_HOME
          tela != TELA_ESCOLHA_EXPERIENCIA && tela != TELA_ESSENCIAL_SETUP &&
          tela != TELA_CATALOGOS &&
+         tela != TELA_ORDEMADDONS &&
 #endif
          !spainel_aberto() && !guia_overlay_aberta();
 }
@@ -4181,6 +4183,7 @@ static int relogioFocoPermitido(void) {
 #ifdef NV_TPK_NUVIO_HOME
       tela == TELA_ESCOLHA_EXPERIENCIA || tela == TELA_ESSENCIAL_SETUP ||
       tela == TELA_CATALOGOS ||
+      tela == TELA_ORDEMADDONS ||
 #endif
       player_aberto() || player_mini_ativo() || menu_aberto() ||
       spainel_aberto() || central_aberta() || ilha_modal_aberto() ||
@@ -4761,6 +4764,7 @@ void app_evento(const SDL_Event *e) {
     case TELA_PLUGINS:    pluginsui_evento(e);  break;
 #ifdef NV_TPK_NUVIO_HOME
     case TELA_CATALOGOS:  catalogos_evento(e); break;
+    case TELA_ORDEMADDONS: ordemaddons_evento(e); break;
 #endif
     case TELA_AJUSTES:    ajustes_evento(e);    break;
     case TELA_DIAGNOSTICO: diagnostico_evento(e); break;
@@ -5591,7 +5595,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
 #ifdef NV_TPK_NUVIO_HOME
         tela != TELA_ESCOLHA_EXPERIENCIA && tela != TELA_ESSENCIAL_SETUP &&
-        tela != TELA_CATALOGOS &&
+        tela != TELA_CATALOGOS && tela != TELA_ORDEMADDONS &&
 #endif
         !desc_titulo_buscando() && deeplink_pegar(&dl)) deeplinkAbrir(&dl); }
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
@@ -5697,6 +5701,17 @@ void app_atualizar(float dt, Uint32 agora) {
   // foco, que e singleton no oficial). DENTRO da sessao o Back e da tela
   // (cancela e consome): nem chega a pedidos aqui.
   if (tela == TELA_CATALOGOS && catalogos_quer_sair()) {
+    addonsui_abrir();
+    trocarTela(TELA_ADDONS);
+  }
+  // A LINHA "Add-on order" DA ROTA PLUGIN (15): o Enter dela pediu o
+  // Router.navigate("addonOrder") oficial (pluginScreen.js:218-226). O mount
+  // oficial nao tem portao de modo: a tela abre e o Back devolve a rota
+  // plugin pela mesma reabertura (o foco da rota e singleton).
+  if (tela == TELA_ADDONS && addonsui_pediu_ordem()) {
+    if (ordemaddons_iniciar()) trocarTela(TELA_ORDEMADDONS);
+  }
+  if (tela == TELA_ORDEMADDONS && ordemaddons_quer_sair()) {
     addonsui_abrir();
     trocarTela(TELA_ADDONS);
   }
@@ -7211,6 +7226,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if(tela==TELA_PLUGINS) pluginsui_atualizar(dt, agora);
 #ifdef NV_TPK_NUVIO_HOME
   if(tela==TELA_CATALOGOS) catalogos_atualizar(dt, agora);
+  if(tela==TELA_ORDEMADDONS) ordemaddons_atualizar(dt, agora);
 #endif
 }
 
@@ -7337,6 +7353,7 @@ static void desenharTelas(Uint32 agora) {
   if (tela == TELA_ESCOLHA_EXPERIENCIA) { experiencia_desenhar(agora); return; }
   if (tela == TELA_ESSENCIAL_SETUP)     { essencial_desenhar(agora);   return; }
   if (tela == TELA_CATALOGOS)           { catalogos_desenhar(agora);   return; }
+  if (tela == TELA_ORDEMADDONS)         { ordemaddons_desenhar(agora); return; }
 #endif
 
   // A HOME PODE FICAR PRONTA DEPOIS DO ARRANQUE, e ate agora ninguem reparava.
@@ -7822,6 +7839,7 @@ int app_central_pode(void) {
 #ifdef NV_TPK_NUVIO_HOME
          tela != TELA_ESCOLHA_EXPERIENCIA && tela != TELA_ESSENCIAL_SETUP &&
          tela != TELA_CATALOGOS &&
+         tela != TELA_ORDEMADDONS &&
 #endif
          perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&

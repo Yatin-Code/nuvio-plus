@@ -54,6 +54,9 @@ static int      ofRefreshViPedido;     // viu o pedido do puxar em ar (o edge
 static int      ofPediuCatalogos;      // Enter na linha reorder_home_catalogs
                                        // (o Router.navigate("catalogOrder")
                                        // oficial; o app.c consome e abre)
+static int      ofPediuOrdem;          // Enter na linha open_addon_order
+                                       // (o Router.navigate("addonOrder")
+                                       // oficial; o app.c consome e abre)
 #ifdef NV_TESTE_HOME
 static int      ofTesteReconcilias;    // host test: o ciclo de descoberta nao
 #endif                                 // roda fora do aparelho
@@ -63,14 +66,15 @@ static int ofEssencial(void) { return experiencia_modo() == EXP_MODO_ESSENCIAL; 
 int  addonsui_oficial(void) { return ofAberto; }
 // As linhas ficam DEPENDENTES DO MODO (pluginScreen.js:285-342): o Essential
 // so renderiza manage_from_phone e o refresh (data-row 1); o Advanced
-// acrescenta a linha 1 reorder_home_catalogs (data-row 1 oficial, entre o
-// manage e o refresh) — os data-rows 2/3 oficiais (Add-on order, Collections)
-// sao os passos 15/23 e nao viram linha morta aqui.
-int  addonsui_linhas(void) { return ofEssencial() ? 2 : 3; }
+// acrescenta as linhas reorder_home_catalogs (data-row 1) e open_addon_order
+// (data-row 2), entre o manage e o refresh — a Collections (data-row 3) e o
+// passo 23 e nao vira linha morta aqui.
+int  addonsui_linhas(void) { return ofEssencial() ? 2 : 4; }
 int  addonsui_overlay(void) { return ofOverlay; }
 int  addonsui_linha_foco(void) { return ofLinha; }   // a linha focada da rota
                                                      // (o addonsui_foco e Glass)
 int  addonsui_pediu_catalogos(void) { int v = ofPediuCatalogos; ofPediuCatalogos = 0; return v; }
+int  addonsui_pediu_ordem(void) { int v = ofPediuOrdem; ofPediuOrdem = 0; return v; }
 
 const char *addonsui_url_celular(void) { return ADD_URL_CELULAR; }
 
@@ -92,24 +96,29 @@ const char *addonsui_status_texto(void) {
 }
 
 // O strong da linha do refresh troca sozinho enquanto o puxar corre (render
-// do oficial). A linha do refresh e a ULTIMA: 1 no Essential, 2 no Advanced
-// (pluginScreen.js:285-342). A copia da linha nova e a oficial da
-// reorder_home_catalogs (:288-297): icone tune, chevron no tail, o strong e o
-// small de cima.
+// do oficial). A linha do refresh e a ULTIMA: 1 no Essential, 3 no Advanced
+// (pluginScreen.js:285-342). As copias das linhas novas sao as oficiais da
+// reorder_home_catalogs (:288-297) e da open_addon_order (:303-316): icones
+// tune/swap_vert, chevron no tail, o strong e o small de cima.
 const char *addonsui_linha_titulo(int i) {
   int refresh = addonsui_linhas() - 1;
+  if (i < 0 || i >= addonsui_linhas()) return NULL;
   if (i == 0) return "Manage from phone";
   if (i == 1 && i != refresh) return "Reorder home catalogs";
+  if (i == 2 && i != refresh) return "Add-on order";
   if (i == refresh) return sync_manual_addons_rodando() ? "Refreshing…" : "Refresh Addons";
   return NULL;
 }
 const char *addonsui_linha_sub(int i) {
   int refresh = addonsui_linhas() - 1;
+  if (i < 0 || i >= addonsui_linhas()) return NULL;
   if (i == 0) return ofEssencial()
     ? "Scan a QR code to install or remove add-ons from your phone"
     : "Scan a QR code to manage addons, catalogs, and collections from your phone";
   if (i == 1 && i != refresh)
     return "Controls catalog and collection row order on Home";
+  if (i == 2 && i != refresh)
+    return "Controls which add-on is asked for sources first.";
   if (i == refresh) return "Pull latest addon changes for current profile";
   return NULL;
 }
@@ -121,8 +130,9 @@ const char *addonsui_qr_instrucao(void) {
 
 // OS ICONES de cada linha, no padrao da substituicao registrada do 12.1
 // (ajustes_ux_ilha.inc:2303-2305: a pasta nao tem os glifos do oficial, a
-// troca e registrada, nao equivalente). tune -> aj_sliders-horizontal e o
-// chevron_right do tail -> aj_chevron-right; o refresh mantem o par do 12.1
+// troca e registrada, nao equivalente). tune -> aj_sliders-horizontal,
+// swap_vert -> aj_arrow-up-down, e o chevron_right do tail -> aj_chevron-right;
+// o refresh mantem o par do 12.1
 // (aj_rotate-cw, com aj_loader enquanto o puxar corre). O desenho da ilha
 // escolhe por indice (:2434-2449) — quando o passo dele entrar, e estes
 // acessores que mandam.
@@ -131,12 +141,14 @@ const char *addonsui_linha_icone(int i) {
   if (i == 0) return "aj_puzzle";
   if (i == refresh) return sync_manual_addons_rodando() ? "aj_loader" : "aj_rotate-cw";
   if (i == 1) return "aj_sliders-horizontal";
+  if (i == 2) return "aj_arrow-up-down";
   return "aj_rotate-cw";
 }
 const char *addonsui_linha_tail(int i) {
   int refresh = addonsui_linhas() - 1;
   if (i == 0) return "aj_smartphone";
   if (i == 1 && i != refresh) return "aj_chevron-right";
+  if (i == 2 && i != refresh) return "aj_chevron-right";
   return "aj_rotate-cw";
 }
 
@@ -179,7 +191,8 @@ static void ofEvento(const SDL_Event *e) {
     case SDLK_RETURN: case SDLK_KP_ENTER:
       if (ofLinha == 0) ofOverlay = 1;   // manage_from_phone -> openQrOverlay
       else if (ofLinha == addonsui_linhas() - 1) ofRefresh();  // refresh_addons
-      else ofPediuCatalogos = 1;         // reorder_home_catalogs -> catalogOrder
+      else if (ofLinha == 1) ofPediuCatalogos = 1;  // reorder_home_catalogs -> catalogOrder
+      else if (ofLinha == 2) ofPediuOrdem = 1;      // open_addon_order -> addonOrder
       break;
     default: break;
   }
@@ -241,6 +254,7 @@ void addonsui_abrir(void) {
   ofAberto = 1; ofOverlay = 0; ofSair = 0;
   ofRefreshReconcilar = 0; ofRefreshViPedido = 0;
   ofPediuCatalogos = 0;
+  ofPediuOrdem = 0;
   if (ofLinha >= addonsui_linhas() || ofLinha < 0) ofLinha = 0;
   ofEntradaPendente = sessao_logada();
   ofEntradaAs = ofEntradaPendente ? SDL_GetTicks() : 0;
