@@ -18,7 +18,7 @@ if [ "$(uname -s)" = Linux ]; then ldflags=(-Wl,--gc-sections); fi
 compilar_home() {
   local saida="$1"
   shift
-  cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/posterprov.c src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c src/artehero.c src/corviva.c src/cwordem.c src/cwretido.c src/curadoria.c tests/home_layout.c tests/amigosfil_stub.c \
+  cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/progresso.c src/focus.c src/experiencia.c src/ajustes.c src/posterprov.c src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c src/artehero.c src/corviva.c src/cwordem.c src/cwretido.c src/curadoria.c tests/home_layout.c tests/amigosfil_stub.c \
     -Isrc -o "$saida" -O1 -g -ffunction-sections -fdata-sections \
     -DCURADORIA_TESTE "${ldflags[@]}" -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
     -Wno-deprecated-declarations -Wno-macro-redefined "$@" -lm

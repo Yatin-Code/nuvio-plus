@@ -3491,9 +3491,24 @@ int ajustes_hero_duracao(void) { return lig(AJ_HERO_DURACAO); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
 int ajustes_hero_sinopse_grande(void) { return valor[AJ_HERO_SINOPSE_TAM] == 1; }
 int ajustes_home_layout(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  // The official first-run choice owns the layout while it exists: Modern is
+  // the modern home and Classic is the native classic (Padrao) home. Grid has
+  // no native counterpart yet (checkpoint 16.2), so it keeps the local value.
+  switch (experiencia_layout_oficial()) {
+    case EXP_ESCOLHA_MODERNO: return HOME_LAYOUT_MODERNA;
+    case EXP_ESCOLHA_CLASSICO: return HOME_LAYOUT_PADRAO;
+    default: break;
+  }
+#endif
   int v = valor[AJ_HOME_LAYOUT];
   return v >= 0 && v < HOME_LAYOUT_N ? v : HOME_LAYOUT_MODERNA;
 }
+#ifdef NV_TPK_NUVIO_HOME
+int ajustes_home_layout_classico_oficial(void) {
+  return experiencia_layout_oficial() == EXP_ESCOLHA_CLASSICO;
+}
+#endif
 int ajustes_hero_arte_diferente(void) { return lig(AJ_HERO_ARTE_DIF); }
 int ajustes_hero_fonte(void) {
   int v = valor[AJ_HERO_FUNDO];

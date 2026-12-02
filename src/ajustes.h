@@ -346,6 +346,11 @@ int   ajustes_hero_cheio(void);         // modernHeroFullScreenBackdropEnabled
 enum { HOME_LAYOUT_MODERNA = 0, HOME_LAYOUT_PADRAO = 1, HOME_LAYOUT_DINAMICA = 2,
        HOME_LAYOUT_N = 3 };
 int   ajustes_home_layout(void);
+#ifdef NV_TPK_NUVIO_HOME
+// Official first-run layout choice: 1 when the profile picked CLASSIC. The
+// native home then renders the official classic variant (src/home.c).
+int   ajustes_home_layout_classico_oficial(void);
+#endif
 int   ajustes_hero_fonte(void);         // origem local da arte do hero (ARTEHERO_*)
 // 1 = destaque/detalhe com foto diferente da do card (regra em artehero.h).
 int   ajustes_hero_arte_diferente(void);
