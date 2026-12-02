@@ -168,6 +168,14 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); assert(!menu_aberto());
   quadros(8);
   assert(!strcmp(app_tela_nome(), "busca"));
+  salvar(out, "search-start");
+  tecla(SDLK_LEFT);
+  tecla(SDLK_RETURN);
+  quadros(40);
+  assert(!strcmp(app_tela_nome(), "explorar"));
+  tecla(SDLK_AC_BACK);
+  quadros(40);
+  assert(!strcmp(app_tela_nome(), "busca"));
   tecla(SDLK_AC_BACK);
   quadros(50);
   conferirPoster(&inicial);
@@ -194,7 +202,9 @@ int main(int argc, char **argv) {
   conferirPoster(&inicial);
 
   tecla(SDLK_RIGHT);
-  quadros(38);
+  // The Modern track now moves after the first Right. Take the geometry
+  // sample after that scroll has settled, like the sample after Back.
+  quadros(70);
   HomeItem segundo;
   assert(home_item_focado(&segundo) && segundo.indice == 1);
   tecla(SDLK_RETURN);

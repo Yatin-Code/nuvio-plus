@@ -52,7 +52,7 @@ static float tvAumento(void) {
 }
 static float menuEscala(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (menu_nuvio_home()) return gfx_escala_txt();
+  if (menu_nuvio_sidebar()) return gfx_escala_txt();
 #endif
   return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), 1.0f) * gfx_escala_txt();
 }
@@ -146,12 +146,12 @@ static const char *ROTULOS[MENU_N] = { "Início", "Explorar", "Guia TV", "Busca"
 // a linha: desenho, alvos do ponteiro e setas pulam o item, e o painel encolhe.
 static int mostra(int i) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (menu_nuvio_home()) {
+  if (menu_nuvio_sidebar()) {
     // ROOT_SIDEBAR_ITEMS from sidebarNavigationHelpers-01: Home, Search,
     // Library, Settings. Discover is in Search by default (in_search), and
     // Legacy-only entries are hidden on this surface without deleting routes.
-    return i == MENU_INICIO || i == MENU_BUSCAR ||
-           i == MENU_BIBLIOTECA || i == MENU_AJUSTES;
+    return i == MENU_INICIO || i == MENU_BUSCAR || i == MENU_BIBLIOTECA ||
+           i == MENU_AJUSTES || (i == MENU_EXPLORAR && ajustes_local_descobrir() == 1);
   }
 #endif
   switch (i) {
@@ -210,6 +210,9 @@ static int    buscaOk, buscaLongo, pediuSpot;
 static Uint32 buscaDesde;
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a);
 static void corAvatar(const char *hex, float *r, float *g, float *b);
+#ifdef NV_TPK_NUVIO_HOME
+static void tvAvatar(GfxRect av, float alfa);
+#endif
 static int  tvAtivo(void);
 static int  tvOrdem(int *lista);
 #ifdef NV_TOUCH_UI
@@ -234,9 +237,30 @@ static float limita01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 // the on-screen size is the CSS pixel value on the 1920x1080 canvas. Nothing
 // here runs in a normal build: the other layouts keep the established menu.
 int menu_nuvio_home(void) {
-  return ajustes_home_layout() == HOME_LAYOUT_MODERNA && !topo() &&
-         !ajustes_rail_moderna() && app_na_home() && !vertudo_aberta();
+  return !topo() && !ajustes_rail_moderna() && app_na_home() && !vertudo_aberta() &&
+         (ajustes_home_layout() == HOME_LAYOUT_MODERNA ||
+          ajustes_home_layout_classico_oficial());
 }
+// The fixed rail remains available for the official fixed-sidebar preference.
+static int menuNuvioCompacto(void) {
+  return !topo() && ajustes_rail_moderna() && app_na_home() && !vertudo_aberta() &&
+         (ajustes_home_layout() == HOME_LAYOUT_MODERNA ||
+          ajustes_home_layout_classico_oficial());
+}
+int menu_nuvio_sidebar(void) { return menu_nuvio_home() || menuNuvioCompacto(); }
+
+// The profile header precedes the route list. Discover is placed after
+// Search when discoverLocation is in_sidebar (sidebarNavigationHelpers-01).
+static const int nuvioRotas[] = {
+  MENU_INICIO, MENU_BUSCAR, MENU_EXPLORAR, MENU_BIBLIOTECA, MENU_AJUSTES
+};
+static const char *const nuvioIcones[] = {
+  "nuvio_home", "menu_search", "mt_explorar", "menu_library", "menu_settings"
+};
+static const char *nuvioRotulo(int rota) {
+  return rota == MENU_EXPLORAR ? "Descobrir" : ROTULOS[rota];
+}
+
 static int abertoPorVoltar, pediuSairHome;
 static float nuvioLarguraRail(void) { return ajustes_rail_recolhida() ? 0.0f : 144.0f; }
 #define NV_NUVIO(v)        ((v) / NV_MENU_ESCALA)
@@ -461,14 +485,71 @@ static void desenhaBarra(float e, float a, int focos, float entrada) {
 }
 
 #ifdef NV_TPK_NUVIO_HOME
+// Official floating sidebar. The panel overlays Home without changing its
+// scroll position (components-07.css:530-549, components-08.css:96-120,169-266).
+static void desenhaMenuNuvioCompacto(void) {
+  const float e = limita01(expande);
+  const GfxRect painel = { NV_NUVIO(28), NV_NUVIO(32), NV_NUVIO(416),
+                           NV_TELA_H - NV_NUVIO(56) };
+  const GfxRect botao = { NV_NUVIO(30), NV_NUVIO(20), NV_NUVIO(92), NV_NUVIO(88) };
+  const GfxRect perfil = { NV_NUVIO(68), NV_NUVIO(89), NV_NUVIO(336), NV_NUVIO(108) };
+  const ContaPerfil *ativo = perfis_item_ativo();
+
+  if (e < 0.999f) {
+    GfxRect chip = { botao.x + NV_NUVIO(12), botao.y + NV_NUVIO(10),
+                     NV_NUVIO(68), NV_NUVIO(68) };
+    GfxRect desenho = { chip.x + NV_NUVIO(16), chip.y + NV_NUVIO(16),
+                        NV_NUVIO(36), NV_NUVIO(36) };
+    gfx_cor(botao, 0.5f, 0.13f, 0.13f, 0.13f, 0.96f * (1.0f - e));
+    gfx_cor(chip, 0.5f, 0.95f, 0.95f, 0.95f, 1.0f - e);
+    gfx_icone(desenho, nuvioIcones[0], 0.05f, 0.05f, 0.05f, 1.0f - e);
+    if (!aberto) ponteiro_alvo(botao.x, botao.y, botao.w, botao.h,
+                                NULL, ponteiroLinha, MENU_INICIO, 0);
+  }
+  if (e <= 0.001f) return;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.5f * e);
+  gfx_cor(painel, NV_NUVIO(60) / painel.h, 0.12f, 0.12f, 0.12f, 0.98f * e);
+  gfx_anel(painel, NV_NUVIO(60) / painel.h, NV_NUVIO(2), 0.20f, 0.20f, 0.20f, e);
+  if (aberto) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
+    ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
+  }
+  if (ativo) {
+    const GfxRect avatar = { NV_NUVIO(100), NV_NUVIO(109), NV_NUVIO(68), NV_NUVIO(68) };
+    TxtLinha nome = txt_linha_corta(TXT_HEADLINE, ativo->nome, 255, 255, 255, 255,
+                                   NV_NUVIO(194));
+    if (linha == MENU_RODAPE && aberto)
+      gfx_cor(perfil, 0.5f, 1, 1, 1, 0.12f * e);
+    tvAvatar(avatar, e);
+    txt_desenhar_alpha(nome, NV_NUVIO(204), avatar.y + (avatar.h - nome.h) * 0.5f, e);
+    if (aberto) ponteiro_alvo(perfil.x, perfil.y, perfil.w, perfil.h,
+                               ponteiroLinha, NULL, MENU_RODAPE, 0);
+  }
+  int y0 = visiveis() == 5 ? 296 : 359;
+  for (int k = 0, pos = 0; k < (int)(sizeof nuvioRotas / sizeof *nuvioRotas); k++) {
+    const int rota = nuvioRotas[k];
+    if (!mostra(rota)) continue;
+    const float f = animFoco[rota];
+    const GfxRect item = { NV_NUVIO(69), NV_NUVIO(y0 + pos++ * 126),
+                           NV_NUVIO(334), NV_NUVIO(114) };
+    GfxRect icone = { NV_NUVIO(114), item.y + NV_NUVIO(37), NV_NUVIO(40), NV_NUVIO(40) };
+    TxtLinha nome = txt_linha_corta(TXT_V3_LN, nuvioRotulo(rota), 247, 247, 247, 255,
+                                   NV_NUVIO(181));
+    if (rota == destino || f > 0.01f)
+      gfx_cor(item, 0.5f, 1, 1, 1, (rota == destino ? 0.15f : 0.12f * f) * e);
+    if (f > 0.01f)
+      gfx_anel(item, 0.5f, NV_NUVIO(2), 1, 1, 1, f * e);
+    gfx_icone(icone, nuvioIcones[k], 1, 1, 1, e);
+    txt_desenhar_alpha(nome, NV_NUVIO(195), item.y + (item.h - nome.h) * 0.5f, e);
+    if (aberto) ponteiro_alvo(item.x, item.y, item.w, item.h, ponteiroLinha, NULL, rota, 0);
+  }
+}
 // Official fixed rail: always visible, 144px wide, with the four root items
 // centred vertically. Opening grows it to 392px over 350ms and fades the
 // rgba(0,0,0,0.5) scrim under it; the focused row becomes #303030 and expanded
 // labels and colours follow components-07.css.
 static void desenhaBarraNuvio(void) {
-  static const int ITENS[4] = { MENU_INICIO, MENU_BUSCAR, MENU_BIBLIOTECA, MENU_AJUSTES };
-  static const char *const ICONES[4] = { "nuvio_home", "menu_search", "menu_library", "menu_settings" };
-  const int n = (int)(sizeof ITENS / sizeof *ITENS);
+  const int n = visiveis();
   float e = limita01(expande);
   float w = anim_mistura(NV_NUVIO(nuvioLarguraRail()), NV_NUVIO_OPEN_W, e);
   float listaH = n * NV_NUVIO_ITEM_H + (n - 1) * NV_NUVIO_GAP;
@@ -490,11 +571,7 @@ static void desenhaBarraNuvio(void) {
     const ContaPerfil *p = perfis_item_ativo();
     GfxRect av = { NV_NUVIO_PAD, 64.0f, 64.0f, 64.0f };
     TxtLinha nome;
-    gfx_cor(av, 0.5f, 0.19f, 0.27f, 0.39f, e);
-    { TxtLinha ini = txt_linha(TXT_V2_KBD18, (p && p->nome[0]) ? p->nome : "?",
-                               255, 255, 255, 255);
-      txt_desenhar_alpha(ini, av.x + (av.w - ini.w) * 0.5f,
-                         av.y + (av.h - (float)ini.h) * 0.5f, e); }
+    tvAvatar(av, e);
     nome = txt_linha_corta(TXT_V2_28, p ? p->nome : "", 255, 255, 255, 255,
                            w - av.x - av.w - 40.0f);
     txt_desenhar_alpha(nome, av.x + av.w + 20.0f,
@@ -505,9 +582,11 @@ static void desenhaBarraNuvio(void) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
     ponteiro_alvo(0, 0, w, NV_TELA_H, NULL, NULL, 0, 0);
   }
-  for (k = 0; k < n; k++) {
-    int i = ITENS[k];
-    float y = y0 + k * (NV_NUVIO_ITEM_H + NV_NUVIO_GAP);
+  for (k = 0; k < (int)(sizeof nuvioRotas / sizeof *nuvioRotas); k++) {
+    int i = nuvioRotas[k];
+    if (!mostra(i)) continue;
+    float y = y0;
+    y0 += NV_NUVIO_ITEM_H + NV_NUVIO_GAP;
     float f = animFoco[i];
     float iw = anim_mistura(NV_NUVIO_ITEM_W, NV_NUVIO_ITEM_EXP, e);
     float ix = anim_mistura(NV_NUVIO_PAD, (NV_NUVIO_OPEN_W - NV_NUVIO_ITEM_EXP) * 0.5f, e);
@@ -541,10 +620,10 @@ static void desenhaBarraNuvio(void) {
     }
     float icon = NV_NUVIO_ICON * esc;
     gfx_icone((GfxRect){icx - icon * 0.5f, icy - icon * 0.5f, icon, icon},
-              ICONES[k], r, g, b, 1.0f);
+              nuvioIcones[k], r, g, b, 1.0f);
     if (e > 0.01f) {
       int c = f > 0.5f ? 255 : (atual ? 17 : 179);
-      TxtLinha l = txt_linha_corta(TXT_V3_LN, ROTULOS[i], c, c, c, 255,
+      TxtLinha l = txt_linha_corta(TXT_V3_LN, nuvioRotulo(i), c, c, c, 255,
                                    NV_NUVIO_ITEM_EXP - NV_NUVIO_LABEL - NV_NUVIO(28.0f));
       // --legacy-sidebar-label-start: 26 + 44 icon + 38 gap = 108 from the row.
       txt_desenhar_alpha(l, rx + NV_NUVIO_LABEL * esc, icy - l.h * 0.5f, e);
@@ -668,7 +747,7 @@ void menu_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k = e->key.keysym.sym;
 #ifdef NV_TPK_NUVIO_HOME
-  if (menu_nuvio_home()) {
+  if (menu_nuvio_sidebar()) {
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
       if (e->key.repeat) return;
       if (abertoPorVoltar) pediuSairHome = 1;
@@ -677,14 +756,19 @@ void menu_evento(const SDL_Event *e) {
       menu_fechar();
     } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       escolher();
-    } else if (k == SDLK_DOWN) {
-      int j = linha + 1;
-      while (j < MENU_N && !mostra(j)) j++;
-      if (j < MENU_N) linha = j;
-    } else if (k == SDLK_UP) {
-      int j = linha - 1;
-      while (j >= 0 && !mostra(j)) j--;
-      if (j >= 0) linha = j;
+    } else if (k == SDLK_DOWN || k == SDLK_UP) {
+      int passo = k == SDLK_DOWN ? 1 : -1;
+      int n = (int)(sizeof nuvioRotas / sizeof *nuvioRotas);
+      int pos = 0;
+      if (linha == MENU_RODAPE) {
+        if (passo > 0) linha = MENU_INICIO;
+        return;
+      }
+      while (pos < n && nuvioRotas[pos] != linha) pos++;
+      for (int i = pos + passo; i >= 0 && i < n; i += passo) {
+        if (mostra(nuvioRotas[i])) { linha = nuvioRotas[i]; return; }
+      }
+      if (passo < 0 && menuNuvioCompacto() && perfis_item_ativo()) linha = MENU_RODAPE;
     }
     return;
   }
@@ -759,7 +843,7 @@ void menu_atualizar(float dt, Uint32 agora) {
   }
   float alvo = aberto ? 1.0f : 0.0f;
 #ifdef NV_TPK_NUVIO_HOME
-  if (menu_nuvio_home()) {
+  if (menu_nuvio_sidebar()) {
     // components-07.css uses a 350ms width and scrim transition.
     desliza = anim_politica_reduzida || ajustes_animacoes_reduzidas()
             ? alvo : anim_rampa(desliza, alvo, dt, 350.0f);
@@ -913,6 +997,7 @@ float menu_barra_borda(void) {
   MenuGeo g;
   float e;
 #ifdef NV_TPK_NUVIO_HOME
+  if (menuNuvioCompacto()) return 444.0f * limita01(expande);
   if (menu_nuvio_home())
     return anim_mistura(nuvioLarguraRail(), 392.0f, limita01(expande));
 #endif
@@ -942,6 +1027,7 @@ static void menu_desenharCorpo_(Uint32 agora) {
   if (tvAtivo()) { tvDesenhar(); return; }
   if (topo()) { topoDesenhar(); return; }
 #ifdef NV_TPK_NUVIO_HOME
+  if (menuNuvioCompacto()) { desenhaMenuNuvioCompacto(); return; }
   if (menu_nuvio_home()) { desenhaBarraNuvio(); return; }
 #endif
   // Rail fixa sempre presente, como no shell legacy: a pilula estreita, so

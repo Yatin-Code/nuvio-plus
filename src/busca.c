@@ -246,6 +246,23 @@ static int     okPress = 0, okLongo = 0;
 static Uint32  okDesde = 0;
 // Foco na barra: 0 = teclado, 1 = campo, 2 = Falar (estes dois so com sistexto),
 // 3 = Digitar pelo celular (celbotao.h, onde ha servidor).
+#ifdef NV_TPK_NUVIO_HOME
+static int buscaNuvioGrade, buscaNuvioDiscover, pediuDiscover;
+static void buscaNuvioAtivar(int discover, int unused);
+
+int busca_inicio_nuvio(void) {
+  return !buscaNuvioGrade && busca_codepoints(consulta) < 2;
+}
+int busca_pediu_discover(void) {
+  int pediu = pediuDiscover;
+  pediuDiscover = 0;
+  return pediu;
+}
+void busca_voltou_discover(const char *texto) {
+  busca_definir_consulta(texto);
+  buscaNuvioDiscover = ajustes_descobrir_na_busca();
+}
+#endif
 static int     campoFoco = 0;
 static float   animFocoCampo = 0.0f, animMic = 0.0f;
 
@@ -958,6 +975,9 @@ int busca_iniciar(void) {
   focoRec = 0; nRecLayout = 0;
   okPress = okLongo = 0; okDesde = 0;
   campoFoco = buTecladoNativo() ? 1 : 0; animFocoCampo = animMic = 0.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  buscaNuvioGrade = buscaNuvioDiscover = pediuDiscover = 0;
+#endif
   // "Do sistema" no ajuste Teclado: abre o IME logo ao entrar na busca.
   if (st_ime_disponivel() && st_teclado_modo() != 1 &&
       (st_abre_sozinho() || buTelefone() || st_teclado_modo() == 2)) {
@@ -1103,6 +1123,21 @@ static void busca_evento_(const SDL_Event *e) {
     okPress = 0; okLongo = 0; okDesde = 0;
   }
   if (e->type != SDL_KEYDOWN) return;
+#ifdef NV_TPK_NUVIO_HOME
+  if (busca_inicio_nuvio()) {
+    if (k == SDLK_LEFT) { buscaNuvioDiscover = ajustes_descobrir_na_busca(); return; }
+    if (k == SDLK_RIGHT) { buscaNuvioDiscover = 0; return; }
+    if (k == SDLK_UP || k == SDLK_DOWN) return;
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (!e->key.repeat) buscaNuvioAtivar(buscaNuvioDiscover && ajustes_descobrir_na_busca(), 0);
+      return;
+    }
+  } else if (buscaNuvioGrade && busca_codepoints(consulta) < 2 &&
+             (k == SDLK_AC_BACK || k == SDLK_ESCAPE)) {
+    buscaNuvioGrade = 0;
+    return;
+  }
+#endif
   if (buTecladoNativo() && painel == 0 && !campoFoco) campoFoco = 1;
 
   if (k == SDLK_BACKSPACE && painel == 0) {
@@ -2020,8 +2055,53 @@ static void desenhaResultados(Uint32 agora) {
   gfx_sem_recorte();
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static void buscaNuvioAtivar(int discover, int unused) {
+  (void)unused;
+  buscaNuvioDiscover = discover;
+  if (discover) pediuDiscover = 1;
+  else if (!st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1)) {
+    buscaNuvioGrade = 1;
+    campoFoco = 0;
+  }
+}
+
+static void desenhaInicioNuvio(void) {
+  const int discover = ajustes_descobrir_na_busca();
+  const float x = 48.0f, y = 22.0f, tam = 110.0f;
+  float xCampo = x + (discover ? 134.0f : 0.0f);
+  const GfxRect botao = { x, y, tam, tam };
+  const GfxRect campo = { xCampo, y, NV_TELA_W - xCampo - x, tam };
+  const float meio = NV_TELA_W * 0.5f;
+  TxtLinha texto = txt_linha(TXT_G30M, nConsulta ? consulta : "Search movies & series",
+                              nConsulta ? 244 : 140, nConsulta ? 244 : 140,
+                              nConsulta ? 244 : 140, 255);
+  TxtLinha titulo = txt_linha(TXT_TITULO2, "Start Searching", 255, 255, 255, 255);
+  TxtLinha dica = txt_linha(TXT_BODY, discover ? "Enter at least 2 characters"
+                              : "Discover is disabled. Enter at least 2 characters",
+                            170, 170, 170, 255);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 1);
+  if (discover) {
+    gfx_cor(botao, 0.2f, 0.13f, 0.13f, 0.13f, 1);
+    if (buscaNuvioDiscover) gfx_anel(botao, 0.2f, 2.0f, 1, 1, 1, 1);
+    gfx_icone((GfxRect){ x + 28, y + 28, 54, 54 }, "mt_explorar", 1, 1, 1, 1);
+    ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, buscaNuvioAtivar, 1, 0);
+  }
+  gfx_cor(campo, 0.2f, 0.13f, 0.13f, 0.13f, 1);
+  if (!discover || !buscaNuvioDiscover) gfx_anel(campo, 0.2f, 2.0f, 1, 1, 1, 1);
+  txt_desenhar(texto, xCampo + 32.0f, y + (tam - texto.h) * 0.5f);
+  ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, NULL, buscaNuvioAtivar, 0, 0);
+  gfx_icone((GfxRect){ meio - 50, 237, 100, 100 }, "menu_search", 0.50f, 0.50f, 0.50f, 1);
+  txt_desenhar(titulo, meio - titulo.w * 0.5f, 376.0f);
+  txt_desenhar(dica, meio - dica.w * 0.5f, 448.0f);
+}
+#endif
+
 static void busca_desenhar_(Uint32 agora) {
   buInterfaceAtualizar();
+#ifdef NV_TPK_NUVIO_HOME
+  if (busca_inicio_nuvio()) { desenhaInicioNuvio(); return; }
+#endif
 #ifdef NV_TOUCH_UI
   if (buTelefone()) ponteiro_rolagem(toqueBuscaRolar);
 #endif

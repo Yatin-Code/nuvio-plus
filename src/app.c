@@ -1050,10 +1050,17 @@ static int ltdDoGuia;
 // O perfil do amigo aberto pelo DUELO do Perfil e Stats: Voltar nele volta ao
 // Perfil, nao a home. Qualquer outra troca de tela esquece.
 static int socialDoPerfil;
+#ifdef NV_TPK_NUVIO_HOME
+static int discoverDaBusca;
+static char discoverConsulta[8]; // only the empty or one-codepoint Search entry
+#endif
 
 static void trocarTela(Tela nova) {
   if (nova == tela) return;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (nova != TELA_EXPLORAR) discoverDaBusca = 0;
+#endif
   if (tela == TELA_AJUSTES) ajustes_encerrar();
   if (tela == TELA_LIVETV_DIAG) livetvdiag_encerrar();
   // ESQUERDA na borda do Perfil so pede a barra e deixa a pagina aberta (#371).
@@ -4745,7 +4752,7 @@ void app_evento(const SDL_Event *e) {
   }
 
 #ifdef NV_TPK_NUVIO_HOME
-  if (e->type == SDL_KEYDOWN && sidebar_permitida() && menu_nuvio_home() &&
+  if (e->type == SDL_KEYDOWN && sidebar_permitida() && menu_nuvio_sidebar() &&
       (e->key.keysym.sym == SDLK_AC_BACK || e->key.keysym.sym == SDLK_ESCAPE ||
        e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE)) {
     if (!e->key.repeat) menu_abrir_por_voltar();
@@ -5801,6 +5808,20 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 
   // Fora da home, o Back tem para onde voltar: a home. So nela ele fecha o app.
+#ifdef NV_TPK_NUVIO_HOME
+  if (tela == TELA_BUSCA && busca_pediu_discover()) {
+    snprintf(discoverConsulta, sizeof discoverConsulta, "%s", busca_consulta());
+    busca_encerrar();
+    trocarTela(TELA_EXPLORAR);
+    menu_definir_destino(MENU_EXPLORAR);
+    discoverDaBusca = 1;
+  } else if (tela == TELA_EXPLORAR && discoverDaBusca &&
+             !saiuPorEsquerda && !saiuPorCima && explorar_quer_sair()) {
+    trocarTela(TELA_BUSCA);
+    menu_definir_destino(MENU_BUSCAR);
+    busca_voltou_discover(discoverConsulta);
+  }
+#endif
   if (tela != TELA_HOME) {
     int fechar = (tela == TELA_EXPLORAR   && explorar_quer_sair())
               || (tela == TELA_GUIA       && guia_quer_sair())
@@ -7326,7 +7347,12 @@ static void desenharAtrasDoPainel(void *ctx) {
   // significa "nao pinte a faixa", no de fora significava "nao exista".
   // Com a pagina do titulo aberta, so a barra aberta POR CIMA dela
   // (menu_sobre), ate recolher; a rail fixa nao aparece na pagina.
+#ifdef NV_TPK_NUVIO_HOME
+  if (menu_visivel() && sidebar_permitida() && (!detail_aberto() || menu_sobre()) &&
+      (tela != TELA_BUSCA || menu_aberto() || !busca_inicio_nuvio())) {
+#else
   if (menu_visivel() && sidebar_permitida() && (!detail_aberto() || menu_sobre())) {
+#endif
     // Layout Dinamica: a pilula da barra fica no canto das telas do menu, no
     // lugar do titulo delas (que nao e desenhado: menu_pilula_titulo). Na
     // home some com a pagina rolada. Telas fora do menu (Addons, Social,

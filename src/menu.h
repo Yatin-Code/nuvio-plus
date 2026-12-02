@@ -148,6 +148,7 @@ int   menu_relogio_cabe(void);
 void menu_evento(const SDL_Event *e);
 #ifdef NV_TPK_NUVIO_HOME
 int menu_nuvio_home(void);
+int menu_nuvio_sidebar(void);
 void menu_abrir_por_voltar(void);
 int menu_pediu_sair_home(void);
 #endif

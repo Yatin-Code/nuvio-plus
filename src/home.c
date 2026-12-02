@@ -912,9 +912,13 @@ static float homeConteudoX(void) {
   if (homeRetratoTelefone())
     return ajustes_rail_largura_fixa() > 0.0f ? fmaxf(48.0f, ajustes_conteudo_x()) : 48.0f;
 #ifdef NV_TPK_NUVIO_HOME
-  // Official Classic Home: the fixed 144px rail plus --home-content-start 48.
-  if (classicoOficial() && !ajustes_menu_topo() && !ajustes_rail_moderna() &&
-      !ajustes_rail_recolhida()) return ANC(144.0f + 48.0f);
+  // The compact Home button overlays Classic rather than reserving a rail.
+  if (classicoOficial() && !ajustes_menu_topo()) {
+    float rail = ajustes_rail_moderna() || ajustes_rail_recolhida() ? 0.0f : 144.0f;
+    return ANC(rail + 48.0f);
+  }
+  if (nuvioHomeModerna() && !ajustes_menu_topo() && ajustes_rail_moderna())
+    return ANC(NV_CONTENT_PAD);
   // Official 1.4.9 stock Modern Home (modernSidebar=false,
   // collapseSidebar=false): the fixed rail is 144px and --home-sidebar-content-
   // offset is 108px, so main content starts at 108 + --home-content-start 104.
@@ -2144,6 +2148,17 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
       dir += larguraFil(r) * NV_PALCO_VIZ + gapDe(FILEIRA_PALCO);
   }
   float folga = sobraDireitaFoco(r, abre);
+#ifdef NV_TPK_NUVIO_HOME
+  // Official Modern snaps the focused card toward the track's left padding,
+  // limited by the remaining track width (homeScreenMethods-15:292-320).
+  if (nuvioHomeModerna() && fileiras[r].n > 0 &&
+      (fileiras[r].tipo == FILEIRA_NORMAL || fileiras[r].tipo == FILEIRA_POSTER ||
+       fileiras[r].tipo == FILEIRA_CONTINUE)) {
+    int ultimo = fileiras[r].n - 1 + !!fileiras[r].verTudo;
+    float fim = ultimo * passo + larguraFil(r) + xOffTipo(fileiras[r].tipo);
+    return anim_clamp(esq, 0.0f, fmaxf(0.0f, fim + folga - util));
+  }
+#endif
   float alvo  = atual;
   // HERÓI DIVIDIDO: o card em foco É o painel; a fila ao lado dele começa no
   // PRÓXIMO título (o do foco sai dela, atrás do painel).
@@ -5881,6 +5896,25 @@ static void desenhaHero(Uint32 agora, float saida) {
   // some EXATAMENTE junto com o movimento que o trouxe. Duas molas para o mesmo
   // gesto descasariam, e o olho le descasamento como defeito.
   { int n = heroNLista();
+#ifdef NV_TPK_NUVIO_HOME
+    // Classic .home-hero-indicators sit at the horizontal center of the
+    // banner, even with focus in the rows (components-15.css).
+    if (classicoOficial() && n > 1) {
+      const float altura = ANC(6.0f), espaco = ANC(8.0f);
+      const float curta = ANC(22.0f), longa = ANC(48.0f);
+      const float basePontos = r.y + r.h - ANC(16.0f) + bordaPag.x;
+      int pagina = heroPosDe(heroIntencao());
+      if (pagina < 0 || pagina >= n) pagina = 0;
+      float pos = (NV_TELA_W - (n - 1) * (curta + espaco) - longa) * 0.5f;
+      for (int i = 0; i < n; i++) {
+        float largura = i == pagina ? longa : curta;
+        float alto = i == pagina ? ANC(7.0f) : altura;
+        gfx_cor((GfxRect){ pos, basePontos - alto, largura, alto }, 0.5f, 1, 1, 1,
+                (i == pagina ? 0.94f : 0.35f) * aTexto * (1.0f - cin));
+        pos += largura + espaco;
+      }
+    }
+#endif
     if (aBotao > 0.004f && n > 0) {
       // OK ABRE A PAGINA DO TITULO — e o rotulo diz isso. "Reproduzir" seria a
       // promessa de comecar o filme, e quem aperta acaba numa pagina: o rotulo
@@ -5937,7 +5971,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         // PONTOS DE PAGINA: o hero classico oficial mantem os indicadores
         // (.home-hero-indicators, components-15.css:252) — a banda e a mesma,
         // logo abaixo da sinopse com o slot colapsado.
-        if (btnFoco) {
+        if (!classicoOficial() && btnFoco) {
           float bhC = (heroCompactoTelefone() || homeRetratoTelefone()) ? btnH : ANC(btnH);
           int p = heroPosDe(heroIntencao());
           desenhaPontosHero(homeRetratoTelefone() ? homeConteudoDireita() : NV_TELA_W - homeConteudoX(),
@@ -8256,7 +8290,11 @@ static void home_desenhar_(Uint32 agora) {
         txt_desenhar(t, x + n.w, y + (tl.h - t.h) * .5f);
       } else if (foco.fileira == r && !focoHero && tipo != FILEIRA_SOCIAL &&
                  tipo != FILEIRA_HEROI && tipo != FILEIRA_HEROI_DIVIDIDO &&
+#ifdef NV_TPK_NUVIO_HOME
+                 !nuvioModernPosterRow(r) && !classicoOficial()) {
+#else
                  !nuvioModernPosterRow(r)) {
+#endif
         char pos[32];
         if (foco.coluna < fileiras[r].n)
           snprintf(pos, sizeof pos, "%d / %d", foco.coluna + 1, fileiras[r].n);

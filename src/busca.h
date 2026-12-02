@@ -15,6 +15,11 @@ int  busca_iniciar(void);
 void busca_evento(const SDL_Event *e);
 void busca_atualizar(float dt, Uint32 agora);
 void busca_desenhar(Uint32 agora);
+#ifdef NV_TPK_NUVIO_HOME
+int  busca_inicio_nuvio(void);
+int  busca_pediu_discover(void);
+void busca_voltou_discover(const char *texto);
+#endif
 // 1 quando o Back deve fechar a tela. O Back so chega aqui depois de esgotar o
 // que ele tem para desfazer DENTRO da busca (sair dos resultados de volta para
 // o teclado); fechar direto do meio dos resultados perde o texto digitado sem

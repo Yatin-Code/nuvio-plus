@@ -1298,13 +1298,16 @@ int main(void) {
       // value home_atualizar assigns to heroPendente (no page jump).
       assert(fileiraItemIndice(&fileiras[0], foco.coluna) == c);
     }
-    // Scroll target: zero through the middle of the row, positive only once
-    // the focused card reaches the right edge of the viewport.
-    assert(alvoScrollFil(0, 0, 0.0f, 0.0f) == 0.0f);
-    assert(alvoScrollFil(0, 1, 0.0f, 0.0f) == 0.0f);
-    assert(alvoScrollFil(0, 5, 0.0f, 0.0f) == 0.0f);
-    assert(alvoScrollFil(0, 11, 0.0f, 0.0f) > 0.0f);
-    puts("home 1.4.9 row: one card per Right, hero intent follows focus, edge-only scroll: ok");
+    // Official Modern left-aligns the focused card while space remains and
+    // clamps at the end, where moving Right must not expose a blank track.
+    const float passo = passoFil(0);
+    const float maximo = 11 * passo + larguraFil(0) + xOffTipo(FILEIRA_NORMAL) +
+                         sobraDireitaFoco(0, 0.0f) - homeLarguraUtil();
+    assert(maximo > passo && maximo < 11 * passo);
+    assert(alvoScrollFil(0, 0, maximo, 0.0f) == 0.0f);
+    assert(fabsf(alvoScrollFil(0, 1, 0.0f, 0.0f) - passo) < 0.01f);
+    assert(fabsf(alvoScrollFil(0, 11, 0.0f, 0.0f) - maximo) < 0.01f);
+    puts("home 1.4.9 row: one card per Right, hero follows focus, track stops at each end: ok");
   }
 
   // 02.12: hold OK on a poster. No official hold-menu frame exists in build/,

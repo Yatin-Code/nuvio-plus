@@ -7,6 +7,10 @@
 #define ajustes_home_layout nuvio_test_layout
 #define ajustes_menu_topo nuvio_test_topo
 #define ajustes_rail_recolhida nuvio_test_recolhida
+#define ajustes_rail_moderna nuvio_test_modern_sidebar
+#define ajustes_home_layout_classico_oficial nuvio_test_classico
+#define perfis_item_ativo nuvio_test_perfil
+#define ajustes_local_descobrir nuvio_test_discover
 #define app_na_home nuvio_test_home
 #define ajustes_menu_explorar nuvio_test_sim
 #define ajustes_menu_guia nuvio_test_sim
@@ -25,7 +29,15 @@ const ColFolder *stub_folder(int i) {
 static int layoutTeste = HOME_LAYOUT_MODERNA, topoTeste, recolhidaTeste, naHomeTeste = 1;
 int nuvio_test_layout(void) { return layoutTeste; }
 int nuvio_test_topo(void) { return topoTeste; }
+static int compactaTeste, classicoTeste, discoverTeste;
+int nuvio_test_discover(void) { return discoverTeste; }
 int nuvio_test_recolhida(void) { return recolhidaTeste; }
+int nuvio_test_modern_sidebar(void) { return compactaTeste; }
+int nuvio_test_classico(void) { return classicoTeste; }
+const ContaPerfil *nuvio_test_perfil(void) {
+  static const ContaPerfil perfil = { .nome = "Example profile" };
+  return &perfil;
+}
 int nuvio_test_sim(void) { return 1; }
 int nuvio_test_home(void) { return naHomeTeste; }
 
@@ -126,6 +138,37 @@ int main(void) {
   rodar(60);
   assert(fabsf(menu_barra_borda() - 144.0f) < 0.01f);
   puts("nuvio rail 144/392 width ramp: ok");
+
+  // The official compact preference applies on both layouts. Its floating
+  // panel never moves the home destination or takes horizontal focus on close.
+  compactaTeste = 1;
+  menu_iniciar();
+  assert(!menu_nuvio_home() && menu_nuvio_sidebar());
+  assert(!mostra(MENU_GUIA) && menu_barra_borda() == 0.0f);
+  menu_abrir();
+  rodar(60);
+  assert(fabsf(menu_barra_borda() - 444.0f) < 0.01f);
+  tecla(SDLK_UP); assert(linha == MENU_RODAPE);
+  tecla(SDLK_UP); assert(linha == MENU_RODAPE);
+  tecla(SDLK_DOWN); assert(linha == MENU_INICIO);
+  tecla(SDLK_DOWN); assert(linha == MENU_BUSCAR);
+  tecla(SDLK_RIGHT); assert(!menu_aberto() && menu_destino() == MENU_INICIO);
+  menu_abrir();
+  tecla(SDLK_UP);
+  tecla(SDLK_RETURN);
+  assert(menu_pediu_trocar() && menu_destino() == MENU_INICIO);
+  discoverTeste = 1;
+  menu_abrir();
+  tecla(SDLK_DOWN); assert(linha == MENU_BUSCAR);
+  tecla(SDLK_DOWN); assert(linha == MENU_EXPLORAR);
+  tecla(SDLK_DOWN); assert(linha == MENU_BIBLIOTECA);
+  tecla(SDLK_AC_BACK);
+  discoverTeste = 0;
+  layoutTeste = HOME_LAYOUT_PADRAO; classicoTeste = 1;
+  assert(menu_nuvio_sidebar() && !mostra(MENU_GUIA));
+  compactaTeste = 0;
+  assert(menu_nuvio_home());
+  classicoTeste = 0;
 
   // Other layouts and the top bar keep the established menu untouched.
   layoutTeste = HOME_LAYOUT_PADRAO;
