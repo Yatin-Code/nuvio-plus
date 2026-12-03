@@ -1633,6 +1633,13 @@ static void abrirMenuCartaz(void) {
   else ctx_fileira(s->chave, s->titulo);
   // "Dispensar" so no cartao de "Retomar agora" (ctxmenu.h).
   ctx_dispensar_retomar(s->tipo == FILEIRA_RETORNO);
+#ifdef NV_TPK_NUVIO_HOME
+  if (s->tipo != FILEIRA_CONTINUE && s->tipo != FILEIRA_RETORNO &&
+      strcmp(s->chave, "continue_watching")) {
+    ctx_abrir_cartaz_home(fileiraItemIndice(s, foco.coluna));
+    return;
+  }
+#endif
   ctx_abrir(fileiraItemIndice(s, foco.coluna));
 }
 

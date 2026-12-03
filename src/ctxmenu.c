@@ -103,6 +103,9 @@ static int tituloSalvo(const CatItem *ci) {
 }
 
 static int   aberto, idx = -1, foco;
+#ifdef NV_TPK_NUVIO_HOME
+static int cartazNuvio, cartazNuvioEntrada;
+#endif
 // MODO LISTA (Biblioteca > Listas): o menu e de uma LISTA, nao de um titulo.
 // `cartazFixo`: o retangulo do cartaz veio de quem abriu (biblioteca.c) e nao
 // deve ser refeito a cada quadro a partir do cartaz focado da HOME.
@@ -443,6 +446,20 @@ static void montar(void) {
     return;
   }
   if (!ci) return;
+#ifdef NV_TPK_NUVIO_HOME
+  // Home 1.4.9 local catalog actions. Continue Watching and remote libraries
+  // have distinct menus and keep their existing handling.
+  if (cartazNuvio) {
+    juntar(ajustes_idioma() == IDIOMA_EN ? "Go to details" : "Ver detalhes", OP_DETALHES);
+    if (ci->imdb[0])
+      juntar(tituloSalvo(ci) ? "Remover da biblioteca" : "Adicionar à biblioteca", OP_LISTA);
+    if (assistidoPossivel(ci, i))
+      juntar(historicoDe(ci) == 1 ? "Desmarcar como assistido" : "Marcar como assistido",
+             OP_ASSISTIDO);
+    if (foco >= nOps) foco = nOps - 1;
+    return;
+  }
+#endif
   // A LINHA DO AMIGO nao e titulo: so as acoes dela.
   if (doSocial && !ci->imdb[0]) {
     int k;
@@ -615,6 +632,14 @@ void ctx_abrir(int indice) {
   }
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+void ctx_abrir_cartaz_home(int indice) {
+  cartazNuvioEntrada = ajustes_fonte_biblioteca() == AJ_SALVOS_LOCAL;
+  ctx_abrir(indice);
+  cartazNuvioEntrada = 0;
+}
+#endif
+
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte) {
   deOutraTela = 1;
   ctx_abrir(indice);
@@ -674,6 +699,9 @@ static void abrirComum(int indice) {
   holdPronto = 0;
   esperandoSoltura = !ponteiro_ok_longo();   // dedo ja entregou o par completo
   idx = indice; foco = 0; aberto = 1;
+#ifdef NV_TPK_NUVIO_HOME
+  cartazNuvio = cartazNuvioEntrada;
+#endif
   dispensarOp = dispensarPend; dispensarPend = 0;
   detalhesOk = detalhesPend; detalhesPend = 0;
   temCartaz = 0; cartazFixo = 0;
@@ -1020,12 +1048,19 @@ static void aplicar(void) {
         cat_definir_na_lista(atual, intencao);
         cat_definir_na_lista_imdb(operacaoImdb, intencao);
         desc_remontar_fileiras();
+#ifdef NV_TPK_NUVIO_HOME
+        if (cartazNuvio) aberto = 0;
+#endif
         if (fecharAoConfirmar) { aberto = 0; fecharAoConfirmar = 0; }
       }
       montar();
       break;
     case OP_ASSISTIDO:
       iniciarAssistido(atual, ci, 0);
+#ifdef NV_TPK_NUVIO_HOME
+      if (cartazNuvio && estadoOperacao == CTX_CONFIRMADA) aberto = 0;
+      if (cartazNuvio && estadoOperacao == CTX_PENDENTE) fecharAoConfirmar = 1;
+#endif
       montar();
       break;
     case OP_CATEGORIA:

@@ -48,6 +48,9 @@ void desc_ocultar_vistos_atualizar(void) {}
 // for the earlier assertions.
 static int ctxAbertoTeste, ctxItemTeste = -1;
 void ctx_abrir(int i) { ctxAbertoTeste = 1; ctxItemTeste = i; }
+#ifdef NV_TPK_NUVIO_HOME
+void ctx_abrir_cartaz_home(int i) { ctx_abrir(i); }
+#endif
 void ctx_fileira(const char *a, const char *b) { (void)a; (void)b; }
 void ctx_dispensar_retomar(int on) { (void)on; }
 void ctx_abrir_fileira(const char *a, const char *b) { (void)a; (void)b; }
