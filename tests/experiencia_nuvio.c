@@ -68,9 +68,8 @@ int main(void) {
   perto(experiencia_carta_w(1), 634.37f);
   perto(experiencia_carta_x(0), 309.77f);
   perto(experiencia_carta_x(1), 975.86f);
-  // altura: 2x padding 1.5rem + strong 1.2x1.35rem + vao 0.55rem + 2 linhas de
-  // span a 1.45rem de linha.
-  perto(experiencia_carta_h(0), 182.84f);
+  // Uma linha de descricao na escala padrao, mais padding e bordas.
+  perto(experiencia_carta_h(0), 139.43f);
 
   // --- OK NO ESSENCIAL FECHA A ESCOLHA SEM PASSAR PELO LAYOUT -----------------
   experiencia_iniciar();
@@ -101,7 +100,7 @@ int main(void) {
   perto(experiencia_carta_x(0), 248.60f);
   perto(experiencia_carta_x(1), 733.44f);
   perto(experiencia_carta_x(2), 1218.28f);
-  perto(experiencia_carta_h(2), 104.68f);   // sem span: strong + 2x padding
+  perto(experiencia_carta_h(2), 119.14f);   // sem descricao, com margem do titulo
 
   // --- OK NUM LAYOUT FECHA A ESCOLHA COM O ID OFFICIAL ------------------------
   { SDL_Event e = tecla(SDLK_RIGHT); experiencia_evento(&e); }

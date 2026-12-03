@@ -62,16 +62,13 @@ static const char *const EXP_LAYOUTS[3] = { "Modern", "Grid", "Classic" };
 // modo = 28rem em 2 colunas, layout = 20rem em 3 (is-layout).
 #define EXP_CARTA_MODO_W  (28.0f * EXP_REM)   // 634.4
 #define EXP_CARTA_LAYOUT_W (20.0f * EXP_REM)  // 453.1
-// strong/linhas do span em altura de CSS (line-height normal 1.2; span 1.45).
-// O span entra SEMPRE em 2 linhas nas duas copias, na largura oficial — o
-// desenho corta em 2 (txt_bloco_corta) para a fonte mais larga da Inter nao
-// abrir o cartao fechado.
-#define EXP_STRONG_H      (30.59f * 1.2f)    // 1.35rem = 30.59
-#define EXP_SPAN_LINHA    (EXP_REM * 1.45f)  // 32.85
-#define EXP_SPAN_LINHAS   2
-#define EXP_CARTA_MODO_H   (EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO \
-                            + EXP_SPAN_LINHAS * EXP_SPAN_LINHA + EXP_PAD)
-#define EXP_CARTA_LAYOUT_H (EXP_PAD + EXP_STRONG_H + EXP_PAD)
+// A descricao herda a fonte menor do botao na referencia. As duas cabem
+// em uma linha a 1080p; aumentos da escala de texto podem pedir outra.
+#define EXP_STRONG_H      (30.59f * 1.2f)
+#define EXP_SPAN_FONTE    TXT_AJ_MINI13
+#define EXP_SPAN_LINHA    (14.0f * 1.45f)
+#define EXP_CARTA_MODO_BASE (2.0f * EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO + 2.0f)
+#define EXP_CARTA_LAYOUT_H (2.0f * EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO + 2.0f)
 
 // --- ESTADO -------------------------------------------------------------------
 static int aberto;      // a tela esta em cena (mount/cleanup oficiais)
@@ -293,8 +290,15 @@ static float expCartaW(void) {
   return etapa == EXP_ETAPA_MODO ? EXP_CARTA_MODO_W : EXP_CARTA_LAYOUT_W;
 }
 
+static int expDescricaoLinhas(void) {
+  float largura = EXP_CARTA_MODO_W - 2.0f * (EXP_PAD + 1.0f);
+  return txt_largura(EXP_SPAN_FONTE, EXP_TXT_SUB_ESSENCIAL) > largura ||
+         txt_largura(EXP_SPAN_FONTE, EXP_TXT_SUB_AVANCADO) > largura ? 2 : 1;
+}
+
 static float expCartaH(void) {
-  return etapa == EXP_ETAPA_MODO ? EXP_CARTA_MODO_H : EXP_CARTA_LAYOUT_H;
+  if (etapa == EXP_ETAPA_LAYOUT) return EXP_CARTA_LAYOUT_H;
+  return EXP_CARTA_MODO_BASE + (float)expDescricaoLinhas() * EXP_SPAN_LINHA;
 }
 
 static float expCartasX0(void) {
@@ -356,7 +360,7 @@ static void expFundo(void) {
 // na pratica); daqui e o logo EM VIGOR na forma horizontal (simbolo + nome),
 // cabendo na caixa official 360x114.3 centrada.
 static int expLogo(GfxRect caixa, float a) {
-  const char *c = logoapp_caminho(logoapp_atual(), LOGO_F_HORIZONTAL);
+  const char *c = logoapp_caminho(LOGO_CLASSICO, LOGO_F_HORIZONTAL);
   GLuint t;
   float asp, w, h;
   if (!c || !c[0]) return 0;
@@ -381,7 +385,7 @@ void experiencia_desenhar(Uint32 agora) {
     // embarcada nao bate com o line-height do CSS; a pilha inteira re-centra).
     TxtLinha h1 = txt_linha(TXT_TITULO1, experiencia_titulo(), 255, 255, 255, 255);
     TxtLinha sub = txt_linha(TXT_DET_SIN, experiencia_subtitulo(), 170, 170, 170, 255);
-    float cartas = etapa == EXP_ETAPA_MODO ? EXP_CARTA_MODO_H : EXP_CARTA_LAYOUT_H;
+    float cartas = expCartaH();
     float total = EXP_LOGO_H + EXP_LOGO_VAO + (float)h1.h + EXP_H1_VAO
                 + (float)sub.h + EXP_OPCOES_TOPO + cartas;
     float topo = (NV_TELA_H - total) * 0.5f;
@@ -414,11 +418,11 @@ void experiencia_desenhar(Uint32 agora) {
       { const char *nome = experiencia_cartao_nome(i), *texto = experiencia_cartao_sub(i);
         TxtLinha s = txt_linha(TXT_ROW_TITULO, nome, 255, 255, 255, 255);
         txt_desenhar_alpha(s, b.x + EXP_PAD, b.y + EXP_PAD, 1.0f);
-        if (texto) txt_bloco_corta(TXT_CAPTION, texto, 170, 170, 170,
+        if (texto) txt_bloco_corta(EXP_SPAN_FONTE, texto, 170, 170, 170,
                                    b.x + EXP_PAD,
                                    b.y + EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO,
                                    b.w - 2.0f * EXP_PAD, EXP_SPAN_LINHA, 1.0f,
-                                   EXP_SPAN_LINHAS); }
+                                   expDescricaoLinhas()); }
     }
   }
 }

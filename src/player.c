@@ -7073,6 +7073,17 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       }
       for (i = 0; i < nCaps; i++) if (caps[i] <= 0.0f || caps[i] >= 1.0f) caps[i--] = caps[--nCaps];
     }
+#ifdef NV_TPK_NUVIO_HOME
+    if (scrubbing && !ehCanal()) {
+      float h = nuvioSeekH(), ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_cor((GfxRect){ bx, yBarra - 1.0f, bw, h }, 3.0f / h,
+              1.0f, 1.0f, 1.0f, 0.30f * a);
+      if (frac > 0.0f)
+        gfx_cor((GfxRect){ bx, yBarra - 1.0f, bw * frac, h },
+                bw * frac >= h ? 3.0f / h : 0.0f, ar, ag, ab, a);
+    } else
+#endif
     plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a); }
 
   // --- O TITULO: o LOGO, e o texto so na falta dele -------------------------

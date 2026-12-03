@@ -4983,7 +4983,8 @@ static void desenhaHeroNuvio(float a, float desloc) {
         cx += chipGap;
       }
 #ifdef NV_TPK_NUVIO_HOME
-      TxtLinha l = txt_linha_familia(TXT_V2_24, partes[i], 208, 208, 208, 255,
+      TxtLinha l = txt_linha_familia(i == 0 ? TXT_V3_LN : TXT_V2_24,
+                                     partes[i], 208, 208, 208, 255,
                                      NV_NUVIO_DET_TABULAR_FAM);
 #else
       TxtLinha l = txt_linha(TXT_V2_24, partes[i], 208, 208, 208, 255);

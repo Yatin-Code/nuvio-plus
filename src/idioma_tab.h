@@ -3159,6 +3159,10 @@
   { "Nenhuma fileira ligada", "No rows enabled" },
   { "Nenhuma fonte com link direto para medir.", "No source with a direct link to measure." },
   { "Nenhuma fonte deste canal abriu agora", "No source for this channel opened right now" },
+#ifdef NV_TPK_NUVIO_HOME
+  { "Nenhuma fonte disponível", "No streams found" },
+  { "Tente instalar mais addons para encontrar links", "Try installing more addons to find streams" },
+#endif
   { "Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.", "No direct source available. Use Reload to try again." },
   { "Nenhuma fonte medida.", "No source measured." },
   { "Nenhuma fonte passa pelos filtros", "No sources pass the filters" },

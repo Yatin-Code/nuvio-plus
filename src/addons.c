@@ -3348,6 +3348,11 @@ static void resumoDaLista(Resumo *rs) {
 // CANAL TEM FRASE PROPRIA (issue #112). "nao tem este titulo" le como se o
 // canal nao existisse no addon; o que o FrostView diz com {"streams":[]} e que
 // AGORA nao ha link para ele — os mesmos canais voltam a ter fonte depois.
+#ifdef NV_TPK_NUVIO_HOME
+int addons_fontes_falharam(void) {
+  return resumo.valido && (resumo.semResposta || resumo.extraIncompleta);
+}
+#endif
 int addons_motivo_vazio(char *dst, unsigned n) {
   const Resumo *r = &resumo;
   int canal = !strcmp(alvoTipo, "tv") || !strcmp(alvoTipo, "channel") ||

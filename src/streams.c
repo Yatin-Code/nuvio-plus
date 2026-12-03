@@ -3471,18 +3471,16 @@ static int passaFiltro(int i) {
   return 1;
 }
 
-// 04.6 - empty provider tab. The official 1.4.9 reference tree (web app and
-// components CSS) is not present in this worktree, so no official empty-state
-// token could be read. Reuse the existing i18n keys verbatim instead of
-// inventing text: a provider that returned nothing uses the no-direct-source
-// message; quick filters keep their own existing message.
 #ifdef NV_TPK_NUVIO_HOME
+// 1.4.9 streamScreenMethods-09-render.js:124-127: successful empty results
+// get the two-line empty state. Search failures and local filters have their
+// own explanation so the panel does not misdiagnose them as missing addons.
 static const char *stream_folha_vazio_mensagem(int buscando, int bloqueou,
                                                 const char *chipsMsg) {
   if (buscando) return i18n("Buscando fontes nos addons…");
   if (bloqueou) return i18n("Nenhuma fonte passa pelos filtros");
   if (chipsMsg) return chipsMsg;
-  return i18n("Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.");
+  return i18n("Nenhuma fonte disponível");
 }
 #endif
 
@@ -6463,11 +6461,14 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       s = "Nenhuma fonte passa pelos filtros";
     if (addons_estado()!=ADD_BUSCANDO && fraseVazioChips()) s = fraseVazioChips();
 #ifdef NV_TPK_NUVIO_HOME
-    // 04.6: an empty provider tab keeps its pill and shows the sheet's empty
-    // state with the reused i18n keys above. Legacy message logic is untouched.
-    if (filtro > 0 && n > 0)
-      s = stream_folha_vazio_mensagem(addons_estado() == ADD_BUSCANDO,
-                                       stream_filtro_bloqueou(), fraseVazioChips());
+    int vazio = 0;
+    if (!canalFolha) {
+      int buscando = addons_estado() == ADD_BUSCANDO;
+      int bloqueou = stream_filtro_bloqueou();
+      const char *chips = fraseVazioChips();
+      vazio = !buscando && !bloqueou && !chips;
+      s = stream_folha_vazio_mensagem(buscando, bloqueou, chips);
+    }
 #endif
     if (addons_estado()!=ADD_BUSCANDO && n==0) {
       int tem = 0, p2p = stream_torrents_para_p2p();
@@ -6480,11 +6481,29 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       } else if (descartadosSemDebrid - descartadosP2P > 0 && !debrid_ativo()) {
         snprintf(causa,sizeof causa,i18n("%d fontes precisam de uma conta de debrid, e nenhuma está ligada"),descartadosSemDebrid - descartadosP2P);
         tem = 1;
-      } else tem = addons_motivo_vazio(causa,sizeof causa);
-      if (tem) { snprintf(frase,sizeof frase,"%s. %s",causa,p2p > 0
+      } else
+#ifdef NV_TPK_NUVIO_HOME
+      if (canalFolha || addons_fontes_falharam())
+#endif
+        tem = addons_motivo_vazio(causa,sizeof causa);
+      if (tem) {
+#ifdef NV_TPK_NUVIO_HOME
+        vazio = 0;
+#endif
+        snprintf(frase,sizeof frase,"%s. %s",causa,p2p > 0
           ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
           : i18n("Use Recarregar para tentar novamente.")); s=frase; }
     }
+#ifdef NV_TPK_NUVIO_HOME
+    if (vazio) {
+      const char *dica = i18n("Tente instalar mais addons para encontrar links");
+      float centro = (lx + tr) * 0.5f;
+      TxtLinha titulo = txt_linha_corta(TXT_CAPTION, s, 196, 199, 204, 255, rw - 64);
+      TxtLinha subtitulo = txt_linha_corta(TXT_CAPTION, dica, 196, 199, 204, 255, rw - 64);
+      txt_desenhar_alpha(titulo, centro - titulo.w * 0.5f, FOLHA_TOPO + 80.0f, anim);
+      txt_desenhar_alpha(subtitulo, centro - subtitulo.w * 0.5f, FOLHA_TOPO + 110.0f, anim);
+    } else
+#endif
     // Com servicos de streaming na lista, a frase vem DEPOIS deles.
     txt_bloco(TXT_PG_FIM,s,196,199,204,tx,FOLHA_TOPO+20,rw-52,28,anim,3);
   }

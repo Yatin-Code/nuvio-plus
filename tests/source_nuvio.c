@@ -197,9 +197,10 @@ int main(void) {
     assert(!strcmp(provedores[3], "MediaFusion"));
     assert(nFiltrados() == 0);
     assert(!strcmp(stream_folha_vazio_mensagem(0, 0, NULL),
-                   i18n("Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.")));
-    // The empty message is drawn at FOLHA_TOPO+20 = 397 on a 1080p canvas.
-    assert(fabsf(FOLHA_TOPO + 20.0f - 397.0f) < 0.01f);
+                   i18n("Nenhuma fonte disponível")));
+    assert(!strcmp(stream_folha_vazio_mensagem(0, 1, NULL),
+                   i18n("Nenhuma fonte passa pelos filtros")));
+    assert(!strcmp(stream_folha_vazio_mensagem(0, 0, "filtered"), "filtered"));
     puts("empty provider tab keeps its pill and shows empty state: ok");
   }
   // A failed source stays in the sheet; only the automatic player skips it.

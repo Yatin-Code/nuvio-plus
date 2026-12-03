@@ -357,6 +357,9 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max);
 // addon trouxe fonte). Chamar do fio da UI, depois de addons_estado() sair de
 // ADD_BUSCANDO.
 int addons_motivo_vazio(char *dst, unsigned n);
+#ifdef NV_TPK_NUVIO_HOME
+int addons_fontes_falharam(void);
+#endif
 // ADDON FORA DO AR (ilha do relogio, 02/10): sobe 1 cada vez que um addon NAO
 // RESPONDEU a uma busca de fontes de verdade (nem na segunda chance), e so na
 // primeira consulta seguida que falha — responder de novo rearma. Copia o nome

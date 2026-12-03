@@ -1052,6 +1052,7 @@ static int ltdDoGuia;
 static int socialDoPerfil;
 #ifdef NV_TPK_NUVIO_HOME
 static int discoverDaBusca;
+static int addonsDoSetup;
 static char discoverConsulta[8]; // only the empty or one-codepoint Search entry
 #endif
 
@@ -1060,6 +1061,7 @@ static void trocarTela(Tela nova) {
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (nova != TELA_EXPLORAR) discoverDaBusca = 0;
+  addonsDoSetup = nova == TELA_ADDONS && tela == TELA_ESSENCIAL_SETUP;
 #endif
   if (tela == TELA_AJUSTES) ajustes_encerrar();
   if (tela == TELA_LIVETV_DIAG) livetvdiag_encerrar();
@@ -5689,8 +5691,17 @@ void app_atualizar(float dt, Uint32 agora) {
   // no indice dos Ajustes).
   if (tela == TELA_ADDONS && addonsui_quer_sair()) {
     saiuPorEsquerda = saiuPorCima = 0;
-    ajustes_voltar_de_lista(0);
-    trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+#ifdef NV_TPK_NUVIO_HOME
+    // Router.back from the essentialAddonSetupScreen.js plugin entry.
+    if (addonsDoSetup) {
+      essencial_iniciar();
+      trocarTela(TELA_ESSENCIAL_SETUP);
+    } else
+#endif
+    {
+      ajustes_voltar_de_lista(0);
+      trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+    }
   }
 #ifdef NV_TPK_NUVIO_HOME
   // A LINHA "Reorder home catalogs" DA ROTA PLUGIN (14): o Enter dela pediu o
