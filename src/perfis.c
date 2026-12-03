@@ -583,11 +583,14 @@ static int perfisSalvarNome(const char *nome, int alvo, uint64_t geracao) {
   aparado[tam] = 0;
 
   pthread_mutex_lock(&sincronizacaoPerfis);
-  if (!perfis_sessao_travar(geracao)) goto fim;
-  int pronto = n > 0 && (alvo || n < CONTA_PERFIL_OFICIAL_MAX) && dono[0] &&
-    sessao_identidade_local_copiar &&
-    sessao_identidade_local_copiar(pedido.usuario, sizeof pedido.usuario,
-                                  pedido.jwt, sizeof pedido.jwt);
+  // Copy the token before taking the profile lock: token renewal can
+  // invalidate the profile generation while holding the session token lock.
+  if (!sessao_identidade_local_copiar ||
+      !sessao_identidade_local_copiar(pedido.usuario, sizeof pedido.usuario,
+                                     pedido.jwt, sizeof pedido.jwt) ||
+      !perfis_sessao_travar(geracao)) goto fim;
+  int pronto = pedidoPerfisAtual(&pedido) && n > 0 && dono[0] &&
+               (alvo || n < CONTA_PERFIL_OFICIAL_MAX);
   for (int i = 0; pronto && i < n; ++i) {
     if (lista[i].indice < 1 || lista[i].indice > CONTA_PERFIL_OFICIAL_MAX)
       pronto = 0;
