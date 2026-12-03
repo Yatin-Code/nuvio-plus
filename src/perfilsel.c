@@ -3634,9 +3634,9 @@ void perfilsel_desenhar(Uint32 agora) {
       gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, fundo, fundo, fundo, a); }
     gfx_anel_fora(av, 0.5f, 0.0f, 2.0f, 0.2f, 0.2f, 0.2f, 0.5f * a);
     gfx_cor((GfxRect){ px + d * 0.5f - pv * 0.5f, av.y + av.h * 0.5f - ph * 0.5f, pv, ph },
-            0.5f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
+            1.5f / ph, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
     gfx_cor((GfxRect){ px + d * 0.5f - ph * 0.5f, av.y + av.h * 0.5f - pv * 0.5f, ph, pv },
-            0.5f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
+            1.5f / pv, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
     nome = txt_linha_corta(TXT_HEADLINE, clone01Adicionar(),
                            fo ? 255 : 128, fo ? 255 : 128, fo ? 255 : 128, 255,
                            d + vao * 0.9f);
