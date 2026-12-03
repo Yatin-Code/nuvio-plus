@@ -347,6 +347,73 @@ static void anelPontos(float cx, float cy, float d, int cinza, int sombra, Uint3
   }
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// O GIRO OFICIAL (loadingIndicator.js, drawLoaderSprite): o mesmo arco que o
+// canvas 350x350 desenha a 0,75 e o CSS reproduz em 120 quadros. A conta e a do
+// JS, inclusive a bissecao de 40 passos do cubic-bezier(0.333,0,0.667,1) —
+// sem tabela no heap e sem alocacao por quadro.
+static float giroEase(float v) {
+  float lo = 0.0f, hi = 1.0f, t, x;
+  int k;
+  if (v <= 0.0f) return 0.0f;
+  if (v >= 1.0f) return 1.0f;
+  for (k = 0; k < 40; k++) {
+    t = (lo + hi) * 0.5f;
+    x = 3.0f * (1.0f - t) * (1.0f - t) * t * 0.333f +
+        3.0f * (1.0f - t) * t * t * 0.667f + t * t * t;
+    if (x < v) lo = t; else hi = t;
+  }
+  t = (lo + hi) * 0.5f;
+  return 3.0f * (1.0f - t) * t * t + t * t * t;   // y1 = 0, y2 = 1
+}
+
+void plrui_giro_fase(unsigned faseMs, float *ini, float *frac) {
+  float frame = (float)(faseMs % 2000u) * (60.0f / 2000.0f);
+  float s = 99.0f * giroEase((frame - 10.0f) / 50.0f);
+  float e = 1.0f + 99.0f * giroEase(frame / 50.0f);
+  float a = ((frame / 60.0f) * 363.0f + s * 3.6f) / 360.0f;
+  a -= floorf(a);
+  if (ini) *ini = a;
+  if (frac) *frac = (e - s) * 3.6f / 360.0f;
+}
+
+void plrui_anel_nuvio(float cx, float cy, float d, Uint32 agora, float a) {
+  float ini, frac, k, esp, raio, cr, cg, cb, rm;
+  GfxRect r;
+  if (d <= 0.0f || a <= 0.001f) return;
+  // MOVIMENTO REDUZIDO: arco parado no meio do ciclo (os 12 pontos tambem
+  // congelam); a fase fixa evita o pontinho do quadro 0.
+  if (ajustes_animacoes_reduzidas()) agora = 1000u;
+  plrui_giro_fase(agora, &ini, &frac);
+  k = d * 0.75f / 350.0f;          // canvas 350 com a escala 0,75 do sprite
+  esp = 50.0f * k;
+  raio = 175.0f * k;               // externo: 150 (centro) + 25 (meio traco)
+  r = (GfxRect){ cx - raio, cy - raio, raio * 2.0f, raio * 2.0f };
+  ajustes_acento(&cr, &cg, &cb);
+  // O TEMA PADRAO DO WEB e #f5f5f5 (base.css, --secondary-color); o "Branco"
+  // nativo e #f4f2ee. No spinner o literal do web manda no padrao, e nos
+  // demais temas vale o acento nativo (o --accent-gradient do app web).
+  if (fabsf(cr - 0xf4 / 255.0f) < 0.002f && fabsf(cg - 0xf2 / 255.0f) < 0.002f &&
+      fabsf(cb - 0xee / 255.0f) < 0.002f)
+    cr = cg = cb = 245.0f / 255.0f;
+  gfx_arco(r, esp, ini, frac, cr, cg, cb, a);
+  // PONTAS REDONDAS: o shader do GFX_ANEL corta o arco em 1% de volta; o SVG
+  // oficial usa stroke-linecap round. Dois discos do raio do traco fecham as
+  // pontas; num circulo inteiro elas coincidem e nao precisam.
+  if (frac < 0.999f) {
+    float f2 = ini + frac;
+    int i;
+    rm = raio - esp * 0.5f;
+    for (i = 0; i < 2; i++) {
+      float ang = (i ? f2 : ini) * 6.2831853f;
+      gfx_cor((GfxRect){ cx + sinf(ang) * rm - esp * 0.5f,
+                         cy - cosf(ang) * rm - esp * 0.5f,
+                         esp, esp }, 0.5f, cr, cg, cb, a);
+    }
+  }
+}
+#endif
+
 void plrui_respira(float cx, float cy, float d, Uint32 agora, float a) {
   float cr, cg, cb, p;
   ajustes_acento(&cr, &cg, &cb);

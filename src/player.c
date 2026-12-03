@@ -6545,9 +6545,11 @@ void player_desenhar(Uint32 agora) {
   else if (comVideo && !erroFonte && !saindo && video_bufferando_ms() >= 600 && cine.veu <= 0.01f) {
     ESCALA_INI();
 #ifdef NV_TPK_NUVIO_HOME
-    // 05.1: official buffering ring is 96x96 (components-30.css); the 600ms
-    // anti-flicker threshold above is unchanged.
-    plrui_anel_solto(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, NV_NUVIO_PLR_RING, agora, entrada);
+    // 05.1/02.x: official buffering ring is the 96x96 rounded arc
+    // (loadingIndicator.js), not the 12 dots. Native keeps its 600ms
+    // anti-flicker threshold and the player's own fade; the official shows on
+    // the first buffering event after the first frame and fades opacity 180ms.
+    plrui_anel_nuvio(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, NV_NUVIO_PLR_RING, agora, entrada);
 #else
     plrui_anel_solto(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, 56.0f, agora, entrada);
 #endif

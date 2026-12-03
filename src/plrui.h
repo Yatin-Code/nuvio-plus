@@ -82,6 +82,22 @@ void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a);
 void plrui_anel_solto(float cx, float cy, float d, Uint32 agora, float a);
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a);
 
+#ifdef NV_TPK_NUVIO_HOME
+// ANEL OFICIAL 1.4.9 (loadingIndicator.js): o arco redondo do app web — 363
+// graus em 2 s, com o cubic-bezier(0.333,0,0.667,1) e o comprimento mudando.
+// Centrado em (cx, cy) na caixa de `d` px (96 no player); arco e traco ficam
+// nos 75% centrais, como o canvas 350 com escala 0.75. `agora` e a FASE em ms
+// (SDL_GetTicks ou uma origem por aparicao). A cor e o acento vivo do tema —
+// branco no tema padrao — que e o --secondary-color/--accent-gradient do web.
+// Substitui os 12 pontos no player sob NV_TPK_NUVIO_HOME; o Legacy nao muda.
+void plrui_anel_nuvio(float cx, float cy, float d, Uint32 agora, float a);
+
+// FASE do anel oficial, em fracoes de volta: `ini` (0 = topo, sentido horario)
+// e `frac` (comprimento). Porta de TESTE: compara a conta com a referencia do
+// app web sem abrir tela (tests/plrui_anel_nuvio.c).
+void plrui_giro_fase(unsigned faseMs, float *ini, float *frac);
+#endif
+
 // O ponto que respira (atividade): 10 px no acento com o halo de 6 a 22%.
 void plrui_respira(float cx, float cy, float d, Uint32 agora, float a);
 

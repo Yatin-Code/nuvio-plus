@@ -128,6 +128,9 @@
 #include "ilhasalvar.h"
 #include "ilhaacao.h"
 #include "plrilha.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "plrui.h"
+#endif
 #include "sinopse.h"
 #include "ilhacart.h"
 #include "cwretido.h"
@@ -7383,7 +7386,46 @@ static void desenharAtrasDoPainel(void *ctx) {
     home_holofote_desenhar(agora);
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// homeScreenMethods-23 renders the shared indicator only for the initial
+// Home gate. Cached rows stay visible during refresh. The official 5 s gate
+// (homeConstants.js) also bounds the wait when a source never responds.
+static int desenharCargaInicialHome(int carregando, Uint32 agora) {
+  static int ativa;
+  static Uint32 inicio;
+  if (!carregando) {
+    ativa = 0;
+    return 0;
+  }
+  if (!ativa) {
+    ativa = 1;
+    inicio = agora;
+  }
+  Uint32 fase = agora - inicio;
+  if (fase >= 5000u) return 0;
+
+  // components-08.css:15–37 and components-16.css:24–27.
+  // Modern reserves 108px under a fixed sidebar. Floating has no inset.
+  float margem = 0.0f;
+  if (!ajustes_menu_topo() && !ajustes_rail_moderna() && !ajustes_rail_recolhida())
+    margem = ajustes_home_layout() == HOME_LAYOUT_MODERNA ? 108.0f : 144.0f;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
+          NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
+  plrui_anel_nuvio((NV_TELA_W + margem) * 0.5f, NV_TELA_H * 0.5f + 22.0f,
+                   96.0f, fase, 1.0f);
+  if (menu_visivel() && sidebar_permitida()) menu_desenhar(agora);
+  return 1;
+}
+#endif
+
 static void desenharTelas(Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (desenharCargaInicialHome(
+        tela == TELA_HOME && !homePronta && !home_tem_fileiras() &&
+        !player_aberto() && !detail_aberto() &&
+        (sync_estado() == SYNC_RODANDO || desc_montando()), agora))
+    return;
+#endif
   if (tela == TELA_LOGIN)          { login_desenhar(agora);     return; }
   if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_desenhar(agora); return; }
 #ifdef NV_TPK_NUVIO_HOME
