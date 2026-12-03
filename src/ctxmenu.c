@@ -447,14 +447,22 @@ static void montar(void) {
   }
   if (!ci) return;
 #ifdef NV_TPK_NUVIO_HOME
-  // Home 1.4.9 local catalog actions. Continue Watching and remote libraries
-  // have distinct menus and keep their existing handling.
+  // Home 1.4.9 local catalog actions (Methods-06 getPosterHoldMenuOptions):
+  // Go to details, library row, watched row — NESTA ORDEM. Continue Watching
+  // and remote libraries have distinct menus and keep their existing
+  // handling. Os rotulos passam pelo i18n (30 idiomas); so o INGLES leva o
+  // literal oficial "Go to details" (cw_action_go_to_details), porque a tabela
+  // traduz "Ver detalhes" como "View details" nos menus de antes, e essa
+  // chave e compartilhada com o Legacy.
   if (cartazNuvio) {
-    juntar(ajustes_idioma() == IDIOMA_EN ? "Go to details" : "Ver detalhes", OP_DETALHES);
+    juntar(ajustes_idioma() == IDIOMA_EN ? "Go to details" : i18n("Ver detalhes"),
+           OP_DETALHES);
     if (ci->imdb[0])
-      juntar(tituloSalvo(ci) ? "Remover da biblioteca" : "Adicionar à biblioteca", OP_LISTA);
+      juntar(i18n(tituloSalvo(ci) ? "Remover da biblioteca" : "Adicionar à biblioteca"),
+             OP_LISTA);
     if (assistidoPossivel(ci, i))
-      juntar(historicoDe(ci) == 1 ? "Desmarcar como assistido" : "Marcar como assistido",
+      juntar(i18n(historicoDe(ci) == 1 ? "Desmarcar como assistido"
+                                       : "Marcar como assistido"),
              OP_ASSISTIDO);
     if (foco >= nOps) foco = nOps - 1;
     return;
@@ -999,6 +1007,21 @@ static void aplicar(void) {
       // Captura a intencao ANTES de qualquer escrita. O mesmo valor segue para
       // o POST e so chega ao espelho local depois de uma resposta 2xx.
       intencao = !tituloSalvo(ci);
+#ifdef NV_TPK_NUVIO_HOME
+      // Methods-09 togglePosterLibrary: a lista Nuvio alterna direto.
+      // Copia o ID inteiro antes de alterar o catalogo.
+      if (cartazNuvio) {
+        char imdb[sizeof ci->imdb];
+        snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+        salvos_definir(ci, intencao);
+        atividade_salvo(ci, intencao);
+        cat_definir_na_lista(atual, intencao);
+        cat_definir_na_lista_imdb(imdb, intencao);
+        desc_remontar_fileiras();
+        aberto = 0;
+        break;
+      }
+#endif
       // Primeira vez: a ilha pergunta onde o + salva; o menu sai e o titulo e
       // gravado depois da resposta (ilhasalvar.c).
       if (ilhasalvar_perguntar(ci, intencao)) { aberto = 0; return; }

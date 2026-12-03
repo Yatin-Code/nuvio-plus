@@ -184,3 +184,12 @@ int main(void) {
   return 0;
 #endif
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+// 02.12: abrirMenuCartaz passou a chamar a porta do menu do cartaz do catalogo.
+// O menu nao e o assunto deste teste (que mede layout), mas o simbolo precisa
+// existir no link: o src/ctxmenu.c do harness e compilado SEM a flag. Fica no
+// FIM do arquivo de proposito: nenhuma linha anterior muda, e o modo Legacy
+// (flag off) preprocessa identico ao HEAD.
+void ctx_abrir_cartaz_home(int indice) { ctx_abrir(indice); }
+#endif
