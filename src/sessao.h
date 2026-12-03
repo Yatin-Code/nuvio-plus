@@ -42,6 +42,8 @@ int         sessao_logada(void);          // 1 so com sessao de USUARIO
 const char *sessao_codigo(void);          // codigo a exibir; "" fora do fluxo
 #ifdef NV_TPK_NUVIO_HOME
 unsigned sessao_qr_limite_ms(void);
+int sessao_qr_confirmou_pendencia(void);
+void sessao_qr_atualizar(void);
 #endif
 const char *sessao_url_login(void);       // URL a exibir
 const char *sessao_erro(void);            // ultima falha, para a tela mostrar

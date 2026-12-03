@@ -17,4 +17,5 @@ done
 cc "${flags[@]}" -DNV_TPK_NUVIO_HOME src/sessao.c src/js.c src/jsw.c tests/sessao_fora.c tests/sessao_boundary_stub.c -o "$bin"
 mkdir "$testdir/qr"
 NV_T_DIR="$testdir/qr" "$bin" qr-expira
+NV_T_DIR="$testdir/qr" "$bin" qr-refresh
 echo "sessao_fora.sh: ok"

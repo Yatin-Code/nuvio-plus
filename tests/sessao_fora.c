@@ -22,6 +22,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
+#ifdef NV_TPK_NUVIO_HOME
+#include <stdatomic.h>
+#endif
 #include "nvtmp.h"
 
 // ------------------------------------------------------------ disco dublado
@@ -50,6 +53,9 @@ static int stRenovar = 200, stRpc = 200, stPedir = 200, stTroca = 200;
 static const char *corpoPedir = NULL;
 static int renovacoes, falhasFreio, trocas;
 static int aprovar;   // a pessoa ja autorizou no celular
+#ifdef NV_TPK_NUVIO_HOME
+static _Atomic int segurarPoll, iniciouPoll;
+#endif
 // JWT com payload {"sub":"u1","exp":1} (vencido) e {"sub":"u1","exp":4102444800} (2100).
 #define JWT_VENCIDO "x.eyJzdWIiOiJ1MSIsImV4cCI6MX0.y"
 #define JWT_BOM     "x.eyJzdWIiOiJ1MSIsImV4cCI6NDEwMjQ0NDgwMH0.y"
@@ -78,8 +84,13 @@ char *nuvem_post(const char *caminho, const char *corpo, const char *bearer, int
   if (strstr(caminho, "start_tv_login_session"))
     return resposta(stPedir, corpoPedir ? corpoPedir : stPedir != 200 ? "error code: 504"
       : "{\"code\":\"abc\",\"web_url\":\"https://login.exemplo/tv?code=abc\",\"poll_interval_seconds\":1}", status);
-  if (strstr(caminho, "poll_tv_login_session"))
+  if (strstr(caminho, "poll_tv_login_session")) {
+#ifdef NV_TPK_NUVIO_HOME
+    atomic_store(&iniciouPoll, 1);
+    while (atomic_load(&segurarPoll)) usleep(1000);
+#endif
     return resposta(200, aprovar ? "{\"status\":\"approved\"}" : "{\"status\":\"pending\"}", status);
+  }
   if (strstr(caminho, "tv-logins-exchange")) {
     __atomic_add_fetch(&trocas, 1, __ATOMIC_RELAXED);
     return resposta(stTroca, stTroca == 200
@@ -136,6 +147,28 @@ int main(int argc, char **argv) {
     confere("server QR expiry is used", limite > 28000 && limite <= 30000);
     sessao_passo(agora + 31000u);
     confere("expired QR is cleared", sessao_estado() == SES_ERRO && !sessao_codigo()[0]);
+    return falhas != 0;
+  }
+  if (!strcmp(caso, "qr-refresh")) {
+    atomic_store(&segurarPoll, 1);
+    sessao_login_comecar();
+    esperarFluxo(SES_AGUARDANDO);
+    for (int i = 0; i < 300 && !atomic_load(&iniciouPoll); i++) {
+      sessao_passo(agora += 20);
+      usleep(1000);
+    }
+    confere("refresh fixture has a poll in flight", atomic_load(&iniciouPoll));
+    sessao_qr_atualizar();
+    confere("refresh preserves the current code until the poll finishes",
+            sessao_estado() == SES_AGUARDANDO && !strcmp(sessao_codigo(), "abc"));
+    corpoPedir = "{\"code\":\"new\",\"web_url\":\"https://example.test/link?code=new\"}";
+    atomic_store(&segurarPoll, 0);
+    for (int i = 0; i < 300 && strcmp(sessao_codigo(), "new"); i++) {
+      sessao_passo(agora += 20);
+      usleep(1000);
+    }
+    confere("queued refresh starts a new session", !strcmp(sessao_codigo(), "new"));
+    confere("new session has not confirmed its first poll", !sessao_qr_confirmou_pendencia());
     return falhas != 0;
   }
 #endif

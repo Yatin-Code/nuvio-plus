@@ -46,9 +46,15 @@ static void identidadePerfilTravar(void) {
 // a Supabase timestamp. Convert once at receipt; SDL ticks then drive expiry.
 #define QR_LIMITE_SEM_DATA_MS 300000u
 static _Atomic unsigned qrLimiteMs = QR_LIMITE_SEM_DATA_MS;
+static _Atomic int qrPendenciaConfirmada;
+static int qrAtualizacaoPedida;
 
 unsigned sessao_qr_limite_ms(void) {
   return atomic_load_explicit(&qrLimiteMs, memory_order_relaxed);
+}
+
+int sessao_qr_confirmou_pendencia(void) {
+  return atomic_load_explicit(&qrPendenciaConfirmada, memory_order_relaxed);
 }
 
 static unsigned qrLimiteResposta(const char *json, const char *fim) {
@@ -674,6 +680,10 @@ static void *fioPoll(void *u) {
     js_texto(resp, resp + strlen(resp), "status", status, sizeof status);
   free(resp);
 
+#ifdef NV_TPK_NUVIO_HOME
+  if (!strcmp(status, "pending"))
+    atomic_store_explicit(&qrPendenciaConfirmada, 1, memory_order_relaxed);
+#endif
   // "approved"/"authorized"/"ready": o servidor nao publica a lista, entao
   // qualquer coisa que NAO seja pendente/expirado tenta a troca. Uma troca
   // recusada nao custa nada; um estado desconhecido tratado como pendente
@@ -923,8 +933,20 @@ void sessao_login_comecar(void) {
   codigo[0] = 0;
   estado = SES_PEDINDO;
   loginComecouMs = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  proximoPoll = 0;
+  pollMs = POLL_MS;
+  atomic_store_explicit(&qrPendenciaConfirmada, 0, memory_order_relaxed);
+#endif
   soltar(fioPedir);
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+void sessao_qr_atualizar(void) {
+  qrAtualizacaoPedida = 1;
+  sessao_passo(0);
+}
+#endif
 
 void sessao_passo(unsigned agoraMs) {
   if (fioVivo && passoPronto) { fioVivo = 0; passoPronto = 0; }
@@ -946,7 +968,22 @@ void sessao_passo(unsigned agoraMs) {
     return;
   }
 
+#ifdef NV_TPK_NUVIO_HOME
+  // Let the active poll finish before replacing the code and nonce it reads.
+  if (qrAtualizacaoPedida) {
+    qrAtualizacaoPedida = 0;
+    if (estado == SES_AGUARDANDO || estado == SES_ERRO || estado == SES_DESLOGADO) {
+      sessao_cancelar();
+      sessao_login_comecar();
+    }
+    return;
+  }
+#endif
+
   if (estado == SES_AGUARDANDO) {
+#ifdef NV_TPK_NUVIO_HOME
+    if (!loginComecouMs) proximoPoll = agoraMs + pollMs;
+#endif
     if (!loginComecouMs) loginComecouMs = agoraMs;
 #ifdef NV_TPK_NUVIO_HOME
     if (agoraMs - loginComecouMs >= sessao_qr_limite_ms()) {
@@ -966,6 +1003,9 @@ void sessao_passo(unsigned agoraMs) {
 }
 
 void sessao_cancelar(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  qrAtualizacaoPedida = 0;
+#endif
   if (estado == SES_PEDINDO || estado == SES_AGUARDANDO ||
       estado == SES_TROCANDO || estado == SES_ERRO) {
     codigo[0] = 0;

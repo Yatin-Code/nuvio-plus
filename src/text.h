@@ -200,6 +200,9 @@ typedef enum {
   TXT_SINOPSE_28, TXT_SINOPSE_29, TXT_SINOPSE_30, TXT_SINOPSE_31,
   TXT_SINOPSE_33, TXT_SINOPSE_34, TXT_SINOPSE_35, TXT_SINOPSE_39,
   TXT_SINOPSE_20, // 125% de 16px; append-only, preserva os estilos anteriores
+#ifdef NV_TPK_NUVIO_HOME
+  TXT_LOGIN_CARD, // QR account card heading, 40/500
+#endif
   TXT_NFONTES
 } TxtEstilo;
 
