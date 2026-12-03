@@ -21,6 +21,7 @@
 #include "psestilos.h"
 #ifdef NV_TPK_NUVIO_HOME
 #include "teclado.h"
+#include "logoapp.h"
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -477,6 +478,86 @@ static int clone01EditorMove(Clone01EditorLayout l, Clone01EditorFocus current,
 #define PS_HALO_ATE      0.66f   // quanto o ultimo anel passa do avatar
 #define PS_HALO_ALFA     0.040f
 
+#ifdef NV_TPK_NUVIO_HOME
+// MEDIDAS OFICIAIS DA ESCOLHA (review 2026-12-02, profile-comparison.png).
+// A fileira oficial NAO estica os avatares pela largura: o cartao tem tamanho
+// fixo (components-03.css:40-113) e o que muda com a quantidade e o modo
+// compacto (5+ cartoes, .profile-grid-compact). Vao e o gap da grade
+// (components-02.css:461; compacto components-03.css:1-4).
+#define PS_HOME_AVATAR      192.0f  // .profile-avatar
+#define PS_HOME_AV_FOCO     204.0f  // .profile-card.focused .profile-avatar
+#define PS_HOME_COMPACTO    146.0f  // .profile-grid-compact .profile-avatar
+#define PS_HOME_COMP_FOCO   156.0f
+#define PS_HOME_ANEL_FOCO    6.0f   // .profile-card.focused .profile-avatar-ring border-width
+#define PS_HOME_VAO         56.0f   // .profile-grid gap
+#define PS_HOME_VAO_COMPACTO 24.0f  // .profile-grid-compact gap
+#define PS_HOME_MARCA_H     88.0f   // .profile-logo height
+#define PS_HOME_MARCA_RAZAO (1085.0f / 344.0f)  // components-02.css:365
+#define PS_HOME_MARCA_VAO   56.0f   // .profile-brand-lockup margin-bottom
+#define PS_HOME_MARCAS_Y (PS_TITULO_Y - PS_HOME_MARCA_H - PS_HOME_MARCA_VAO)
+#define PS_HOME_DOT         52.0f   // .profile-primary-dot
+#define PS_HOME_DOT_COMPACTO 42.0f
+#define PS_HOME_DOT_BORDA    4.0f   // border var(--bg-color)
+#define PS_HOME_DOT_BORDA_C  3.0f
+#define PS_HOME_DOT_X       28.0f   // star glyph = font-size 28px
+#define PS_HOME_DOT_X_COMPACTO 22.0f
+// .profile-primary-dot right:-16 bottom:-14 sobre o anel 228 (aro de 18 px
+//alem do avatar 192): ancora no avatar -> x = av.w - 18, y = av.h - 20.
+// Compacto (ring 174/av 146, right:-10 bottom:-10): mesmos -18, y -18.
+#define PS_HOME_DOT_DX     -18.0f
+#define PS_HOME_DOT_DY     -20.0f
+#define PS_HOME_DOT_DY_COMPACTO -18.0f
+// .profile-avatar-add::before/::after: as duas barras do "+"
+// (52x6 / 6x52; compacto 42x5, components-03.css:145-175).
+#define PS_HOME_PLUS_H       6.0f
+#define PS_HOME_PLUS_V      52.0f
+#define PS_HOME_PLUS_H_COMPACTO 5.0f
+#define PS_HOME_PLUS_V_COMPACTO 42.0f
+// MAX_PROFILES (profileManager.js:9). getFirstAvailableProfileIndex procura
+// de 2 a 6 (profileManager.js:103-114).
+#define PS_HOME_MAX 6
+// A fileira oficial senta mais baixo que a nativa (anel em ~533 na captura
+// 10-profiles.png). O bloco "continuar" aprovado pelo dono (2.0.3) ocupa
+// ~115 px a mais entre o selo e a dica; 480 encaixa tudo acima da dica
+// (948) sem devolver o espaco vazio que as medidas fixas deixariam.
+#define PS_HOME_FILA_Y     480.0f
+// "Add Profile" (Methods-01 renderAddProfileCard, t("profile_add_new")).
+static const char *clone01Adicionar(void) { return "Add Profile"; }
+// O slot do cartao "Add Profile" existe quando ha perfis e cabem mais
+// (Methods-01 render: canAddProfile = visibleProfiles.length < MAX_PROFILES).
+static int clone01UltimoSlot(int m) {
+  return m - 1 + (m > 0 && m < PS_HOME_MAX ? 1 : 0);
+}
+// Foco cresce para o cartao novo; a contagem decide o modo compacto. Sem
+// perfil nenhum nao ha slot (o card so existe com a fila na tela).
+static int clone01Itens(int m) { return m + (m > 0 && m < PS_HOME_MAX ? 1 : 0); }
+// O rotulo "Nada a continuar" era um extra nativo: a escolha oficial nao
+// tem slot nenhum sob o nome alem do selo (Methods-01 renderProfileCard).
+static int clone01ContNada(int nada) { (void)nada; return 0; }
+
+// .profile-primary-dot (components-03.css:226-244): the orange star badge on
+// the bottom-right of the avatar ring — 52px (#ffb300), a 4px border in the
+// page background colour, a white star glyph at 28px.  The glyph comes from
+// the in-tree icon set (gfx_icone, deploy/app/art/icones/aj_star.png): the
+// embedded fonts carry no U+2605 (the same trap gfx.h records for U+25B6),
+// so the star is a texture, never a glyph lottery.  Compact: 42/3/22,
+// right:-10 bottom:-10.
+static void clone01PrimarioDesenha(GfxRect av, int compacto, float a) {
+  float dot = compacto ? PS_HOME_DOT_COMPACTO : PS_HOME_DOT;
+  float borda = compacto ? PS_HOME_DOT_BORDA_C : PS_HOME_DOT_BORDA;
+  float dy = compacto ? PS_HOME_DOT_DY_COMPACTO : PS_HOME_DOT_DY;
+  float estrela = compacto ? PS_HOME_DOT_X_COMPACTO : PS_HOME_DOT_X;
+  GfxRect borda1 = { av.x + av.w + PS_HOME_DOT_DX, av.y + av.h + dy, dot, dot };
+  float interno = dot - 2.0f * borda;
+  GfxRect disco2 = { borda1.x + borda, borda1.y + borda, interno, interno };
+  GfxRect ic = { borda1.x + (dot - estrela) * 0.5f,
+                 borda1.y + (dot - estrela) * 0.5f, estrela, estrela };
+  gfx_rect(borda1, 0, GFX_DISCO, 0, 0, 0, 0, 0.051f, 0.051f, 0.055f, a);
+  gfx_rect(disco2, 0, GFX_DISCO, 0, 0, 0, 0, 1.0f, 179.0f / 255.0f, 0.0f, a);
+  gfx_icone(ic, "aj_star", 1, 1, 1, a);
+}
+#endif
+
 // MURAL DE CAPAS. A tela de perfis abre antes de a primeira fileira terminar,
 // portanto isto e um efeito de passagem, nao uma nova colecao: os URLs sao
 // copiados dos mesmos CatItem.poster que a Home usa e as texturas entram no
@@ -686,13 +767,42 @@ typedef struct { unsigned geracao; int slot, indice; char valor[PS_PIN_MAX + 1];
 typedef struct { unsigned geracao; int slot, indice; char valor[PS_PIN_MAX + 1]; } PinTarefa;
 #endif
 #ifdef NV_TPK_NUVIO_HOME
+// Error motion follows the keyframes in components-04.css.
+#define PS_PIN_TREMOR_NUVIO 0.26f
+static float clone01PinTremorX(float restante) {
+  static const float tempo[] = { 0.0f, 0.18f, 0.36f, 0.54f, 0.72f, 0.88f, 1.0f };
+  static const float x[] = { 0.0f, -22.0f, 18.0f, -14.0f, 10.0f, -6.0f, 0.0f };
+  if (restante <= 0.0f || restante >= PS_PIN_TREMOR_NUVIO) return 0.0f;
+  float t = 1.0f - restante / PS_PIN_TREMOR_NUVIO;
+  for (size_t i = 1; i < sizeof tempo / sizeof tempo[0]; ++i) {
+    if (t <= tempo[i]) {
+      float f = (t - tempo[i - 1]) / (tempo[i] - tempo[i - 1]);
+      float suave = f * f * (3.0f - 2.0f * f);
+      return x[i - 1] + (x[i] - x[i - 1]) * suave;
+    }
+  }
+  return 0.0f;
+}
 static int cloneEditorAberto;
 static int cloneEditorSlot = -1;
+static int cloneEditorIndice;
 static Clone01EditorFocus cloneEditorFoco = { CLONE01_EDITOR_NAME, 0 };
 static Clone01EditorLayout cloneEditorLayout = {
   0, 0, 0, 1, 0, 0, 4, 3, 0, -1
 };
 static char cloneEditorNome[64];
+// 10.9 create route (Methods-07:137-140 "profileId === 'add'" ->
+// openCreateEditor): the same shell opens in create mode over the Add
+// Profile card.  The persistence RPC (perfis_criar, perfis.c) runs in a
+// thread with the same in-flight/geracao contract as the PIN saves.
+static int cloneEditorCriar;               // 0 = edit, 1 = create
+static ContaPerfil cloneEditorMolde;       // preview card for create mode
+static int criarGravando;                  // official submitEditor await
+static pthread_mutex_t criarTrava = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic unsigned criarGeracao;
+static _Atomic int resultadoCriar;         // 0 none, 1 created, -1 failed
+static pthread_t fioCriar;
+static char cloneEditorErro[128];          // the refusal the overlay shows
 // 10.10 Profile Options dialog state (see the block near cloneEditorAbrir).
 static int cloneOpcoesAberto;
 static int cloneOpcoesSlot = -1;   // slot whose card was held
@@ -1125,14 +1235,25 @@ static void inicialDe(const char *nome, char *dst, size_t tam) {
 }
 
 static float diametro(int m) {
+#ifdef NV_TPK_NUVIO_HOME
+  // Tamanho fixo oficial; a quantidade so decide o modo compacto
+  // (components-03.css:40-92). O cartao "Add Profile" conta na fileira.
+  (void)m;
+  return clone01Itens(m) >= 5 ? PS_HOME_COMPACTO : PS_HOME_AVATAR;
+#else
   float util = NV_TELA_W - 2.0f * NV_MARGEM_X;
   float d;
   if (m <= 0) return PS_AV_MAX;
   d = util / ((float)m + PS_VAO_RAZAO * (float)(m - 1));
   return anim_clamp(d, PS_AV_MIN, PS_AV_MAX);
+#endif
 }
 
 static float vaoDe(int m, float d) {
+#ifdef NV_TPK_NUVIO_HOME
+  (void)d;
+  return clone01Itens(m) >= 5 ? PS_HOME_VAO_COMPACTO : PS_HOME_VAO;
+#else
   float util = NV_TELA_W - 2.0f * NV_MARGEM_X;
   float g = d * PS_VAO_RAZAO;
   if (m <= 1) return g;
@@ -1143,6 +1264,7 @@ static float vaoDe(int m, float d) {
     if (sobra > g) g = sobra > teto ? teto : sobra;
     else g = sobra; }
   return g < PS_VAO_MIN ? PS_VAO_MIN : g;
+#endif
 }
 
 // --- FUNDOS NOVOS (2.0): Filmes, Luz, Projetor (psestilos.h) -----------------
@@ -1405,6 +1527,13 @@ void perfilsel_iniciar(void) {
   pinSetEtapa = 0; pinRascunho[0] = 0; pinGravando = 0; pinAvisoOk[0] = 0;
   pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
   pinAtrasadoSlot = -1; atomic_store(&resultadoPinAtrasado, 0);
+  cloneEditorCriar = 0;
+  criarGravando = 0;
+  cloneEditorErro[0] = 0;
+  pthread_mutex_lock(&criarTrava);
+  atomic_fetch_add(&criarGeracao, 1);
+  atomic_store(&resultadoCriar, 0);
+  pthread_mutex_unlock(&criarTrava);
 #endif
   animEntrada = 0.0f;
   animPin = 0.0f;
@@ -1619,7 +1748,7 @@ static void pinEtapaCompleta(void) {
   pinRascunho[0] = 0;
   pinSetEtapa = 1;
   pinErrado = 1;
-  pinTremor = ajustes_animacoes_reduzidas() ? 0.0f : 0.40f;
+  pinTremor = ajustes_animacoes_reduzidas() ? 0.0f : PS_PIN_TREMOR_NUVIO;
 }
 
 // The verify-change stage accepted the current PIN (Methods-06:107-115
@@ -1798,14 +1927,14 @@ static void perfilFocar(int slot, int indice) {
 #ifdef NV_TPK_NUVIO_HOME
 // Official entry route: the profile-card hold opens the "Profile Options"
 // dialog (profileSelectionScreenMethods-05:213-239) and only its Edit action
-// opens this editor.  That dialog is a later parity row, so nothing opens the
-// shell yet — no hold-to-edit shortcut is wired.  Catalogs and the save RPC
-// are separate parity rows too; the shell starts from the profile's data.
+// opens this editor. The selected profile ID stays fixed while editing.
 static void cloneEditorAbrir(int slot) {
   const ContaPerfil *p = perfis_item(slot);
   if (!p || preparando || pinDe >= 0) return;
   cloneEditorSlot = slot;
+  cloneEditorIndice = p->indice;
   cloneEditorAberto = 1;
+  cloneEditorCriar = 0;
   // Official edit mode (profileSelectionScreenMethods-05 openEditEditor):
   // focus starts on the name field, the copy-source button is create-only and
   // the picker starts on the "all" category with nothing selected.
@@ -1814,15 +1943,100 @@ static void cloneEditorAbrir(int slot) {
   snprintf(cloneEditorNome, sizeof cloneEditorNome, "%s", p->nome);
 }
 
+// openCreateEditor (Methods-02): the same shell, empty name, focus on the
+// name field.  The preview is a mold with the official default colour
+// (getDefaultProfileColor, mapProfileRow) and no avatar — the create RPC
+// carries exactly name + default colour (ProfileManager.createProfile's
+// submitEditor call, Methods-06:292-298).
+static void cloneEditorCriarAbrir(void) {
+  if (preparando || pinDe >= 0 || perfis_n() >= PS_HOME_MAX) return;
+  memset(&cloneEditorMolde, 0, sizeof cloneEditorMolde);
+  snprintf(cloneEditorMolde.corHex, sizeof cloneEditorMolde.corHex, "%s", "#1E88E5");
+  cloneEditorSlot = -1;
+  cloneEditorAberto = 1;
+  cloneEditorCriar = 1;
+  cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+  cloneEditorLayout = clone01EditorLayoutBase();
+  cloneEditorNome[0] = 0;
+  // In both modes a non-blank name enables the submit button.
+  cloneEditorLayout.canSubmit = 0;
+}
+
 static void cloneEditorFechar(void) {
   if (teclado_aberto()) {
     // The shared keyboard owns its own cancel path; the editor remains the
     // modal behind it until the next Back closes the field.
     return;
   }
+  if (criarGravando) return;   // the await owns the overlay (submitEditor)
   cloneEditorAberto = 0;
   cloneEditorSlot = -1;
+  cloneEditorCriar = 0;
   cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+}
+
+// The create side of the save contract.  Methods-06 submitEditor's create
+// branch calls ProfileManager.createProfile (name + default colour only,
+// Methods-06:292-298) and then refocuses the chooser on the new card
+// (pendingFocusKey profile:<index>).  The native RPC answers first and the
+// list grows only on acceptance — the same server-is-authority rule as the
+// PIN saves — so the overlay stays up ("Creating…") until the answer, and a
+// refusal keeps the typed name for the retry.  The thread mirrors
+// fioDefinir; the round trip must not freeze the frame clock.
+typedef struct { unsigned geracao; uint64_t sessao; int indice; char nome[64]; } CriarTarefa;
+static void cloneEditorCriarResultado(int v) {
+  criarGravando = 0;
+  if (v > 0) {
+    // Created: the new profile sits at the end of the list (perfis_criar
+    // appends) — the official focus key "profile:<index>".
+    if (cloneEditorCriar) foco = perfis_n() - 1;
+    else {
+      for (int i = 0; i < perfis_n(); ++i) {
+        const ContaPerfil *p = perfis_item(i);
+        if (p && p->indice == cloneEditorIndice) { foco = i; break; }
+      }
+    }
+    if (foco < 0) foco = 0;
+    cloneEditorAberto = 0;
+    cloneEditorSlot = -1;
+    cloneEditorCriar = 0;
+    cloneEditorErro[0] = 0;
+    cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
+  } else {
+    snprintf(cloneEditorErro, sizeof cloneEditorErro, "%s",
+             cloneEditorCriar ? "Could not create the profile. Try again."
+                             : "Could not save the profile. Try again.");
+  }
+}
+static void *fioCriarFn(void *u) {
+  CriarTarefa *t = u;
+  int v = t->indice ? perfis_renomear(t->nome, t->indice, t->sessao)
+                    : perfis_criar(t->nome, t->sessao);
+  memset(t->nome, 0, sizeof t->nome);
+  pthread_mutex_lock(&criarTrava);
+  if (t->geracao == atomic_load(&criarGeracao))
+    atomic_store(&resultadoCriar, v > 0 ? 1 : -1);
+  pthread_mutex_unlock(&criarTrava);
+  free(t);
+  return NULL;
+}
+static void cloneEditorSubmeter(void) {
+  CriarTarefa *t = malloc(sizeof *t);
+  cloneEditorErro[0] = 0;
+  if (!t) { atomic_store(&resultadoCriar, -1); return; }
+  t->geracao = atomic_load(&criarGeracao);
+  t->sessao = perfis_sessao_geracao();
+  t->indice = cloneEditorCriar ? 0 : cloneEditorIndice;
+  snprintf(t->nome, sizeof t->nome, "%s", cloneEditorNome);
+  criarGravando = 1;
+  atomic_store(&resultadoCriar, 0);
+  if (pthread_create(&fioCriar, NULL, fioCriarFn, t) == 0) pthread_detach(fioCriar);
+  else {
+    memset(t->nome, 0, sizeof t->nome);
+    free(t);
+    criarGravando = 0;
+    atomic_store(&resultadoCriar, -1);
+  }
 }
 
 static void cloneEditorEvento(const SDL_Event *e) {
@@ -1838,14 +2052,16 @@ static void cloneEditorEvento(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (e->key.repeat || criarGravando) return;   // the create await owns the overlay
     if (cloneEditorFoco.kind == CLONE01_EDITOR_NAME) {
-      teclado_abrir("Profile name", "Enter a name for this profile.", 20);
+      teclado_abrir_com("Profile name", "Enter a name for this profile.",
+                        20, NULL, cloneEditorNome);
       return;
     }
-    // The submit button stays in the official disabled state
-    // (isEditorSubmitDisabled / .is-disabled styling) because the profile
-    // update RPC is not implemented: activating it does nothing, so nothing
-    // pretends to persist.  Cancel is the only action that closes.
+    if (cloneEditorFoco.kind == CLONE01_EDITOR_SUBMIT) {
+      if (cloneEditorLayout.canSubmit) cloneEditorSubmeter();
+      return;
+    }
     if (cloneEditorFoco.kind == CLONE01_EDITOR_CANCEL) cloneEditorFechar();
     return;
   }
@@ -2106,6 +2322,18 @@ static void perfilAtivar(int slot, int indice) {
     escolher(slot);
   }
 }
+#ifdef NV_TPK_NUVIO_HOME
+// The Add Profile card's pointer activation (Methods-07:137-140
+// "profileId === 'add'" -> openCreateEditor); no hold menu.
+static void perfilAtivarAdd(int slot, int b) {
+  (void)b;
+  int m = perfis_n();
+  if (!preparando && pinDe < 0 && m > 0 && m < PS_HOME_MAX && slot == m) {
+    foco = slot;
+    cloneEditorCriarAbrir();
+  }
+}
+#endif
 static void pinFocar(int tecla, int b) {
   (void)b;
   if (pinDe >= 0 && !verificando && !preparando &&
@@ -2194,7 +2422,10 @@ void perfilsel_evento(const SDL_Event *e) {
   // the profile — the hold already opened the Profile Options dialog
   // (official suppressEnterUntilKeyUp), so this RETURN opens it and never
   // reaches escolher().
-  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && ponteiro_ok_longo()) {
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && ponteiro_ok_longo() &&
+      foco >= 0 && foco < m) {
+    // The Add Profile card has no hold menu (official canHoldManageProfile
+    // guards on the card, not the add slot — Methods-05).
     cloneOpcoesAbrir(foco);
     return;
   }
@@ -2205,13 +2436,20 @@ void perfilsel_evento(const SDL_Event *e) {
   // the release decides in psSoltarOk.  The legacy escolher() branch below
   // stays only for the flag-off build.
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (m > 0 && foco == m && !e->key.repeat) { cloneEditorCriarAbrir(); return; }
     if (foco >= 0 && foco < m) psArmarOk(e->key.repeat, foco, SDL_GetTicks());
     return;
   }
 #endif
+#ifdef NV_TPK_NUVIO_HOME
+  if (k == SDLK_RIGHT) { if (foco < clone01UltimoSlot(m)) foco++; }
+#else
   if (k == SDLK_RIGHT) { if (foco < m - 1) foco++; }
+#endif
   else if (k == SDLK_LEFT) { if (foco > 0) foco--; }
+#ifndef NV_TPK_NUVIO_HOME
   else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) escolher(foco);
+#endif
 }
 
 void perfilsel_atualizar(float dt, Uint32 agora) {
@@ -2271,6 +2509,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     if (tr == TECLADO_PRONTO) {
       snprintf(cloneEditorNome, sizeof cloneEditorNome, "%s", teclado_texto());
       teclado_esquecer();
+      cloneEditorLayout.canSubmit = cloneEditorNome[strspn(cloneEditorNome, " \t\r\n")] != 0;
     } else if (tr == TECLADO_CANCELOU) {
       teclado_esquecer();
     }
@@ -2376,7 +2615,11 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     } else {
       pinErrado = 1;
       memset(pin, 0, sizeof pin);
+#ifdef NV_TPK_NUVIO_HOME
+      pinTremor = reduzida ? 0.0f : PS_PIN_TREMOR_NUVIO;
+#else
       pinTremor = reduzida ? 0.0f : 0.40f;
+#endif
     }
   }
   }
@@ -2402,11 +2645,16 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     pinAvisoOkAte = agora + CLONE01_PIN_TOAST_MS;
   }
   }
+  { int resultado = atomic_load(&resultadoCriar);
+    if (resultado) {
+      atomic_store(&resultadoCriar, 0);
+      cloneEditorCriarResultado(resultado);
+    }
+  }
   { int resultado = atomic_load(&resultadoPin);
   if (pinGravando && resultado) {
     atomic_store(&resultadoPin, 0);
-    pinGravando = 0;
-    if (resultado == 1) {
+    pinGravando = 0;    if (resultado == 1) {
       // Official closePinOverlay({focusKey: profile:<id>}): the overlay
       // closes and focus stays on the same card.  The lock state changed in
       // perfis.c only because the RPC accepted — never on a failure. The
@@ -2431,12 +2679,18 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
       // (:64-68, the copy comes from the support-line slot).
       pinErrado = 1;
       memset(pin, 0, sizeof pin);
-      pinTremor = reduzida ? 0.0f : 0.40f;
+      pinTremor = reduzida ? 0.0f : PS_PIN_TREMOR_NUVIO;
     }
   }
   }
 #endif
+#ifdef NV_TPK_NUVIO_HOME
+  // The create card remains a focus stop across idle frames.
+  { int limite = clone01UltimoSlot(perfis_n());
+    if (foco > limite) foco = limite < 0 ? 0 : limite; }
+#else
   if (foco >= perfis_n()) foco = perfis_n() > 0 ? perfis_n() - 1 : 0;
+#endif
 
   // NAO concluir enquanto o ciclo que BUSCA os perfis ainda esta rodando E a
   // lista ainda esta vazia.
@@ -2459,7 +2713,11 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // perfis_precisa_escolher(): esta tela tambem e aberta DE PROPOSITO pelo
   // "trocar de perfil" do menu, e ali a bandeira de sessao ja esta ligada — a
   // tela se fecharia sozinha no quadro seguinte.
-  if (sync_estado() == SYNC_PRONTO && perfis_sem_escolha() && pinDe < 0) concluido = 1;
+  if (sync_estado() == SYNC_PRONTO && perfis_sem_escolha() && pinDe < 0
+#ifdef NV_TPK_NUVIO_HOME
+      && !cloneEditorAberto && !cloneOpcoesAberto
+#endif
+     ) concluido = 1;
 }
 
 void perfilsel_preparar(int ligado, Uint32 agora) {
@@ -2660,6 +2918,7 @@ static void desenhaPin(void) {
                 + CLONE01_PIN_BACK_TOP + (float)voltar.h;
     float topo = (NV_TELA_H - total) * 0.5f;
     float boxY, suporteY, padY, esqueciY, voltarY;
+    float deslocamento = clone01PinTremorX(pinTremor);
     size_t n = strlen(pin);
     int erro = pinErrado || pinRede;
     int k;
@@ -2678,7 +2937,7 @@ static void desenhaPin(void) {
     // the active box gets a 4px white border and the remaining boxes keep the
     // 2px translucent border from .profile-pin-box.
     for (k = 0; k < CLONE01_PIN_BOX_N; k++) {
-      GfxRect b = { clone01PinBoxX((float)k), boxY,
+      GfxRect b = { clone01PinBoxX((float)k) + deslocamento, boxY,
                     CLONE01_PIN_BOX_W, CLONE01_PIN_BOX_H };
       int ativo = clone01PinBoxAtiva(k, n, erro, verificando);
       float borda = clone01PinBoxBorda(k, n, erro, verificando);
@@ -2757,8 +3016,6 @@ static void desenhaPin(void) {
 #ifdef NV_TPK_NUVIO_HOME
   { float total = (float)mostrar * PS_PONTO_PASSO - (PS_PONTO_PASSO - PS_PONTO);
     float px = (NV_TELA_W - total) * 0.5f;
-    // Wrong PIN: the dots shake sideways and settle (decaying sine, 0.4 s).
-    if (pinTremor > 0.0f) px += sinf(pinTremor * 50.0f) * 18.0f * (pinTremor / 0.40f);
     size_t k;
     float dr, dg, db;
     clone01PinDotCor(pinErrado || pinRede, &dr, &dg, &db);
@@ -2843,16 +3100,23 @@ static void cloneEditorFocarAlvo(int kind, int index) {
 static void cloneEditorAtivarAlvo(int kind, int index) {
   if (!cloneEditorAberto) return;
   if (kind == CLONE01_EDITOR_SUBMIT && !cloneEditorLayout.canSubmit) return;
+  if (criarGravando) return;
   cloneEditorFoco = clone01EditorFocus((Clone01EditorFocusKind)kind, index);
-  if (kind == CLONE01_EDITOR_CANCEL) cloneEditorFechar();
-  else if (kind == CLONE01_EDITOR_NAME) teclado_abrir(
-      "Profile name", "Enter a name for this profile.", 20);
+  if (kind == CLONE01_EDITOR_SUBMIT) cloneEditorSubmeter();
+  else if (kind == CLONE01_EDITOR_CANCEL) cloneEditorFechar();
+  else if (kind == CLONE01_EDITOR_NAME) teclado_abrir_com(
+      "Profile name", "Enter a name for this profile.", 20, NULL, cloneEditorNome);
   else if (kind == CLONE01_EDITOR_TAB_AVATAR || kind == CLONE01_EDITOR_TAB_BACKGROUND)
     cloneEditorLayout.backgroundTab = kind == CLONE01_EDITOR_TAB_BACKGROUND;
 }
 
 static void cloneEditorDesenha(Uint32 agora, float a) {
   const ContaPerfil *p = perfis_item(cloneEditorSlot);
+#ifdef NV_TPK_NUVIO_HOME
+  // Create mode previews the mold (default colour, no avatar) — the card
+  // the RPC would make (Methods-02 renderEditorOverlay create branch).
+  if (cloneEditorCriar) p = &cloneEditorMolde;
+#endif
   const float vw = NV_TELA_W;
   const float vh = NV_TELA_H;
   const float panelW = clone01EditorPanelW(vw);
@@ -2883,17 +3147,42 @@ static void cloneEditorDesenha(Uint32 agora, float a) {
   gfx_anel_fora((GfxRect){panelX, panelY, panelW, panelH}, radius,
                 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.12f * a);
 
-  l = txt_linha(TXT_TITULO3, "Edit", 245, 246, 250, 255);
+  l = txt_linha(TXT_TITULO3,
+#ifdef NV_TPK_NUVIO_HOME
+                // Methods-02:14 — editorTitle "Edit" / "Create Profile".
+                cloneEditorCriar ? "Create Profile" : "Edit",
+#else
+                "Edit",
+#endif
+                245, 246, 250, 255);
   txt_desenhar_alpha(l, leftX, headerY + 4.0f, a);
   l = txt_linha(TXT_HEADLINE, p->nome, 255, 255, 255, 255);
   txt_desenhar_alpha(l, leftX, headerY + 40.0f, a);
+#ifdef NV_TPK_NUVIO_HOME
+  // The refusal of a create RPC stays in the overlay with the typed name
+  // (the native create answers before the list grows, so there is no
+  // official optimistic-close copy to reuse).
+  if (cloneEditorErro[0]) {
+    l = txt_linha(TXT_CAPTION, cloneEditorErro, 240, 128, 128, 255);
+    txt_desenhar_alpha(l, leftX, headerY + 40.0f + (float)l.h + 4.0f, a);
+  }
+#endif
 
   // Header submit button: components-05.css .profile-editor-header
   // .profile-overlay-button — padding min(0.94vw,18px) x min(2.29vw,44px),
   // radius min(1.15vw,22px).  Disabled treatment (.is-disabled): 4% white
-  // fill, plain border, #4d4d4d text.  The shell keeps submit disabled
-  // because the profile update RPC is a later parity row.
-  l = txt_linha(TXT_BODY, "Save",
+  // fill, plain border, #4d4d4d text.
+  l = txt_linha(TXT_BODY,
+#ifdef NV_TPK_NUVIO_HOME
+                // Methods-02:15 — editorButtonLabel "Save" / "Create";
+                // "Creating…" is the in-flight state of the native
+                // server-first create (submitEditor awaits optimistically
+                // closed on the web).
+                criarGravando ? (cloneEditorCriar ? "Creating…" : "Saving…")
+                              : (cloneEditorCriar ? "Create" : "Save"),
+#else
+                "Save",
+#endif
                 cloneEditorLayout.canSubmit ? 238 : 77,
                 cloneEditorLayout.canSubmit ? 240 : 77,
                 cloneEditorLayout.canSubmit ? 245 : 77, 255);
@@ -3126,6 +3415,26 @@ void perfilsel_desenhar(Uint32 agora) {
         muralDesenhar(a * (1.0f - cob) * (pinDe >= 0 ? 0.30f : 1.0f), reduzida);
     } }
 
+#ifdef NV_TPK_NUVIO_HOME
+  // .profile-brand-lockup (Methods-01:240-244 renderMemberBrandWordmark):
+  // the wordmark sits centered above the title, 88px tall with a 56px
+  // margin (components-02.css:360-377).  The in-tree brand asset is the
+  // horizontal wordmark logoapp already ships (logoapp.h LOGO_F_HORIZONTAL;
+  // deploy/app/art/marcas/logo-novo-horizontal.png or nuvio_wordmark.png) —
+  // nothing is added to the package.  The 05/10 owner note ("sem a marca no
+  // canto") removed a CORNER mark; this is the official centered lockup.
+  { const char *caminho = logoapp_caminho(logoapp_atual(), LOGO_F_HORIZONTAL);
+    GLuint marca = caminho ? tex_obter_larg_qualquer(caminho, PS_HOME_MARCA_H * PS_HOME_MARCA_RAZAO) : 0;
+    if (marca) {
+      float mw = PS_HOME_MARCA_H * PS_HOME_MARCA_RAZAO;
+      GfxRect r = { (NV_TELA_W - mw) * 0.5f, PS_HOME_MARCAS_Y + subida, mw, PS_HOME_MARCA_H };
+      gfx_tex_aspect_atual = tex_aspecto(caminho);
+      gfx_rect(r, marca, GFX_MARCA, 0, 0, 0, 0.0f, 1, 1, 1, a);
+      gfx_tex_aspect_atual = 0.0f;
+    }
+  }
+#endif
+
   { const char *rotulo =
 #ifdef NV_TPK_NUVIO_HOME
       clone01Titulo();
@@ -3168,7 +3477,12 @@ void perfilsel_desenhar(Uint32 agora) {
 
   d = diametro(m);
   vao = vaoDe(m, d);
+#ifdef NV_TPK_NUVIO_HOME
+  // A fileira centrada inclui o cartao "Add Profile" (Methods-01 render).
+  largura = (float)clone01Itens(m) * d + (float)(clone01Itens(m) - 1) * vao;
+#else
   largura = (float)m * d + (float)(m - 1) * vao;
+#endif
   x = (NV_TELA_W - largura) * 0.5f;
 #ifdef NV_TOUCH_UI
   psToqueMaximo = fmaxf(0.0f, largura - (NV_TELA_W - 2.0f * NV_MARGEM_X));
@@ -3192,6 +3506,13 @@ void perfilsel_desenhar(Uint32 agora) {
     float px = x + (float)i * (d + vao);
     float cresce = d * NV_FOCO_ESCALA_P * f;
     float y = PS_FILA_Y + subida;
+#ifdef NV_TPK_NUVIO_HOME
+    // Foco oficial: 192 -> 204 (146 -> 156 compacto), nao a mola generica
+    // NV_FOCO_ESCALA_P (components-03.css:56-91).
+    cresce = d * ((clone01Itens(m) >= 5 ? PS_HOME_COMP_FOCO / PS_HOME_COMPACTO
+                                        : PS_HOME_AV_FOCO / PS_HOME_AVATAR) - 1.0f) * f;
+    y = PS_HOME_FILA_Y + subida;
+#endif
     GfxRect av = { px - cresce * 0.5f, y - cresce * 0.5f - NV_FOCO_LIFT * f,
                    d + cresce, d + cresce };
     TxtLinha nome, sombra;
@@ -3204,12 +3525,19 @@ void perfilsel_desenhar(Uint32 agora) {
     // e e o unico que mantem a espessura uniforme em qualquer tamanho.
     if (f > 0.02f) {
       float e = NV_ANEL_FOCO * f;
+#ifdef NV_TPK_NUVIO_HOME
+      // .profile-card.focused .profile-avatar-ring: border-width 6px.
+      e = PS_HOME_ANEL_FOCO * f;
+#endif
       gfx_rect((GfxRect){ av.x - e, av.y - e, av.w + e * 2, av.h + e * 2 },
                0, GFX_DISCO, 0, 0, 0, 0, 0.97f, 0.97f, 0.99f, f * a);
     }
     // So anima o avatar em foco, e nao quando o teclado do PIN esta por cima:
     // gif.c segura uma animacao por vez e os dois discos disputariam a textura.
     disco(av, p, f, a, i == foco && pinDe < 0);
+#ifdef NV_TPK_NUVIO_HOME
+    if (p->primario) clone01PrimarioDesenha(av, clone01Itens(m) >= 5, a);
+#endif
     if (preparando && i == foco) giro(av, agora, a, reduzida);
 
     // 176 e nao 140 no estado sem foco: a nota de contraste vale a 3 m, e
@@ -3265,9 +3593,61 @@ void perfilsel_desenhar(Uint32 agora) {
     if (!preparando && pinDe < 0 && contQuer) {
       float cy = y + d + PS_NOME_GAP + (float)nome.h + PS_CONT_NOME_GAP
                  - NV_FOCO_LIFT * f * 0.5f;
+#ifdef NV_TPK_NUVIO_HOME
+      contDesenhar(i, px + d * 0.5f, cy, f, a, d + vao, clone01ContNada(!p->temPin));
+#else
       contDesenhar(i, px + d * 0.5f, cy, f, a, d + vao, !p->temPin);
+#endif
     }
   }
+
+#ifdef NV_TPK_NUVIO_HOME
+  // O CARTAO "ADD PROFILE" (Methods-01 renderAddProfileCard):
+  // .profile-card-add — anel com fundo rgba(255,255,255,0.06) e borda
+  // rgba(51,51,51,0.5), o "+" de duas barras (52x6 / 6x52) em
+  // --text-tertiary #808080 (branco com foco), o rotulo "Add Profile" em
+  // tertiary, e o slot do selo vazio.  Foco: o mesmo anel branco dos
+  // cartoes (--focus-color #ffffff) e fundo 0.12; o cartao nao tem hold
+  // (canHoldManageProfile) nem halo (nao ha cor de perfil).
+  if (!preparando && pinDe < 0 && m > 0 && m < PS_HOME_MAX) {
+    int j = m;
+    float f = animFoco[j];
+    float px = x + (float)j * (d + vao);
+    float cresce = d * ((clone01Itens(m) >= 5 ? PS_HOME_COMP_FOCO / PS_HOME_COMPACTO
+                                              : PS_HOME_AV_FOCO / PS_HOME_AVATAR) - 1.0f) * f;
+    float y = PS_HOME_FILA_Y + subida;
+    GfxRect av = { px - cresce * 0.5f, y - cresce * 0.5f - NV_FOCO_LIFT * f,
+                   d + cresce, d + cresce };
+    float ph = clone01Itens(m) >= 5 ? PS_HOME_PLUS_H_COMPACTO : PS_HOME_PLUS_H;
+    float pv = clone01Itens(m) >= 5 ? PS_HOME_PLUS_V_COMPACTO : PS_HOME_PLUS_V;
+    int fo = f > 0.5f ? 1 : 0;
+    TxtLinha nome, sombra;
+    if (f > 0.02f) {
+      float e = PS_HOME_ANEL_FOCO * f;
+      gfx_rect((GfxRect){ av.x - e, av.y - e, av.w + e * 2, av.h + e * 2 },
+               0, GFX_DISCO, 0, 0, 0, 0, 0.97f, 0.97f, 0.99f, f * a);
+    }
+    { float fundo = 0.06f + 0.06f * f;   // rgba(255,255,255,0.06) -> 0.12 focused
+      gfx_rect(av, 0, GFX_DISCO, 0, 0, 0, 0, fundo, fundo, fundo, a); }
+    gfx_anel_fora(av, 0.5f, 0.0f, 2.0f, 0.2f, 0.2f, 0.2f, 0.5f * a);
+    gfx_cor((GfxRect){ px + d * 0.5f - pv * 0.5f, av.y + av.h * 0.5f - ph * 0.5f, pv, ph },
+            0.5f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
+    gfx_cor((GfxRect){ px + d * 0.5f - ph * 0.5f, av.y + av.h * 0.5f - pv * 0.5f, ph, pv },
+            0.5f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
+    nome = txt_linha_corta(TXT_HEADLINE, clone01Adicionar(),
+                           fo ? 255 : 128, fo ? 255 : 128, fo ? 255 : 128, 255,
+                           d + vao * 0.9f);
+    sombra = txt_linha_corta(TXT_HEADLINE, clone01Adicionar(), 0, 0, 0, 220,
+                             d + vao * 0.9f);
+    txt_desenhar_alpha(sombra, px + (d - sombra.w) * 0.5f + 2.0f,
+                       y + d + PS_NOME_GAP + 3.0f - NV_FOCO_LIFT * f * 0.5f, a * 0.90f);
+    txt_desenhar_alpha(nome, px + (d - nome.w) * 0.5f,
+                       y + d + PS_NOME_GAP - NV_FOCO_LIFT * f * 0.5f, a);
+    if (!preparando && pinDe < 0)
+      ponteiro_alvo(av.x, av.y, av.w, av.h + PS_NOME_GAP + (float)nome.h,
+                    perfilFocar, perfilAtivarAdd, j, 0);
+  }
+#endif
 
   // SEM ILHA DE DICAS NO RODAPE (dono, 05/10). So o "Preparando o perfil…"
   // continua, porque e estado e nao instrucao.

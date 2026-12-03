@@ -56,4 +56,8 @@ NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests dois
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests-clone
 NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests-clone dois
+# A rota de criar DEPOIS do "segundo arranque": ela grava no cache de disco e
+# a etapa 2 le esse cache com 3 perfis fixos — na frente dela, o create
+# estragaria a prova do cache (e um create e persistencia por natureza).
+NUVIO_TESTE_DIR="$DIR" ${TMPDIR:-/tmp}/nuvio-perfilsel-tests-clone criar
 echo "perfilsel: tudo ok"

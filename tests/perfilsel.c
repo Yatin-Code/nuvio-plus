@@ -20,6 +20,7 @@
 //
 //   tests/perfilsel.sh
 #include "perfis.h"
+#include "js.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,6 +113,14 @@ static int pinsPedidos;
 static int redeCaida;
 
 const char *sessao_usuario(void) { return "usuario-de-teste"; }
+#ifdef NV_TPK_NUVIO_HOME
+// O create oficial persiste pela RPC sync_push_profiles com A LISTA INTEIRA
+// (profileSyncService.js pushProfileSync).  respCriar = 1 aceite, 0 recusa;
+// o corpo fica guardado para as assercoes de forma abaixo.
+static int respCriar;
+static char criarCorpo[4096], listaRemotaCriar[4096];
+static int catalogosPedidos;
+#endif
 int sessao_identidade_local_copiar(char *usuario, size_t nUsuario, char *jwt, size_t nJwt) {
   snprintf(usuario, nUsuario, "%s", sessao_usuario());
   snprintf(jwt, nJwt, "test-token");
@@ -132,6 +141,12 @@ char *nuvem_rpc_com(const char *funcao, const char *corpoJson,
     assert(!strcmp(bearer, "test-token"));
     return sessao_rpc(funcao, corpoJson, status);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (!strcmp(funcao, "get_avatar_catalog") && ++catalogosPedidos > 1) {
+    if (status) *status = 200;
+    return strdup("[{\"id\":\"avatar_lalo\",\"storagePath\":\" /animals/lalo.png \"}]");
+  }
+#endif
   if (status) *status = 0;
   return NULL;
 }
@@ -140,7 +155,12 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
   const char *r = NULL;
   if (status) *status = 200;
   if (!strcmp(funcao, "get_sync_owner")) r = "\"441bf572-0000-4000-8000-000000000000\"";
-  else if (!strcmp(funcao, "sync_pull_profiles")) r = respPerfis;
+  else if (!strcmp(funcao, "sync_pull_profiles")) {
+#ifdef NV_TPK_NUVIO_HOME
+    if (redeCaida) { if (status) *status = 0; return NULL; }
+#endif
+    r = respPerfis;
+  }
   else if (!strcmp(funcao, "sync_pull_profile_locks")) r = respLocks;
   else if (!strcmp(funcao, "verify_profile_pin")) {
     pinsPedidos++;
@@ -153,6 +173,21 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     r = strstr(corpoJson ? corpoJson : "", pinBom) ? "true" : "false";
   }
 #ifdef NV_TPK_NUVIO_HOME
+  else if (!strcmp(funcao, "sync_push_profiles")) {
+    snprintf(criarCorpo, sizeof criarCorpo, "%s", corpoJson ? corpoJson : "");
+    if (redeCaida) { if (status) *status = 0; return NULL; }
+    if (respCriar) {
+      const char *p = strstr(corpoJson, "\"p_profiles\":[");
+      assert(p);
+      p += strlen("\"p_profiles\":");
+      const char *fim = js_fim(p);
+      assert(fim > p && fim[-1] == ']' && (size_t)(fim - p) < sizeof listaRemotaCriar);
+      snprintf(listaRemotaCriar, sizeof listaRemotaCriar, "%.*s", (int)(fim - p), p);
+      respPerfis = listaRemotaCriar;
+    }
+    if (status) *status = respCriar ? 200 : 403;
+    return strdup("null");
+  }
   else if (!strcmp(funcao, "set_profile_pin")) {
     assert(corpoJson && strstr(corpoJson, "p_pin") && strstr(corpoJson, "1234"));
     r = "null";
@@ -336,8 +371,117 @@ static void etapaDois(void) {
   puts("etapa 2 (o segundo arranque, sem rede): OK");
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// A ROTA DE CRIAR (Methods-06 submitEditor create branch ->
+// ProfileManager.createProfile -> ProfileSyncService push).  A lista so
+// cresce com aceite do servidor; o corpo e A LISTA INTEIRA na RPC oficial.
+// Roda no fim: ela parte da lista de 3 perfis da etapaUm.
+static void etapaCriar(void) {
+  int antes = perfis_n();
+  const char *corpo;
+  respPerfis = PERFIS_JSON;
+  assert(!strcmp(perfis_item(0)->avatarUrl,
+                 "https://exemplo.invalido/storage/v1/object/public/avatars/animals/lalo.png"));
+
+  // A) Nome em branco ou so espaco: recusado ANTES de qualquer RPC sair.
+  respCriar = 1; criarCorpo[0] = 0;
+  assert(perfis_criar("", perfis_sessao_geracao()) == 0);
+  assert(perfis_criar("   \t ", perfis_sessao_geracao()) == 0);
+  assert(criarCorpo[0] == 0);            // nada foi para o servidor
+  assert(perfis_n() == antes);
+
+  // B) Recusa do servidor: nada cresce (o servidor manda, como nos PINs).
+  respCriar = 0;
+  assert(perfis_criar("Convidado", perfis_sessao_geracao()) == 0);
+  assert(perfis_n() == antes);
+
+  // C) Sem rede: -1 nao existe aqui (0 e recusa), mas o corpo NAO pode ter
+  //    saido e a lista NAO pode ter mudado.
+  redeCaida = 1;
+  criarCorpo[0] = 0;
+  assert(perfis_criar("Convidado", perfis_sessao_geracao()) == 0);
+  assert(criarCorpo[0] == 0);
+  redeCaida = 0;
+  respPerfis = UM_PERFIL_JSON;  // cached and remote profile counts disagree
+  assert(perfis_criar("Convidado", perfis_sessao_geracao()) == 0);
+  assert(criarCorpo[0] == 0);
+  respPerfis = PERFIS_JSON;
+  assert(perfis_n() == antes);
+
+  // D) ACEITO. Indice 4: getFirstAvailableProfileIndex procura de 2 a 6 e os
+  //    indices 1..3 estao ocupados (profileManager.js:103-114). O nome sai
+  //    aparado (String.trim) e a cor e a padrao oficial.
+  respCriar = 1;
+  assert(perfis_criar("  Convidado \t", perfis_sessao_geracao()) == 1);
+  assert(perfis_n() == antes + 1);
+  assert(perfis_item(antes)->indice == 4);
+  assert(!strcmp(perfis_item(antes)->nome, "Convidado"));
+  assert(!strcmp(perfis_item(antes)->corHex, "#1E88E5"));
+  assert(perfis_item(antes)->avatarUrl[0] == 0);
+  corpo = criarCorpo;
+  // A FORMA OFICIAL DO CORPO: p_client_max_profiles + p_profiles com TODOS os
+  // perfis (os 3 de antes + o novo), cada um com os 9 campos da linha
+  // (profileSyncService.js:265-281).
+  assert(strstr(corpo, "\"p_client_max_profiles\":6"));
+  assert(strstr(corpo, "\"p_profiles\":["));
+  assert(strstr(corpo, "\"profile_index\":1") && strstr(corpo, "\"profile_index\":2")
+         && strstr(corpo, "\"profile_index\":3") && strstr(corpo, "\"profile_index\":4"));
+  assert(strstr(corpo, "\"name\":\"Henrique\"") && strstr(corpo, "\"name\":\"Convidado\""));
+  assert(strstr(corpo, "\"avatar_color_hex\":\"#1E88E5\""));
+  // O avatar_id so viaja SEM avatar_url — a regra exata do web
+  // (`avatar_id: avatarUrl ? null : profile.avatarId || null`). O perfil 1
+  // tem avatar de catalogo sem URL: o id DELE viaja. O perfil 2 tem URL
+  // resolvida: o avatar_id dele e null, colado antes do avatar_url.
+  assert(strstr(corpo, "\"avatar_id\":\"avatar_lalo\""));
+  { const char *av2 = strstr(corpo, "\"avatar_url\":\"https://exemplo.invalido/av2.png\"");
+    assert(av2 && av2 - corpo >= 17 && !memcmp(av2 - 17, "\"avatar_id\":null,", 17)); }
+  assert(strstr(corpo, "\"uses_primary_addons\":true,\"uses_primary_plugins\":false"));
+  assert(strstr(corpo, "\"uses_primary_plugins\":true"));
+  assert(strstr(corpo, "\"profile_background_id\":\"bg_1\""));
+  assert(!strstr(corpo, "animals/lalo.png"));
+  assert(strstr(corpo, "\"uses_primary_addons\":false"));
+
+  // E) LIMITE: a conta chega a 6 e o setimo e recusado SEM RPC (MAX_PROFILES,
+  //    profileManager.js:9). Zera os locks de mentira para os proximos.
+  respCriar = 1;
+  assert(perfis_criar("Cinco", perfis_sessao_geracao()) == 1);
+  assert(perfis_criar("Seis", perfis_sessao_geracao()) == 1);
+  assert(perfis_n() == 6);
+  criarCorpo[0] = 0;
+  assert(perfis_criar("Sete", perfis_sessao_geracao()) == 0);
+  assert(criarCorpo[0] == 0);
+  assert(perfis_n() == 6);
+
+  // Editing at the account limit preserves all six rows, pins and images.
+  assert(perfis_definir_pin(3, "1234", NULL));
+  assert(perfis_renomear("  Novo nome  ", 3, perfis_sessao_geracao()) == 1);
+  assert(perfis_n() == 6 && perfis_item(2)->temPin);
+  assert(!strcmp(perfis_item(2)->nome, "Novo nome"));
+  assert(strstr(criarCorpo, "\"profile_index\":3,\"name\":\"Novo nome\""));
+  assert(strstr(criarCorpo, "\"avatar_id\":\"avatar_lalo\""));
+  respCriar = 0;
+  assert(!perfis_renomear("Recusado", 3, perfis_sessao_geracao()));
+  assert(!strcmp(perfis_item(2)->nome, "Novo nome"));
+
+  // F) GERACAO VELHA: o push nunca pode aterrissar numa lista que a tela nao
+  //    esta mais mostrando.
+  assert(perfis_criar("Fantasma", perfis_sessao_geracao() + 1) == 0);
+  assert(perfis_n() == 6);
+}
+#endif
+
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "dois")) { etapaDois(); return 0; }
+  if (argc > 1 && !strcmp(argv[1], "criar")) {
+#ifdef NV_TPK_NUVIO_HOME
+    // A lista vem do cache gravado pela etapaUm (6 perfis? nao — a etapaUm
+    // roda de novo aqui: mesmo contrato, lista de 3, e o create cresce de 3).
+    perfis_esquecer();
+    etapaUm();
+    etapaCriar();
+#endif
+    return 0;
+  }
   etapaUm();
   return 0;
 }

@@ -252,7 +252,9 @@ static void avatarCatalogoCarregar(void) {
   int st = 0;
   const char *p;
   if (avCatTentado) return;
+#ifndef NV_TPK_NUVIO_HOME
   avCatTentado = 1;
+#endif
   r = nuvem_rpc_com("get_avatar_catalog", "{}", NULL, &st);
   if (!r || st < 200 || st >= 300) {
     if (st) printf("[perfis] catalogo de avatares: HTTP %d\n", st);
@@ -264,10 +266,18 @@ static void avatarCatalogoCarregar(void) {
     AvatarCat *a = &avCat[nAvCat];
     a->id[0] = a->caminho[0] = 0;
     js_texto(p, f, "id", a->id, sizeof a->id);
+#ifdef NV_TPK_NUVIO_HOME
+    if (!js_texto(p, f, "storage_path", a->caminho, sizeof a->caminho))
+      js_texto(p, f, "storagePath", a->caminho, sizeof a->caminho);
+#else
     js_texto(p, f, "storage_path", a->caminho, sizeof a->caminho);
+#endif
     if (a->id[0] && a->caminho[0]) nAvCat++;
   }
   free(r);
+#ifdef NV_TPK_NUVIO_HOME
+  avCatTentado = 1;
+#endif
   printf("[perfis] %d avatares oficiais no catalogo\n", nAvCat);
   fflush(stdout);
 }
@@ -276,17 +286,40 @@ static void avatarCatalogoCarregar(void) {
 static int avatarOficial(const char *id, char *dst, size_t tam) {
   int i;
   if (!id || !id[0] || !dst || !tam) return 0;
+#ifndef NV_TPK_NUVIO_HOME
   avatarCatalogoCarregar();
+#endif
   for (i = 0; i < nAvCat; i++) {
     if (strcmp(avCat[i].id, id)) continue;
+#ifdef NV_TPK_NUVIO_HOME
+    const char *path = avCat[i].caminho + strspn(avCat[i].caminho, "/ \t\r\n");
+    const char *base = nuvem_url();
+    size_t nPath = strlen(path), nBase = strlen(base);
+    while (nPath && strchr(" \t\r\n", path[nPath - 1])) --nPath;
+    while (nBase && base[nBase - 1] == '/') --nBase;
+    if (!nPath) return 0;
+    int len = !strncmp(path, "https://", 8) || !strncmp(path, "http://", 7)
+      ? snprintf(dst, tam, "%.*s", (int)nPath, path)
+      : snprintf(dst, tam, "%.*s/storage/v1/object/public/avatars/%.*s",
+                 (int)nBase, base, (int)nPath, path);
+    if (len < 0 || (size_t)len >= tam) { dst[0] = 0; return 0; }
+#else
     snprintf(dst, tam, "%s/storage/v1/object/public/avatars/%s",
              nuvem_url(), avCat[i].caminho);
+#endif
     return 1;
   }
   return 0;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// Prevent a pull started before a profile write from publishing its old list
+// after the write succeeds. Account changes use the separate session lock.
+static pthread_mutex_t sincronizacaoPerfis = PTHREAD_MUTEX_INITIALIZER;
+static int puxarPerfisBloqueado(PedidoPerfis *pedido) {
+#else
 static int puxarPerfis(PedidoPerfis *pedido) {
+#endif
   char *r;
   int st = 0;
   const char *p;
@@ -310,6 +343,9 @@ static int puxarPerfis(PedidoPerfis *pedido) {
   { int recebidos = 0;
     ContaPerfil recebida[CONTA_PERFIL_MAX];
     memset(recebida, 0, sizeof recebida);
+#ifdef NV_TPK_NUVIO_HOME
+    if (js_raiz_array(r)) avatarCatalogoCarregar();
+#endif
     for (p = js_raiz_array(r); p && recebidos < CONTA_PERFIL_MAX; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
       double idx = js_num(p, f, "profile_index", 0);
@@ -402,6 +438,15 @@ publicar:
   return quantidade;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static int puxarPerfis(PedidoPerfis *pedido) {
+  pthread_mutex_lock(&sincronizacaoPerfis);
+  int quantidade = puxarPerfisBloqueado(pedido);
+  pthread_mutex_unlock(&sincronizacaoPerfis);
+  return quantidade;
+}
+#endif
+
 int perfis_puxar_sessao(uint64_t sessao, const char *usuario, const char *jwt) {
   PedidoPerfis pedido = { .sessao = sessao };
   if (!usuario || !*usuario || !jwt || !*jwt ||
@@ -426,6 +471,164 @@ int perfis_puxar(void) {
   memset(pedido.jwt, 0, sizeof pedido.jwt);
   return quantidade;
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+// The server accepts a full profile list. Preserve the stored IDs, original
+// URLs and independent add-on/plugin options from a fresh server response,
+// since the local display cache can be stale or have resolved image URLs.
+static int perfilCopiarCampo(Jsw *w, const char *p, const char *f,
+                            const char *chave, const char *padrao) {
+  char bruto[2048];
+  const char *v = padrao;
+  if (js_tem(p, f, chave)) {
+    if (!js_bruto(p, f, chave, bruto, sizeof bruto)) return 0;
+    if (strcmp(bruto, "null")) v = bruto;
+  }
+  jsw_chave(w, chave);
+  jsw_bruto(w, v);
+  return 1;
+}
+
+static int perfisGravarRemoto(const char *nome, int alvo, PedidoPerfis *pedido, unsigned locais) {
+  static const char *const campos[][2] = {
+    { "name", "null" },
+    { "avatar_color_hex", "\"#1E88E5\"" },
+    { "avatar_id", "null" },
+    { "avatar_url", "null" },
+    { "profile_background_id", "null" },
+    { "profile_background_url", "null" },
+    { "uses_primary_addons", "false" },
+    { "uses_primary_plugins", "false" },
+  };
+  Jsw w;
+  unsigned usados = 0;
+  int st = 0, indice = 0;
+  char *listaRemota = rpcPerfis(pedido, "sync_pull_profiles", &st);
+  char *resposta = NULL;
+  const char *p = js_raiz_array(listaRemota);
+  if (!p || st < 200 || st >= 300) { free(listaRemota); return 0; }
+
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "p_client_max_profiles", CONTA_PERFIL_OFICIAL_MAX);
+  jsw_chave(&w, "p_profiles");
+  jsw_arr_ini(&w);
+  for (; p; ) {
+    const char *f = js_fim(p);
+    double index = js_num(p, f, "profile_index", 0);
+    if (*p != '{' || f == p || f[-1] != '}' ||
+        index < 1 || index > CONTA_PERFIL_OFICIAL_MAX || index != (int)index ||
+        (usados & (1u << (int)index))) goto fim;
+    usados |= 1u << (int)index;
+    jsw_obj_ini(&w);
+    jsw_ci(&w, "profile_index", (int)index);
+    if ((int)index == alvo) jsw_cs(&w, "name", nome);
+    else if (!perfilCopiarCampo(&w, p, f, campos[0][0], campos[0][1])) goto fim;
+    for (size_t i = 1; i < sizeof campos / sizeof campos[0]; ++i)
+      if (!perfilCopiarCampo(&w, p, f, campos[i][0], campos[i][1])) goto fim;
+    jsw_obj_fim(&w);
+    p = js_prox(f);
+    if (!p) {
+      const char *fimLista = f + strspn(f, " \t\r\n");
+      if (*fimLista != ']' || fimLista[1 + strspn(fimLista + 1, " \t\r\n")])
+        goto fim;
+    } else if (*(f + strspn(f, " \t\r\n")) != ',') goto fim;
+  }
+  if (usados != locais || !(usados & (1u << 1))) goto fim;
+  if (alvo) {
+    if (!(usados & (1u << alvo))) goto fim;
+    indice = alvo;
+  } else {
+    for (int i = 2; i <= CONTA_PERFIL_OFICIAL_MAX; ++i) {
+      if (!(usados & (1u << i))) { indice = i; break; }
+    }
+    if (!indice) goto fim;
+    jsw_obj_ini(&w);
+    jsw_ci(&w, "profile_index", indice);
+    jsw_cs(&w, "name", nome);
+    jsw_cs(&w, "avatar_color_hex", "#1E88E5");
+    jsw_cs(&w, "avatar_id", NULL);
+    jsw_cs(&w, "avatar_url", NULL);
+    jsw_cs(&w, "profile_background_id", NULL);
+    jsw_cs(&w, "profile_background_url", NULL);
+    jsw_cb(&w, "uses_primary_addons", 0);
+    jsw_cb(&w, "uses_primary_plugins", 0);
+    jsw_obj_fim(&w);
+  }
+  jsw_arr_fim(&w);
+  jsw_obj_fim(&w);
+  const char *corpo = jsw_texto_final(&w);
+  if (corpo && pedidoPerfisAtual(pedido))
+    resposta = nuvem_rpc_com("sync_push_profiles", corpo, pedido->jwt, &st);
+
+fim:
+  jsw_livre(&w);
+  free(listaRemota);
+  if (!resposta || st < 200 || st >= 300) indice = 0;
+  free(resposta);
+  return indice;
+}
+
+static int perfisSalvarNome(const char *nome, int alvo, uint64_t geracao) {
+  PedidoPerfis pedido = { .sessao = geracao };
+  char aparado[sizeof lista[0].nome];
+  unsigned locais = 0;
+  int indice = 0, publicou = 0, slot = -1;
+  if (!nome) return 0;
+  nome += strspn(nome, " \t\r\n");
+  size_t tam = strlen(nome);
+  while (tam && strchr(" \t\r\n", nome[tam - 1])) --tam;
+  if (!tam || tam >= sizeof aparado) return 0;
+  memcpy(aparado, nome, tam);
+  aparado[tam] = 0;
+
+  pthread_mutex_lock(&sincronizacaoPerfis);
+  if (!perfis_sessao_travar(geracao)) goto fim;
+  int pronto = n > 0 && (alvo || n < CONTA_PERFIL_OFICIAL_MAX) && dono[0] &&
+    sessao_identidade_local_copiar &&
+    sessao_identidade_local_copiar(pedido.usuario, sizeof pedido.usuario,
+                                  pedido.jwt, sizeof pedido.jwt);
+  for (int i = 0; pronto && i < n; ++i) {
+    if (lista[i].indice < 1 || lista[i].indice > CONTA_PERFIL_OFICIAL_MAX)
+      pronto = 0;
+    else locais |= 1u << lista[i].indice;
+    if (lista[i].indice == alvo) slot = i;
+  }
+  perfis_sessao_destravar();
+  if (!pronto || (alvo && slot < 0)) goto fim;
+  indice = perfisGravarRemoto(aparado, alvo, &pedido, locais);
+  if (!indice || !perfis_sessao_travar(geracao)) goto fim;
+  if (pedidoPerfisAtual(&pedido)) {
+    ContaPerfil *d = NULL;
+    if (alvo && slot < n && lista[slot].indice == alvo) d = &lista[slot];
+    else if (!alvo && n < CONTA_PERFIL_OFICIAL_MAX) {
+      d = &lista[n++];
+      memset(d, 0, sizeof *d);
+      d->indice = indice;
+      snprintf(d->corHex, sizeof d->corHex, "%s", "#1E88E5");
+    }
+    if (d) {
+      snprintf(d->nome, sizeof d->nome, "%s", aparado);
+      gravarCache();
+      publicou = 1;
+    }
+  }
+  perfis_sessao_destravar();
+fim:
+  memset(pedido.jwt, 0, sizeof pedido.jwt);
+  pthread_mutex_unlock(&sincronizacaoPerfis);
+  return publicou;
+}
+int perfis_criar(const char *nome, uint64_t geracao) {
+  return perfisSalvarNome(nome, 0, geracao);
+}
+
+int perfis_renomear(const char *nome, int indice, uint64_t geracao) {
+  if (indice < 1 || indice > CONTA_PERFIL_OFICIAL_MAX) return 0;
+  return perfisSalvarNome(nome, indice, geracao);
+}
+
+#endif
 
 int           perfis_n(void)         { return n; }
 const ContaPerfil *perfis_item(int i)     { return (i >= 0 && i < n) ? &lista[i] : NULL; }

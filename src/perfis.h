@@ -148,6 +148,9 @@ PerfilAcao perfis_acao(int i);
 int  perfis_verificar_pin(int indice, const char *pin);
 
 #ifdef NV_TPK_NUVIO_HOME
+#define CONTA_PERFIL_OFICIAL_MAX 6
+int  perfis_criar(const char *nome, uint64_t geracao);
+int  perfis_renomear(const char *nome, int indice, uint64_t geracao);
 // RPCs used by the official editor's set/change/remove PIN routes. Clone-only
 // declarations keep the Legacy preprocessed source unchanged.
 int  perfis_definir_pin(int indice, const char *pin, const char *pin_atual);

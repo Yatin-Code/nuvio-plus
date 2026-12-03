@@ -32,6 +32,21 @@ int perfis_remover_pin(int indice, const char *pin_atual) {
   snprintf(clone01RemoverValor, sizeof clone01RemoverValor, "%s", pin_atual ? pin_atual : "");
   return clone01RemoverResposta;
 }
+// The create route's persistence stands in the same way (the guarded
+// perfis_criar has no object in the flag-off src build). Boolean like the
+// real one — 1 created, 0 any failure; the typed name is recorded so a case
+// can check what the overlay sent.
+static int clone01CriarResposta = 1;
+static char clone01CriarNome[64];
+int perfis_criar(const char *nome, uint64_t geracao) {
+  (void)geracao;
+  snprintf(clone01CriarNome, sizeof clone01CriarNome, "%s", nome ? nome : "");
+  return clone01CriarResposta;
+}
+int perfis_renomear(const char *nome, int indice, uint64_t geracao) {
+  (void)indice;
+  return perfis_criar(nome, geracao);
+}
 #endif
 
 int main(void) {
@@ -978,6 +993,161 @@ int main(void) {
     assert(pinGravando == 1 && !strcmp(pin, "9"));
     eventoPin(SDLK_ESCAPE);
     assert(pinGravando == 0 && pinDe == -1 && pinRemover == 0 && pin[0] == 0);
+  }
+  { // 10.9 Add Profile + the 2026-12-02 parity measures (review rows 1, 10,
+    // 10.1; profile-comparison.png). The official row has fixed card sizes
+    // (components-03.css:40-113), a centered brand lockup
+    // (components-02.css:360-377), the primary star dot
+    // (components-03.css:226-244), no "Nothing to continue" caption, and an
+    // Add Profile card wired to the real create RPC.
+    assert(clone01PinTremorX(0.0f) == 0.0f);
+    assert(clone01PinTremorX(PS_PIN_TREMOR_NUVIO) == 0.0f);
+    assert(fabsf(clone01PinTremorX(PS_PIN_TREMOR_NUVIO * 0.82f) + 22.0f) < 0.01f);
+    assert(fabsf(clone01PinTremorX(PS_PIN_TREMOR_NUVIO * 0.64f) - 18.0f) < 0.01f);
+    assert(!strcmp(clone01Adicionar(), "Add Profile"));
+    assert(PS_HOME_MAX == 6);
+    // The add slot counts in the row: items = profiles + 1 when a slot fits
+    // (Methods-01 render, canAddProfile), and the last focusable slot
+    // follows it. Six profiles fill the account — no slot, no growth.
+    assert(clone01Itens(0) == 0 && clone01Itens(1) == 2 && clone01Itens(3) == 4);
+    assert(clone01Itens(5) == 6 && clone01Itens(6) == 6);
+    assert(clone01UltimoSlot(0) == -1 && clone01UltimoSlot(1) == 1);
+    assert(clone01UltimoSlot(3) == 3 && clone01UltimoSlot(5) == 5);
+    assert(clone01UltimoSlot(6) == 5);      // full account: profiles only
+    // components-03.css:40-113 — avatar 192 / focused 204; compact (5+
+    // cards) 146 / 156; gaps 56 / 24. The count for the compact mode
+    // INCLUDES the add card.
+    assert(PS_HOME_AVATAR == 192.0f && PS_HOME_AV_FOCO == 204.0f);
+    assert(PS_HOME_COMPACTO == 146.0f && PS_HOME_COMP_FOCO == 156.0f);
+    assert(PS_HOME_VAO == 56.0f && PS_HOME_VAO_COMPACTO == 24.0f);
+    assert(PS_HOME_ANEL_FOCO == 6.0f);
+    assert(diametro(0) == 192.0f && diametro(3) == 192.0f && diametro(4) == 146.0f);
+    assert(vaoDe(3, 192.0f) == 56.0f && vaoDe(4, 146.0f) == 24.0f);
+    // components-02.css:360-377 — the wordmark sits centered above the
+    // title: 88px tall, 56px margin, aspect 1085/344.
+    assert(PS_HOME_MARCA_H == 88.0f && PS_HOME_MARCA_VAO == 56.0f);
+    assert(fabsf(PS_HOME_MARCA_RAZAO - 1085.0f / 344.0f) < 1e-5f);
+    assert(PS_HOME_MARCAS_Y == PS_TITULO_Y - PS_HOME_MARCA_H - PS_HOME_MARCA_VAO);
+    // The star dot and the "+" bars, both size variants.
+    assert(PS_HOME_DOT == 52.0f && PS_HOME_DOT_COMPACTO == 42.0f);
+    assert(PS_HOME_DOT_BORDA == 4.0f && PS_HOME_DOT_BORDA_C == 3.0f);
+    assert(PS_HOME_DOT_X == 28.0f && PS_HOME_DOT_X_COMPACTO == 22.0f);
+    assert(PS_HOME_PLUS_H == 6.0f && PS_HOME_PLUS_V == 52.0f);
+    assert(PS_HOME_PLUS_H_COMPACTO == 5.0f && PS_HOME_PLUS_V_COMPACTO == 42.0f);
+    // The row sits at the official height so the approved continue block
+    // clears the hint line.
+    assert(PS_HOME_FILA_Y == 480.0f);
+    // The native-only "Nada a continuar" caption is gone under the flag,
+    // whatever the continue state says.
+    assert(clone01ContNada(1) == 0 && clone01ContNada(0) == 0);
+    // The create editor: same shell, empty name, submit disabled until a
+    // name lands (isEditorSubmitDisabled). No fixtures here, so the
+    // launcher path is driven through the state the draw gate would guard.
+    cloneEditorCriarAbrir();
+    assert(cloneEditorAberto == 1 && cloneEditorCriar == 1 && cloneEditorSlot == -1);
+    assert(cloneEditorNome[0] == 0 && cloneEditorLayout.canSubmit == 0);
+    // Submit stays dead while the name is blank; activating does nothing.
+    cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_SUBMIT, 0);
+    cloneEditorAtivarAlvo(CLONE01_EDITOR_SUBMIT, 0);
+    assert(criarGravando == 0 && cloneEditorAberto == 1);
+    // Back closes it (Methods-02 openCreateEditor / editor Back route).
+    { SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.repeat = 0; ev.key.keysym.sym = SDLK_ESCAPE;
+      cloneEditorEvento(&ev);
+      assert(cloneEditorAberto == 0 && cloneEditorCriar == 0 && cloneEditorSlot == -1);
+    }
+    // A typed name enables Create (the TECLADO_PRONTO route sets canSubmit;
+    // the state it produces is what the submit path checks).
+    cloneEditorCriarAbrir();
+    strcpy(cloneEditorNome, "Convidado");
+    cloneEditorLayout.canSubmit = 1;
+    clone01CriarNome[0] = 0;
+    cloneEditorSubmeter();
+    assert(criarGravando == 1);
+    assert(cloneEditorAberto == 1);        // the await owns the overlay
+    // The worker runs directly here (the same function the pthread enters),
+    // with the stand-in as the server. Accepted: the overlay closes and
+    // focus lands on the new card (pendingFocusKey profile:<index>).
+    { CriarTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&criarGeracao);
+      t->sessao = perfis_sessao_geracao();
+      t->indice = 0;
+      snprintf(t->nome, sizeof t->nome, "%s", cloneEditorNome);
+      memset(cloneEditorNome, 0, sizeof cloneEditorNome);
+      cloneEditorLayout.canSubmit = 0;
+      fioCriarFn(t);
+      assert(atomic_load(&resultadoCriar) == 1);
+      assert(!strcmp(clone01CriarNome, "Convidado"));  // the name reached the RPC
+      perfilsel_atualizar(1.0f / 60.0f, 9600);
+      assert(criarGravando == 0 && cloneEditorAberto == 0 && cloneEditorCriar == 0);
+      assert(cloneEditorErro[0] == 0);
+      assert(foco == 0);                   // the appended card (list was empty)
+    }
+    // Refused: the overlay STAYS with the typed name and the error line —
+    // no optimistic close (submitEditor's create branch awaits the RPC).
+    cloneEditorCriarAbrir();
+    strcpy(cloneEditorNome, "Outro");
+    cloneEditorLayout.canSubmit = 1;
+    cloneEditorSubmeter();
+    assert(criarGravando == 1);
+    { CriarTarefa *t = malloc(sizeof *t);
+      assert(t);
+      t->geracao = atomic_load(&criarGeracao);
+      t->sessao = perfis_sessao_geracao();
+      t->indice = 0;
+      snprintf(t->nome, sizeof t->nome, "%s", cloneEditorNome);
+      clone01CriarResposta = 0;
+      memset(cloneEditorNome, 0, sizeof cloneEditorNome);
+      cloneEditorLayout.canSubmit = 0;
+      fioCriarFn(t);
+      assert(atomic_load(&resultadoCriar) == -1);
+      perfilsel_atualizar(1.0f / 60.0f, 9616);
+      assert(criarGravando == 0 && cloneEditorAberto == 1 && cloneEditorCriar == 1);
+      assert(cloneEditorErro[0] != 0);     // the refusal is visible
+      assert(cloneEditorNome[0] == 0);     // the draft was cleared on submit
+    }
+    // Back while the create runs does NOT close: the await owns the overlay,
+    // exactly like the PIN saves own the PIN overlay.
+    { SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.repeat = 0; ev.key.keysym.sym = SDLK_ESCAPE;
+      criarGravando = 1;
+      cloneEditorEvento(&ev);
+      assert(cloneEditorAberto == 1);
+      criarGravando = 0;
+      cloneEditorEvento(&ev);
+      assert(cloneEditorAberto == 0 && cloneEditorCriar == 0);
+      cloneEditorErro[0] = 0;
+    }
+    // An empty or still-loading chooser has no Add Profile target.
+    preparando = 0; pinDe = -1;
+    clone01CriarResposta = 1;
+    foco = 0;
+    perfis_esquecer();
+    perfilAtivarAdd(0, 0);
+    assert(!cloneEditorAberto);
+    { SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
+      perfilsel_evento(&ev);
+      assert(!cloneEditorAberto && psOkDesde == 0 && psOkSlot == -1);
+    }
+    // Right navigation clamps at the add slot, not at m-1. This host has no
+    // fixtures (n = 0): no add slot exists, so RIGHT has nowhere to go —
+    // the slot ceiling is negative and the focus stays put.
+    foco = 0;
+    { SDL_Event ev;
+      int teto = clone01UltimoSlot(perfis_n());
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN; ev.key.repeat = 0; ev.key.keysym.sym = SDLK_RIGHT;
+      perfilsel_evento(&ev);
+      assert(foco == (teto > 0 ? teto : 0));
+      foco = teto > 0 ? teto : 0;
+      perfilsel_evento(&ev);               // clamped: no move past the ceiling
+      assert(foco == (teto > 0 ? teto : 0));
+    }
   }
   puts("PASS CLONE-01 profile chooser official copy");
 #else
