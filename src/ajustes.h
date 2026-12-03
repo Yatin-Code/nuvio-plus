@@ -350,6 +350,8 @@ int   ajustes_home_layout(void);
 // Official first-run layout choice: 1 when the profile picked CLASSIC. The
 // native home then renders the official classic variant (src/home.c).
 int   ajustes_home_layout_classico_oficial(void);
+// Grid is a distinct official choice and uses the same per-profile storage.
+int   ajustes_home_layout_grid_oficial(void);
 #endif
 int   ajustes_hero_fonte(void);         // origem local da arte do hero (ARTEHERO_*)
 // 1 = destaque/detalhe com foto diferente da do card (regra em artehero.h).

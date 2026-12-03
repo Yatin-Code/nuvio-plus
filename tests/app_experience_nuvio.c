@@ -133,6 +133,7 @@ int main(void) {
   assert(experiencia_modo() == EXP_MODO_AVANCADO &&
          experiencia_layout_oficial() == EXP_ESCOLHA_CLASSICO &&
          experiencia_layout_gravado() == 1);
+  assert(!ajustes_home_layout_grid_oficial());
   assert(experiencia_rota() == EXP_ROTA_HOME);
   // SOBREVIVE A RELER DO DISCO (o arranque seguinte).
   experiencia_perfil_carregar(7);
@@ -178,6 +179,8 @@ int main(void) {
   assert(experiencia_modo() == EXP_MODO_ESSENCIAL &&
          experiencia_layout_oficial() == EXP_ESCOLHA_GRADE &&
          experiencia_addon_desprezado() == 1);
+  assert(ajustes_home_layout_grid_oficial());
+  assert(!ajustes_home_layout_classico_oficial());
   {
     char nome[40], *t;
     snprintf(nome, sizeof nome, "experiencia-p%d.txt", 8);
