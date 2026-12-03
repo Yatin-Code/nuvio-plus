@@ -40,6 +40,9 @@ void sessao_iniciar(void);
 SesEstado   sessao_estado(void);
 int         sessao_logada(void);          // 1 so com sessao de USUARIO
 const char *sessao_codigo(void);          // codigo a exibir; "" fora do fluxo
+#ifdef NV_TPK_NUVIO_HOME
+unsigned sessao_qr_limite_ms(void);
+#endif
 const char *sessao_url_login(void);       // URL a exibir
 const char *sessao_erro(void);            // ultima falha, para a tela mostrar
 const char *sessao_usuario(void);         // `sub` do JWT; "" quando deslogado

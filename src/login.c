@@ -85,13 +85,7 @@ static int nvLoginFoco;
 static int nvLoginServerFoco;
 static int nvLoginServerAberto;
 
-// 07.2: QR status/expiry. sessao.c owns the real 600 s window and the poll
-// loop but exposes neither the server expiresAt nor a remaining-time value, so
-// this route mirrors that window for the official countdown and switches to
-// the expired/retry state the session reports. components-01.css .qr-status:
-// 22px, 18px/24px padding, 24px radius; .qr-expiry 18px secondary;
-// .qr-login-error 18px #ff8a80.
-#define NV_LOGIN_QR_EXPIRA_MS 600000u
+// The session and the QR display use the same server-derived time limit.
 #define NV_LOGIN_STATUS_RAIO 24.0f
 #define NV_LOGIN_STATUS_PAD_V 18.0f
 #define NV_LOGIN_STATUS_PAD_H 24.0f
@@ -141,11 +135,10 @@ static void nvLoginQrReiniciar(void) {
   nvLoginQrExpirou = 0;
 }
 static unsigned nvLoginQrRestante(Uint32 agora) {
-  Uint32 passado;
-  if (!nvLoginQrContando) return NV_LOGIN_QR_EXPIRA_MS;
-  passado = agora - nvLoginQrInicioMs;
-  if (passado >= NV_LOGIN_QR_EXPIRA_MS) return 0;
-  return NV_LOGIN_QR_EXPIRA_MS - passado;
+  unsigned limite = sessao_qr_limite_ms();
+  if (!nvLoginQrContando) return limite;
+  Uint32 passado = agora - nvLoginQrInicioMs;
+  return passado >= limite ? 0 : limite - passado;
 }
 // Official formatDuration: floor to seconds and print mm:ss.
 static void nvLoginQrDuracao(unsigned restanteMs, char *dst, size_t tam) {

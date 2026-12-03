@@ -58,9 +58,9 @@ int main(void) {
   assert(nvLoginQrMostraFrame(SES_DESLOGADO, 0, 1) == 0);
   nvLoginQrContando = 1;
   nvLoginQrInicioMs = 1000u;
-  assert(nvLoginQrRestante(1000u) == NV_LOGIN_QR_EXPIRA_MS);
-  assert(nvLoginQrRestante(301000u) == 300000u);
-  assert(nvLoginQrRestante(601000u) == 0u);
+  assert(nvLoginQrRestante(1000u) == 300000u);
+  assert(nvLoginQrRestante(151000u) == 150000u);
+  assert(nvLoginQrRestante(301000u) == 0u);
   nvLoginQrReiniciar();
   assert(!nvLoginQrContando && !nvLoginQrExpirou && !nvLoginQrInicioMs);
 

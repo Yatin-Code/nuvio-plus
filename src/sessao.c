@@ -11,6 +11,9 @@
 #include <time.h>
 #include <pthread.h>
 #include <errno.h>
+#ifdef NV_TPK_NUVIO_HOME
+#include <stdatomic.h>
+#endif
 
 // Isolated session fixtures may omit the profile producer; complete apps
 // always link it. Token boundaries invalidate ownership without UI callbacks.
@@ -37,6 +40,39 @@ static void identidadePerfilTravar(void) {
 // Depois disto o codigo do servidor expira de qualquer jeito; continuar
 // perguntando so gasta bateria do aparelho e mostra um codigo morto na tela.
 #define LOGIN_LIMITE_MS 600000
+
+#ifdef NV_TPK_NUVIO_HOME
+// qrLoginService.js:102-119 accepts an epoch in milliseconds or seconds, or
+// a Supabase timestamp. Convert once at receipt; SDL ticks then drive expiry.
+#define QR_LIMITE_SEM_DATA_MS 300000u
+static _Atomic unsigned qrLimiteMs = QR_LIMITE_SEM_DATA_MS;
+
+unsigned sessao_qr_limite_ms(void) {
+  return atomic_load_explicit(&qrLimiteMs, memory_order_relaxed);
+}
+
+static unsigned qrLimiteResposta(const char *json, const char *fim) {
+  double prazo = js_num(json, fim, "expires_at_millis", 0);
+  if (!prazo) prazo = js_num(json, fim, "expiresAtMillis", 0);
+  if (!prazo) {
+    prazo = js_num(json, fim, "expires_at", 0);
+    if (!prazo) prazo = js_num(json, fim, "expiresAt", 0);
+    if (prazo > 0 && prazo < 10000000000.0) prazo *= 1000.0;
+  }
+  if (!prazo) {
+    char data[80];
+    if (js_texto(json, fim, "expires_at", data, sizeof data) ||
+        js_texto(json, fim, "expiresAt", data, sizeof data))
+      prazo = (double)js_ms_iso(data);
+  }
+  if (!(prazo > 0)) return QR_LIMITE_SEM_DATA_MS;
+  struct timespec agora;
+  if (clock_gettime(CLOCK_REALTIME, &agora) != 0) return QR_LIMITE_SEM_DATA_MS;
+  double restante = prazo - ((double)agora.tv_sec * 1000.0 + agora.tv_nsec / 1000000.0);
+  if (restante <= 0) return 0;
+  return restante <= (double)UINT32_MAX ? (unsigned)restante : QR_LIMITE_SEM_DATA_MS;
+}
+#endif
 
 // ESTADO DO TOKEN, guardado por tokTrava (#203). Renovacao e RPC rodam em
 // varios fios ao mesmo tempo (sync.c, contapend.c, visto.c, perfilsel.c via
@@ -589,6 +625,9 @@ static void *fioPedir(void *u) {
     // "base + ?code=" a mao daria o mesmo resultado hoje e quebraria no dia em
     // que o servidor mudar o formato — usar o que ele mandou e de graca.
     js_texto(resp, fim, "web_url", urlLogin, sizeof urlLogin);
+#ifdef NV_TPK_NUVIO_HOME
+    atomic_store_explicit(&qrLimiteMs, qrLimiteResposta(resp, fim), memory_order_relaxed);
+#endif
     intervalo = js_num(resp, fim, "poll_interval_seconds", 0);
     if (intervalo >= 1.0 && intervalo <= 60.0) pollMs = (unsigned)(intervalo * 1000.0);
   }
@@ -909,7 +948,11 @@ void sessao_passo(unsigned agoraMs) {
 
   if (estado == SES_AGUARDANDO) {
     if (!loginComecouMs) loginComecouMs = agoraMs;
+#ifdef NV_TPK_NUVIO_HOME
+    if (agoraMs - loginComecouMs >= sessao_qr_limite_ms()) {
+#else
     if (agoraMs - loginComecouMs > LOGIN_LIMITE_MS) {
+#endif
       snprintf(erro, sizeof erro, "o código expirou");
       estado = SES_ERRO;
       codigo[0] = 0;

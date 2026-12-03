@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
 #include "nvtmp.h"
 
 // ------------------------------------------------------------ disco dublado
@@ -123,6 +124,21 @@ int main(int argc, char **argv) {
   char *r;
   setvbuf(stdout, NULL, _IOLBF, 0);
   printf("-- sessao: %s\n", caso);
+#ifdef NV_TPK_NUVIO_HOME
+  if (!strcmp(caso, "qr-expira")) {
+    char json[120];
+    snprintf(json, sizeof json, "{\"code\":\"abc\",\"expiresAtMillis\":%lld}",
+             ((long long)time(NULL) + 30) * 1000);
+    corpoPedir = json;
+    sessao_login_comecar();
+    esperarFluxo(SES_AGUARDANDO);
+    unsigned limite = sessao_qr_limite_ms();
+    confere("server QR expiry is used", limite > 28000 && limite <= 30000);
+    sessao_passo(agora + 31000u);
+    confere("expired QR is cleared", sessao_estado() == SES_ERRO && !sessao_codigo()[0]);
+    return falhas != 0;
+  }
+#endif
   if (!strcmp(caso, "renova504") || !strcmp(caso, "renova0") || !strcmp(caso, "renova429")) {
     stRenovar = !strcmp(caso, "renova504") ? 504 : !strcmp(caso, "renova429") ? 429 : 0;
     gravarSessao(JWT_VENCIDO);

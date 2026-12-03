@@ -14,4 +14,7 @@ for caso in renova504 renova0 renova429 renova400 rpc401 pedir504 pedir0 pedir40
   if ! NV_T_DIR="$dir" "$bin" "$caso"; then rm -rf "$dir"; echo "sessao_fora.sh: FALHOU ($caso)"; exit 1; fi
   rm -rf "$dir"
 done
+cc "${flags[@]}" -DNV_TPK_NUVIO_HOME src/sessao.c src/js.c src/jsw.c tests/sessao_fora.c tests/sessao_boundary_stub.c -o "$bin"
+mkdir "$testdir/qr"
+NV_T_DIR="$testdir/qr" "$bin" qr-expira
 echo "sessao_fora.sh: ok"
