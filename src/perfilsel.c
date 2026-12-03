@@ -453,8 +453,14 @@ static int clone01EditorMove(Clone01EditorLayout l, Clone01EditorFocus current,
 }
 #endif
 
+#ifdef NV_TPK_NUVIO_HOME
+// The 96px top inset leaves room for the wordmark above the heading.
+#define PS_TITULO_Y     240.0f
+#define PS_SUB_Y        350.0f
+#else
 #define PS_TITULO_Y     148.0f
 #define PS_SUB_Y        258.0f
+#endif
 #define PS_FILA_Y       396.0f   // topo do avatar SEM foco
 #define PS_NOME_GAP      36.0f   // base do avatar -> topo do nome
 #define PS_SELO_GAP      12.0f   // base do nome -> topo do selo de PIN
@@ -3419,11 +3425,8 @@ void perfilsel_desenhar(Uint32 agora) {
   // .profile-brand-lockup (Methods-01:240-244 renderMemberBrandWordmark):
   // the wordmark sits centered above the title, 88px tall with a 56px
   // margin (components-02.css:360-377).  The in-tree brand asset is the
-  // horizontal wordmark logoapp already ships (logoapp.h LOGO_F_HORIZONTAL;
-  // deploy/app/art/marcas/logo-novo-horizontal.png or nuvio_wordmark.png) —
-  // nothing is added to the package.  The 05/10 owner note ("sem a marca no
-  // canto") removed a CORNER mark; this is the official centered lockup.
-  { const char *caminho = logoapp_caminho(logoapp_atual(), LOGO_F_HORIZONTAL);
+  // existing horizontal Nuvio wordmark used on the experience chooser.
+  { const char *caminho = logoapp_caminho(LOGO_CLASSICO, LOGO_F_HORIZONTAL);
     GLuint marca = caminho ? tex_obter_larg_qualquer(caminho, PS_HOME_MARCA_H * PS_HOME_MARCA_RAZAO) : 0;
     if (marca) {
       float mw = PS_HOME_MARCA_H * PS_HOME_MARCA_RAZAO;
