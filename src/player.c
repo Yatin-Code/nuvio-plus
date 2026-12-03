@@ -348,6 +348,49 @@ static float fileira = 1.0f;
 static int ponteiroNoPlayer(void);
 static float entrada = 0.0f;       // 0..1 fade de abertura/fechamento da tela
 static Uint32 ultimoInput = 0;
+#ifdef NV_TPK_NUVIO_HOME
+// O INDICADOR DE BUFFER OFICIAL (components-30.css:84-96,246): aparece no
+// primeiro evento de buffer depois do primeiro quadro apresentado — o web nao
+// tem atraso anti-piscada (BUFFERING_SPINNER_STALL_MS = 0) — e entra/sai com
+// opacity 180ms ease. O Legacy mantem os 600ms e o corte seco.
+static float nuvioBufferAlfa;
+static float nuvioBufferDe, nuvioBufferPara;
+static Uint32 nuvioBufferInicio;
+static int nuvioBufferAlvo;
+
+// cubic-bezier(0.25, 0.1, 0.25, 1.0), o `ease` do CSS.
+static float nuvioBufferEase(float v) {
+  float lo = 0.0f, hi = 1.0f, t, x;
+  int k;
+  if (v <= 0.0f) return 0.0f;
+  if (v >= 1.0f) return 1.0f;
+  for (k = 0; k < 40; k++) {
+    t = (lo + hi) * 0.5f;
+    x = 3.0f * (1.0f - t) * (1.0f - t) * t * 0.25f +
+        3.0f * (1.0f - t) * t * t * 0.25f + t * t * t;
+    if (x < v) lo = t; else hi = t;
+  }
+  t = (lo + hi) * 0.5f;
+  return 3.0f * (1.0f - t) * (1.0f - t) * t * 0.1f +
+         3.0f * (1.0f - t) * t * t + t * t * t;
+}
+
+// Atualiza o fade e diz se ainda ha o que desenhar. Trocar de estado no meio
+// parte do alfa atual, entao um buffer curto nao pisca.
+static int nuvioBufferVisivel(Uint32 agora, int ativo) {
+  float t;
+  if (ativo != nuvioBufferAlvo) {
+    nuvioBufferAlvo = ativo;
+    nuvioBufferDe = nuvioBufferAlfa;
+    nuvioBufferPara = ativo ? 1.0f : 0.0f;
+    nuvioBufferInicio = agora;
+  }
+  t = (float)(agora - nuvioBufferInicio) / 180.0f;
+  if (t > 1.0f) t = 1.0f;
+  nuvioBufferAlfa = nuvioBufferDe + (nuvioBufferPara - nuvioBufferDe) * nuvioBufferEase(t);
+  return nuvioBufferAlfa > 0.001f;
+}
+#endif
 // Foco no botao "Pular abertura/resumo". Ele e um alvo de foco de verdade no
 // web (.player-skip-intro-btn.focused); aqui ele vive ACIMA da barra: CIMA da
 // barra vai para ele, BAIXO volta, OK pula. Quando os controles acordam com um
@@ -1952,6 +1995,10 @@ void player_abrir(int indiceCatalogo, const char *url) {
     // overlay do guia dependem dela. Idempotente.
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  nuvioBufferAlfa = nuvioBufferDe = nuvioBufferPara = 0.0f;
+  nuvioBufferInicio = 0; nuvioBufferAlvo = 0;
+#endif
   pedFontes = erroFonte = pedFaixas = pedProxT = pedProxE = trocaEpisodio = 0; inicioImagem = 0;
   durFonteAvisada = durFontePulou = pedProximaFonte = durFonteCurta = 0;
   durFonteAcaoAte = 0; durFonteSkipEm = 0; durFonteManter = 0;
@@ -6542,14 +6589,19 @@ void player_desenhar(Uint32 agora) {
   // Agora so os pontos, cada um com a sombra suave propria (plrui_anel_solto).
   // Com o veu da Cinema ainda na tela o trilho dela ja e o sinal (dono, 11/10:
   // o anel por cima do logo ficava feio).
+#ifdef NV_TPK_NUVIO_HOME
+  else if (comVideo && !erroFonte && !saindo && cine.veu <= 0.01f &&
+           nuvioBufferVisivel(agora, video_bufferando_ms() > 0)) {
+#else
   else if (comVideo && !erroFonte && !saindo && video_bufferando_ms() >= 600 && cine.veu <= 0.01f) {
+#endif
     ESCALA_INI();
 #ifdef NV_TPK_NUVIO_HOME
     // 05.1/02.x: official buffering ring is the 96x96 rounded arc
-    // (loadingIndicator.js), not the 12 dots. Native keeps its 600ms
-    // anti-flicker threshold and the player's own fade; the official shows on
-    // the first buffering event after the first frame and fades opacity 180ms.
-    plrui_anel_nuvio(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, NV_NUVIO_PLR_RING, agora, entrada);
+    // (loadingIndicator.js), not the 12 dots; shown on the first buffering
+    // event and faded with the official 180ms ease.
+    plrui_anel_nuvio(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, NV_NUVIO_PLR_RING, agora,
+                     entrada * nuvioBufferAlfa);
 #else
     plrui_anel_solto(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, 56.0f, agora, entrada);
 #endif

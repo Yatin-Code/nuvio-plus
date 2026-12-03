@@ -22,6 +22,17 @@ int main(void) {
   assert(NV_NUVIO_PLR_SUB_MIN == 24.0f && NV_NUVIO_PLR_SUB_MAX == 30.0f);
   assert(NV_NUVIO_PLR_STATUS_MIN == 18.0f && NV_NUVIO_PLR_STATUS_MAX == 24.0f);
   assert(NV_NUVIO_PLR_RING == 96.0f);
+  // Official buffering indicator: no stall delay and opacity 180ms ease.
+  // 0 -> 1 over the transition, then back to 0, without a jump.
+  assert(fabsf(nuvioBufferEase(0.0f)) < 0.001f);
+  assert(fabsf(nuvioBufferEase(1.0f) - 1.0f) < 0.001f);
+  assert(nuvioBufferEase(0.5f) > 0.78f && nuvioBufferEase(0.5f) < 0.82f);
+  assert(!nuvioBufferVisivel(1000, 1));
+  assert(nuvioBufferVisivel(1090, 1) && nuvioBufferAlfa > 0.78f);
+  assert(nuvioBufferVisivel(1180, 1) && fabsf(nuvioBufferAlfa - 1.0f) < 0.001f);
+  assert(nuvioBufferVisivel(1181, 0) && nuvioBufferAlfa > 0.99f);
+  assert(nuvioBufferVisivel(1271, 0) && nuvioBufferAlfa > 0.18f && nuvioBufferAlfa < 0.22f);
+  assert(!nuvioBufferVisivel(1361, 0) && nuvioBufferAlfa < 0.001f);
   // Error shell: 0.94 veil, one 220x56 radius-14 Go Back button.
   assert(fabsf(NV_NUVIO_PLR_ERRO_VEIL - 0.94f) < 0.001f);
   assert(NV_NUVIO_PLR_BTN_W == 220.0f && NV_NUVIO_PLR_BTN_H == 56.0f);

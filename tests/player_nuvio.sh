@@ -18,11 +18,21 @@ for source in src/*.c src/dts/*.c; do
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
 done
+# O player flag-on chama o arco oficial de plrui.c, que so existe com a flag.
+cc "${base[@]}" -DNV_TPK_NUVIO_HOME -c src/plrui.c -o "$work/plrui-on.o"
 for modo in off on; do
   opt=()
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME)
   cc "${base[@]}" "${opt[@]}" -c tests/player_nuvio.c -o "$work/test-$modo.o"
-  cc "${objects[@]}" "$work/test-$modo.o" -o "$work/test-$modo" \
+  link=("${objects[@]}")
+  if [ "$modo" = on ]; then
+    link=()
+    for object in "${objects[@]}"; do
+      [ "$object" = "$work/plrui.o" ] || link+=("$object")
+    done
+    link+=("$work/plrui-on.o")
+  fi
+  cc "${link[@]}" "$work/test-$modo.o" -o "$work/test-$modo" \
     -lm -lz -lGL "${sdlLibs[@]}"
   echo "== player_nuvio flag=$modo"
   "$work/test-$modo"
