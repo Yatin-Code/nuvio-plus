@@ -10,35 +10,31 @@ else
   sdlFlags=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf)
   glFlags=(-framework OpenGL)
 fi
+work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-source.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+cflags=(-O1 -g -Isrc -DNV_SHOT_HOOKS "${sdlFlags[@]}" -Wno-deprecated-declarations -Wno-macro-redefined)
+objects=()
+for source in src/*.c src/dts/*.c; do
+  case "$source" in src/main.c|src/streams.c|src/ajustes.c|src/addons.c|src/addonsui.c|src/experiencia.c) continue;; esac
+  object="$work/$(basename "$source" .c).o"
+  cc "${cflags[@]}" -c "$source" -o "$object"
+  objects+=("$object")
+done
 for modo in off on; do
-  work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-source-${modo}.XXXXXX")
-  mkdir -p "$work/dados"
-  trap 'rm -rf "$work"' EXIT
+  dir="$work/$modo"
+  mkdir -p "$dir/dados"
   flag=()
   [ "$modo" = on ] && flag=(-DNV_TPK_NUVIO_HOME)
-  cflags=(-O1 -g -Isrc -DNV_SHOT_HOOKS "${sdlFlags[@]}" -Wno-deprecated-declarations -Wno-macro-redefined)
-  sources=()
-  for source in src/*.c src/dts/*.c; do
-    [ "$source" != src/main.c ] && sources+=("$source")
+  modoObjects=()
+  # These dependencies expose flag-specific settings and source status.
+  for unit in ajustes addons addonsui experiencia; do
+    cc "${cflags[@]}" "${flag[@]}" -c "src/$unit.c" -o "$dir/$unit.o"
+    modoObjects+=("$dir/$unit.o")
   done
-  # The flag is presentation-only. Other translation units (notably home.c)
-  # reject it outside a TPK build, so only the test object and the two units
-  # whose opt-in defaults/constants this check exercises carry it.
-  for source in "${sources[@]}"; do
-    [ "$source" = src/streams.c ] && continue
-    [ "$source" = src/ajustes.c ] && continue
-    cc "${cflags[@]}" -c "$source" -o "$work/$(basename "$source" .c).o"
-  done
-  # ajustes.c owns the factory text scale; compile it with the flag so the
-  # opt-in 100% default is exercised here exactly as in the flagged TPK build.
-  cc "${cflags[@]}" "${flag[@]}" -c src/ajustes.c -o "$work/ajustes.o"
-  # The test itself carries streams.c (and the flag), so it reads the exact
-  # constants it exercises without an extra hook layer.
-  cc "${cflags[@]}" "${flag[@]}" -c tests/source_nuvio.c -o "$work/source_nuvio.o"
-  cc -o "$work/test" \
-    $(find "$work" -maxdepth 1 -name '*.o' -print) -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
+  # The test itself includes streams.c for direct access to the source sheet.
+  cc "${cflags[@]}" "${flag[@]}" -c tests/source_nuvio.c -o "$dir/source_nuvio.o"
+  cc -o "$dir/test" "${objects[@]}" "${modoObjects[@]}" "$dir/source_nuvio.o" \
+    -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
   echo "== source_nuvio flag=$modo"
-  NUVIO_DADOS="$work/dados" "$work/test"
-  rm -rf "$work"
-  trap - EXIT
+  NUVIO_DADOS="$dir/dados" "$dir/test"
 done
