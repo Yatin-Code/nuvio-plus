@@ -1,17 +1,18 @@
-// TELA DE ESCOLHA DA EXPERIENCIA (checkpoint 11.1) — o equivalente nativo de
-// experienceModeSelectionScreen.js: "Essential ou Advanced?" e, so no
-// Advanced, a escolha do layout inicial (Modern/Grid/Classic).
+// TELA DE ESCOLHA DA EXPERIENCIA (checkpoints 11.1/11.2) — o equivalente
+// nativo de experienceModeSelectionScreen.js: "Essential ou Advanced?" e, so
+// no Advanced, a escolha do layout inicial (Modern/Grid/Classic).
 //
-// SUBETAPA 11.1: a tela e um modulo proprio e fechado — estado, copia oficial,
-// geometria do CSS (components-55.css:110-190 resolvida a 1920x1080) e as
-// teclas Left/Right/Enter oficiais. Nada de rota no app.c e nada gravado:
-// a subetapa seguinte liga o roteamento de primeira execucao
-// (experienceModeRouting.js) e a gravacao por perfil.
+// Modulo proprio e fechado — estado, copia official, geometria do CSS
+// (components-55.css:110-190 resolvida a 1920x1080), a quebra de texto que
+// reflui idioma longo e as teclas Left/Right/Enter oficiais. O estado por
+// perfil e a rota de primeira execucao (experienceModeRouting.js) ficam na
+// subetapa 11.2; o app.c escolhe a TELA e chama _iniciar.
 #ifndef NV_EXPERIENCIA_H
 #define NV_EXPERIENCIA_H
 
 #ifdef NV_TPK_NUVIO_HOME
 #include <SDL2/SDL.h>
+#include "text.h"
 
 // As duas etapas, na ordem official (experienceModeSelectionScreen.js:29):
 // "mode" sempre abre; "layout" so entra pelo Advanced.
@@ -51,6 +52,18 @@ const char *experiencia_cartao_sub(int i);   // span; NULL na etapa de layout
 float experiencia_carta_x(int i);
 float experiencia_carta_w(int i);
 float experiencia_carta_h(int i);
+
+// Texto centralizado com quebra, compartilhado pelas duas telas de onboarding
+// (a copia de qualquer idioma reflui dentro da largura oficial em vez de sair
+// da tela). A quebra e a mesma do text.c (txt_token_tam/txt_largura). A altura
+// volta em px: uma linha usa a altura real do glifo; varias usam `entrelinha`.
+float experiencia_texto_altura(TxtEstilo estilo, const char *texto,
+                               float largura, float entrelinha, int maxLinhas);
+int   experiencia_texto_linhas(TxtEstilo estilo, const char *texto,
+                               float largura, int maxLinhas);
+float experiencia_texto_central(TxtEstilo estilo, const char *texto, float cx,
+                                float y, float largura, float entrelinha,
+                                int maxLinhas, int r, int g, int b, float alfa);
 
 // --- SUBETAPA 11.2: ESTADO DO PERFIL E ROTA ----------------------------------
 // O que o perfil guarda, como o web guarda por perfil (experienceModeStore.js

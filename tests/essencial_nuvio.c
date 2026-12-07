@@ -20,6 +20,7 @@
 #include "../src/addons.h"
 #include "../src/dados.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@ static SDL_Event tecla(SDL_Keycode k) {
   e.key.keysym.sym = k;
   return e;
 }
+static void perto(float a, float b) { assert(fabsf(a - b) < 0.01f); }
 #endif
 
 int main(void) {
@@ -52,6 +54,9 @@ int main(void) {
   printf("PASS essencial legacy smoke\n");
   return 0;
 #else
+  // Texto real: a altura das cartas sai das linhas medidas (fonte embarcada).
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  assert(txt_iniciar("deploy/app", 1));
   // --- COPIA OFFICIAL (essentialAddonSetupScreen.js:31-35) -------------------
   // O cartao de continuar repete a chave do paragrafo com OUTRO fallback —
   // os dois textos oficiais convivem na mesma tela.
@@ -65,6 +70,30 @@ int main(void) {
   assert(!strcmp(essencial_cartao_sub(1), "You can add them later from Settings."));
   assert(!essencial_cartao_nome(2) && !essencial_cartao_sub(2));
   assert(!essencial_cartao_nome(-1) && !essencial_cartao_sub(-1));
+
+  // --- GEOMETRIA: A MESMA CARTA DA TELA DE ESCOLHA ---------------------------
+  // As duas descricoes oficiais cabem em uma linha a 1080p; o cartao tem a
+  // mesma altura do cartao de modo (2x padding 1.5rem + strong 30/700 de 35 +
+  // margem 0.55rem + 2 de borda + uma linha de span 14/1.45 = 20,3). Antes o
+  // span era TXT_CAPTION (22) em 2 linhas fixas, ~46px mais alto que o CSS.
+  assert(essDescricaoLinhas() == 1);
+  perto(essCartaH(), 137.73f);
+  perto(essCartasX0(), 309.77f);
+  // 1080p LEAN: o pior caso (3 linhas de titulo, 4 de subtitulo, 4 de
+  // descricao) continua dentro da area util de 7vh em cima e embaixo.
+  {
+    float h1 = experiencia_texto_altura(ESS_H1_FONTE,
+      "Set up your add-ons and the way you want to watch everything on this "
+      "television", ESS_H1_W, ESS_H1_LINHA, ESS_H1_MAX);
+    float sub = experiencia_texto_altura(ESS_SUB_FONTE,
+      "Add a manifest URL manually now, or skip and configure add-ons later "
+      "from Settings, on this TV or on another one, whenever you prefer.",
+      ESS_SUB_W, ESS_SUB_LINHA, ESS_SUB_MAX);
+    float total = ESS_LOGO_H + ESS_LOGO_VAO + h1 + ESS_H1_VAO + sub
+                + ESS_OPCOES_TOPO + ESS_CARTA_BASE
+                + (float)ESS_SPAN_MAX * ESS_SPAN_LINHA;
+    assert(total <= NV_TELA_H - 2.0f * ESS_VH * 7.0f);
+  }
 
   // --- TECLAS (onKeyDown :57-66; ScreenUtils.moveFocus sem volta na borda) ---
   // Antes do mount, nada acontece.
@@ -122,6 +151,8 @@ int main(void) {
   assert(experiencia_rota() == EXP_ROTA_ADDONS);
 
   printf("PASS essencial setup both destinations\n");
+  txt_encerrar();
+  SDL_Quit();
   return 0;
 #endif
 }

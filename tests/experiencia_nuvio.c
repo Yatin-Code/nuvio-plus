@@ -31,6 +31,10 @@ int main(void) {
   printf("PASS experiencia legacy smoke\n");
   return 0;
 #else
+  // Texto real: a geometria dos cartoes depende das linhas medidas (fonte
+  // embarcada), nao de um numero fixo de linhas.
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  assert(txt_iniciar("deploy/app", 1));
   // --- COPIA OFFICIAL (experienceModeSelectionScreen.js:29-63) ----------------
   experiencia_iniciar();
   assert(!strcmp(experiencia_titulo(), "Choose your Nuvio experience"));
@@ -68,8 +72,60 @@ int main(void) {
   perto(experiencia_carta_w(1), 634.37f);
   perto(experiencia_carta_x(0), 309.77f);
   perto(experiencia_carta_x(1), 975.86f);
-  // Uma linha de descricao na escala padrao, mais padding e bordas.
-  perto(experiencia_carta_h(0), 139.43f);
+  // Uma linha de descricao na escala padrao: 2x padding 1.5rem + strong 30/700
+  // (35 de caixa de linha) + margem 0.55rem + 2 de borda + uma linha de span a
+  // 14/1.45 (20,3). As duas descricoes oficiais cabem em uma linha a 1080p.
+  perto(experiencia_carta_h(0), 137.73f);
+  assert(experiencia_carta_h(0) == experiencia_carta_h(1));
+
+  // --- COPIA LONGA REFLUI (nao sai da tela nem corta a fileira) ---------------
+  // A quebra e a mesma do text.c: a descricao de um idioma maior ganha linhas
+  // ate o teto de 4, e a altura do cartao acompanha a linha mais longa.
+  {
+    const char *longa =
+      "Focused setup, add-ons, playback basics, Trakt, account settings, "
+      "parental controls, subtitle preferences, playback quality, and more.";
+    int n = experiencia_texto_linhas(EXP_SPAN_FONTE, longa,
+                                     EXP_CARTA_MODO_W - 2.0f * EXP_PAD, EXP_SPAN_MAX);
+    assert(n >= 2 && n <= EXP_SPAN_MAX);
+    // Um texto sem fim para no teto em vez de estourar o cartao.
+    assert(experiencia_texto_linhas(EXP_SPAN_FONTE,
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z "
+      "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+      EXP_CARTA_MODO_W - 2.0f * EXP_PAD, EXP_SPAN_MAX) == EXP_SPAN_MAX);
+    // Titulo e subtitulo tambem quebram dentro da largura oficial.
+    assert(experiencia_texto_linhas(EXP_H1_FONTE,
+      "Choose your Nuvio experience and the way you want to watch everything",
+      EXP_H1_W, EXP_H1_MAX) >= 2);
+    // Quebra dura no \n, como o txt_bloco do app.
+    assert(experiencia_texto_linhas(EXP_SUB_FONTE, "one\ntwo", EXP_SUB_W, EXP_SUB_MAX) == 2);
+    assert(experiencia_texto_linhas(EXP_SUB_FONTE,
+      "Start simple or unlock every customization. You can switch anytime. "
+      "Every profile keeps its own choice and can change it later.",
+      EXP_SUB_W, EXP_SUB_MAX) >= 2);
+    // 1080p LEAN: mesmo o pior caso (3 linhas de titulo, 4 de subtitulo e 4
+    // de descricao) cabe na area util do .experience-mode-screen (7vh de
+    // padding em cima e embaixo); a pilha so re-centra, nao corta.
+    {
+      float h1 = experiencia_texto_altura(EXP_H1_FONTE,
+        "Choose your Nuvio experience and the way you want to watch everything "
+        "on this television", EXP_H1_W, EXP_H1_LINHA, EXP_H1_MAX);
+      float sub = experiencia_texto_altura(EXP_SUB_FONTE,
+        "Start simple or unlock every customization. You can switch anytime. "
+        "Every profile keeps its own choice and can change it later, on this "
+        "TV or on another one.", EXP_SUB_W, EXP_SUB_LINHA, EXP_SUB_MAX);
+      float total = EXP_LOGO_H + EXP_LOGO_VAO + h1 + EXP_H1_VAO + sub
+                  + EXP_OPCOES_TOPO + EXP_CARTA_BASE
+                  + (float)EXP_SPAN_MAX * EXP_SPAN_LINHA;
+      assert(total <= NV_TELA_H - 2.0f * EXP_VH * 7.0f);
+    }
+  }
 
   // --- OK NO ESSENCIAL FECHA A ESCOLHA SEM PASSAR PELO LAYOUT -----------------
   experiencia_iniciar();
@@ -100,7 +156,7 @@ int main(void) {
   perto(experiencia_carta_x(0), 248.60f);
   perto(experiencia_carta_x(1), 733.44f);
   perto(experiencia_carta_x(2), 1218.28f);
-  perto(experiencia_carta_h(2), 119.14f);   // sem descricao, com margem do titulo
+  perto(experiencia_carta_h(2), 117.43f);   // sem descricao: strong + 2x padding + bordas
 
   // --- OK NUM LAYOUT FECHA A ESCOLHA COM O ID OFFICIAL ------------------------
   { SDL_Event e = tecla(SDLK_RIGHT); experiencia_evento(&e); }
@@ -133,6 +189,8 @@ int main(void) {
   assert(experiencia_escolha() == EXP_ESCOLHA_GRADE);
 
   printf("PASS experiencia shell official copy/focus/geometry\n");
+  txt_encerrar();
+  SDL_Quit();
   return 0;
 #endif
 }

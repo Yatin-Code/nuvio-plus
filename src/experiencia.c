@@ -1,13 +1,14 @@
-// TELA DE ESCOLHA DA EXPERIENCIA (checkpoint 11.1) — o equivalente nativo de
-// js/ui/screens/onboarding/experienceModeSelectionScreen.js: a pergunta
-// "Essential ou Advanced?" e, so no Advanced, a escolha do layout inicial
-// (Modern/Grid/Classic). Modulo proprio: nada dele existe fora do Nuvio Home.
+// TELA DE ESCOLHA DA EXPERIENCIA (checkpoints 11.1/11.2) — o equivalente
+// nativo de js/ui/screens/onboarding/experienceModeSelectionScreen.js: a
+// pergunta "Essential ou Advanced?" e, so no Advanced, a escolha do layout
+// inicial (Modern/Grid/Classic). Modulo proprio: nada dele existe fora do
+// Nuvio Home.
 //
-// SUBETAPA 11.1 — CASCA SO. Estado, copia official, geometria do CSS e as
-// teclas Left/Right/Enter oficiais (onKeyDown, experienceModeSelectionScreen.js:106-115).
-// Sem rota no app.c e sem gravacao: a subetapa seguinte liga o roteamento de
-// primeira execucao (experienceModeRouting.js) e a gravacao por perfil; o OK
-// de uma carta final fica marcado em `escolhido`/`escolhaVal` para ela.
+// A tela desenha a copia oficial com as medidas do CSS (components-55.css),
+// quebra titulo/subtitulo/descricoes na largura oficial (idioma longo reflui
+// em vez de sair da tela) e calcula a altura dos cartoes pelas linhas medidas.
+// O estado por perfil e a rota de primeira execucao (experienceModeRouting.js)
+// ficam na subetapa 11.2, abaixo: o app.c so escolhe a TELA e chama _iniciar.
 //
 // MEDIDAS: components-55.css:110-190 resolvido a 1920x1080. O rem daqui e o
 // --tv-body-text de base.css (clamp(18px, 1.18vw, 24px)): 1.18vw a 1920 =
@@ -23,6 +24,7 @@
 #include "tex_cache.h"
 #include "addons.h"
 #include "dados.h"
+#include "idioma.h"
 
 #include <pthread.h>
 #include <stddef.h>
@@ -51,8 +53,8 @@ static const char *const EXP_LAYOUTS[3] = { "Modern", "Grid", "Classic" };
 #define EXP_LOGO_ASP      3.15f    // wordmark oficial 1085x344; o nativo (nuvio_wordmark.png 800x254) e o mesmo corte
 #define EXP_LOGO_H        (EXP_LOGO_W / EXP_LOGO_ASP)          // 114.29
 #define EXP_LOGO_VAO      (4.0f * EXP_VH)                      // margin-bottom 4vh = 43.2
-#define EXP_H1_VAO        EXP_REM                              // h1 margin-bottom 1rem
-#define EXP_OPCOES_TOPO   (3.0f * EXP_REM)                     // .experience-mode-options margin-top 3rem
+#define EXP_H1_VAO        (2.2f * EXP_REM)                     // h1 margin-bottom 1rem + p margin-top 1.2rem = 49.8
+#define EXP_OPCOES_TOPO   (4.2f * EXP_REM)                     // p margin-bottom 1.2rem + .experience-mode-options margin-top 3rem = 95.2
 #define EXP_VAO           (1.4f * EXP_REM)                     // gap 1.4rem = 31.72
 #define EXP_PAD           (1.5f * EXP_REM)                     // padding do cartao 1.5rem = 33.98
 #define EXP_STRONG_VAO    (0.55f * EXP_REM)                    // strong margin-bottom 0.55rem = 12.46
@@ -62,13 +64,31 @@ static const char *const EXP_LAYOUTS[3] = { "Modern", "Grid", "Classic" };
 // modo = 28rem em 2 colunas, layout = 20rem em 3 (is-layout).
 #define EXP_CARTA_MODO_W  (28.0f * EXP_REM)   // 634.4
 #define EXP_CARTA_LAYOUT_W (20.0f * EXP_REM)  // 453.1
-// A descricao herda a fonte menor do botao na referencia. As duas cabem
-// em uma linha a 1080p; aumentos da escala de texto podem pedir outra.
-#define EXP_STRONG_H      (30.59f * 1.2f)
+// O strong e 1.35rem/700: o TXT_ROW_TITULO (33) e o TXT_G30B (30/700) que
+// existe na escala; o de 30 e o que bate com os 30,586 do CSS. A descricao
+// herda a fonte do botao (13,33px/400 no oficial); o TXT_AJ_MINI13 (14/400)
+// e o mais proximo sem inventar estilo. Entrelinhas do CSS: strong 1.2,
+// span 1.45.
+#define EXP_STRONG_FONTE  TXT_G30B
+#define EXP_STRONG_H      (35.0f)          // caixa de linha do 1.35rem/700 no CSS
 #define EXP_SPAN_FONTE    TXT_AJ_MINI13
-#define EXP_SPAN_LINHA    (14.0f * 1.45f)
-#define EXP_CARTA_MODO_BASE (2.0f * EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO + 2.0f)
-#define EXP_CARTA_LAYOUT_H (2.0f * EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO + 2.0f)
+#define EXP_SPAN_LINHA    (14.0f * 1.45f)  // 20.3
+#define EXP_SPAN_MAX      4    // teto de linhas da descricao (idioma longo)
+// A pilha h1/p e centralizada como no CSS, mas QUEBRA em vez de sair da tela:
+// o padding lateral do .experience-mode-screen e 8vw (153,6 por lado) e a p
+// ainda tem max-width 54rem. A copia de qualquer idioma reflui dentro disso.
+#define EXP_H1_FONTE      TXT_TITULO1
+#define EXP_H1_W          (NV_TELA_BASE_W - 2.0f * 0.08f * NV_TELA_BASE_W)  // 1612.8
+#define EXP_SUB_FONTE     TXT_DET_SIN
+#define EXP_SUB_W         (54.0f * EXP_REM)                                // 1223.4
+#define EXP_H1_LINHA      (EXP_REM * 3.45f)   // 3rem a 1,15 de entrelinha = 78,2
+#define EXP_SUB_LINHA     (EXP_REM * 1.64f)   // 1,2rem a 1,36 = 37,2
+#define EXP_H1_MAX        3
+#define EXP_SUB_MAX       4
+// Ambos os cartoes (modo e layout) tem a mesma base sem o span: padding x2,
+// strong e a margem dele, mais as duas bordas de 1px.
+#define EXP_CARTA_BASE    (2.0f * EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO + 2.0f)
+#define EXP_CARTA_LAYOUT_H EXP_CARTA_BASE
 
 // --- ESTADO -------------------------------------------------------------------
 static int aberto;      // a tela esta em cena (mount/cleanup oficiais)
@@ -302,19 +322,110 @@ const char *experiencia_cartao_sub(int i) {
 }
 
 // --- GEOMETRIA ----------------------------------------------------------------
+// Quebra de uma copia centralizada. Mesma regra do text.c (txt_token_tam:
+// palavra, ou um caractere CJK; nunca parte uma palavra no meio), para a
+// altura da pilha bater com o que o texto desenha. Guarda ate `max` linhas;
+// o excedente fica de fora (quem desenha reforca com txt_bloco_corta).
+#define EXP_TEXTO_MAXLIN 6
+static int expQuebra(TxtEstilo estilo, const char *s, float larg, int max,
+                     char linhas[][512]) {
+  const char *p;
+  int n = 0, espacoAntes = 1;   // o token anterior veio separado por espaco?
+  if (!s || !(s = i18n(s)) || !*s || larg <= 0.0f) return 0;
+  if (max <= 0 || max > EXP_TEXTO_MAXLIN) max = EXP_TEXTO_MAXLIN;
+  linhas[0][0] = 0;
+  p = s;
+  while (*p && n < max) {
+    const char *ini = p;
+    char tent[512];
+    size_t nl, np;
+    int espaco, quebra;
+    p += txt_token_tam(p);
+    if (p == ini) p++;          // token vazio (fim ou \n): anda um byte
+    np = (size_t)(p - ini);
+    // QUEBRA DURA NO \n, como txt_bloco: uma traducao pode pedir a linha.
+    quebra = (*p == '\n');
+    espaco = (*p == ' ' || *p == '\n');
+    while (*p == ' ' || *p == '\n') { if (*p == '\n') quebra = 1; p++; }
+    nl = strlen(linhas[n]);
+    if (nl + np + 2 >= sizeof tent) break;
+    memcpy(tent, linhas[n], nl);
+    if (nl && espacoAntes) tent[nl++] = ' ';
+    memcpy(tent + nl, ini, np);
+    tent[nl + np] = 0;
+    // A medida e a mesma que o desenho usa (txt_largura, sem rasterizar).
+    if (nl && (float)txt_largura(estilo, tent) > larg) {
+      if (n + 1 >= max) { n = max; break; }   // teto: resto omitido
+      n++;
+      memcpy(linhas[n], ini, np);
+      linhas[n][np] = 0;
+    } else {
+      memcpy(linhas[n], tent, nl + np + 1);
+    }
+    if (quebra && *p && n + 1 < max) { n++; linhas[n][0] = 0; }
+    espacoAntes = espaco;
+  }
+  if (!linhas[0][0]) return 0;
+  return n < max ? n + 1 : max;
+}
+
+float experiencia_texto_altura(TxtEstilo estilo, const char *texto,
+                               float largura, float entrelinha, int maxLinhas) {
+  char linhas[EXP_TEXTO_MAXLIN][512];
+  int n;
+  if (!texto) return 0.0f;
+  n = expQuebra(estilo, texto, largura, maxLinhas, linhas);
+  // Uma linha usa a altura real do glifo, como a pilha sempre fez; so o texto
+  // que quebra paga a entrelinha (que ja nasce maior que o glifo).
+  if (n <= 1) return (float)txt_linha(estilo, texto, 0, 0, 0, 255).h;
+  return (float)n * entrelinha;
+}
+
+int experiencia_texto_linhas(TxtEstilo estilo, const char *texto, float largura,
+                             int maxLinhas) {
+  char linhas[EXP_TEXTO_MAXLIN][512];
+  int n = expQuebra(estilo, texto, largura, maxLinhas, linhas);
+  return n < 1 ? 1 : n;
+}
+
+float experiencia_texto_central(TxtEstilo estilo, const char *texto, float cx,
+                                float y, float largura, float entrelinha,
+                                int maxLinhas, int r, int g, int b, float alfa) {
+  char linhas[EXP_TEXTO_MAXLIN][512];
+  int n, i;
+  if (!texto) return 0.0f;
+  n = expQuebra(estilo, texto, largura, maxLinhas, linhas);
+  if (n <= 1) {
+    TxtLinha l = txt_linha(estilo, texto, r, g, b, 255);
+    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y, alfa);
+    return (float)l.h;
+  }
+  for (i = 0; i < n; i++) {
+    TxtLinha l = txt_linha(estilo, linhas[i], r, g, b, 255);
+    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y + (float)i * entrelinha, alfa);
+  }
+  return (float)n * entrelinha;
+}
+
 static float expCartaW(void) {
   return etapa == EXP_ETAPA_MODO ? EXP_CARTA_MODO_W : EXP_CARTA_LAYOUT_W;
 }
 
+// Linhas que a descricao mais longa pede na largura util do cartao. A copia
+// do outro cartao nao pode encurtar a fileira: o CSS deixa os dois com a
+// altura do maior, e o texto de qualquer idioma reflui em vez de vazar.
 static int expDescricaoLinhas(void) {
-  float largura = EXP_CARTA_MODO_W - 2.0f * (EXP_PAD + 1.0f);
-  return txt_largura(EXP_SPAN_FONTE, EXP_TXT_SUB_ESSENCIAL) > largura ||
-         txt_largura(EXP_SPAN_FONTE, EXP_TXT_SUB_AVANCADO) > largura ? 2 : 1;
+  float largura = EXP_CARTA_MODO_W - 2.0f * EXP_PAD;
+  int na = experiencia_texto_linhas(EXP_SPAN_FONTE, EXP_TXT_SUB_ESSENCIAL,
+                                    largura, EXP_SPAN_MAX);
+  int nb = experiencia_texto_linhas(EXP_SPAN_FONTE, EXP_TXT_SUB_AVANCADO,
+                                    largura, EXP_SPAN_MAX);
+  return na > nb ? na : nb;
 }
 
 static float expCartaH(void) {
   if (etapa == EXP_ETAPA_LAYOUT) return EXP_CARTA_LAYOUT_H;
-  return EXP_CARTA_MODO_BASE + (float)expDescricaoLinhas() * EXP_SPAN_LINHA;
+  return EXP_CARTA_BASE + (float)expDescricaoLinhas() * EXP_SPAN_LINHA;
 }
 
 static float expCartasX0(void) {
@@ -399,11 +510,15 @@ void experiencia_desenhar(Uint32 agora) {
 
   { // A PILHA CENTRADA, com alturas MEDIDAS das linhas de texto (a fonte
     // embarcada nao bate com o line-height do CSS; a pilha inteira re-centra).
-    TxtLinha h1 = txt_linha(TXT_TITULO1, experiencia_titulo(), 255, 255, 255, 255);
-    TxtLinha sub = txt_linha(TXT_DET_SIN, experiencia_subtitulo(), 170, 170, 170, 255);
+    // Titulo e subtitulo quebram na largura oficial e cada linha e centrada:
+    // a copia de um idioma longo reflui para baixo em vez de sair da tela.
+    float h1h = experiencia_texto_altura(EXP_H1_FONTE, experiencia_titulo(),
+                                         EXP_H1_W, EXP_H1_LINHA, EXP_H1_MAX);
+    float subh = experiencia_texto_altura(EXP_SUB_FONTE, experiencia_subtitulo(),
+                                          EXP_SUB_W, EXP_SUB_LINHA, EXP_SUB_MAX);
     float cartas = expCartaH();
-    float total = EXP_LOGO_H + EXP_LOGO_VAO + (float)h1.h + EXP_H1_VAO
-                + (float)sub.h + EXP_OPCOES_TOPO + cartas;
+    float total = EXP_LOGO_H + EXP_LOGO_VAO + h1h + EXP_H1_VAO
+                + subh + EXP_OPCOES_TOPO + cartas;
     float topo = (NV_TELA_H - total) * 0.5f;
     float y;
     int n = experiencia_cartoes(), i;
@@ -412,19 +527,22 @@ void experiencia_desenhar(Uint32 agora) {
 
     expLogo((GfxRect){ (NV_TELA_W - EXP_LOGO_W) * 0.5f, y, EXP_LOGO_W, EXP_LOGO_H }, 1.0f);
     y += EXP_LOGO_H + EXP_LOGO_VAO;
-    txt_desenhar_alpha(h1, (NV_TELA_W - h1.w) * 0.5f, y, 1.0f);
-    y += (float)h1.h + EXP_H1_VAO;
-    txt_desenhar_alpha(sub, (NV_TELA_W - sub.w) * 0.5f, y, 1.0f);
-    y += (float)sub.h + EXP_OPCOES_TOPO;
+    experiencia_texto_central(EXP_H1_FONTE, experiencia_titulo(), NV_TELA_W * 0.5f,
+                              y, EXP_H1_W, EXP_H1_LINHA, EXP_H1_MAX, 255, 255, 255, 1.0f);
+    y += h1h + EXP_H1_VAO;
+    experiencia_texto_central(EXP_SUB_FONTE, experiencia_subtitulo(), NV_TELA_W * 0.5f,
+                              y, EXP_SUB_W, EXP_SUB_LINHA, EXP_SUB_MAX, 170, 170, 170, 1.0f);
+    y += subh + EXP_OPCOES_TOPO;
 
     for (i = 0; i < n; i++) {
-      GfxRect b = { experiencia_carta_x(i), y, experiencia_carta_w(i), experiencia_carta_h(i) };
+      float cw = experiencia_carta_w(i);
+      GfxRect b = { experiencia_carta_x(i), y, cw, cartas };
       int f = i == foco;
       float raio = EXP_RAIO / b.h;
       if (f) {   // .focused: scale(1.025), borda do acento, fundo 0.12
         b.w *= EXP_FOCO_ESCALA; b.h *= EXP_FOCO_ESCALA;
-        b.x -= (b.w - experiencia_carta_w(i)) * 0.5f;
-        b.y -= (b.h - experiencia_carta_h(i)) * 0.5f;
+        b.x -= (b.w - cw) * 0.5f;
+        b.y -= (b.h - cartas) * 0.5f;
       }
       { float ar, ag, ab;
         gfx_cor(b, raio, 1.0f, 1.0f, 1.0f, (f ? 0.12f : 0.06f) * 1.0f);
@@ -432,11 +550,11 @@ void experiencia_desenhar(Uint32 agora) {
         if (f) gfx_anel(b, raio, 1.0f, ar, ag, ab, 1.0f);
         else   gfx_anel(b, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f); }
       { const char *nome = experiencia_cartao_nome(i), *texto = experiencia_cartao_sub(i);
-        TxtLinha s = txt_linha(TXT_ROW_TITULO, nome, 255, 255, 255, 255);
+        TxtLinha s = txt_linha(EXP_STRONG_FONTE, nome, 255, 255, 255, 255);
         txt_desenhar_alpha(s, b.x + EXP_PAD, b.y + EXP_PAD, 1.0f);
         if (texto) txt_bloco_corta(EXP_SPAN_FONTE, texto, 170, 170, 170,
                                    b.x + EXP_PAD,
-                                   b.y + EXP_PAD + EXP_STRONG_H + EXP_STRONG_VAO,
+                                   b.y + EXP_PAD + (float)s.h + EXP_STRONG_VAO,
                                    b.w - 2.0f * EXP_PAD, EXP_SPAN_LINHA, 1.0f,
                                    expDescricaoLinhas()); }
     }
