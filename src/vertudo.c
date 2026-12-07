@@ -741,6 +741,7 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   catalogoSeeAll = 1;
 #ifdef NV_TPK_NUVIO_HOME
   seeAllLinhasReiniciar();
+  semFonte = 0;
 #endif
   vitTudo = 0; vitTudoTecla = 0;
   vitCancelar();
@@ -892,11 +893,20 @@ static int menuNoFocado(void) {
   return ctxlista_abrir(idx, r, arte);
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static int erroImpedeAbrir(void) {
+  // Falha de paginacao do See All mantem os cartazes ja carregados acionaveis.
+  return desc_vertudo_erro() && (!seeAllNuvio() || nItens() == 0);
+}
+#else
+#define erroImpedeAbrir desc_vertudo_erro
+#endif
+
 static int celulaAceitaMenu(void) {
   CatItem it;
   if (collection && tabFocus) return 0;
   if (lay == VT_LAY_VITRINE) return 0;   // a Vitrine trata o OK sozinha (vitEvento)
-  if (nItens() < 1 || desc_vertudo_erro()) return 0;
+  if (nItens() < 1 || erroImpedeAbrir()) return 0;
   return viewItem(foco, &it);
 }
 static int vistoItem(const CatItem *it) { return cat_visto(it) || desc_filme_visto(it); }
@@ -2268,7 +2278,7 @@ void vertudo_evento(const SDL_Event *e) {
   if (lay == VT_LAY_VITRINE) { vitEvento(k); return; }
   // #414: OK on the current catalog retries even while the header has focus.
   // Other tabs, the layout button and the Menu selector (menuOk) keep theirs.
-  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && desc_vertudo_erro() &&
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && erroImpedeAbrir() &&
       (!collection || !tabFocus || (estiloAbas() != VT_AB_MENU && tabCursor < cabN() && tabCursor == cursorInicial()))) {
     desc_vertudo_mais(); return;
   }
@@ -2295,7 +2305,7 @@ void vertudo_evento(const SDL_Event *e) {
   }
   if (precisaMontar(n)) montar(n);
   if(k==SDLK_UP&&collection&&!seeAllNuvio()&&(n<1||celLin[foco]==0)){tabFocus=1;tabCursor=cursorInicial();return;}
-  if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&desc_vertudo_erro()){desc_vertudo_mais();return;}
+  if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&erroImpedeAbrir()){desc_vertudo_mais();return;}
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat && temMaisVistos()) {
     carregarMaisVistos(0, 0); return;
   }
