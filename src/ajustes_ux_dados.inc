@@ -25,6 +25,15 @@ static int uxValorAtual(int op) {
   if (ajLegendaPrincipal(op)) return ajLegendaValor(op);
   if (ajFalhaBackend(op)) return ajFalhaValor(op);
   if (op == AJ_SEEKR_LIGADO && !seekrChave[0]) return 1;
+#ifdef NV_TPK_NUVIO_HOME
+  if (op == AJ_HOME_LAYOUT) {
+    int layout = experiencia_layout_oficial();
+    if (layout == EXP_ESCOLHA_MODERNO) return 0;
+    if (layout == EXP_ESCOLHA_GRADE) return 1;
+    if (layout == EXP_ESCOLHA_CLASSICO) return 2;
+    return valor[op] == HOME_LAYOUT_PADRAO ? 2 : 0;
+  }
+#endif
   return op == AJ_FIL_LIMITE ? fil_limite_gravado() : valor[op];
 }
 
@@ -93,6 +102,13 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
   if (!buf || !tam) return;
   buf[0] = 0;
   if (op < 0 || op >= AJ_N) return;
+#ifdef NV_TPK_NUVIO_HOME
+  if (op == AJ_HOME_LAYOUT) {
+    static const char *const layouts[] = { "Modern", "Grid", "Classic" };
+    snprintf(buf, tam, "%s", i18n(v >= 0 && v < 3 ? layouts[v] : layouts[0]));
+    return;
+  }
+#endif
   if(op==AJ_GUIA_CATEGORIAS) {
     snprintf(buf,tam,"%s",v>=0 && v<uxNCategorias?uxCategorias[v].nome:i18n("Nenhuma"));return;
   }

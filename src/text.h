@@ -202,6 +202,7 @@ typedef enum {
   TXT_SINOPSE_20, // 125% de 16px; append-only, preserva os estilos anteriores
 #ifdef NV_TPK_NUVIO_HOME
   TXT_LOGIN_CARD, // QR account card heading, 40/500
+  TXT_G34R,       // Search placeholder, 34/400; parity-only style
 #endif
   TXT_NFONTES
 } TxtEstilo;

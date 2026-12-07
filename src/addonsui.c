@@ -57,6 +57,7 @@ static int      ofPediuCatalogos;      // Enter na linha reorder_home_catalogs
 static int      ofPediuOrdem;          // Enter na linha open_addon_order
                                        // (o Router.navigate("addonOrder")
                                        // oficial; o app.c consome e abre)
+static int      ofPediuColecoes;       // Enter na linha Collections (23)
 #ifdef NV_TESTE_HOME
 static int      ofTesteReconcilias;    // host test: o ciclo de descoberta nao
 #endif                                 // roda fora do aparelho
@@ -66,15 +67,15 @@ static int ofEssencial(void) { return experiencia_modo() == EXP_MODO_ESSENCIAL; 
 int  addonsui_oficial(void) { return ofAberto; }
 // As linhas ficam DEPENDENTES DO MODO (pluginScreen.js:285-342): o Essential
 // so renderiza manage_from_phone e o refresh (data-row 1); o Advanced
-// acrescenta as linhas reorder_home_catalogs (data-row 1) e open_addon_order
-// (data-row 2), entre o manage e o refresh — a Collections (data-row 3) e o
-// passo 23 e nao vira linha morta aqui.
-int  addonsui_linhas(void) { return ofEssencial() ? 2 : 4; }
+// acrescenta reorder_home_catalogs (data-row 1), open_addon_order (2),
+// Collections (3) e refresh (4).
+int  addonsui_linhas(void) { return ofEssencial() ? 2 : 5; }
 int  addonsui_overlay(void) { return ofOverlay; }
 int  addonsui_linha_foco(void) { return ofLinha; }   // a linha focada da rota
                                                      // (o addonsui_foco e Glass)
 int  addonsui_pediu_catalogos(void) { int v = ofPediuCatalogos; ofPediuCatalogos = 0; return v; }
 int  addonsui_pediu_ordem(void) { int v = ofPediuOrdem; ofPediuOrdem = 0; return v; }
+int  addonsui_pediu_colecoes(void) { int v = ofPediuColecoes; ofPediuColecoes = 0; return v; }
 
 const char *addonsui_url_celular(void) { return ADD_URL_CELULAR; }
 
@@ -96,16 +97,16 @@ const char *addonsui_status_texto(void) {
 }
 
 // O strong da linha do refresh troca sozinho enquanto o puxar corre (render
-// do oficial). A linha do refresh e a ULTIMA: 1 no Essential, 3 no Advanced
-// (pluginScreen.js:285-342). As copias das linhas novas sao as oficiais da
-// reorder_home_catalogs (:288-297) e da open_addon_order (:303-316): icones
-// tune/swap_vert, chevron no tail, o strong e o small de cima.
+// do oficial). A linha do refresh e a ULTIMA: 1 no Essential, 4 no Advanced
+// (pluginScreen.js:285-342). As novas linhas correspondem a reorder_home_catalogs,
+// open_addon_order e Collections.
 const char *addonsui_linha_titulo(int i) {
   int refresh = addonsui_linhas() - 1;
   if (i < 0 || i >= addonsui_linhas()) return NULL;
   if (i == 0) return "Manage from phone";
   if (i == 1 && i != refresh) return "Reorder home catalogs";
   if (i == 2 && i != refresh) return "Add-on order";
+  if (i == 3 && i != refresh) return "Collections";
   if (i == refresh) return sync_manual_addons_rodando() ? "Refreshing…" : "Refresh Addons";
   return NULL;
 }
@@ -119,6 +120,7 @@ const char *addonsui_linha_sub(int i) {
     return "Controls catalog and collection row order on Home";
   if (i == 2 && i != refresh)
     return "Controls which add-on is asked for sources first.";
+  if (i == 3 && i != refresh) return "Create and manage your custom collections";
   if (i == refresh) return "Pull latest addon changes for current profile";
   return NULL;
 }
@@ -142,6 +144,7 @@ const char *addonsui_linha_icone(int i) {
   if (i == refresh) return sync_manual_addons_rodando() ? "aj_loader" : "aj_rotate-cw";
   if (i == 1) return "aj_sliders-horizontal";
   if (i == 2) return "aj_arrow-up-down";
+  if (i == 3 && i != refresh) return "aj_folders";
   return "aj_rotate-cw";
 }
 const char *addonsui_linha_tail(int i) {
@@ -149,6 +152,7 @@ const char *addonsui_linha_tail(int i) {
   if (i == 0) return "aj_smartphone";
   if (i == 1 && i != refresh) return "aj_chevron-right";
   if (i == 2 && i != refresh) return "aj_chevron-right";
+  if (i == 3 && i != refresh) return "aj_chevron-right";
   return "aj_rotate-cw";
 }
 
@@ -193,6 +197,7 @@ static void ofEvento(const SDL_Event *e) {
       else if (ofLinha == addonsui_linhas() - 1) ofRefresh();  // refresh_addons
       else if (ofLinha == 1) ofPediuCatalogos = 1;  // reorder_home_catalogs -> catalogOrder
       else if (ofLinha == 2) ofPediuOrdem = 1;      // open_addon_order -> addonOrder
+      else if (ofLinha == 3) ofPediuColecoes = 1;   // collections
       break;
     default: break;
   }
@@ -255,6 +260,7 @@ void addonsui_abrir(void) {
   ofRefreshReconcilar = 0; ofRefreshViPedido = 0;
   ofPediuCatalogos = 0;
   ofPediuOrdem = 0;
+  ofPediuColecoes = 0;
   if (ofLinha >= addonsui_linhas() || ofLinha < 0) ofLinha = 0;
   ofEntradaPendente = sessao_logada();
   ofEntradaAs = ofEntradaPendente ? SDL_GetTicks() : 0;

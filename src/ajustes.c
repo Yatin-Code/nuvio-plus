@@ -908,7 +908,11 @@ static const char *V_POSTER_PROV[] = { "Desligado", "SpatialPosters", "RPDB", "M
 // A terceira e so "Dinâmica" (dono, 13/10: "pode tirar o apple tv"). A chave
 // era a do antigo tema de cor, que desde 03/10 se chama "Da arte"; a traducao
 // dela agora e a do layout. O valor gravado continua HOME_LAYOUT_DINAMICA.
+#ifdef NV_TPK_NUVIO_HOME
+static const char *V_HOME_LAYOUT[] = { "Modern", "Grid", "Classic" };
+#else
 static const char *V_HOME_LAYOUT[] = { "Moderna", "Padrão", "Dinâmica" };
+#endif
 // "Fonte automatica" (issue #130). O INDICE e o gravado (fonteAutoLocal) e o
 // FONTEAUTO_* de fonteauto.h: 0 = a regra de pontuacao, 1 = a primeira da
 // lista do addon, e so ela — o "Auto-play first source" do Nuvio.
@@ -1187,6 +1191,9 @@ static const AcentoFixo TEMA_ACENTO[] = {
   { 0x6468d9, 0xbec6fe, 0xb0b4cd, 0x404488, 'p' },   // 21 Índigo
   { 0, 0, 0, 0, 0 },                                 // 22 Textura
   { 0, 0, 0, 0, 0 },                                 // 23 Textura sutil
+#ifdef NV_TPK_NUVIO_HOME
+  { 0, 0, 0, 0, 0 },                                 // 24 Custom: local solid color
+#endif
 };
 #define AJ_N_TEMAS 12   // os da conta (W_TEMA)
 // OS DINAMICOS (cor viva, corviva.h) vem DEPOIS dos doze da conta, e a posicao
@@ -1202,7 +1209,13 @@ static const AcentoFixo TEMA_ACENTO[] = {
 #define AJ_TEMA_IMERSIVA    (AJ_N_TEMAS + 3)
 #define AJ_TEMA_TEXTURA     22
 #define AJ_TEMA_TEXTURA_SUTIL 23
+#ifdef NV_TPK_NUVIO_HOME
+#define AJ_TEMA_CUSTOM      24
+#define AJ_N_TEMAS_OPC      25
+static char temaCustomHex[8] = "#EC70A9";
+#else
 #define AJ_N_TEMAS_OPC      24
+#endif
 _Static_assert(sizeof TEMA_ACENTO / sizeof *TEMA_ACENTO == AJ_N_TEMAS_OPC,
                "TEMA_ACENTO: uma linha por indice de V_TEMA");
 static const char *V_TEMA[] = {
@@ -1211,6 +1224,9 @@ static const char *V_TEMA[] = {
   "Da arte", "Dinâmica estilizada", "Gradiente", "Imersiva",
   "Champagne", "Sálvia", "Lavanda", "Vinho", "Petróleo", "Índigo",
   "Textura", "Textura sutil"
+#ifdef NV_TPK_NUVIO_HOME
+  , "Custom"
+#endif
 };
 _Static_assert(sizeof V_TEMA / sizeof *V_TEMA == AJ_N_TEMAS_OPC,
                "V_TEMA: um nome por indice de TEMA_ACENTO");
@@ -1226,6 +1242,34 @@ static void corDeHex(unsigned h, float *r, float *g, float *b) {
   if (g) *g = ((h >> 8) & 255) / 255.0f;
   if (b) *b = (h & 255) / 255.0f;
 }
+#ifdef NV_TPK_NUVIO_HOME
+/* Official Custom accepts exactly six hex digits, optionally prefixed by #. */
+static int temaCustomParse(const char *text, char out[8]) {
+  char digits[6]; int n = 0, i;
+  const unsigned char *p = (const unsigned char *)text;
+  if (!p) return 0;
+  while (*p == ' ' || *p == '\t') p++;
+  if (*p == '#') p++;
+  while (*p && *p != '\r' && *p != '\n' && *p != ' ' && *p != '\t') {
+    unsigned char c = *p++;
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) || n == 6) return 0;
+    digits[n++] = (char)((c >= 'a' && c <= 'f') ? c - 'a' + 'A' : c);
+  }
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  if (n != 6 || *p) return 0;
+  out[0] = '#';
+  for (i = 0; i < 6; i++) out[i + 1] = digits[i];
+  out[7] = 0;
+  return 1;
+}
+static unsigned temaCustomRgb(void) { return (unsigned)strtoul(temaCustomHex + 1, NULL, 16); }
+static float temaCustomLuminancia(void) {
+  float c[3]; int i;
+  corDeHex(temaCustomRgb(), &c[0], &c[1], &c[2]);
+  for (i = 0; i < 3; i++) c[i] = c[i] <= .04045f ? c[i] / 12.92f : powf((c[i] + .055f) / 1.055f, 2.4f);
+  return .2126f*c[0] + .7152f*c[1] + .0722f*c[2];
+}
+#endif
 // MESMA ORDEM de TEMA_ACENTO e de V_TEMA: e o indice que liga os tres.
 //
 // SEM LITERAL PARA OS DINAMICOS, de proposito: o app web nao tem esse tema, e
@@ -2690,7 +2734,16 @@ static int uxAbrirOp = -1, uxPediuBusca, uxVeioBusca, uxRetornarOp = -1;
 // 2.0.3: ao voltar das listas de addons/plugins, Ajustes reabre na categoria
 // de onde elas sairam, com o foco na linha (e nao no indice).
 static int uxVoltarOp = -1;
+#ifdef NV_TPK_NUVIO_HOME
+/* The official Settings shell owns its focus independently of the legacy row. */
+static int clone02RestaurarAddons;
+void ajustes_voltar_de_lista(int plugins) {
+  uxVoltarOp = plugins ? AJ_PLUGINS : AJ_ADDONS;
+  if (!plugins) clone02RestaurarAddons = 1;
+}
+#else
 void ajustes_voltar_de_lista(int plugins) { uxVoltarOp = plugins ? AJ_PLUGINS : AJ_ADDONS; }
+#endif
 static int uxDifs[AJ_N], uxNDifs, uxDifFoco;
 static int uxEditor, uxOp, uxPendente, uxOriginal, uxRodape;
 static GuiaCategoria *uxCategorias;
@@ -2920,6 +2973,9 @@ int ajustes_idioma_ingles(void)       { return ajustes_idioma() == IDIOMA_EN; }
 
 // 1 = o tema escolhido e um dos dinamicos (cor viva), que so existem nesta TV.
 static int temaEhDinamico(int v) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (v == AJ_TEMA_CUSTOM) return 0;
+#endif
   return v >= 0 && v < AJ_N_TEMAS_OPC && v >= AJ_N_TEMAS && !TEMA_ACENTO[v].fam;
 }
 static int temaDinamico(void) { return temaEhDinamico(valor[AJ_TEMA]); }
@@ -3311,6 +3367,9 @@ void ajustes_definir_p2p_ligado(int ligado) { int a = valor[AJ_P2P_LIGADO]; valo
 // chamam esta funcao, varias vezes por quadro: nenhuma conta mora aqui.
 void ajustes_acento(float *r, float *g, float *b) {
   int i = valor[AJ_TEMA];
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == AJ_TEMA_CUSTOM) { corDeHex(temaCustomRgb(), r, g, b); return; }
+#endif
   if (SEGURO && temaDinamico()) i = 0;    // sem cor viva, o realce fixo padrao
   else if (temaDinamico()) { corviva_acento(r, g, b); return; }
   if (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) i = 0;   // arquivo de outra versao: branco
@@ -3329,6 +3388,9 @@ static const CorvivaTokens *tokensVivos(void) {
 }
 static int temaFixoAtual(void) {
   int i = valor[AJ_TEMA];
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == AJ_TEMA_CUSTOM) return -2;
+#endif
   if (SEGURO && temaDinamico()) return 0;
   if (temaDinamico()) return -1;
   return (i < 0 || i >= AJ_N_TEMAS_OPC || !TEMA_ACENTO[i].fam) ? 0 : i;
@@ -3371,6 +3433,9 @@ float ajustes_acento_tinta(float *r, float *g, float *b) {
   // branco a 1,4:1 no Dourado. A familia de cada fixo esta na tabela; a de um
   // dinamico e a tinta que contrasta mais (corviva_tokens) — a mesma conta.
   if (texturaAtiva()) return nv_textura_viva.tintaBranca ? 1.0f : AJ_TINTA_ESCURA;
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == -2) return temaCustomLuminancia() > .179f ? AJ_TINTA_ESCURA : 1.0f;
+#endif
   if (i >= 0) return TEMA_ACENTO[i].fam == 'c' ? AJ_TINTA_ESCURA : 1.0f;
   return tokensVivos()->tintaBranca ? 1.0f : AJ_TINTA_ESCURA;
 }
@@ -3380,6 +3445,9 @@ int ajustes_tinta_foco(void)  { return ajustes_acento_tinta(NULL, NULL, NULL) > 
 int ajustes_tinta_foco2(void) { return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 238 : 60; }
 void ajustes_acento_marca(float *r, float *g, float *b) {
   int i = temaFixoAtual();
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == -2) { corDeHex(temaCustomRgb(), r, g, b); return; }
+#endif
   if (i >= 0) { corDeHex(TEMA_ACENTO[i].marca, r, g, b); return; }
   { const CorvivaTokens *t = tokensVivos();
     if (r) *r = t->marca[0];
@@ -3388,6 +3456,9 @@ void ajustes_acento_marca(float *r, float *g, float *b) {
 }
 void ajustes_acento_hdr(float *r, float *g, float *b) {
   int i = temaFixoAtual();
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == -2) { corDeHex(temaCustomRgb(), r, g, b); return; }
+#endif
   if (i >= 0) { corDeHex(TEMA_ACENTO[i].hdr, r, g, b); return; }
   { const CorvivaTokens *t = tokensVivos();
     if (r) *r = t->hdr[0];
@@ -3396,6 +3467,9 @@ void ajustes_acento_hdr(float *r, float *g, float *b) {
 }
 void ajustes_acento_luz(float *r, float *g, float *b) {
   int i = temaFixoAtual();
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == -2) { corDeHex(temaCustomRgb(), r, g, b); return; }
+#endif
   if (i >= 0) { corDeHex(TEMA_ACENTO[i].luz, r, g, b); return; }
   { const CorvivaTokens *t = tokensVivos();
     if (r) *r = t->luz[0];
@@ -4675,6 +4749,9 @@ void ajustes_dir(const char *dir) {
   char caminho[600], linha[96];
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  memcpy(temaCustomHex, "#EC70A9", sizeof temaCustomHex);
+#endif
   performanceAutoVersao = vidroOpacVersao = 0;
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
@@ -4732,6 +4809,24 @@ void ajustes_dir(const char *dir) {
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
+#ifdef NV_TPK_NUVIO_HOME
+    if (!strcmp(chave, "customThemeColors")) {
+      char raw[96], first[8], middle[8], last[8];
+      char *comma1, *comma2;
+      if (sscanf(linha + inicio, "%95s", raw) == 1 &&
+          (comma1 = strchr(raw, ',')) != NULL) {
+        *comma1++ = 0;
+        comma2 = strchr(comma1, ',');
+        if (comma2) {
+          *comma2++ = 0;
+          if (temaCustomParse(raw, first) && temaCustomParse(comma1, middle) &&
+              temaCustomParse(comma2, last))
+            memcpy(temaCustomHex, middle, sizeof temaCustomHex);
+        }
+      }
+      continue;
+    }
+#endif
     if (!strcmp(chave, "notaTituloFontes")) {
       int ordem[EX_NFONTES], seen[EX_NFONTES] = {0}, pos;
       char *p = linha + inicio, *fim;
@@ -5153,6 +5248,9 @@ static int gravar(void) {
   fprintf(f, "escalaTextoVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
+#ifdef NV_TPK_NUVIO_HOME
+  fprintf(f, "customThemeColors %s,%s,%s\n", temaCustomHex, temaCustomHex, temaCustomHex);
+#endif
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
   if (bibliotecaFonteEscolhida) fprintf(f, "bibliotecaFonteEscolhidaLocal 1\n");
   { int erro = ferror(f);
@@ -6825,27 +6923,14 @@ static void conferirPadroes(void) {
 static void ajMovReiniciar(void);
 #ifdef NV_TPK_NUVIO_HOME
 static void clone02Reiniciar(void);
+static int clone02Native, clone02Zona, clone02Acao, clone02TemaFoco;
+static int clone02CustomConfirm, clone02CustomConfirmFoco;
+static char clone02CustomRascunho[8];
+#define CLONE02_CAMPO_CUSTOM 10000
+static const char *clone02Entrada(int i);
+static const char *clone02Subtitulo(int i);
 static const char *clone02TituloSecao(int i) {
-  switch (i) {
-    case 0: return "Account";
-    case 1: return "Profiles";
-    case 2: return "Watch party";
-    case 3: return "Appearance";
-    case 4: return "Ambient Mode";
-    case 5: return "Layout";
-    default: return "Content & Discovery";
-  }
-}
-static const char *clone02SubtituloSecao(int i) {
-  switch (i) {
-    case 0: return "Account and sync status";
-    case 1: return "Manage user profiles";
-    case 2: return "Join friends with a party code";
-    case 3: return "Choose your color theme, font and language";
-    case 4: return "Show artwork from your catalogs while the TV sits idle";
-    case 5: return "Home structure and poster styles";
-    default: return "Add-ons, plugins, catalogs, and discovery sources";
-  }
+  return clone02Entrada(i);
 }
 #endif
 int ajustes_iniciar(void) {
@@ -9568,6 +9653,15 @@ static int definirValorDireto(int op, int novo) {
   if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) ||
       (OPCOES[op].tipo != OP_ESCOLHA && OPCOES[op].tipo != OP_NUMERO)) return 0;
   novo = limita(op, novo);
+#ifdef NV_TPK_NUVIO_HOME
+  if (op == AJ_HOME_LAYOUT) {
+    int layoutNovo = novo == 1 ? EXP_ESCOLHA_GRADE
+                    : novo == 2 ? EXP_ESCOLHA_CLASSICO : EXP_ESCOLHA_MODERNO;
+    if (!experiencia_layout_definir_settings(layoutNovo)) return 0;
+    sync_proteger_ajustes_locais();
+    return 1;
+  }
+#endif
   if (op == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(novo, trakt_ativo(), simkl_ativo())) return 0;
   if(op==AJ_GUIA_ORDEM) {
     antes=valor[op];valor[op]=novo;
@@ -9700,12 +9794,33 @@ static const char *uxBloco(int op);
 static void eventoTela(const SDL_Event *e);
 #ifdef NV_TPK_NUVIO_HOME
 static void clone02Evento(const SDL_Event *e);
+static int clone02UsaNativo(void);
+static void clone02VoltarShell(void);
+static int clone02MediaBackEvent(void);
+static void clone02MediaAtualizar(void);
+static int clone02MediaAbortar(void);
+static int clone02MediaNative;
+#define CLONE02_MEDIA_CAMPO_USUARIO (-1001)
+#define CLONE02_MEDIA_CAMPO_SENHA (-1002)
+#define CLONE02_MEDIA_CAMPO_SERVIDOR (-1003)
+static char clone02MediaUsuario[128];
+static char clone02MediaSenha[128];
+static char clone02MediaEnderecoRascunho[512];
 #endif
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
 #ifdef NV_TPK_NUVIO_HOME
-  clone02Evento(e);
-  return;
+  if (!clone02UsaNativo()) { clone02Evento(e); return; }
+  if (clone02MediaNative && e->type == SDL_KEYDOWN &&
+      (e->key.keysym.sym == SDLK_AC_BACK || e->key.keysym.sym == SDLK_ESCAPE ||
+       e->key.keysym.sym == SDLK_BACKSPACE) && !teclado_aberto()) {
+    if (clone02MediaBackEvent()) return;
+  }
+  if (e->type == SDL_KEYDOWN && focoIndice &&
+      (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_AC_BACK ||
+       e->key.keysym.sym == SDLK_ESCAPE || e->key.keysym.sym == SDLK_BACKSPACE)) {
+    clone02VoltarShell(); return;
+  }
 #endif
 #ifdef NV_TOUCH_UI
   if (e->type == SDL_KEYDOWN) ajToqueLimpar();
@@ -10030,6 +10145,9 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   AJ_ESCALA_INI();
   guiaAtualizar(dt);
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  clone02MediaAtualizar();
+#endif
   montarTela();
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado
   valor[AJ_FONTE_REGEX_MODELO] = fonteregra_modelo_atual();   // espelho do padrao (#202)
@@ -10050,7 +10168,33 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   if (!pessoas_aberto()) hcTecladoLer();
   { int r = pessoas_aberto() ? TECLADO_NADA : teclado_resultado();
     if (r == TECLADO_PRONTO && stCampo) {
+#ifdef NV_TPK_NUVIO_HOME
+      if (stCampo == CLONE02_CAMPO_CUSTOM) {
+        char hex[8];
+        if (!temaCustomParse(teclado_texto(), hex)) {
+          teclado_esquecer();
+          uxNotificar("Enter a six-character hex color (0–9, A–F).");
+          stCampo = CLONE02_CAMPO_CUSTOM;
+          teclado_abrir_com("Hex color", "Enter a six-character hex color (0–9, A–F). Use Save to apply it.",
+                            7, "0123456789ABCDEFabcdef#", temaCustomHex + 1);
+          teclado_aceitar_utf8(0);
+        } else {
+          memcpy(clone02CustomRascunho, hex, sizeof clone02CustomRascunho);
+          teclado_esquecer(); stCampo = 0;
+          clone02Native = 0; clone02CustomConfirm = 1; clone02CustomConfirmFoco = 0;
+        }
+        AJ_ESCALA_FIM(); return;
+      }
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+      size_t cap;
+      char *rascunho = (stCampo == CLONE02_MEDIA_CAMPO_USUARIO ||
+                        stCampo == CLONE02_MEDIA_CAMPO_SENHA ||
+                        stCampo == CLONE02_MEDIA_CAMPO_SERVIDOR) ?
+                       NULL : ajIptvRascunho(stCampo, &cap);
+#else
       size_t cap;char *rascunho=ajIptvRascunho(stCampo,&cap);
+#endif
       if(rascunho) {
         if(nv_perfil_sessao_atual(iptvForm.sessao))snprintf(rascunho,cap,"%s",teclado_texto());
         iptvForm.entradaInicial=0;
@@ -10087,6 +10231,22 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       }
       else if (stCampo == AJ_JF_SERVIDOR)     jellyfin_definir_servidor(teclado_texto());
       else if (stCampo == AJ_EM_SERVIDOR)     emby_definir_servidor(teclado_texto());
+#ifdef NV_TPK_NUVIO_HOME
+      else if (stCampo == CLONE02_MEDIA_CAMPO_USUARIO) {
+        snprintf(clone02MediaUsuario, sizeof clone02MediaUsuario, "%s", teclado_texto());
+        teclado_esquecer();
+        clone02VoltarShell();
+      } else if (stCampo == CLONE02_MEDIA_CAMPO_SENHA) {
+        snprintf(clone02MediaSenha, sizeof clone02MediaSenha, "%s", teclado_texto());
+        teclado_esquecer();
+        clone02VoltarShell();
+      } else if (stCampo == CLONE02_MEDIA_CAMPO_SERVIDOR) {
+        snprintf(clone02MediaEnderecoRascunho,
+                 sizeof clone02MediaEnderecoRascunho, "%s", teclado_texto());
+        teclado_esquecer();
+        clone02VoltarShell();
+      }
+#endif
       else if ((stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) && !jfUsuario[0] && teclado_texto()[0]) {
         // Username typed: the password modal opens next, masked. The keyboard
         // buffer is wiped as soon as each value is handed over.
@@ -10111,9 +10271,31 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if(!rascunho && (stCampo==AJ_STALKER_PORTAL || stCampo==AJ_STALKER_MAC ||
          stCampo==AJ_XTREAM_SERVIDOR || stCampo==AJ_XTREAM_USUARIO || stCampo==AJ_XTREAM_SENHA))
         guia_recarregar(1);
+#ifdef NV_TPK_NUVIO_HOME
+      if (clone02MediaNative &&
+          (stCampo == AJ_JF_SERVIDOR || stCampo == AJ_EM_SERVIDOR))
+        clone02VoltarShell();
+#endif
       if (r == TECLADO_PRONTO) stCampo = 0;
     } else if (r == TECLADO_CANCELOU) {
       int tipo=iptvForm.nova && iptvForm.entradaInicial ? iptvForm.tipo : 0;
+#ifdef NV_TPK_NUVIO_HOME
+      if (stCampo == CLONE02_MEDIA_CAMPO_USUARIO ||
+          stCampo == CLONE02_MEDIA_CAMPO_SENHA ||
+          stCampo == CLONE02_MEDIA_CAMPO_SERVIDOR) {
+        teclado_esquecer();
+        clone02VoltarShell();
+      }
+      if (clone02MediaNative &&
+          (stCampo == AJ_JF_SERVIDOR || stCampo == AJ_EM_SERVIDOR))
+        clone02VoltarShell();
+      if (stCampo == CLONE02_CAMPO_CUSTOM) {
+        stCampo = 0; clone02Native = 0; clone02Zona = 1;
+        clone02Acao = 0; clone02TemaFoco = 1;
+        teclado_esquecer();
+        AJ_ESCALA_FIM(); return;
+      }
+#endif
       if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) { teclado_esquecer(); memset(jfUsuario, 0, sizeof jfUsuario); }
       stCampo = 0;
       if(tipo) { teclado_esquecer();ajIptvListaAbrir(tipo); }
@@ -10840,33 +11022,922 @@ static void ajDesenharTudo(Uint32 agora);
 // label is truncated in the photo but complete in the source. No watch-party
 // service exists here; the panel is presentation only.
 #ifdef NV_TPK_NUVIO_HOME
-#define CLONE02_N 7
+#define CLONE02_META_N 14
+#define CLONE02_N 13 /* SECTION_META[plugins] is hideFromNav in 1.4.9. */
 static const char *const CLONE02_ENTRADAS[CLONE02_N] = {
-  "Account", "Profiles", "Watch party", "Appearance",
-  "Ambient Mode", "Layout", "Content & Discovery" };
+  "Account", "Profiles", "Watch party", "Appearance", "Ambient Mode",
+  "Layout", "Content & Discovery", "Integration", "Streams", "Playback",
+  "Tracking", "Advanced", "About" };
+#define CLONE02_TEMA_N 7 /* Standard themes exposed without a native supporter gate. */
+#define CLONE02_TEMA_ITEMS (CLONE02_TEMA_N + 1) /* Custom plus seven standard themes. */
 #define CLONE02_FOCO 2
-#define CLONE02_CODIGO_TAM 6
-static int clone02CodigoTam(void) { return CLONE02_CODIGO_TAM; }
-static const char *clone02Titulo(void) { return "Watch party"; }
-static const char *clone02Subtitulo(void) { return "Join friends with a party code"; }
-static const char *clone02CartaoTitulo(void) { return "Join a watch party"; }
-static const char *clone02CartaoDica(void) {
-  return "Enter the 6-character code your friend shared.";
+static const char *const CLONE02_TEMAS[12] = {
+  "White", "Crimson", "Ocean", "Violet", "Emerald", "Amber",
+  "Rose", "Gold", "Jade", "Rose Gold", "Arctic Blue", "Graphite" };
+static int clone02SecaoFonte(int i) {
+  int source = i;
+  if (perfis_ativo() != 1) source += 2;
+  /* No native PartyRepository exists, so the official Watch party section is
+     unavailable and must not appear in the Settings rail. */
+  if (source >= 2) source++;
+  if (experiencia_modo() == EXP_MODO_ESSENCIAL && source >= 8) source++;
+  return source;
+}
+static int clone02SecoesN(void) {
+  return CLONE02_N - 1 /* unavailable Watch party */ -
+         (experiencia_modo() == EXP_MODO_ESSENCIAL) -
+         (perfis_ativo() != 1 ? 2 : 0);
+}
+static int clone02IndiceAparencia(void) { return perfis_ativo() == 1 ? 2 : 0; }
+static int clone02IndiceLayout(void) { return perfis_ativo() == 1 ? 4 : 2; }
+static int clone02IndiceConteudo(void) {
+  int i;
+  for (i = 0; i < clone02SecoesN(); i++)
+    if (clone02SecaoFonte(i) == 6) return i;
+  return -1;
+}
+static const char *clone02AddonsTitulo(void) { return "Addons"; }
+static const char *clone02AddonsSubtitulo(void) {
+  return "Manage add-ons, catalog order, and collections";
+}
+static int clone02TemaInicial(void) {
+  int theme = valor[AJ_TEMA];
+  if (theme == AJ_TEMA_CUSTOM) return 1;
+  return theme >= 0 && theme < CLONE02_TEMA_N ? theme + 2 : 1;
+}
+static int clone02TemaAlvo(int focus) {
+  if (focus == 1) return AJ_TEMA_CUSTOM;
+  return focus >= 2 && focus <= CLONE02_TEMA_ITEMS ? focus - 2 : -1;
+}
+/* The renderer loops over zero-based cards; remote focus starts at one. */
+static int clone02TemaItemFocado(int item) {
+  return item >= 0 && item < CLONE02_TEMA_ITEMS && item + 1 == clone02TemaFoco;
 }
 static const char *clone02Entrada(int i) {
-  return (i >= 0 && i < CLONE02_N) ? CLONE02_ENTRADAS[i] : "";
+  int n = clone02SecoesN(), source;
+  if (i < 0 || i >= n) return "";
+  source = clone02SecaoFonte(i);
+  return source < CLONE02_N ? CLONE02_ENTRADAS[source] : "";
+}
+static const char *clone02Subtitulo(int i) {
+  static const char *const s[CLONE02_META_N] = {
+    "Sign in and manage your account", "Manage profiles and parental controls",
+    "Join friends with a party code", "Choose your color theme, font and language",
+    "Configure ambient mode", "Customize the app layout",
+    "Add-ons, plugins, catalogs, and discovery sources", "Manage plugins",
+    "Connect services and integrations", "Customize stream badges",
+    "Playback and player behavior", "Connect Trakt or Simkl and choose library and progress sources.",
+    "Advanced settings", "App information, updates, and legal links" };
+  int n = clone02SecoesN(), entry, source;
+  if (i < 0 || i >= n) return "";
+  entry = clone02SecaoFonte(i);
+  source = entry < 7 ? entry : entry + 1; /* omit hidden Plugins */
+  return source < CLONE02_META_N ? s[source] : "";
 }
 // CLONE-03: explicit focus state. 0 = left nav, 1 = section content.
 static int clone02Indice = CLONE02_FOCO;
 static int clone02Zona = 0;
+static int clone02Native;
+static int clone02Acao;
+static int clone02TemaFoco = 1;
 static int clone02Ok, clone02PediuSidebar;
+static int clone02UsaNativo(void) { return clone02Native; }
+static void clone02VoltarShell(void) {
+  if (clone02MediaNative) {
+    if (!clone02MediaAbortar()) return;
+    clone02MediaNative = 0;
+    clone02Native = 0;
+    focoIndice = 1;
+    clone02Zona = 1;
+    sair = 0;
+    return;
+  }
+  clone02Native = 0; focoIndice = 1; clone02Zona = 0; clone02Acao = 0;
+  clone02TemaFoco = clone02TemaInicial(); sair = 0;
+}
+enum { CLONE02_MEDIA_FECHADA, CLONE02_MEDIA_LISTA, CLONE02_MEDIA_ADD,
+       CLONE02_MEDIA_PICKER, CLONE02_MEDIA_PROVEDOR, CLONE02_MEDIA_CONFIRMA };
+enum { CLONE02_MEDIA_JELLYFIN, CLONE02_MEDIA_EMBY, CLONE02_MEDIA_PLEX };
+static int clone02ConteudoFoco;
+static int clone02MediaView;
+static int clone02MediaProvider;
+static int clone02MediaFocus;
+static int clone02MediaReauthentication;
+static int clone02MediaLoginPendente, clone02MediaLoginTransacional;
+static int clone02MediaLoginIniciada, clone02MediaLoginProvider;
+static NvPerfilSessao clone02MediaLoginSessao;
+static NvPerfilSessao clone02MediaConfirmSessao;
+static int clone02MediaConfirmProvider = -1;
+static int clone02MediaConfirmFocusUnderlay;
+static char clone02MediaConfirmEndereco[512];
+static char clone02MediaConfirmUsuario[128];
+static char clone02MediaConfirmNome[256];
+static char clone02MediaErro[160];
+static const char *clone02MediaNomeServidor(int provider, char *detalhe,
+                                            size_t tamanho);
+static int clone02MediaConfirmacaoAtual(void);
+static void clone02MediaConfirmacaoObsoleta(void);
+static void clone02MediaCancelarConfirmacao(void);
+static void clone02MediaApagar(char *texto, size_t tamanho) {
+  volatile char *p = texto;
+  while (tamanho--) *p++ = 0;
+}
+static void clone02MediaLimparRascunho(void) {
+  clone02MediaReauthentication = 0;
+  clone02MediaApagar(clone02MediaUsuario, sizeof clone02MediaUsuario);
+  clone02MediaApagar(clone02MediaSenha, sizeof clone02MediaSenha);
+  clone02MediaApagar(clone02MediaEnderecoRascunho,
+                     sizeof clone02MediaEnderecoRascunho);
+}
+static JfEstado clone02MediaCodigoEstado(int provider) {
+  return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_estado(NULL, 0) :
+         emby_estado(NULL, 0);
+}
+static int clone02MediaIniciarLogin(void) {
+  char senha[128];
+  int ok;
+  int provider = clone02MediaLoginProvider;
+  if (!clone02MediaUsuario[0] || !clone02MediaSenha[0]) {
+    snprintf(clone02MediaErro, sizeof clone02MediaErro,
+             "Enter a username and password to connect.");
+    if (clone02MediaLoginTransacional) clone02MediaAbortar();
+    clone02MediaLoginPendente = 0;
+    return 0;
+  }
+  snprintf(senha, sizeof senha, "%s", clone02MediaSenha);
+  ok = provider == CLONE02_MEDIA_JELLYFIN ?
+       jellyfin_entrar_senha(clone02MediaUsuario, senha) :
+       emby_entrar_senha(clone02MediaUsuario, senha);
+  clone02MediaApagar(senha, sizeof senha);
+  if (!ok) {
+    snprintf(clone02MediaErro, sizeof clone02MediaErro,
+             "The server could not start sign-in. Check the address and try again.");
+    if (clone02MediaLoginTransacional) clone02MediaAbortar();
+    clone02MediaLoginPendente = 0;
+    return 0;
+  }
+  clone02MediaApagar(clone02MediaSenha, sizeof clone02MediaSenha);
+  clone02MediaLoginPendente = 0;
+  clone02MediaLoginIniciada = 1;
+  clone02MediaErro[0] = 0;
+  return 1;
+}
+static int clone02MediaAbortar(void) {
+  int ok = 1;
+  int provider = clone02MediaLoginProvider;
+  if (clone02MediaLoginTransacional) {
+    ok = provider == CLONE02_MEDIA_JELLYFIN ?
+         jellyfin_media_cancelar_conexao() : emby_media_cancelar_conexao();
+    if (ok) clone02MediaLoginTransacional = 0;
+    else snprintf(clone02MediaErro, sizeof clone02MediaErro,
+                  "The previous server settings could not be restored.");
+  } else if (clone02MediaLoginIniciada) {
+    if (provider == CLONE02_MEDIA_JELLYFIN) jellyfin_cancelar_entrada();
+    else emby_cancelar_entrada();
+  }
+  clone02MediaLoginPendente = 0;
+  clone02MediaLoginIniciada = 0;
+  return ok;
+}
+static void clone02MediaAtualizar(void) {
+  JfEstado estado;
+  int provider;
+  if (clone02MediaView == CLONE02_MEDIA_CONFIRMA &&
+      !clone02MediaConfirmacaoAtual()) {
+    clone02MediaConfirmacaoObsoleta();
+    return;
+  }
+  if (!clone02MediaLoginPendente && !clone02MediaLoginIniciada &&
+      !clone02MediaLoginTransacional) return;
+  provider = clone02MediaLoginProvider;
+  if (!nv_perfil_sessao_atual(clone02MediaLoginSessao)) {
+    int ok = 1;
+    if (clone02MediaLoginTransacional) {
+      ok = provider == CLONE02_MEDIA_JELLYFIN ?
+           jellyfin_media_cancelar_conexao() : emby_media_cancelar_conexao();
+      if (ok) clone02MediaLoginTransacional = 0;
+    }
+    if (!ok) uxNotificar("The previous server settings could not be restored.");
+    clone02MediaLoginPendente = 0;
+    clone02MediaLoginIniciada = 0;
+    clone02MediaLimparRascunho();
+    clone02MediaErro[0] = 0;
+    clone02MediaView = CLONE02_MEDIA_FECHADA;
+    clone02MediaNative = 0;
+    return;
+  }
+  if (!clone02MediaLoginPendente && !clone02MediaLoginIniciada) {
+    if (!clone02MediaAbortar()) return;
+    return;
+  }
+  estado = clone02MediaCodigoEstado(provider);
+  if (clone02MediaLoginPendente) {
+    if (estado == JF_EST_SERVIDOR_OK) {
+      clone02MediaIniciarLogin();
+    } else if (estado == JF_EST_ERRO) {
+      const char *erro = provider == CLONE02_MEDIA_JELLYFIN ?
+                         jfTexto(AJ_JF_SERVIDOR) : emTexto(AJ_EM_SERVIDOR);
+      snprintf(clone02MediaErro, sizeof clone02MediaErro, "%s",
+               erro && erro[0] ? erro : "The server could not be verified.");
+      clone02MediaAbortar();
+      clone02MediaLoginPendente = 0;
+    } else if (estado == JF_EST_SEM_SERVIDOR) {
+      snprintf(clone02MediaErro, sizeof clone02MediaErro,
+               "The server check stopped before it finished.");
+      clone02MediaAbortar();
+      clone02MediaLoginPendente = 0;
+    }
+    return;
+  }
+  if (clone02MediaLoginIniciada && estado == JF_EST_CONECTADO) {
+    clone02MediaLoginIniciada = 0;
+    clone02MediaLoginTransacional = 0;  // the provider committed the new account
+    clone02MediaErro[0] = 0;
+    clone02MediaLimparRascunho();
+    clone02MediaView = CLONE02_MEDIA_PROVEDOR;
+    clone02MediaFocus = 2;
+  } else if (clone02MediaLoginIniciada && estado == JF_EST_ERRO) {
+    const char *erro = provider == CLONE02_MEDIA_JELLYFIN ?
+                       jfTexto(AJ_JF_ENTRAR) : emTexto(AJ_EM_ENTRAR);
+    snprintf(clone02MediaErro, sizeof clone02MediaErro, "%s",
+             erro && erro[0] ? erro : "Sign-in failed. Check the username and password.");
+    clone02MediaAbortar();
+    clone02MediaLoginIniciada = 0;
+  }
+}
 static int clone03SidebarPedido;
+static int clone02MediaConectado(int provider) {
+  return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_conectado() :
+         provider == CLONE02_MEDIA_EMBY ? emby_conectado() : plex_conectado();
+}
+static const char *clone02MediaEndereco(int provider) {
+  return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_servidor_curto() :
+         provider == CLONE02_MEDIA_EMBY ? emby_servidor_curto() : "";
+}
+static int clone02MediaConfigurado(int provider) {
+  return clone02MediaConectado(provider) || clone02MediaEndereco(provider)[0] != 0;
+}
+static int clone02MediaExistentes(void) {
+  return clone02MediaConfigurado(CLONE02_MEDIA_JELLYFIN) +
+         clone02MediaConfigurado(CLONE02_MEDIA_EMBY);
+}
+static int clone02MediaProvedorNaLinha(int row) {
+  int n = 1;
+  if (clone02MediaConfigurado(CLONE02_MEDIA_JELLYFIN)) {
+    if (row == n) return CLONE02_MEDIA_JELLYFIN;
+    n++;
+  }
+  if (clone02MediaConfigurado(CLONE02_MEDIA_EMBY)) {
+    if (row == n) return CLONE02_MEDIA_EMBY;
+  }
+  return -1;
+}
+static int clone02MediaIndiceAdicionar(void) { return 1 + clone02MediaExistentes(); }
+static int clone02MediaIndiceProvedor(int provider) {
+  int row = 1;
+  if (!clone02MediaConfigurado(provider)) return clone02MediaIndiceAdicionar();
+  if (provider == CLONE02_MEDIA_EMBY &&
+      clone02MediaConfigurado(CLONE02_MEDIA_JELLYFIN)) row++;
+  return row;
+}
+static const char *clone02MediaNome(int provider) {
+  switch (provider) {
+    case CLONE02_MEDIA_JELLYFIN: return "Jellyfin";
+    case CLONE02_MEDIA_EMBY: return "Emby";
+    default: return "Media server";
+  }
+}
+static const char *clone02MediaNomeServidor(int provider, char *detalhe,
+                                            size_t tamanho) {
+  JfEstado estado;
+  if (!detalhe || !tamanho) return clone02MediaNome(provider);
+  detalhe[0] = 0;
+  estado = provider == CLONE02_MEDIA_JELLYFIN ?
+           jellyfin_estado(detalhe, tamanho) :
+           provider == CLONE02_MEDIA_EMBY ? emby_estado(detalhe, tamanho) :
+           JF_EST_SEM_SERVIDOR;
+  if (estado == JF_EST_CONECTADO && detalhe[0]) return detalhe;
+  if (clone02MediaEndereco(provider)[0]) return clone02MediaEndereco(provider);
+  return clone02MediaNome(provider);
+}
+static const char *clone02MediaUsuarioServidor(int provider) {
+  return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_usuario() :
+         provider == CLONE02_MEDIA_EMBY ? emby_usuario() : "";
+}
+static void clone02MediaLimparConfirmacao(void) {
+  clone02MediaConfirmSessao = 0;
+  clone02MediaConfirmProvider = -1;
+  clone02MediaConfirmFocusUnderlay = 0;
+  clone02MediaApagar(clone02MediaConfirmEndereco,
+                     sizeof clone02MediaConfirmEndereco);
+  clone02MediaApagar(clone02MediaConfirmUsuario,
+                     sizeof clone02MediaConfirmUsuario);
+  clone02MediaApagar(clone02MediaConfirmNome,
+                     sizeof clone02MediaConfirmNome);
+}
+static int clone02MediaConfirmacaoAtual(void) {
+  char nomeServidor[256];
+  int provider = clone02MediaConfirmProvider;
+  if ((provider != CLONE02_MEDIA_JELLYFIN && provider != CLONE02_MEDIA_EMBY) ||
+      !nv_perfil_sessao_atual(clone02MediaConfirmSessao) ||
+      clone02MediaProvider != provider || !clone02MediaConectado(provider))
+    return 0;
+  if (strcmp(clone02MediaEndereco(provider), clone02MediaConfirmEndereco) ||
+      strcmp(clone02MediaUsuarioServidor(provider), clone02MediaConfirmUsuario) ||
+      strcmp(clone02MediaNomeServidor(provider, nomeServidor,
+                                       sizeof nomeServidor),
+             clone02MediaConfirmNome))
+    return 0;
+  return 1;
+}
+static void clone02MediaConfirmacaoObsoleta(void) {
+  int provider = clone02MediaProvider;
+  clone02MediaLimparConfirmacao();
+  clone02MediaErro[0] = 0;
+  clone02MediaView = CLONE02_MEDIA_LISTA;
+  clone02MediaFocus = clone02MediaIndiceProvedor(provider);
+  uxNotificar("The server account changed. Open it again before removing.");
+}
+static void clone02MediaCancelarConfirmacao(void) {
+  int focus;
+  if (!clone02MediaConfirmacaoAtual()) {
+    clone02MediaConfirmacaoObsoleta();
+    return;
+  }
+  focus = clone02MediaConfirmFocusUnderlay;
+  clone02MediaLimparConfirmacao();
+  clone02MediaView = CLONE02_MEDIA_PROVEDOR;
+  clone02MediaFocus = focus >= 0 && focus < 4 ? focus : 3;
+}
+static const char *clone02MediaEstado(int provider) {
+  switch (provider) {
+    case CLONE02_MEDIA_JELLYFIN: return jfTexto(AJ_JF_ENTRAR);
+    case CLONE02_MEDIA_EMBY: return emTexto(AJ_EM_ENTRAR);
+    default: return "";
+  }
+}
+static int clone02MediaBackEvent(void) {
+  if (!clone02MediaNative) return 0;
+  if (clone02MediaView == CLONE02_MEDIA_CONFIRMA) {
+    clone02MediaCancelarConfirmacao();
+    return 1;
+  }
+  if (clone02MediaLoginPendente || clone02MediaLoginIniciada) {
+    if (clone02MediaLoginIniciada &&
+        clone02MediaConectado(clone02MediaLoginProvider)) {
+      clone02MediaAtualizar();
+      return 1;
+    }
+    if (clone02MediaAbortar()) uxNotificar("Connection cancelled.");
+    else uxNotificar("The previous server settings could not be restored.");
+    return 1;
+  }
+  if (clone02MediaProvider == CLONE02_MEDIA_JELLYFIN) {
+    JfEstado e = jellyfin_estado(NULL, 0);
+    if (e == JF_EST_QC_CODIGO || e == JF_EST_ENTRANDO) {
+      jellyfin_cancelar_entrada();
+      return 1;
+    }
+  } else if (clone02MediaProvider == CLONE02_MEDIA_EMBY) {
+    if (emby_estado(NULL, 0) == JF_EST_ENTRANDO) {
+      emby_cancelar_entrada();
+      return 1;
+    }
+  } else {
+    PxEstado e = plex_estado(NULL, 0);
+    if (e == PX_EST_CODIGO || e == PX_EST_ENTRANDO) {
+      plex_cancelar_entrada();
+      return 1;
+    }
+  }
+  clone02VoltarShell();
+  return 1;
+}
+static void clone02MediaFechar(void) {
+  if (!clone02MediaAbortar()) return;
+  clone02MediaLimparConfirmacao();
+  clone02MediaLimparRascunho();
+  clone02MediaView = CLONE02_MEDIA_FECHADA;
+  clone02MediaFocus = 0;
+  clone02ConteudoFoco = 0;
+  clone02Zona = 1;
+}
+static void clone02MediaVoltarLista(void) {
+  if (!clone02MediaAbortar()) return;
+  clone02MediaLimparConfirmacao();
+  clone02MediaLimparRascunho();
+  clone02MediaView = CLONE02_MEDIA_LISTA;
+  clone02MediaFocus = clone02MediaIndiceProvedor(clone02MediaProvider);
+}
+static void clone02MediaEscolherProvedor(int provider) {
+  clone02MediaProvider = provider;
+  clone02MediaView = CLONE02_MEDIA_PROVEDOR;
+  clone02MediaFocus = 1;
+}
+static void clone02MediaAplicarProvedor(int provider) {
+  if (!clone02MediaAbortar()) return;
+  clone02MediaErro[0] = 0;
+  clone02MediaReauthentication = 0;
+  clone02MediaProvider = provider;
+  clone02MediaView = CLONE02_MEDIA_ADD;
+  clone02MediaFocus = 1;
+}
+static void clone02MediaAbrirPicker(void) {
+  if (!clone02MediaAbortar()) return;
+  clone02MediaErro[0] = 0;
+  clone02MediaView = CLONE02_MEDIA_PICKER;
+  clone02MediaFocus = clone02MediaProvider == CLONE02_MEDIA_EMBY ? 1 : 0;
+}
+static int clone02MediaLinhas(void) {
+  return clone02MediaView == CLONE02_MEDIA_LISTA ? 2 + clone02MediaExistentes() :
+         clone02MediaView == CLONE02_MEDIA_ADD ? 6 :
+         clone02MediaView == CLONE02_MEDIA_PICKER ? 2 :
+         clone02MediaView == CLONE02_MEDIA_PROVEDOR ?
+           (clone02MediaConectado(clone02MediaProvider) ? 4 : 3) :
+         clone02MediaView == CLONE02_MEDIA_CONFIRMA ? 2 : 0;
+}
+static float clone02MediaRowHeight(void) {
+  return clone02MediaView == CLONE02_MEDIA_ADD ? 124.0f : 112.0f;
+}
+static float clone02MediaRowGap(void) {
+  return clone02MediaView == CLONE02_MEDIA_ADD ? 20.0f : 14.0f;
+}
+static float clone02MediaAddScrollFor(float viewportBottom) {
+  const float cardTop = 109.0f, padding = 28.0f;
+  const float rowH = 124.0f, gap = 20.0f, rowTop = cardTop + padding + 1.0f;
+  int count = clone02MediaLinhas();
+  float cardBottom = cardTop + 2.0f * (padding + 1.0f) +
+                     count * rowH + fmaxf(0.0f, (float)(count - 1)) * gap;
+  float maxScroll = fmaxf(0.0f, cardBottom - viewportBottom);
+  float focusedBottom = rowTop + clone02MediaFocus * (rowH + gap) + rowH;
+  float desired = fmaxf(0.0f, focusedBottom + 12.0f - viewportBottom);
+  return fminf(maxScroll, desired);
+}
+static float clone02MediaAddScroll(void) {
+  return clone02MediaView == CLONE02_MEDIA_ADD ?
+         clone02MediaAddScrollFor((float)NV_TELA_H - 69.0f) : 0.0f;
+}
+static TxtLinha clone02MediaEscalarLinha(TxtLinha linha, float fator) {
+  linha.w = (int)lroundf((float)linha.w * fator);
+  linha.h = (int)lroundf((float)linha.h * fator);
+  if (linha.pw > 0) {
+    linha.pw = (int)lroundf((float)linha.pw * fator);
+    linha.ph = (int)lroundf((float)linha.ph * fator);
+  }
+  return linha;
+}
+static void clone02MediaAbrirCampo(int campo) {
+  int senha = campo == CLONE02_MEDIA_CAMPO_SENHA;
+  int servidor = campo == CLONE02_MEDIA_CAMPO_SERVIDOR;
+  const char *titulo = servidor ? "Server address" : senha ? "Password" : "Username";
+  const char *alfabeto = servidor ? JF_ALFA_URL : senha ? JF_ALFA_SENHA : XT_ALFA_CONTA;
+  const char *inicial = servidor ? clone02MediaEnderecoRascunho :
+                        senha ? clone02MediaSenha : clone02MediaUsuario;
+  int limite = servidor ? 120 : senha ? 127 : 64;
+  if (!clone02MediaAbortar()) return;
+  clone02MediaErro[0] = 0;
+  clone02Native = 1;
+  clone02MediaNative = 1;
+  uxTopo = -1; uxVeioBusca = 0; uxCabLayout = 0;
+  focoIndice = 0;
+  stCampo = campo;
+  teclado_contexto("Media servers");
+  teclado_abrir_com(titulo, "", limite, alfabeto, inicial[0] ? inicial : NULL);
+  teclado_permitir_vazio(1);
+  if (senha) {
+    teclado_tipo(TECLADO_TIPO_SENHA);
+    teclado_mascarar(1);
+  }
+}
+static void clone02MediaConectar(void) {
+  JfEstado estado;
+  int ok = 0;
+  const char *address;
+  const char *savedAddress;
+  int provider = clone02MediaProvider;
+  if (clone02MediaLoginPendente || clone02MediaLoginIniciada) return;
+  if (clone02MediaConectado(provider) && clone02MediaView == CLONE02_MEDIA_ADD &&
+      !clone02MediaReauthentication) {
+    clone02MediaLimparRascunho();
+    clone02MediaErro[0] = 0;
+    clone02MediaView = CLONE02_MEDIA_PROVEDOR;
+    clone02MediaFocus = 2;
+    uxNotificar("This provider is already connected. One server per provider is supported.");
+    return;
+  }
+  if (clone02MediaConectado(provider) && clone02MediaView == CLONE02_MEDIA_PROVEDOR) {
+    clone02MediaLimparRascunho();
+    snprintf(clone02MediaEnderecoRascunho, sizeof clone02MediaEnderecoRascunho,
+             "%s", clone02MediaEndereco(provider));
+    snprintf(clone02MediaUsuario, sizeof clone02MediaUsuario, "%s",
+             provider == CLONE02_MEDIA_JELLYFIN ?
+               jellyfin_usuario() : emby_usuario());
+    clone02MediaErro[0] = 0;
+    clone02MediaReauthentication = 1;
+    clone02MediaView = CLONE02_MEDIA_ADD;
+    clone02MediaFocus = 4;
+    return;
+  }
+  address = clone02MediaEnderecoRascunho;
+  if (!address[0]) {
+    clone02MediaFocus = 2;
+    clone02MediaAbrirCampo(CLONE02_MEDIA_CAMPO_SERVIDOR);
+    return;
+  }
+  if (!clone02MediaUsuario[0]) { clone02MediaFocus = 3; return; }
+  if (!clone02MediaSenha[0]) { clone02MediaFocus = 4; return; }
+  if (!jellyfin_disponivel()) {
+    snprintf(clone02MediaErro, sizeof clone02MediaErro,
+             "Media servers are unavailable on this platform.");
+    uxNotificar("Media servers are unavailable on this platform.");
+    return;
+  }
+  if (!lig(AJ_JF_LIGADO)) definirValorDireto(AJ_JF_LIGADO, 0);
+  estado = clone02MediaCodigoEstado(provider);
+  if (estado == JF_EST_ENTRANDO || estado == JF_EST_QC_CODIGO) {
+    uxNotificar("Sign-in is already in progress.");
+    return;
+  }
+  savedAddress = clone02MediaEndereco(provider);
+  clone02MediaErro[0] = 0;
+  clone02MediaLoginProvider = provider;
+  clone02MediaLoginSessao = nv_perfil_sessao_ler();
+  clone02MediaLoginIniciada = 0;
+  if (strcmp(savedAddress, address) || estado == JF_EST_ERRO ||
+      estado == JF_EST_SEM_SERVIDOR) {
+    ok = provider == CLONE02_MEDIA_JELLYFIN ?
+         jellyfin_media_definir_servidor(address) :
+         emby_media_definir_servidor(address);
+    if (!ok) {
+      snprintf(clone02MediaErro, sizeof clone02MediaErro,
+               "The server check could not start. Check the address and try again.");
+      uxNotificar("The server check could not start. Check the address and try again.");
+      return;
+    }
+    clone02MediaLoginTransacional = 1;
+    clone02MediaLoginPendente = 1;
+    return;
+  }
+  if (estado == JF_EST_VERIFICANDO) {
+    clone02MediaLoginTransacional = 0;
+    clone02MediaLoginPendente = 1;
+    return;
+  }
+  if (estado != JF_EST_SERVIDOR_OK && estado != JF_EST_EXPIROU &&
+      !(clone02MediaReauthentication && estado == JF_EST_CONECTADO)) {
+    snprintf(clone02MediaErro, sizeof clone02MediaErro,
+             "The server is not ready. Check its address and try again.");
+    return;
+  }
+  clone02MediaLoginTransacional = 0;
+  clone02MediaLoginPendente = 1;
+  clone02MediaIniciarLogin();
+}
+// Management actions for a connected provider, mirroring the official screen
+// (settingsMediaServersSection.js:108-198): Refresh libraries calls the real
+// backend reload, and Remove stays behind a Cancel-first dialog so the account
+// survives cancelling or leaving the dialog.
+static void clone02MediaRecarregar(void) {
+  if (clone02MediaProvider == CLONE02_MEDIA_JELLYFIN)
+    jellyfin_recarregar_bibliotecas();
+  else if (clone02MediaProvider == CLONE02_MEDIA_EMBY)
+    emby_recarregar_bibliotecas();
+}
+static void clone02MediaAbrirConfirmar(void) {
+  char nomeServidor[256];
+  int provider = clone02MediaProvider;
+  if (!clone02MediaAbortar()) return;
+  if ((provider != CLONE02_MEDIA_JELLYFIN && provider != CLONE02_MEDIA_EMBY) ||
+      !clone02MediaConectado(provider)) return;
+  clone02MediaConfirmSessao = nv_perfil_sessao_ler();
+  clone02MediaConfirmProvider = provider;
+  clone02MediaConfirmFocusUnderlay = clone02MediaFocus;
+  snprintf(clone02MediaConfirmEndereco, sizeof clone02MediaConfirmEndereco,
+           "%s", clone02MediaEndereco(provider));
+  snprintf(clone02MediaConfirmUsuario, sizeof clone02MediaConfirmUsuario,
+           "%s", clone02MediaUsuarioServidor(provider));
+  snprintf(clone02MediaConfirmNome, sizeof clone02MediaConfirmNome, "%s",
+           clone02MediaNomeServidor(provider, nomeServidor,
+                                    sizeof nomeServidor));
+  clone02MediaErro[0] = 0;
+  clone02MediaView = CLONE02_MEDIA_CONFIRMA;
+  clone02MediaFocus = 1;  // the official dialog selects Cancel by default
+}
+static void clone02MediaRemover(void) {
+  int provider;
+  if (!clone02MediaConfirmacaoAtual()) {
+    clone02MediaConfirmacaoObsoleta();
+    return;
+  }
+  provider = clone02MediaConfirmProvider;
+  if (provider == CLONE02_MEDIA_JELLYFIN) jellyfin_esquecer();
+  else if (provider == CLONE02_MEDIA_EMBY) emby_esquecer();
+  clone02MediaLimparConfirmacao();
+  clone02MediaLimparRascunho();
+  clone02MediaErro[0] = 0;
+  clone02MediaView = CLONE02_MEDIA_LISTA;
+  clone02MediaFocus = clone02MediaIndiceProvedor(provider);
+}
+static void clone02MediaEvento(const SDL_Event *e) {
+  SDL_Keycode k;
+  int n;
+  if (e->type != SDL_KEYDOWN) return;
+  k = e->key.keysym.sym;
+  if (clone02MediaView == CLONE02_MEDIA_CONFIRMA &&
+      !clone02MediaConfirmacaoAtual()) {
+    clone02MediaConfirmacaoObsoleta();
+    return;
+  }
+  n = clone02MediaLinhas();
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+    if (clone02MediaView == CLONE02_MEDIA_CONFIRMA) {
+      clone02MediaCancelarConfirmacao();
+    }
+    else if (clone02MediaView == CLONE02_MEDIA_LISTA) clone02MediaFechar();
+    else if (clone02MediaView == CLONE02_MEDIA_PICKER) {
+      clone02MediaView = CLONE02_MEDIA_ADD;
+      clone02MediaFocus = 1;
+    }
+    else if (clone02MediaView == CLONE02_MEDIA_ADD) {
+      if (!clone02MediaAbortar()) return;
+      clone02MediaLimparRascunho();
+      clone02MediaView = CLONE02_MEDIA_LISTA;
+      clone02MediaFocus = clone02MediaIndiceProvedor(clone02MediaProvider);
+    } else clone02MediaVoltarLista();
+    return;
+  }
+  if (k == SDLK_UP) {
+    if (clone02MediaFocus > 0) clone02MediaFocus--;
+    else if (clone02MediaView == CLONE02_MEDIA_LISTA) clone02MediaFechar();
+    return;
+  }
+  if (k == SDLK_DOWN) {
+    if (clone02MediaFocus + 1 < n) clone02MediaFocus++;
+    return;
+  }
+  if (k == SDLK_LEFT) {
+    if (clone02MediaView == CLONE02_MEDIA_PICKER) {
+      clone02MediaView = CLONE02_MEDIA_ADD;
+      clone02MediaFocus = 1;
+    } else if (clone02MediaView == CLONE02_MEDIA_CONFIRMA) {
+      clone02MediaCancelarConfirmacao();
+    } else if (clone02MediaFocus == 0) {
+      if (clone02MediaView == CLONE02_MEDIA_LISTA) clone02MediaFechar();
+      else if (clone02MediaView == CLONE02_MEDIA_ADD) {
+        if (!clone02MediaAbortar()) return;
+        clone02MediaLimparRascunho();
+        clone02MediaView = CLONE02_MEDIA_LISTA;
+        clone02MediaFocus = clone02MediaIndiceProvedor(clone02MediaProvider);
+      } else clone02MediaVoltarLista();
+    }
+    return;
+  }
+  if (k != SDLK_RETURN && k != SDLK_KP_ENTER) return;
+  if (clone02MediaView == CLONE02_MEDIA_LISTA) {
+    if (clone02MediaFocus == 0) clone02MediaFechar();
+    else if (clone02MediaFocus == clone02MediaIndiceAdicionar()) {
+      clone02MediaLimparRascunho();
+      clone02MediaView = CLONE02_MEDIA_ADD; clone02MediaProvider = CLONE02_MEDIA_JELLYFIN;
+      clone02MediaFocus = 0;
+    } else {
+      int provider = clone02MediaProvedorNaLinha(clone02MediaFocus);
+      if (provider >= 0) clone02MediaEscolherProvedor(provider);
+    }
+    return;
+  }
+  if (clone02MediaView == CLONE02_MEDIA_ADD) {
+    if (clone02MediaFocus == 0) {
+      clone02MediaView = CLONE02_MEDIA_LISTA;
+      clone02MediaLimparRascunho();
+      clone02MediaFocus = clone02MediaIndiceProvedor(clone02MediaProvider);
+    } else if (clone02MediaFocus == 1) clone02MediaAbrirPicker();
+    else if (clone02MediaFocus == 2)
+      clone02MediaAbrirCampo(CLONE02_MEDIA_CAMPO_SERVIDOR);
+    else if (clone02MediaFocus == 3)
+      clone02MediaAbrirCampo(CLONE02_MEDIA_CAMPO_USUARIO);
+    else if (clone02MediaFocus == 4)
+      clone02MediaAbrirCampo(CLONE02_MEDIA_CAMPO_SENHA);
+    else if (clone02MediaFocus == 5) clone02MediaConectar();
+    return;
+  }
+  if (clone02MediaView == CLONE02_MEDIA_PICKER) {
+    clone02MediaAplicarProvedor(clone02MediaFocus == 1 ?
+                               CLONE02_MEDIA_EMBY : CLONE02_MEDIA_JELLYFIN);
+    return;
+  }
+  if (clone02MediaView == CLONE02_MEDIA_CONFIRMA) {
+    if (clone02MediaFocus == 0) clone02MediaRemover();
+    else clone02MediaCancelarConfirmacao();
+    return;
+  }
+  if (clone02MediaView == CLONE02_MEDIA_PROVEDOR) {
+    if (clone02MediaFocus == 0) { clone02MediaVoltarLista(); return; }
+    if (clone02MediaFocus == 1 &&
+        clone02MediaConectado(clone02MediaProvider))
+      clone02MediaRecarregar();
+    if (clone02MediaFocus == 2) clone02MediaConectar();
+    if (clone02MediaFocus == 3 &&
+        clone02MediaConectado(clone02MediaProvider))
+      clone02MediaAbrirConfirmar();
+  }
+}
+static const char *clone02MediaLinhaTitulo(int row) {
+  if (clone02MediaView == CLONE02_MEDIA_LISTA) {
+    int provider = clone02MediaProvedorNaLinha(row);
+    if (row == 0) return "Back";
+    return provider >= 0 ? clone02MediaNome(provider) : "Add server";
+  }
+  if (clone02MediaView == CLONE02_MEDIA_PICKER)
+    return row == 0 ? "Jellyfin" : row == 1 ? "Emby" : "";
+  if (clone02MediaView == CLONE02_MEDIA_CONFIRMA)
+    return row == 0 ? "Remove server" : "Cancel";
+  if (row == 0) return "Back";
+  if (clone02MediaView == CLONE02_MEDIA_ADD) {
+    if (row == 1) return "Media servers";
+    if (row == 2) return "Server address";
+    if (row == 3) return "Username";
+    if (row == 4) return "Password";
+    if (row == 5) return "Connect";
+  } else if (clone02MediaView == CLONE02_MEDIA_PROVEDOR &&
+             clone02MediaConectado(clone02MediaProvider)) {
+    if (row == 1) return "Refresh libraries";
+    if (row == 2) return "Sign in again";
+    if (row == 3) return "Remove server";
+  } else {
+    if (row == 1) return "Server address";
+    if (row == 2) return clone02MediaConectado(clone02MediaProvider) ?
+                           "Sign in again" : "Connect";
+  }
+  return "";
+}
+static const char *clone02MediaLinhaValor(int row) {
+  int provider;
+  if (clone02MediaView == CLONE02_MEDIA_LISTA) {
+    provider = clone02MediaProvedorNaLinha(row);
+    if (provider < 0) return "";
+    return clone02MediaConectado(provider) ? "Connected" : "Configured";
+  }
+  if (clone02MediaView == CLONE02_MEDIA_ADD && row == 1)
+    return clone02MediaNome(clone02MediaProvider);
+  if (clone02MediaView == CLONE02_MEDIA_ADD && row == 2)
+    return clone02MediaEnderecoRascunho;
+  if (clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 1 &&
+      !clone02MediaConectado(clone02MediaProvider)) {
+    const char *address = clone02MediaEndereco(clone02MediaProvider);
+    return address[0] ? address : "Not configured";
+  }
+  if (clone02MediaView == CLONE02_MEDIA_ADD && row == 3)
+    return clone02MediaUsuario;
+  if (clone02MediaView == CLONE02_MEDIA_ADD && row == 4)
+    return clone02MediaSenha[0] ? "••••••" : "";
+  if (clone02MediaView == CLONE02_MEDIA_ADD && row == 5) {
+    if (clone02MediaErro[0]) return clone02MediaErro;
+    if (clone02MediaLoginPendente) return "Checking server…";
+    if (clone02MediaLoginIniciada) return clone02MediaEstado(clone02MediaLoginProvider);
+    return "";
+  }
+  if (clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 2 &&
+      !clone02MediaConectado(clone02MediaProvider))
+    return clone02MediaEstado(clone02MediaProvider);
+  return "";
+}
+static const char *clone02MediaLinhaIcone(int row) {
+  if (clone02MediaView == CLONE02_MEDIA_LISTA)
+    return clone02MediaProvedorNaLinha(row) >= 0 || row == clone02MediaIndiceAdicionar() ?
+           "aj_server" : "";
+  return "";
+}
+static int clone02MediaLinhaChevron(int row) {
+  return row > 0 && clone02MediaView != CLONE02_MEDIA_CONFIRMA &&
+         !(clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 1 &&
+           !clone02MediaConectado(clone02MediaProvider));
+}
+enum { CLONE02_RELEASE_NONE, CLONE02_RELEASE_SUPPORTERS, CLONE02_RELEASE_LICENSES, CLONE02_RELEASE_TRACKING };
+enum {
+  CLONE02_ABOUT_UPDATE, CLONE02_ABOUT_PRIVACY, CLONE02_ABOUT_SUPPORT,
+  CLONE02_ABOUT_LICENSES, CLONE02_ABOUT_DEBUG, CLONE02_ABOUT_N
+};
+// Opt-in builds are manually installed. A distributor can supply an HTTPS
+// release page for this build without reusing the legacy update feed.
+#ifndef NV_NUVIO_RELEASE_PAGE
+#define NV_NUVIO_RELEASE_PAGE ""
+#endif
+static int clone02ReleaseTela;
+static int clone02EhAbout(void) {
+  return clone02SecaoFonte(clone02Indice) == CLONE02_N - 1;
+}
+enum {
+  TRACK_MDBLIST, TRACK_TRAKT, TRACK_SIMKL, TRACK_LIBRARY, TRACK_PROGRESS, TRACK_ROWS
+};
+static int clone02TraktFoco = TRACK_TRAKT;
+static int clone02TraktDialog = -1;
+static int clone02TraktDialogFoco;
+static int clone02TraktFalhou;
+static int clone02TrackingDisconnect;
+static int clone02EhTracking(void) { return clone02SecaoFonte(clone02Indice) == 10; }
+static int clone02AboutFoco;
+static int clone02AboutLinkFalhou;
+// The official screen initially selects Contributors. 0 = membership action,
+// 1 = tabs.
+static int clone02SupportTab = 2;
+static int clone02SupportEmTab = 1;
+static int clone02LicencaFoco;
+static float clone02LicencaScroll;
+#define CLONE02_LICENCA_TOPO 264.0f
+
+typedef struct { const char *grupo, *titulo, *texto; int altura; const char *url; } Clone02Licenca;
+static const Clone02Licenca CLONE02_LICENCAS[] = {
+  { "APP LICENSE", "NuvioTVSmart", "Source code and license terms are available in the upstream project repository. Licensed under the GNU General Public License v3.0.", 126, "https://github.com/NuvioMedia/NuvioTVSmart" },
+  { "DATA & SERVICES", "The Movie Database (TMDB)", "Nuvio uses the TMDB API for movie and TV metadata, artwork, trailers, cast, production details, collections, and recommendations. This product uses the TMDB API but is not endorsed or certified by TMDB.", 150, "https://www.themoviedb.org" },
+  { "DATA & SERVICES", "Trakt", "Nuvio connects to Trakt for account authentication, watched history, progress sync, library data, ratings, lists, and comments. Nuvio is not affiliated with or endorsed by Trakt.", 138, "https://trakt.tv" },
+  { "DATA & SERVICES", "Simkl", "Nuvio connects to Simkl for account authentication, watchlists, watched history, playback progress, and scrobbling. Movie, TV, and anime tracking data is provided by Simkl. Nuvio is not affiliated with or endorsed by Simkl.", 150, "https://simkl.com" },
+  { "DATA & SERVICES", "Premiumize", "Nuvio connects to Premiumize for account authentication, cloud library access, cache checks, and cloud playback features. Nuvio is not affiliated with or endorsed by Premiumize.", 138, "https://www.premiumize.me" },
+  { "DATA & SERVICES", "TorBox", "Nuvio connects to TorBox for account authentication, cloud library access, cache checks, and cloud playback features. Nuvio is not affiliated with or endorsed by TorBox.", 138, "https://torbox.app" },
+  { "DATA & SERVICES", "MDBList", "Nuvio uses MDBList for ratings, watched history and playback tracking. Nuvio is not affiliated with or endorsed by MDBList.", 126, "https://mdblist.com" },
+  { "DATA & SERVICES", "IntroDB", "Nuvio uses the IntroDB API for community-provided intro, recap, credits, and preview timestamps used by skip controls. Nuvio is not affiliated with or endorsed by IntroDB.", 138, "https://introdb.app/" },
+  { "DATA & SERVICES", "IMDb Non-Commercial Datasets", "Nuvio uses IMDb Non-Commercial Datasets, including title.ratings.tsv.gz, for IMDb ratings and vote counts. Information courtesy of IMDb (https://www.imdb.com). IMDb data is for personal and non-commercial use under IMDb terms.", 150, "https://developer.imdb.com/non-commercial-datasets/" },
+  { "TIZEN & NATIVE NOTICES", "Nuvio Engine 0.1.3", "GPL-3.0-or-later. Included in packages that carry the built-in P2P engine. Full text: deploy/app/licencas/nuvio-engine-LICENSE.txt.", 114, NULL },
+  { "TIZEN & NATIVE NOTICES", "libtorrent-rasterbar 2.0.12", "BSD 3-Clause. Includes upstream notices and source patches. Full text: deploy/app/licencas/libtorrent-LICENSE.txt.", 114, NULL },
+  { "TIZEN & NATIVE NOTICES", "try_signal", "BSD 3-Clause. Full text: deploy/app/licencas/try_signal-LICENSE.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "Boost 1.86.0", "Boost Software License 1.0. Full text: deploy/app/licencas/boost-LICENSE_1_0.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "OpenSSL 3.4.1", "Apache License 2.0. Full text: deploy/app/licencas/openssl-LICENSE.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "Snapdragon Game Super Resolution 1", "BSD 3-Clause. UI renderer (all platforms). Full text: deploy/app/licencas/sgsr-LICENSE.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "Inter", "SIL Open Font License 1.1. Full text: deploy/app/fonts/LICENSE.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "Droid Sans Fallback", "Apache License 2.0. Full text: deploy/app/fonts/DroidSansFallback-LICENSE.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "Lucide and Feather icons", "Lucide is ISC licensed; derived Feather icons are MIT licensed. Full text: deploy/app/art/icones/lucide/LICENSE.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "Texture artwork", "CC0 sources are recorded in deploy/app/licencas/texturas-cc0.txt.", 102, NULL },
+  { "TIZEN & NATIVE NOTICES", "GNU C++ runtime", "Tizen builds use libstdc++, libgcc and libatomic from GCC 14.2 under GPL version 3 with the GCC Runtime Library Exception 3.1.", 114, NULL }
+};
+#define CLONE02_LICENCA_N ((int)(sizeof CLONE02_LICENCAS / sizeof *CLONE02_LICENCAS))
+
+// See licensesAttributionsScreen.js:5-29. Native notices describe the
+// dependencies in this build and follow the upstream data-service credits.
+static float clone02LicencaAltura(int i) {
+  int j;
+  float h = 0.0f;
+  for (j = 0; j <= i && j < CLONE02_LICENCA_N; j++) {
+    if (j == 0 || strcmp(CLONE02_LICENCAS[j - 1].grupo, CLONE02_LICENCAS[j].grupo)) h += 48.0f;
+    h += (float)CLONE02_LICENCAS[j].altura + 14.0f;
+  }
+  return h;
+}
+
+static void clone02LicencaRevelar(void) {
+  const float altura = NV_TELA_H, margem = 8.0f;
+  float y = CLONE02_LICENCA_TOPO + clone02LicencaAltura(clone02LicencaFoco) -
+            (float)CLONE02_LICENCAS[clone02LicencaFoco].altura - 14.0f;
+  float h = (float)CLONE02_LICENCAS[clone02LicencaFoco].altura;
+  if (clone02LicencaFoco == 0) clone02LicencaScroll = 0.0f;
+  else if (y < clone02LicencaScroll + margem) clone02LicencaScroll = fmaxf(0.0f, y - margem);
+  else if (y + h > clone02LicencaScroll + altura - margem) clone02LicencaScroll = y + h - altura + margem;
+  {
+    float total = CLONE02_LICENCA_TOPO + clone02LicencaAltura(CLONE02_LICENCA_N - 1) + 76.0f;
+    float max = fmaxf(0.0f, total - altura);
+    if (clone02LicencaScroll > max) clone02LicencaScroll = max;
+  }
+}
+
 static void clone02Reiniciar(void) {
-  clone02Indice = CLONE02_FOCO;
+  int restoreAddons = clone02RestaurarAddons;
+  clone02RestaurarAddons = 0;
+  if (!clone02MediaAbortar())
+    uxNotificar("The previous server settings could not be restored.");
+  else clone02MediaErro[0] = 0;
+  clone02Indice = clone02IndiceAparencia();
   clone02Zona = 0;
+  clone02Native = 0;
+  clone02Acao = 0;
+  clone02TemaFoco = clone02TemaInicial();
+  clone02ConteudoFoco = 0;
+  clone02MediaView = CLONE02_MEDIA_FECHADA;
+  clone02MediaProvider = CLONE02_MEDIA_JELLYFIN;
+  clone02MediaFocus = 0;
+  clone02MediaLimparConfirmacao();
+  clone02MediaLimparRascunho();
+  clone02MediaNative = 0;
+  clone02CustomConfirm = 0; clone02CustomConfirmFoco = 0;
+  focoIndice = 0;
+  sair = 0;
   clone02Ok = 0;
   clone02PediuSidebar = 0;
   clone03SidebarPedido = 0;
+  clone02ReleaseTela = CLONE02_RELEASE_NONE;
+  clone02TraktFoco = TRACK_TRAKT;
+  clone02TraktDialog = -1;
+  clone02TraktDialogFoco = 0;
+  clone02TraktFalhou = 0;
+  clone02AboutFoco = 0;
+  clone02AboutLinkFalhou = 0;
+  clone02SupportTab = 2;
+  clone02SupportEmTab = 1;
+  clone02LicencaFoco = 0;
+  clone02LicencaScroll = 0.0f;
+  if (restoreAddons) {
+    int content = clone02IndiceConteudo();
+    if (content >= 0) {
+      clone02Indice = content; clone02Zona = 1; clone02ConteudoFoco = 1;
+    }
+  }
 }
 int ajustes_clone03_quer_sidebar(void) {
   int v = clone03SidebarPedido;
@@ -10879,16 +11950,212 @@ static void clone02Estado(int *indice, int *zona, int *ok, int *sidebar) {
   if (ok) *ok = clone02Ok;
   if (sidebar) *sidebar = clone02PediuSidebar;
 }
+static int clone02TrackingOpcoes(int row, int ids[4], const char *rotulos[4]) {
+  int n = 0;
+  if (row == TRACK_LIBRARY) {
+    ids[n] = AJ_SALVOS_LOCAL; rotulos[n++] = "Nuvio";
+    if (trakt_ativo()) { ids[n] = AJ_SALVOS_TRAKT; rotulos[n++] = "Trakt"; }
+    if (simkl_ativo()) { ids[n] = AJ_SALVOS_SIMKL; rotulos[n++] = "Simkl"; }
+  } else if (row == TRACK_PROGRESS) {
+    ids[n] = AJ_CWF_AMBAS; rotulos[n++] = "All sources";
+    ids[n] = AJ_CWF_CONTA; rotulos[n++] = "Nuvio Sync";
+    if (trakt_ativo()) { ids[n] = AJ_CWF_TRAKT; rotulos[n++] = "Trakt"; }
+    if (simkl_ativo()) { ids[n] = AJ_CWF_SIMKL; rotulos[n++] = "Simkl"; }
+  }
+  return n;
+}
+static int clone02TrackingValorAtual(int row) {
+  return row == TRACK_LIBRARY ? ajustes_fonte_biblioteca() : ajustes_cw_fonte();
+}
+static const char *clone02TrackingNomeFonte(int row) {
+  int ids[4], i, value = clone02TrackingValorAtual(row);
+  const char *labels[4];
+  int n = clone02TrackingOpcoes(row, ids, labels);
+  for (i = 0; i < n; i++) if (ids[i] == value) return labels[i];
+  return row == TRACK_LIBRARY ? "Nuvio" : "All sources";
+}
+
+static int clone02TrackingConectado(int row) {
+  return row == TRACK_TRAKT ? trakt_ativo() || traktauth_estado() == TRA_LIGADO :
+         simkl_ativo() || simklauth_estado() == SMK_LIGADO;
+}
+
+static void clone02TrackingAbrirDialogo(int row) {
+  int ids[4], i, n = clone02TrackingOpcoes(row, ids, (const char *[4]){0});
+  int atual = clone02TrackingValorAtual(row);
+  clone02TraktDialog = row;
+  clone02TraktDialogFoco = 0;
+  clone02TraktFalhou = 0;
+  for (i = 0; i < n; i++) if (ids[i] == atual) { clone02TraktDialogFoco = i; break; }
+  if (row == TRACK_TRAKT || row == TRACK_SIMKL) {
+    clone02TrackingDisconnect = clone02TrackingConectado(row);
+    clone02TraktDialogFoco = 1;
+  }
+}
+
+static int clone02TrackingAuthOverlay(void) {
+  TraEstado ta = traktauth_estado();
+  SmkEstado sa = simklauth_estado();
+  if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 1;
+  if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 2;
+  return 0;
+}
+static const char *clone02TrackingStatus(int row) {
+  if (row == TRACK_MDBLIST) return extras_mdblist_tem_chave() ? (ajustes_mdblist_ligado() ? "Configured" : "Disabled") : "Not configured";
+  if (row == TRACK_TRAKT) {
+    TraEstado ta = traktauth_estado();
+    if (trakt_ativo() || ta == TRA_LIGADO) return "Connected";
+    if (ta == TRA_AGUARDANDO) return "Waiting";
+    if (ta == TRA_PEDINDO) return traktauth_aguardando() ? "Connecting" : "Waiting";
+    if (ta == TRA_ERRO) return "Error";
+    return "Not connected";
+  }
+  if (row == TRACK_SIMKL) {
+    SmkEstado sa = simklauth_estado();
+    if (simkl_ativo() || simklauth_token()[0] || sa == SMK_LIGADO) return "Connected";
+    if (sa == SMK_AGUARDANDO || sa == SMK_PEDINDO) return "Waiting";
+    if (sa == SMK_ERRO) return "Error";
+    return "Not connected";
+  }
+  return "";
+}
+static const char *clone02TrackingSubtituloLinha(int row) {
+  if (row == TRACK_MDBLIST) return "Sync watched history and playback progress across devices";
+  if (row == TRACK_TRAKT) {
+    if (trakt_ativo() || traktauth_estado() == TRA_LIGADO) return "Connected";
+    if (traktauth_estado() == TRA_ERRO && traktauth_erro()[0]) return traktauth_erro();
+    if (traktauth_estado() == TRA_AGUARDANDO) return "Waiting for approval";
+    return "Login";
+  }
+  if (row == TRACK_SIMKL) {
+    if (simkl_ativo() || simklauth_token()[0]) return "Connected";
+    if (simklauth_estado() == SMK_ERRO && simklauth_erro()[0]) return simklauth_erro();
+    if (simklauth_estado() == SMK_AGUARDANDO) return "Waiting for approval";
+    return "Connect Simkl";
+  }
+  if (row == TRACK_LIBRARY) return "Choose the service Nuvio reads for your Library.";
+  return "Choose the service Nuvio reads for resume and Continue Watching.";
+}
+static void clone02TrackingConfirmar(int row) {
+  if (clone02TrackingDisconnect != clone02TrackingConectado(row)) return;
+  if (row == TRACK_TRAKT) {
+    if (clone02TrackingDisconnect) { traktauth_desconectar(); desc_repetir(); }
+    else traktauth_comecar();
+  } else if (row == TRACK_SIMKL) {
+    if (clone02TrackingDisconnect) { simklauth_desconectar(); simkl_esquecer(); desc_repetir(); }
+    else simklauth_comecar();
+  }
+}
+
+static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
+  int auth = clone02TrackingAuthOverlay();
+  if (auth) {
+    if (back) {
+      if (auth == 1) traktauth_cancelar(); else simklauth_cancelar();
+    } else if (ok) {
+      if (auth == 1 && traktauth_estado() == TRA_ERRO) traktauth_comecar();
+      if (auth == 2 && simklauth_estado() == SMK_ERRO) simklauth_comecar();
+    }
+    return;
+  }
+  if (clone02TraktDialog >= 0) {
+    int row = clone02TraktDialog, ids[4];
+    int n = row < TRACK_LIBRARY ? 2 :
+        clone02TrackingOpcoes(row, ids, (const char *[4]){0});
+    if (back) clone02TraktDialog = -1;
+    else if (key == SDLK_UP && clone02TraktDialogFoco > 0) clone02TraktDialogFoco--;
+    else if (key == SDLK_DOWN && clone02TraktDialogFoco + 1 < n) clone02TraktDialogFoco++;
+    else if (ok && n) {
+      if (row < TRACK_LIBRARY) {
+        if (clone02TraktDialogFoco == 0) clone02TrackingConfirmar(row);
+        clone02TraktDialog = -1;
+      } else if (clone02TraktDialogFoco < n) {
+        int op = row == TRACK_LIBRARY ? AJ_SALVOS_DEST : AJ_CW_FONTE;
+        if (definirValorDireto(op, ids[clone02TraktDialogFoco])) clone02TraktDialog = -1;
+        else clone02TraktFalhou = 1;
+      }
+    }
+    return;
+  }
+  // The native MDBList row depends on a profile or build key.
+  int first = extras_mdblist_tem_chave() ? TRACK_MDBLIST : TRACK_TRAKT;
+  if (clone02TraktFoco < first) clone02TraktFoco = first;
+  if (back) clone02ReleaseTela = CLONE02_RELEASE_NONE;
+  else if (key == SDLK_UP && clone02TraktFoco > first) clone02TraktFoco--;
+  else if (key == SDLK_DOWN && clone02TraktFoco + 1 < TRACK_ROWS) clone02TraktFoco++;
+  else if (ok) {
+    if (clone02TraktFoco == TRACK_MDBLIST) definirValorDireto(AJ_MDB_LIGADO, !valor[AJ_MDB_LIGADO]);
+    else clone02TrackingAbrirDialogo(clone02TraktFoco);
+  }
+}
+
 static void clone02Evento(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
   int back = (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE);
   clone02PediuSidebar = 0;
+  if (clone02CustomConfirm) {
+    if (back || k == SDLK_LEFT) {
+      clone02CustomConfirm = 0; clone02Native = 0; clone02Zona = 1;
+      clone02Acao = 0; clone02TemaFoco = 1;
+    } else if (k == SDLK_UP || k == SDLK_DOWN) clone02CustomConfirmFoco = !clone02CustomConfirmFoco;
+    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (clone02CustomConfirmFoco) {
+        clone02CustomConfirm = 0; clone02Native = 0; clone02Zona = 1;
+        clone02Acao = 0; clone02TemaFoco = 1;
+      } else {
+        char antesHex[8]; int antesTema = valor[AJ_TEMA];
+        memcpy(antesHex, temaCustomHex, sizeof antesHex);
+        memcpy(temaCustomHex, clone02CustomRascunho, sizeof temaCustomHex);
+        valor[AJ_TEMA] = AJ_TEMA_CUSTOM;
+        if (!gravar()) {
+          memcpy(temaCustomHex, antesHex, sizeof temaCustomHex); valor[AJ_TEMA] = antesTema;
+          uxNotificar("Could not save the custom color. The previous theme was kept.");
+        } else {
+          sync_proteger_ajustes_locais();
+        }
+        clone02CustomConfirm = 0; clone02Native = 0; clone02Zona = 1;
+        clone02Acao = 0; clone02TemaFoco = 1;
+      }
+    }
+    return;
+  }
+  if (clone02Native) return;
+  if (clone02MediaView != CLONE02_MEDIA_FECHADA) {
+    clone02MediaEvento(e);
+    return;
+  }
+  int ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
+  if (clone02ReleaseTela == CLONE02_RELEASE_TRACKING) {
+    if (!e->key.repeat || !ok) clone02TrackingEvento(k, back, ok);
+    return;
+  }
+  if (clone02ReleaseTela != CLONE02_RELEASE_NONE) {
+    if (apoioAberto) { apoioEvento(e); return; }
+    if (back) { clone02ReleaseTela = CLONE02_RELEASE_NONE; return; }
+    if (clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS) {
+      if (clone02SupportEmTab) {
+        if (k == SDLK_LEFT && clone02SupportTab > 0) clone02SupportTab--;
+        else if (k == SDLK_RIGHT && clone02SupportTab < 2) clone02SupportTab++;
+        else if (k == SDLK_LEFT) clone02SupportEmTab = 0;
+      } else if (k == SDLK_RIGHT) clone02SupportEmTab = 1;
+      else if (ok) apoioAbrir();
+    } else {
+      if (k == SDLK_DOWN && clone02LicencaFoco < CLONE02_LICENCA_N - 1) clone02LicencaFoco++;
+      else if (k == SDLK_UP && clone02LicencaFoco > 0) clone02LicencaFoco--;
+      else if (ok) {
+        const char *url = CLONE02_LICENCAS[clone02LicencaFoco].url;
+        if (url) SDL_OpenURL(url);
+      }
+      clone02LicencaRevelar();
+    }
+    return;
+  }
   if (clone02Zona == 0) {
     if (k == SDLK_DOWN) clone02Indice++;
     else if (k == SDLK_UP) clone02Indice--;
     else if (clone02Indice < 0) clone02Indice = 0;
-    if (clone02Indice >= CLONE02_N) clone02Indice = CLONE02_N - 1;  // no wrap
+    if (clone02Indice >= clone02SecoesN()) clone02Indice = clone02SecoesN() - 1; // no wrap
     if (clone02Indice < 0) clone02Indice = 0;
     if (k == SDLK_RIGHT) clone02Zona = 1;
     else if (k == SDLK_LEFT) {
@@ -10898,55 +12165,743 @@ static void clone02Evento(const SDL_Event *e) {
       clone03SidebarPedido = 1;
       sair = 1;
     }
-    else if (back) sair = 1;   // existing ajustes_quer_sair route
+    else if (back) {
+      clone02PediuSidebar = clone03SidebarPedido = 1;
+      sair = 1;  // app.c consumes the existing sidebar-open request
+    }
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER)
-      clone02Ok = (clone02Indice == CLONE02_FOCO) ? 1 : clone02Ok;
+      clone02Ok = (clone02Indice == clone02IndiceAparencia()) ? 1 : clone02Ok;
     return;
   }
-  // Content: one focusable join row. Left / Up at the top return to the nav.
-  if (k == SDLK_LEFT || k == SDLK_UP) clone02Zona = 0;
-  else if (back) {
-    // Official consumeBackRequest from content opens the sidebar.
-    clone02PediuSidebar = 1;
-    clone03SidebarPedido = 1;
+  // Content has its own focused controls. Back follows the official Settings
+  // route and opens the app sidebar; Left returns from a control to the rail.
+  if (back) {
+    clone02PediuSidebar = clone03SidebarPedido = 1;
     sair = 1;
+    return;
   }
-  else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) clone02Ok = 1;  // no service
+  if (clone02Indice == clone02IndiceAparencia()) {
+    if (k == SDLK_UP) {
+      if (clone02Acao > 0) clone02Acao--;
+      else clone02Zona = 0;
+    } else if (k == SDLK_DOWN) {
+      if (clone02Acao < 2) clone02Acao++;
+    } else if (clone02Acao == 0 && k == SDLK_LEFT) {
+      if (clone02TemaFoco > 1) clone02TemaFoco--;
+      else clone02Zona = 0;
+    } else if (clone02Acao == 0 && k == SDLK_RIGHT) {
+      if (clone02TemaFoco < CLONE02_TEMA_ITEMS) clone02TemaFoco++;
+    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (clone02Acao == 0) {
+        int theme = clone02TemaAlvo(clone02TemaFoco);
+        if (theme == AJ_TEMA_CUSTOM) {
+          stCampo = CLONE02_CAMPO_CUSTOM;
+          teclado_abrir_com("Hex color", "Enter a six-character hex color (0–9, A–F). Use Save to apply it.",
+                            7, "0123456789ABCDEFabcdef#", temaCustomHex + 1);
+          teclado_aceitar_utf8(0);
+          clone02Native = 1;
+        } else if (theme >= 0) definirValorDireto(AJ_TEMA, theme);
+      } else {
+        int op = clone02Acao == 1 ? AJ_FONTE_UI : AJ_IDIOMA;
+        clone02Native = 1;
+        uxTopo = -1; uxVeioBusca = 0; uxCabLayout = 0;
+        focarOpcao(op); focoIndice = 0; uxAbrirEditor(op);
+      }
+    }
+    return;
+  }
+  if (clone02EhTracking()) {
+    if (k == SDLK_LEFT || k == SDLK_UP) clone02Zona = 0;
+    else if (ok && !e->key.repeat) {
+      clone02TraktFoco = extras_mdblist_tem_chave() ? TRACK_MDBLIST : TRACK_TRAKT;
+      clone02TraktDialog = -1;
+      clone02ReleaseTela = CLONE02_RELEASE_TRACKING;
+    }
+    return;
+  }
+  if (clone02EhAbout()) {
+    if (k == SDLK_LEFT || (k == SDLK_UP && clone02AboutFoco == 0)) clone02Zona = 0;
+    else if (k == SDLK_UP) clone02AboutFoco--;
+    else if (k == SDLK_DOWN && clone02AboutFoco + 1 < CLONE02_ABOUT_N) clone02AboutFoco++;
+    else if (ok) {
+      clone02AboutLinkFalhou = 0;
+      switch (clone02AboutFoco) {
+        case CLONE02_ABOUT_UPDATE:
+          if (!strncmp(NV_NUVIO_RELEASE_PAGE, "https://", 8) &&
+              SDL_OpenURL(NV_NUVIO_RELEASE_PAGE) != 0)
+            clone02AboutLinkFalhou = CLONE02_ABOUT_UPDATE + 1;
+          break;
+        case CLONE02_ABOUT_PRIVACY:
+          if (SDL_OpenURL("https://nuvio.tv/privacy-policy") != 0)
+            clone02AboutLinkFalhou = CLONE02_ABOUT_PRIVACY + 1;
+          break;
+        case CLONE02_ABOUT_SUPPORT:
+          clone02ReleaseTela = CLONE02_RELEASE_SUPPORTERS;
+          clone02SupportTab = 2;
+          clone02SupportEmTab = 1;
+          break;
+        case CLONE02_ABOUT_LICENSES:
+          clone02ReleaseTela = CLONE02_RELEASE_LICENSES;
+          clone02LicencaFoco = 0;
+          clone02LicencaScroll = 0.0f;
+          break;
+        case CLONE02_ABOUT_DEBUG:
+          registro_abrir_console();
+          break;
+      }
+    }
+    return;
+  }
+  if (clone02Indice == clone02IndiceConteudo()) {
+    if (k == SDLK_LEFT) clone02Zona = 0;
+    else if (k == SDLK_UP) {
+      if (clone02ConteudoFoco > 0) clone02ConteudoFoco--;
+      else clone02Zona = 0;
+    } else if (k == SDLK_DOWN) {
+      if (clone02ConteudoFoco < 1) clone02ConteudoFoco++;
+    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (clone02ConteudoFoco == 0) {
+        clone02MediaView = CLONE02_MEDIA_LISTA;
+        clone02MediaFocus = 0;
+      } else pediuAddons = 1;
+    }
+    return;
+  }
+  if (k == SDLK_LEFT || k == SDLK_UP) clone02Zona = 0;
+  else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && clone02Indice == clone02IndiceLayout()) {
+    // Layout is connected to the existing Home layout editor and persistence.
+    clone02Native = 1;
+    uxTopo = -1; uxVeioBusca = 0; uxCabLayout = 0;
+    focarSecao(AJS_HOME); uxIndice = AJS_HOME + 2; focoIndice = 0;
+    focarOpcao(AJ_HOME_LAYOUT); uxAbrirEditor(AJ_HOME_LAYOUT);
+  } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) clone02Ok = 1;
+}
+
+// components-19.css:233-275 and components-20.css:38-94,264-297.
+static void clone02DesenharSupporters(void) {
+  static const char *const tabs[] = { "Supporters", "Sponsors", "Contributors" };
+  static const char *const errors[] = {
+    "Couldn't load supporters", "Couldn't load sponsors", "Couldn't load contributors"
+  };
+  static const char *const messages[] = {
+    "Supporters API is not configured.", "Sponsors API is not configured.",
+    "Contributors API is not configured."
+  };
+  GfxRect left = {72, 56, 726, 968}, right = {846, 56, 1002, 968};
+  GfxRect links = {128, 884, 614, 76}, panel = {894, 248, 906, 728};
+  TxtLinha title = txt_linha(TXT_V2_INSP, "Nuvio Supporter Membership", 246, 247, 249, 255);
+  TxtLinha error = txt_linha(TXT_V2_INSP, errors[clone02SupportTab], 255, 255, 255, 255);
+  TxtLinha message = txt_linha(TXT_CALLOUT, messages[clone02SupportTab], 178, 178, 178, 255);
+  int i;
+  gfx_cor(left, 56.0f / left.h, .027f, .031f, .043f, 1);
+  gfx_anel(left, 56.0f / left.h, 1, .20f, .20f, .20f, 1);
+  gfx_cor(right, 56.0f / right.h, .10f, .10f, .10f, 1);
+  gfx_anel(right, 56.0f / right.h, 1, .20f, .20f, .20f, 1);
+  txt_desenhar_alpha(title, 128, 376, 1);
+  txt_bloco_corta(TXT_CALLOUT, "Unable to load membership status. Please try again.",
+                 178, 178, 178, 128, 466, 614, 40, 1, 3);
+  gfx_cor(links, .5f, .94f, .94f, .94f, 1);
+  if (!clone02SupportEmTab) gfx_anel_fora(links, .5f, 2, 2, 1, 1, 1, 1);
+  { TxtLinha label = txt_linha(TXT_V2_28, "Support Nuvio", 16, 16, 16, 255);
+    txt_desenhar_alpha(label, links.x + 36, links.y + (links.h - label.h) * .5f, 1); }
+  for (i = 0; i < 3; i++) {
+    GfxRect tab = {894.0f + 310.0f * i, 104, 286, 108};
+    int selected = i == clone02SupportTab;
+    float fill = selected ? .13f : 0;
+    TxtLinha label = txt_linha(TXT_V2_28, tabs[i], selected ? 255 : 190,
+                              selected ? 255 : 190, selected ? 255 : 190, 255);
+    gfx_cor(tab, .5f, fill, fill, fill, 1);
+    if (selected) gfx_anel(tab, .5f, clone02SupportEmTab ? 3 : 1, .96f, .96f, .96f, 1);
+    txt_desenhar_alpha(label, tab.x + (tab.w - label.w) * .5f,
+                      tab.y + (tab.h - label.h) * .5f, 1);
+  }
+  gfx_cor(panel, 48.0f / panel.h, 0, 0, 0, 1);
+  txt_desenhar_alpha(error, panel.x + (panel.w - error.w) * .5f, 546, 1);
+  txt_desenhar_alpha(message, panel.x + (panel.w - message.w) * .5f, 626, 1);
+  if (apoioAberto) apoioDesenhar();
+}
+
+// components-55.css:110-149,162-225. The header scrolls with the notices.
+static void clone02DesenharLicencas(void) {
+  const float x = 154.0f, width = 1612.0f;
+  float y = CLONE02_LICENCA_TOPO - clone02LicencaScroll;
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  const char *group = "";
+  int i;
+  gfx_cor(tela, 0, .035f, .035f, .035f, 1);
+  gfx_luz_canto(tela, 0, tela.w * .5f, 0, tela.w * .45f, 1, 1, 1, .12f);
+  { TxtLinha title = txt_linha(TXT_AJ_NUM64, "Licenses & Attribution", 255, 255, 255, 255);
+    TxtLinha subtitle = txt_linha(TXT_V2_26, "DATA & SERVICES", 178, 178, 178, 255);
+    txt_desenhar_alpha(title, x, 76.0f - clone02LicencaScroll, 1);
+    txt_desenhar_alpha(subtitle, x, 190.0f - clone02LicencaScroll, 1); }
+  for (i = 0; i < CLONE02_LICENCA_N && y < NV_TELA_H; i++) {
+    const Clone02Licenca *item = &CLONE02_LICENCAS[i];
+    if (strcmp(group, item->grupo)) {
+      if (y > -48) {
+        TxtLinha heading = txt_linha(TXT_V2_KICK, item->grupo, 178, 178, 178, 255);
+        txt_desenhar_alpha(heading, x, y + 8, 1);
+      }
+      y += 48;
+      group = item->grupo;
+    }
+    if (y + item->altura > 0) {
+      GfxRect row = {x, y, width, (float)item->altura};
+      int selected = i == clone02LicencaFoco;
+      float fill = selected ? .14f : .09f;
+      if (selected) { row.x -= 20; row.y -= 2; row.w += 40; row.h += 4; }
+      gfx_cor(row, 20.0f / row.h, fill, fill, fill, 1);
+      gfx_anel(row, 20.0f / row.h, 1, .90f, .90f, .90f, selected ? .80f : .16f);
+      { TxtLinha title = txt_linha(TXT_V3_LN_B, item->titulo, 255, 255, 255, 255);
+        txt_desenhar_alpha(title, row.x + 35, row.y + 24, 1); }
+      txt_bloco_corta(TXT_V2_18, item->texto, 178, 178, 178,
+                     row.x + 35, row.y + 64, row.w - 70, 25, 1, 3);
+    }
+    y += item->altura + 14.0f;
+  }
+}
+
+// settingsScreenMethods-12-render-trakt-stats-strip.js:118–178 and
+// components-25.css:198–226. Report this package's version and release channel.
+static void clone02DesenharAbout(float width) {
+  static const char *const titles[] = {
+    "Check for updates", "Privacy Policy", "Support Nuvio", "Licenses & Attribution", "Console debug"
+  };
+  int releasePage = !strncmp(NV_NUVIO_RELEASE_PAGE, "https://", 8);
+  const char *hints[] = {
+    releasePage ? "Download latest release" : "This build is updated manually",
+    "View our privacy policy", "Support the project and view community credits", "Data & services",
+    "Show latest error/warning events"
+  };
+  const float cardX = 572.0f, cardY = 241.0f;
+  const float firstRow = 548.0f, step = 140.0f, height = 124.0f, paneBottom = 1008.0f;
+  float scroll = clone02Zona == 1
+      ? fmaxf(0.0f, firstRow + clone02AboutFoco * step + height + 18.0f - paneBottom) : 0.0f;
+  float middle = cardX + width * .5f;
+  const char *logo = logoapp_caminho(LOGO_CLASSICO, LOGO_F_HORIZONTAL);
+  GLuint mark = tex_obter_larg_qualquer(logo, 320.0f);
+  char version[96];
+  int i;
+
+  gfx_recorte(cardX, cardY, width, paneBottom - cardY);
+  GfxRect card = {cardX, cardY - scroll, width,
+                  firstRow + (CLONE02_ABOUT_N - 1) * step + height + 28.0f - cardY};
+  gfx_cor(card, 32.0f / card.h, .13f, .13f, .13f, 1);
+  if (mark) {
+    float ratio = tex_aspecto(logo);
+    float markH = ratio > 0.0f ? fminf(105.0f, 320.0f / ratio) : 105.0f;
+    float markW = ratio > 0.0f ? markH * ratio : 320.0f;
+    gfx_rect((GfxRect){middle - markW * .5f, 300.0f - scroll, markW, markH},
+             mark, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, 1);
+  }
+  snprintf(version, sizeof version, "Version %s", AJ_VERSAO);
+  const char *copy[] = {
+    "Made with ❤️ by Tapframe and friends", version, "Based on the TV port by WhiteGiso and edoedac0."
+  };
+  for (i = 0; i < 3; i++) {
+    TxtLinha line = txt_linha(TXT_V2_18, copy[i], 178, 178, 178, 255);
+    txt_desenhar_alpha(line, middle - line.w * .5f, 425.0f + 34.0f * i - scroll, 1);
+  }
+  for (i = 0; i < CLONE02_ABOUT_N; i++) {
+    GfxRect row = {cardX + 30.0f, firstRow + step * i - scroll, width - 60.0f, height};
+    int focused = clone02Zona == 1 && clone02AboutFoco == i;
+    float fill = focused ? .12f : .025f;
+    const char *subtitle = clone02AboutLinkFalhou == i + 1 ? "Could not open the link" : hints[i];
+    TxtLinha title = txt_linha(TXT_V2_28, titles[i], 255, 255, 255, 255);
+    TxtLinha hint = txt_linha(TXT_V2_24, subtitle, 178, 178, 178, 255);
+    gfx_cor(row, .5f, fill, fill, fill, 1);
+    if (focused) gfx_anel(row, .5f, 2, .96f, .96f, .96f, 1);
+    txt_desenhar_alpha(title, row.x + 38, row.y + 24, 1);
+    txt_desenhar_alpha(hint, row.x + 38, row.y + 67, 1);
+    if (i != CLONE02_ABOUT_UPDATE || releasePage)
+      gfx_icone((GfxRect){row.x + row.w - 46, row.y + 48, 26, 28},
+                "aj_chevron-right", 200, 200, 200, .95f);
+  }
+}
+
+static void clone02TrackingLinhaDesenhar(int row, GfxRect r) {
+  static const char *const titulos[] = {
+    "MDBList", "Trakt", "Simkl", "Library source", "Watch progress source"
+  };
+  int disabled = row == TRACK_MDBLIST && !extras_mdblist_tem_chave();
+  int focused = clone02TraktDialog < 0 &&
+                clone02TraktFoco == row && !disabled;
+  int tc = disabled ? 138 : 245;
+  const char *status = row < TRACK_LIBRARY ? clone02TrackingStatus(row) : clone02TrackingNomeFonte(row);
+  gfx_cor(r, .5f, focused ? .12f : .025f, focused ? .12f : .025f,
+          focused ? .12f : .03f, 1.0f);
+  if (focused) gfx_anel(r, .5f, 2.0f, .92f, .94f, .98f, 1.0f);
+  { TxtLinha title = txt_linha_corta(TXT_V2_28, titulos[row], tc, tc, tc, 255, r.w - 300.0f);
+    TxtLinha subtitle = txt_linha_corta(TXT_V2_18, clone02TrackingSubtituloLinha(row),
+        disabled ? 118 : 172, disabled ? 118 : 178, disabled ? 118 : 188, 255, r.w - 340.0f);
+    TxtLinha value = txt_linha_corta(TXT_V2_24, status, disabled ? 132 : 204,
+        disabled ? 132 : 210, disabled ? 132 : 220, 255, 250.0f);
+    float right = r.x + r.w - 42.0f;
+    txt_desenhar_alpha(title, r.x + 28.0f, r.y + 43.0f, 1.0f);
+    txt_desenhar_alpha(subtitle, r.x + 28.0f, r.y + 95.0f, 1.0f);
+    txt_desenhar_alpha(value, right - value.w - 36.0f, r.y + (r.h - value.h) * .5f, 1.0f);
+    if (!disabled) gfx_icone((GfxRect){right, r.y + (r.h - 24.0f) * .5f, 22, 24},
+                             "aj_chevron-right", 190, 190, 190, .95f);
+  }
+}
+
+static void clone02TrackingDialogDesenhar(void) {
+  int ids[4], n, i;
+  const char *labels[4];
+  GfxRect card;
+  if (clone02TraktDialog < 0) return;
+  n = clone02TrackingOpcoes(clone02TraktDialog, ids, labels);
+  const char *title = clone02TraktDialog == TRACK_LIBRARY ? "Library source" : "Watch progress source";
+  if (clone02TraktDialog == TRACK_TRAKT || clone02TraktDialog == TRACK_SIMKL) {
+    int trakt = clone02TraktDialog == TRACK_TRAKT;
+    int connected = clone02TrackingDisconnect;
+    title = trakt ? (connected ? "Disconnect Trakt?" : "Trakt account") :
+                    (connected ? "Disconnect Simkl?" : "Simkl account");
+    labels[0] = connected ? "Disconnect" : (trakt ? "Connect Trakt" : "Connect Simkl");
+    labels[1] = "Cancel";
+    n = 2;
+  }
+  if (!n) return;
+  card = (GfxRect){(NV_TELA_W - 760.0f) * .5f, (NV_TELA_H - (156.0f + n * 70.0f)) * .5f,
+                   760.0f, 156.0f + n * 70.0f};
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, .01f, .012f, .016f, .78f);
+  gfx_cor(card, 24.0f / card.h, .12f, .13f, .16f, 1.0f);
+  gfx_anel(card, 24.0f / card.h, 1.0f, .26f, .28f, .32f, 1.0f);
+  { TxtLinha heading = txt_linha(TXT_V3_LN_B, title, 250, 252, 255, 255);
+    txt_desenhar_alpha(heading, card.x + 36.0f, card.y + 24.0f, 1.0f); }
+  for (i = 0; i < n; i++) {
+    GfxRect r = {card.x + 24.0f, card.y + 76.0f + i * 70.0f, card.w - 48.0f, 58.0f};
+    TxtLinha label = txt_linha(TXT_V2_26, labels[i], 244, 246, 250, 255);
+    gfx_cor(r, .5f, i == clone02TraktDialogFoco ? .23f : .07f,
+            i == clone02TraktDialogFoco ? .27f : .08f,
+            i == clone02TraktDialogFoco ? .34f : .10f, 1.0f);
+    if (i == clone02TraktDialogFoco) gfx_anel(r, .5f, 2.0f, .93f, .95f, .99f, 1.0f);
+    txt_desenhar_alpha(label, r.x + 24.0f, r.y + (r.h - label.h) * .5f, 1.0f);
+  }
+  if (clone02TraktFalhou) {
+    TxtLinha error = txt_linha(TXT_V2_24, "Could not save. Try again.", 255, 165, 154, 255);
+    txt_desenhar_alpha(error, card.x + 36, card.y + card.h - 46, 1);
+  }
+}
+
+// Full-screen Tracking route, components-18.css:392–459 and
+// trackingSettingsMethods.js:477–504. The hero remains above the scrolling cards.
+static void clone02TrackingDesenhar(void) {
+  const float pad = 96.0f, rowH = 164.0f, top = 220.0f, bottom = NV_TELA_H - 48.0f;
+  const float sourcesTop = 922.0f, sourcesRows = 1030.0f;
+  float width = NV_TELA_W - pad * 2.0f;
+  float scroll = clone02TraktFoco < TRACK_LIBRARY ? 0 :
+      fmaxf(0, sourcesRows + (clone02TraktFoco - TRACK_LIBRARY + 1) * rowH + 12.0f - bottom);
+  GfxRect accounts = {pad, top - scroll, width, 674};
+  GfxRect sources = {pad, sourcesTop - scroll, width, sourcesRows - sourcesTop + 2 * rowH + 28};
+  int row, auth;
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, 1);
+  { TxtLinha title = txt_linha(TXT_V2_TIT, "Tracking", 255, 255, 255, 255);
+    TxtLinha detail = txt_linha(TXT_V2_ROT,
+      "Connect tracking providers and choose which one powers your Library and Continue Watching.",
+      178, 178, 178, 255);
+    txt_desenhar_alpha(title, pad, 56, 1);
+    txt_desenhar_alpha(detail, pad, 152, 1); }
+  gfx_recorte(pad, top, width, bottom - top);
+  gfx_cor(accounts, 36.0f / accounts.h, .13f, .13f, .13f, 1);
+  gfx_cor(sources, 36.0f / sources.h, .13f, .13f, .13f, 1);
+  { TxtLinha title = txt_linha(TXT_V2_36B, "Accounts", 255, 255, 255, 255);
+    TxtLinha detail = txt_linha(TXT_V2_24, "Connect and manage tracking services", 178, 178, 178, 255);
+    txt_desenhar_alpha(title, pad + 28, accounts.y + 28, 1);
+    txt_desenhar_alpha(detail, pad + 28, accounts.y + 88, 1); }
+  for (row = TRACK_MDBLIST; row < TRACK_LIBRARY; row++)
+    clone02TrackingLinhaDesenhar(row, (GfxRect){pad + 28, 360.0f + row * rowH - scroll, width - 56, rowH});
+  { TxtLinha title = txt_linha(TXT_V2_36B, "Sources", 255, 255, 255, 255);
+    TxtLinha detail = txt_linha(TXT_V2_24, "Choose where Nuvio reads your library and watch progress.",
+                              178, 178, 178, 255);
+    txt_desenhar_alpha(title, pad + 28, sources.y + 22, 1);
+    txt_desenhar_alpha(detail, pad + 28, sources.y + 64, 1); }
+  for (row = TRACK_LIBRARY; row < TRACK_ROWS; row++)
+    clone02TrackingLinhaDesenhar(row, (GfxRect){pad + 28,
+      sourcesRows + (row - TRACK_LIBRARY) * rowH - scroll, width - 56, rowH});
+  gfx_sem_recorte();
+  if (clone02TraktDialog >= 0) { clone02TrackingDialogDesenhar(); return; }
+  auth = clone02TrackingAuthOverlay();
+  if (auth == 1)
+    desenhaVinculo("Trakt", traktauth_codigo(), traktauth_url(),
+                   traktauth_erro(), traktauth_estado() == TRA_AGUARDANDO);
+  else if (auth == 2)
+    desenhaVinculo("Simkl", simklauth_codigo(), simklauth_url(),
+                   simklauth_erro(), simklauth_estado() == SMK_AGUARDANDO);
+}
+
+static void clone02MediaDesenharLinhas(float contentW, float sy) {
+  int i;
+  int nRows = clone02MediaLinhas();
+  int compact = clone02MediaView == CLONE02_MEDIA_ADD;
+  int conectado = clone02MediaView == CLONE02_MEDIA_PROVEDOR &&
+                  clone02MediaConectado(clone02MediaProvider);
+  float rowH = clone02MediaRowHeight();
+  float gap = clone02MediaRowGap();
+  float headH = conectado ? 84.0f : 0.0f;
+  float cardTop = compact ? 109.0f : 120.0f;
+  float cardX = compact ? 573.0f : 572.0f;
+  float cardW = compact ? contentW + 14.0f : contentW;
+  float edge = compact ? 29.0f : 28.0f;
+  float top = cardTop + edge;
+  float scroll = compact ? clone02MediaAddScroll() : 0.0f;
+  float cardH = 2.0f * edge + headH + nRows * rowH + (nRows - 1) * gap;
+  GfxRect card = {cardX, cardTop + sy - scroll, cardW, cardH};
+  gfx_cor(card, .11f, .11f, .11f, .11f, 1.0f);
+  gfx_anel(card, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
+  for (i = 0; i < nRows; i++) {
+    float rowY = conectado && i > 0 ?
+                 top + rowH + gap + headH + (i - 1) * (rowH + gap) :
+                 top + i * (rowH + gap);
+    rowY += sy - scroll;
+    if (conectado && i == 1) {
+      // Official order is Back, then server identity and signed-in user.
+      char nomeServidor[256];
+      const char *identidade = clone02MediaNomeServidor(clone02MediaProvider,
+                                                         nomeServidor,
+                                                         sizeof nomeServidor);
+      char assinado[288];
+      snprintf(assinado, sizeof assinado, "%.180s · %.90s", identidade,
+               clone02MediaUsuarioServidor(clone02MediaProvider));
+      { TxtLinha h = txt_linha(TXT_V3_LN_B, identidade, 255, 255, 255, 255);
+        TxtLinha s = txt_linha_corta(TXT_V2_24, assinado, 178, 178, 178, 255,
+                                     (int)contentW - 60);
+        float headingY = top + rowH + gap + 10.0f + sy - scroll;
+        txt_desenhar_alpha(h, 602, headingY, 1.0f);
+        txt_desenhar_alpha(s, 602, headingY + 42.0f, 1.0f); }
+    }
+    GfxRect row = {602, rowY + sy, compact ? cardW - 58.0f : contentW - 60.0f,
+                   rowH};
+    int focused = clone02Zona == 1 && clone02MediaFocus == i;
+    const char *icon = clone02MediaLinhaIcone(i);
+    const char *value = clone02MediaLinhaValor(i);
+    gfx_cor(row, .5f, focused ? .12f : .025f, focused ? .12f : .025f,
+            focused ? .12f : .025f, 1.0f);
+    if (focused) gfx_anel(row, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+    if (icon[0]) gfx_icone((GfxRect){row.x + 28,
+                                    row.y + (compact ? 23.0f : 38.0f), 36, 36},
+                          icon, .88f, .88f, .88f, .95f);
+    { TxtLinha h = txt_linha(TXT_V2_28, clone02MediaLinhaTitulo(i),
+                             255, 255, 255, 255);
+      float titleX = row.x + (icon[0] ? 82.0f : 32.0f);
+      float titleY = compact ? row.y + (rowH - (float)h.h) * 0.5f :
+                     row.y + (value[0] ? 18.0f : 37.0f);
+      txt_desenhar_alpha(h, titleX, titleY, 1.0f);
+      if (value[0]) {
+        TxtLinha v = txt_linha_corta(TXT_V2_24, value, 184, 190, 202, 255, 590);
+        txt_desenhar_alpha(v, row.x + row.w - 66.0f - (float)v.w,
+                           compact ? row.y + (rowH - (float)v.h) * 0.5f : row.y + 40.0f,
+                           1.0f);
+      } }
+    if (clone02MediaLinhaChevron(i))
+      gfx_icone((GfxRect){row.x + row.w - 40, row.y + (compact ? 27.0f : 42.0f),
+                          24, 28},
+                "aj_chevron-right", 200, 200, 200, .95f);
+  }
 }
 
 static void clone02Desenhar(void) {
   int i;
-  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0.05f, 0.06f, 0.08f, 1.0f);
-  { TxtLinha t = txt_linha(TXT_V2_28, "Settings", 255, 255, 255, 255);
-    txt_desenhar_alpha(t, 96.0f, 48.0f, 1.0f); }
-  for (i = 0; i < CLONE02_N; i++) {
-    GfxRect r = { 96.0f, 160.0f + i * 116.0f, 440.0f, 88.0f };
-    float f = (clone02Zona == 0 && i == clone02Indice) ? 1.0f : 0.0f;
-    gfx_cor(r, 0.5f, f > 0 ? 0.75f : 0.10f, f > 0 ? 0.80f : 0.11f,
-            f > 0 ? 0.88f : 0.13f, 1.0f);
-    if (i == CLONE02_FOCO) gfx_anel(r, 0.5f, 2.0f, 1, 1, 1, 1.0f);
-    { TxtLinha l = txt_linha(TXT_V2_28, clone02Entrada(i),
-                             i == CLONE02_FOCO ? 20 : 245,
-                             i == CLONE02_FOCO ? 24 : 245,
-                             i == CLONE02_FOCO ? 32 : 245, 255);
-      txt_desenhar_alpha(l, r.x + 32.0f, r.y + (r.h - (float)l.h) * 0.5f, 1.0f); }
+  int n = clone02SecoesN();
+  int mediaAdd;
+  int first = clone02Indice < 4 ? 0 : clone02Indice - 3;
+  float contentW = NV_TELA_W - 694.0f;
+  float sy = clone02Indice == clone02IndiceAparencia() && clone02Zona == 1 &&
+             clone02Acao > 0 ? -500.0f : 0.0f;
+  GfxRect workspace = {64.0f, 68.0f, NV_TELA_W - 128.0f, NV_TELA_H - 92.0f};
+  mediaAdd = clone02Indice == clone02IndiceConteudo() &&
+             clone02MediaView == CLONE02_MEDIA_ADD;
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, 1.0f);
+  if (clone02ReleaseTela == CLONE02_RELEASE_TRACKING) { clone02TrackingDesenhar(); return; }
+  if (clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS) { clone02DesenharSupporters(); return; }
+  if (clone02ReleaseTela == CLONE02_RELEASE_LICENSES) { clone02DesenharLicencas(); return; }
+  gfx_cor(workspace, 0.11f, 0.11f, 0.11f, 0.11f, 1.0f);
+  gfx_anel(workspace, 0.056f, 1.0f, .18f, .18f, .18f, 1.0f);
+  GfxRect rail = {104, 108, 440, 900};
+  gfx_cor(rail, .10f, .11f, .11f, .11f, 1.0f);
+  gfx_cor((GfxRect){572, 108, contentW + (mediaAdd ? 14.0f : 0.0f),
+                    900.0f + (mediaAdd ? 3.0f : 0.0f)},
+          .11f, .11f, .11f, .11f, 1.0f);
+  if (first > n - 7) first = n - 7;
+  if (first < 0) first = 0;
+  for (i = 0; i < n; i++) {
+    if (i < first || i >= first + 7) continue;
+    int selected = i == clone02Indice;
+    int source = clone02SecaoFonte(i);
+    GfxRect r = {104.0f, 72.0f + (i - first) * 140.0f, 440.0f, 112.0f};
+    if (selected) {
+      gfx_cor(r, .5f, .12f, .12f, .12f, 1.0f);
+      gfx_anel(r, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+    } else gfx_cor(r, .5f, 0, 0, 0, 1.0f);
+    { const char *icons[] = {"aj_user-round", "aj_users", "aj_users", "aj_palette", "aj_settings-2", "aj_layout-dashboard", "aj_compass", "aj_link", "aj_arrow-up-down", "aj_play", "aj_activity", "aj_settings-2", "aj_info"};
+      float c = selected ? 1.0f : .78f;
+      gfx_icone((GfxRect){r.x + 34, r.y + 40, 32, 32}, icons[source], 226, 201, 160, c);
+      { TxtLinha l = txt_linha_corta(TXT_V2_28, clone02Entrada(i),
+          selected ? 255 : 190, selected ? 255 : 190, selected ? 255 : 190, 255, 285);
+        txt_desenhar_alpha(l, r.x + 92.0f, r.y + (r.h - (float)l.h) * .5f, 1.0f); }
+      gfx_icone((GfxRect){r.x + r.w - 34, r.y + 42, 24, 28}, "aj_chevron-right", 200, 200, 200, .95f);
+    }
   }
-  { TxtLinha t = txt_linha(TXT_V3_LN_B, clone02TituloSecao(clone02Indice),
-                           255, 255, 255, 255);
-    txt_desenhar_alpha(t, 620.0f, 160.0f, 1.0f); }
-  { TxtLinha t = txt_linha(TXT_V2_26, clone02SubtituloSecao(clone02Indice),
-                           220, 226, 238, 255);
-    txt_desenhar_alpha(t, 620.0f, 230.0f, 1.0f); }
-  if (clone02Indice == CLONE02_FOCO) {
-    // Only the Watch party section has the join action row.
-    GfxRect c = { 600.0f, 300.0f, 1100.0f, 140.0f };
-    gfx_cor(c, 18.0f / c.h, 0.10f, 0.11f, 0.13f, 1.0f);
-    if (clone02Zona == 1) gfx_anel(c, 18.0f / c.h, 2.0f, 1, 1, 1, 1.0f);
-    { TxtLinha t = txt_linha(TXT_V3_LN_B, clone02CartaoTitulo(), 255, 255, 255, 255);
-      txt_desenhar_alpha(t, 640.0f, 330.0f, 1.0f); }
-    { TxtLinha t = txt_linha(TXT_V2_24, clone02CartaoDica(), 190, 196, 208, 255);
-      txt_desenhar_alpha(t, 640.0f, 380.0f, 1.0f); }
+  if (first > 0) gfx_icone((GfxRect){304, 106, 40, 32}, "aj_arrow-up", 190, 190, 190, .6f);
+  if (first + 7 < n) gfx_icone((GfxRect){304, 972, 40, 32}, "aj_arrow-down", 190, 190, 190, .6f);
+  /* Floating title pill overlays the clipped first rail item, as on TV. */
+  gfx_cor((GfxRect){48, 20, 268, 88}, .5f, .12f, .12f, .12f, 1.0f);
+  gfx_anel((GfxRect){48, 20, 268, 88}, .5f, 1.0f, .22f, .22f, .22f, 1.0f);
+  gfx_icone((GfxRect){28, 42, 20, 34}, "pl_chevron-left", 255, 255, 255, 1.0f);
+  gfx_cor((GfxRect){62, 30, 68, 68}, .5f, 1.0f, 1.0f, 1.0f, 1.0f);
+  gfx_icone((GfxRect){62, 30, 68, 68}, "menu_settings", 0.08f, 0.08f, 0.09f, 1.0f);
+  { TxtLinha t = txt_linha(TXT_V3_LN_B, "Settings", 255, 255, 255, 255);
+    txt_desenhar_alpha(t, 146.0f, 39.0f, 1.0f); }
+  gfx_recorte(572.0f, 108.0f, contentW + (mediaAdd ? 14.0f : 0.0f),
+               900.0f + (mediaAdd ? 3.0f : 0.0f));
+  /* renderContentDiscoverySection returns the media servers panel without
+     renderSectionHeader while any media view is open
+     (settingsScreenMethods-07-render-plugins-section.js:41-42): the panel
+     card takes the header's place, so skip the heading and subtitle. */
+  if (!(clone02Indice == clone02IndiceConteudo() &&
+        clone02MediaView != CLONE02_MEDIA_FECHADA)) {
+    { TxtLinha t = txt_linha(clone02EhAbout() ? TXT_V2_INSP : TXT_V3_LN_B, clone02TituloSecao(clone02Indice),
+                             255, 255, 255, 255);
+      txt_desenhar_alpha(t, 572.0f, 120.0f + sy, 1.0f); }
+    { TxtLinha t = txt_linha(TXT_V2_26, clone02Subtitulo(clone02Indice),
+                             178, 178, 178, 255);
+      txt_desenhar_alpha(t, 572.0f, 181.0f + sy, 1.0f); }
   }
+  if (clone02Indice == clone02IndiceAparencia()) {
+    GfxRect card = {572, 241 + sy, contentW, 630};
+    int paletteStart = clone02TemaFoco > 5 ? clone02TemaFoco - 5 : 0;
+    int currentTheme = valor[AJ_TEMA];
+    gfx_cor(card, .11f, .11f, .11f, .11f, 1.0f);
+    gfx_anel(card, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
+    { TxtLinha h = txt_linha(TXT_V3_LN_B, "Color Theme", 255, 255, 255, 255);
+      TxtLinha sub = txt_linha(TXT_V2_26, "Pick the accent color used across the app", 178, 178, 178, 255);
+      txt_desenhar_alpha(h, 602, 270 + sy, 1.0f); txt_desenhar_alpha(sub, 602, 312 + sy, 1.0f); }
+    /* Official order is Custom followed by the standard themes. */
+    if (paletteStart > 7) paletteStart = 7;
+    for (i = paletteStart; i < paletteStart + 6 && i < CLONE02_TEMA_ITEMS; i++) {
+      int theme = i == 0 ? AJ_TEMA_CUSTOM : i - 1;
+      int selected = currentTheme == theme;
+      int focused = clone02Zona == 1 && clone02Acao == 0 && clone02TemaItemFocado(i);
+      GfxRect swatch = {610.0f + (i - paletteStart) * 212.0f, 376 + sy, 192, 172};
+      float r, g, b;
+      if (theme == AJ_TEMA_CUSTOM) corDeHex(temaCustomRgb(), &r, &g, &b);
+      else corDeHex(TEMA_ACENTO[theme].fill, &r, &g, &b);
+      gfx_cor(swatch, .1875f, 0.025f, 0.025f, 0.025f, 1.0f);
+      gfx_cor((GfxRect){swatch.x + 56, swatch.y + 24, 80, 80}, .5f, r, g, b, 1.0f);
+      { const char *name = theme == AJ_TEMA_CUSTOM ? "Custom" : CLONE02_TEMAS[theme];
+        TxtLinha l = txt_linha_corta(TXT_V2_26, name, 220, 220, 220, 255, 160);
+        txt_desenhar_alpha(l, swatch.x + (swatch.w - (float)l.w) * .5f, swatch.y + 124, 1.0f); }
+      if (selected) {
+        GfxRect check = {swatch.x + 76, swatch.y + 44, 40, 40};
+        /* The bundled check glyph is white, so give it a dark disk on White. */
+        if (theme == 0) gfx_cor(check, .5f, .035f, .035f, .035f, 1.0f);
+        gfx_icone(check, "aj_check", 255, 255, 255, 1.0f);
+      }
+      if (focused) gfx_anel(swatch, .1875f, 2.0f, 1, 1, 1, 1.0f);
+    }
+    /* Clip the sixth theme card at the pane edge and show the scroll cue. */
+    gfx_cor((GfxRect){572 + contentW, 376 + sy, NV_TELA_W - 64.0f - (572 + contentW), 172}, .11f, .11f, .11f, .11f, 1.0f);
+    if (paletteStart > 0) gfx_icone((GfxRect){584, 440 + sy, 36, 36}, "aj_chevron-left", 220, 220, 220, .85f);
+    if (paletteStart + 6 < CLONE02_TEMA_ITEMS) gfx_icone((GfxRect){1716, 440 + sy, 36, 36}, "aj_chevron-right", 220, 220, 220, .85f);
+    { GfxRect fonts = {572, 897 + sy, contentW, clone02Acao > 0 ? 420.0f : 112.0f};
+      gfx_cor(fonts, .11f, .11f, .11f, .11f, 1.0f);
+      gfx_anel(fonts, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
+      { TxtLinha h = txt_linha(TXT_V3_LN_B, "Font and Language", 255, 255, 255, 255);
+        TxtLinha sub = txt_linha(TXT_V2_26, "Choose the typeface and locale used throughout the app", 178, 178, 178, 255);
+        txt_desenhar_alpha(h, 602, 924 + sy, 1.0f); txt_desenhar_alpha(sub, 602, 971 + sy, 1.0f); }
+      if (clone02Acao > 0) {
+        int row;
+        for (row = 1; row <= 2; row++) {
+          int op = row == 1 ? AJ_FONTE_UI : AJ_IDIOMA;
+          int focused = clone02Acao == row;
+          float y = (row == 1 ? 1025.0f : 1169.0f) + sy;
+          GfxRect r = {602, y, contentW - 60, 124};
+          gfx_cor(r, .5f, focused ? .12f : 0.0f, focused ? .12f : 0.0f, focused ? .12f : 0.0f, 1.0f);
+          if (focused) gfx_anel(r, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+          { TxtLinha title = txt_linha(TXT_V2_28, row == 1 ? "App Font" : "App Language", 255, 255, 255, 255);
+            TxtLinha hint = txt_linha(TXT_V2_24, row == 1 ? "Choose your preferred font" : "Override system language", 178, 178, 178, 255);
+            TxtLinha valueLine = txt_linha_corta(TXT_V2_24, rotuloOpcao(op), 190, 198, 210, 255, 220);
+            txt_desenhar_alpha(title, r.x + 38, y + 28, 1.0f);
+            txt_desenhar_alpha(hint, r.x + 38, y + 70, 1.0f);
+            txt_desenhar_alpha(valueLine, r.x + r.w - 300.0f - (float)valueLine.w, y + 48, 1.0f); }
+          gfx_icone((GfxRect){r.x + r.w - 48, y + 46, 32, 32}, "aj_chevron-right", 200, 200, 200, .95f);
+        }
+      }
+    }
+  }
+  else if (clone02Indice == clone02IndiceConteudo()) {
+    if (clone02MediaView == CLONE02_MEDIA_FECHADA) {
+      static const char *const title[] = { "Media servers", "Addons" };
+      static const char *const subtitle[] = {
+        "Connect Jellyfin or Emby to browse and play your own library.",
+        "Manage add-ons, catalog order, and collections" };
+      static const char *const icon[] = { "aj_server", "aj_layout-dashboard" };
+      GfxRect card = {572, 241 + sy, contentW, 284};
+      gfx_cor(card, .11f, .11f, .11f, .11f, 1.0f);
+      gfx_anel(card, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
+      for (i = 0; i < 2; i++) {
+        GfxRect row = {602, 258.0f + sy + i * 132.0f, contentW - 60, 116};
+        int focused = clone02Zona == 1 && clone02ConteudoFoco == i;
+        gfx_cor(row, .5f, focused ? .12f : .025f, focused ? .12f : .025f,
+                focused ? .12f : .025f, 1.0f);
+        if (focused) gfx_anel(row, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+        gfx_icone((GfxRect){row.x + 30, row.y + 40, 36, 36}, icon[i],
+                  .88f, .88f, .88f, .95f);
+        { TxtLinha h = txt_linha(TXT_V2_28, title[i], 255, 255, 255, 255);
+          TxtLinha sub = txt_linha_corta(TXT_V2_24, subtitle[i],
+              178, 178, 178, 255, (int)row.w - 180);
+          txt_desenhar_alpha(h, row.x + 86, row.y + 22, 1.0f);
+          txt_desenhar_alpha(sub, row.x + 86, row.y + 64, 1.0f); }
+        gfx_icone((GfxRect){row.x + row.w - 46, row.y + 44, 26, 28},
+                  "aj_chevron-right", 200, 200, 200, .95f);
+      }
+    } else if (clone02MediaView == CLONE02_MEDIA_PICKER) {
+      GfxRect veil = {572, 120 + sy, contentW, 630};
+      float dialogW = 760.0f;
+      GfxRect dialog = {572.0f + (contentW - dialogW) * 0.5f,
+                        344.0f + sy, dialogW, 380.0f};
+      gfx_cor(veil, 0.0f, 0.0f, 0.0f, 0.0f, .68f);
+      gfx_cor(dialog, .11f, .085f, .085f, .085f, 1.0f);
+      gfx_anel(dialog, .11f, 2.0f, .24f, .24f, .24f, 1.0f);
+      { TxtLinha heading = txt_linha(TXT_V3_LN_B, "Media servers", 255, 255, 255, 255);
+        TxtLinha hint = txt_linha(TXT_V2_24, "Choose a provider", 178, 178, 178, 255);
+        txt_desenhar_alpha(heading, dialog.x + 34.0f, dialog.y + 26.0f, 1.0f);
+        txt_desenhar_alpha(hint, dialog.x + 34.0f, dialog.y + 68.0f, 1.0f); }
+      for (i = 0; i < 2; i++) {
+        GfxRect row = {dialog.x + 28.0f, dialog.y + 118.0f + i * 108.0f,
+                       dialog.w - 56.0f, 92.0f};
+        int provider = i == 0 ? CLONE02_MEDIA_JELLYFIN : CLONE02_MEDIA_EMBY;
+        int focused = clone02MediaFocus == i;
+        gfx_cor(row, .11f, focused ? .15f : .035f, focused ? .15f : .035f,
+                focused ? .15f : .035f, 1.0f);
+        if (focused) gfx_anel(row, .11f, 2.0f, .96f, .96f, .96f, 1.0f);
+        { TxtLinha label = txt_linha(TXT_V2_28, clone02MediaNome(provider),
+                                     255, 255, 255, 255);
+          txt_desenhar_alpha(label, row.x + 30.0f, row.y + 28.0f, 1.0f); }
+        if (provider == clone02MediaProvider)
+          gfx_icone((GfxRect){row.x + row.w - 46.0f, row.y + 32.0f, 28.0f, 28.0f},
+                    "aj_check", 226, 201, 160, 1.0f);
+      }
+    } else if (clone02MediaView == CLONE02_MEDIA_CONFIRMA) {
+      int focusDialog = clone02MediaFocus;
+      /* The dialog is an overlay: paint the connected provider view first. */
+      clone02MediaView = CLONE02_MEDIA_PROVEDOR;
+      /* The modal owns focus, so its background view has no focused row. */
+      clone02MediaFocus = -1;
+      clone02MediaDesenharLinhas(contentW, sy);
+      clone02MediaView = CLONE02_MEDIA_CONFIRMA;
+      clone02MediaFocus = focusDialog;
+      const float pillX = 48.0f, pillY = 20.0f, pillW = 268.0f, pillH = 88.0f;
+      float dialogW = fminf(720.0f, (float)NV_TELA_W - 96.0f);
+      float dialogH = fminf(442.0f, (float)NV_TELA_H - 48.0f);
+      float dialogRadius = 32.0f / dialogH;
+      GfxRect dialog = {((float)NV_TELA_W - dialogW) * 0.5f,
+                        ((float)NV_TELA_H - dialogH) * 0.5f,
+                        dialogW, dialogH};
+      const char *alvo = clone02MediaConfirmNome[0] ?
+                         clone02MediaConfirmNome :
+                         clone02MediaNome(clone02MediaConfirmProvider);
+      char mensagem[384];
+      gfx_sem_recorte();
+      /* The official dialog uses a viewport-wide 72% scrim. Keep the
+         floating Settings pill clear, as its fixed root slot sits above it. */
+      gfx_cor((GfxRect){0.0f, 0.0f, (float)NV_TELA_W, pillY},
+              0.0f, 0.0f, 0.0f, 0.0f, .72f);
+      gfx_cor((GfxRect){0.0f, pillY, pillX, pillH},
+              0.0f, 0.0f, 0.0f, 0.0f, .72f);
+      gfx_cor((GfxRect){pillX + pillW, pillY,
+                        (float)NV_TELA_W - pillX - pillW, pillH},
+              0.0f, 0.0f, 0.0f, 0.0f, .72f);
+      gfx_cor((GfxRect){0.0f, pillY + pillH, (float)NV_TELA_W,
+                        (float)NV_TELA_H - pillY - pillH},
+              0.0f, 0.0f, 0.0f, 0.0f, .72f);
+      gfx_cor(dialog, dialogRadius, .102f, .102f, .102f, 1.0f);
+      gfx_anel(dialog, dialogRadius, 2.0f, .20f, .20f, .20f, 1.0f);
+      snprintf(mensagem, sizeof mensagem,
+               "This signs you out of %.255s on this device. "
+               "You can add it back anytime.", alvo);
+      { TxtLinha heading = clone02MediaEscalarLinha(
+            txt_linha(TXT_V3_LN, "Remove server?", 255, 255, 255, 255),
+            1.25f);
+        txt_desenhar_alpha(heading, dialog.x + 42.0f, dialog.y + 42.0f, 1.0f);
+        txt_bloco_corta(TXT_V2_24, mensagem, 178, 178, 178,
+                        dialog.x + 42.0f, dialog.y + 132.0f,
+                        dialog.w - 84.0f, 30.0f, 1.0f, 2); }
+      for (i = 0; i < 2; i++) {
+        const float scale = clone02MediaFocus == i ? 1.1f : 1.0f;
+        GfxRect base = {dialog.x + 42.0f,
+                        dialog.y + 216.0f + i * 92.0f,
+                        dialog.w - 84.0f, 80.0f};
+        GfxRect row = {base.x - base.w * (scale - 1.0f) * .5f,
+                       base.y - base.h * (scale - 1.0f) * .5f,
+                       base.w * scale, base.h * scale};
+        int focused = clone02MediaFocus == i;
+        float fill = focused ? .96f : .141f;
+        gfx_cor(row, .5f, fill, fill, fill, 1.0f);
+        { TxtLinha normal = clone02MediaEscalarLinha(
+              txt_linha(TXT_V3_LN, i == 0 ? "Remove server" : "Cancel",
+                        focused ? 17 : 255, focused ? 17 : 255,
+                        focused ? 17 : 255, 255), .875f);
+          TxtLinha label = clone02MediaEscalarLinha(
+              txt_linha(TXT_V3_LN, i == 0 ? "Remove server" : "Cancel",
+                        focused ? 17 : 255, focused ? 17 : 255,
+                        focused ? 17 : 255, 255), .875f * scale);
+          float cx = base.x + base.w * .5f;
+          float cy = base.y + base.h * .5f;
+          float textX = base.x + 32.0f;
+          float textY = base.y + (base.h - (float)normal.h) * .5f;
+          txt_desenhar_alpha(label,
+                             cx + (textX - cx) * scale,
+                             cy + (textY - cy) * scale, 1.0f); }
+      }
+    } else {
+      clone02MediaDesenharLinhas(contentW, sy);
+    }
+  }
+  else if (clone02EhTracking()) {
+    GfxRect card = {572, 241, contentW, 180};
+    GfxRect row = {602, 269, contentW - 60, 124};
+    float fill = clone02Zona == 1 ? .12f : .025f;
+    gfx_cor(card, .056f, .13f, .13f, .13f, 1);
+    gfx_cor(row, .5f, fill, fill, fill, 1);
+    if (clone02Zona == 1) gfx_anel(row, .5f, 2, .96f, .96f, .96f, 1);
+    TxtLinha title = txt_linha(TXT_V2_28, "Tracking", 255, 255, 255, 255);
+    TxtLinha hint = txt_linha(TXT_V2_24, "Connect Trakt or Simkl and choose library and progress sources.",
+                              178, 178, 178, 255);
+    txt_desenhar_alpha(title, row.x + 38, row.y + 24, 1);
+    txt_desenhar_alpha(hint, row.x + 38, row.y + 67, 1);
+    gfx_icone((GfxRect){row.x + row.w - 46, row.y + 48, 26, 28},
+              "aj_chevron-right", 200, 200, 200, .95f);
+  }
+  else if (clone02EhAbout()) clone02DesenharAbout(contentW);
+  if (clone02CustomConfirm) {
+    GfxRect dialog = {620, 306, NV_TELA_W - 1240.0f, 448};
+    GfxRect save = {dialog.x + 56, dialog.y + 284, dialog.w - 112, 60};
+    GfxRect cancel = {dialog.x + 56, dialog.y + 360, dialog.w - 112, 60};
+    unsigned previewRgb = (unsigned)strtoul(clone02CustomRascunho + 1, NULL, 16);
+    gfx_cor(dialog, .08f, .08f, .08f, .08f, .98f);
+    gfx_anel(dialog, .08f, 2.0f, .38f, .38f, .38f, 1.0f);
+    { TxtLinha title = txt_linha(TXT_V3_LN_B, "Custom theme", 255, 255, 255, 255);
+      TxtLinha valueLine = txt_linha(TXT_V2_28, clone02CustomRascunho, 230, 230, 230, 255);
+      TxtLinha saveText = txt_linha(TXT_V2_28, "Save theme", 255, 255, 255, 255);
+      TxtLinha cancelText = txt_linha(TXT_V2_28, "Cancel", 255, 255, 255, 255);
+      txt_desenhar_alpha(title, dialog.x + 56, dialog.y + 48, 1.0f);
+      txt_desenhar_alpha(valueLine, dialog.x + 56, dialog.y + 118, 1.0f);
+      gfx_cor((GfxRect){dialog.x + 56, dialog.y + 190, 72, 48}, .5f,
+              ((previewRgb >> 16) & 255) / 255.0f,
+              ((previewRgb >> 8) & 255) / 255.0f,
+              (previewRgb & 255) / 255.0f, 1.0f);
+      gfx_cor(save, .5f, clone02CustomConfirmFoco ? 0.0f : .12f,
+              clone02CustomConfirmFoco ? 0.0f : .12f,
+              clone02CustomConfirmFoco ? 0.0f : .12f, 1.0f);
+      gfx_cor(cancel, .5f, clone02CustomConfirmFoco ? .12f : 0.0f,
+              clone02CustomConfirmFoco ? .12f : 0.0f,
+              clone02CustomConfirmFoco ? .12f : 0.0f, 1.0f);
+      gfx_anel(clone02CustomConfirmFoco ? cancel : save, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+      txt_desenhar_alpha(saveText, save.x + 24, save.y + 18, 1.0f);
+      txt_desenhar_alpha(cancelText, cancel.x + 24, cancel.y + 18, 1.0f);
+    }
+  }
+  gfx_sem_recorte();
 }
 #endif
 
@@ -10968,8 +12923,7 @@ static void ajDesenharTudo(Uint32 agora) {
   montarTela();
 #ifdef NV_TPK_NUVIO_HOME
   // CLONE-02: the opt-in clone renders the official Settings shell (photo 09).
-  clone02Desenhar();
-  return;
+  if (!clone02Native) { clone02Desenhar(); return; }
 #endif
   if (guiaAberto) { ponteiro_camada(); guiaDesenhar(); return; }
   ajDesenharTela();
@@ -11022,6 +12976,9 @@ static void ajDesenharTudo(Uint32 agora) {
 float ajustes_ilha_x(void) { return aj2X0() * ajustes_tamanho_ajustes(); }
 int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (clone02ReleaseTela != CLONE02_RELEASE_NONE) return 0;
+#endif
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
   if (teclado_aberto() || (ajModalAberto() && !filAberta)) return 0;
@@ -11265,6 +13222,37 @@ int ajustes_teste_quadro(const char *id) {
   }
   else if (!strcmp(id, "apoio-painel")) { ajArteFundoN = 12; focarOpcao(AJ_APOIAR); apoioAbrir(); }
   else if (!strncmp(id, "guia", 4)) { if (!ajustesTesteGuia(id)) return 0; }
+  else if (!strncmp(id, "release-", 8)) {
+#ifdef NV_TPK_NUVIO_HOME
+    clone02Reiniciar();
+    clone02Indice = clone02SecoesN() - 1;
+    clone02Zona = 1;
+    if (!strcmp(id, "release-about")) clone02ReleaseTela = CLONE02_RELEASE_NONE;
+    else if (!strcmp(id, "release-about-bottom")) clone02AboutFoco = CLONE02_ABOUT_N - 1;
+    else if (!strcmp(id, "release-supporters")) {
+      clone02ReleaseTela = CLONE02_RELEASE_SUPPORTERS;
+      clone02SupportTab = 2; clone02SupportEmTab = 1;
+    } else if (!strcmp(id, "release-licenses")) {
+      clone02ReleaseTela = CLONE02_RELEASE_LICENSES;
+      clone02LicencaFoco = 0; clone02LicencaScroll = 0;
+    } else if (!strcmp(id, "release-licenses-end")) {
+      clone02ReleaseTela = CLONE02_RELEASE_LICENSES;
+      clone02LicencaFoco = CLONE02_LICENCA_N - 1; clone02LicencaRevelar();
+    } else return 0;
+#else
+    return 0;
+#endif
+  }
+#ifdef NV_TPK_NUVIO_HOME
+  else if (!strcmp(id, "tracking") || !strcmp(id, "tracking-sources")) {
+    clone02Reiniciar();
+    while (!clone02EhTracking() && clone02Indice + 1 < clone02SecoesN()) clone02Indice++;
+    if (!clone02EhTracking()) return 0;
+    clone02Zona = 1;
+    clone02ReleaseTela = CLONE02_RELEASE_TRACKING;
+    clone02TraktFoco = !strcmp(id, "tracking") ? TRACK_TRAKT : TRACK_PROGRESS;
+  }
+#endif
   else if (!strcmp(id, "principal")) { focarOpcao(AJ_HOME_LAYOUT); }
   // 2.0 N1: logo e abertura. NUVIO_N1_LOGO / NUVIO_N1_ABERT escolhem o valor salvo.
   else if (!strncmp(id, "n1-", 3)) {

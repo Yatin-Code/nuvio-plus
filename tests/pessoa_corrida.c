@@ -39,7 +39,7 @@ char *rede_baixar(const char *u, int t) {
   if (strstr(u, "/search/person") && strstr(u, "Ator+B"))
     return strdup("{\"results\":[{\"id\":8,\"name\":\"Ator B\"}]}");
   if (strstr(u, "/person/8") && !falhar)
-    return strdup("{\"name\":\"Ator B\",\"combined_credits\":{\"cast\":[{\"title\":\"Filme B\"}]}}");
+    return strdup("{\"name\":\"Ator B\",\"birthday\":\"1970-01-02\",\"deathday\":\"2020-03-04\",\"place_of_birth\":\"Somewhere\",\"combined_credits\":{\"cast\":[{\"title\":\"Filme B\"}]}}");
   return NULL;
 }
 char *rede_baixar_com(const char *u, int t, const char *const *c) {
@@ -78,7 +78,31 @@ int main(void) {
   assert(pessoa_n_creditos() == 1);
   assert(!strcmp(pessoa_credito_titulo(0), "Filme B"));
   assert(!strcmp(pessoa_foto(), "b.jpg"));
+#ifdef NV_TPK_NUVIO_HOME
+  assert(!strcmp(pessoa_nascimento(), "1970-01-02"));
+  assert(!strcmp(pessoa_falecimento(), "2020-03-04"));
+  assert(!strcmp(pessoa_local_nascimento(), "Somewhere"));
+#endif
   puts("ok #205: latest actor replaces blocked actor and owns filmography");
+#ifdef NV_TPK_NUVIO_HOME
+  // 20: the loading window covers every in-flight request, including the
+  // switch that supersedes a blocked one, and ends at data or failure.
+  pthread_mutex_lock(&portao);
+  aberto = 0; entrou = 0;          // re-arm the /person/7 stub gate
+  pthread_mutex_unlock(&portao);
+  pessoa_pedir(7, "Ator A", "a.jpg");
+  pthread_mutex_lock(&portao);
+  while (!entrou) pthread_cond_wait(&sinal, &portao);
+  assert(pessoa_carregando() && !pessoa_pronta() && !pessoa_falhou());
+  pessoa_pedir(9, "Skipped", "skip.jpg");
+  assert(pessoa_carregando());
+  aberto = 1;
+  pthread_cond_signal(&sinal);
+  pthread_mutex_unlock(&portao);
+  esperar();
+  assert(!pessoa_carregando() && pessoa_falhou() && !pessoa_pronta());
+  puts("ok 20: loading persists across the actor switch and clears on failure");
+#endif
   pessoa_pedir(0, "Unknown", "unknown.jpg");
   esperar();
   assert(pessoa_falhou() && !pessoa_pronta() && pessoa_n_creditos() == 0);
@@ -91,6 +115,21 @@ int main(void) {
   esperar();
   assert(!pessoa_falhou() && pessoa_pronta() && pessoa_n_creditos() == 1);
   puts("ok #205: unresolved names and network failures allow retry");
+#ifdef NV_TPK_NUVIO_HOME
+  // 20: explicit Retry re-issues the LATEST selection, not the first failure.
+  pessoa_pedir(0, "Unknown", "unknown.jpg");
+  esperar();
+  assert(pessoa_falhou() && !pessoa_carregando());
+  falhar = 1;
+  pessoa_pedir(0, "Ator B", "b.jpg");
+  esperar();
+  assert(pessoa_falhou());
+  falhar = 0;
+  pessoa_tentar_novamente();
+  esperar();
+  assert(pessoa_pronta() && !pessoa_falhou() && !strcmp(pessoa_nome(), "Ator B"));
+  puts("ok 20: Retry re-issues the newest selection after switching actors");
+#endif
   pessoa_contexto_titulo("tt0000042", "movie");
   for (cenario = 1; cenario <= 2; cenario++) {
     pessoa_pedir(0, "Ator B", "b.jpg");

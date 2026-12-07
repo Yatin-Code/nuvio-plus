@@ -267,6 +267,11 @@ const Legenda *addons_legenda(int i);
 int  addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas);
 #ifdef NV_SHOT_HOOKS
 void addons_shot_legendas(const Legenda *v, int n);
+// tests/source_nuvio.c (04.6): a failed request summary without network —
+// sets the search summary so addons_fontes_falharam()/addons_motivo_vazio()
+// answer as if the addons had failed, and the stream sheet shows its
+// failed-request panel.
+void addons_shot_fontes_falharam(int semResposta, int extraIncompleta);
 #endif
 
 

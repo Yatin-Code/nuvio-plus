@@ -14,8 +14,14 @@ gate = re.search(r'int  video_velocidade_bloqueada\(void\) \{[^}]*\}', source)
 assert gate, 'Android speed gate missing'
 Path(sys.argv[1]).write_text(gate.group())
 PY
-cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -I"$work" -Isrc src/velocidade.c tests/velocidade.c -lm -o "$work/t"
-"$work/t"
+for mode in off on; do
+  flags=()
+  [ "$mode" = on ] && flags=(-DNV_TPK_NUVIO_HOME)
+  cc -std=gnu11 -O1 -g -Wall -Wextra -Werror "${flags[@]}" -I"$work" -Isrc \
+    src/velocidade.c tests/velocidade.c -lm -o "$work/t-$mode"
+  echo "== velocidade flag=$mode"
+  "$work/t-$mode"
+done
 python3 tests/velocidade_android.py
 # A ilha e a contagem do proximo episodio contam em tempo de relogio.
 # ...com a velocidade MEDIDA, nunca a pedida (TCL 06/10: "ok" com o video a 1x).

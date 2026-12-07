@@ -136,13 +136,29 @@ void experiencia_perfil_carregar(int perfil) {
 }
 
 // Grava o estado do perfil. CHAMAR COM A TRAVA.
-static void expGravarPerfil(void) {
+static int expGravarPerfil(void) {
   char nome[40], linha[80];
-  if (perfilCarregado <= 0) return;
+  if (perfilCarregado <= 0) return 0;
   expNomePerfil(nome, sizeof nome, perfilCarregado);
   snprintf(linha, sizeof linha, "modo %d desprezado %d layout %d gravado %d",
            modoPerfil, addonDesprezado, layoutPerfil, layoutGravado);
-  dados_gravar(nome, linha);
+  return dados_gravar(nome, linha);
+}
+
+int experiencia_layout_definir_settings(int layout) {
+  int antesLayout, antesGravado, ok;
+  if (layout < EXP_ESCOLHA_MODERNO || layout > EXP_ESCOLHA_CLASSICO) return 0;
+  pthread_mutex_lock(&travaPerfil);
+  if (perfilCarregado <= 0) { pthread_mutex_unlock(&travaPerfil); return 0; }
+  antesLayout = layoutPerfil; antesGravado = layoutGravado;
+  layoutPerfil = layout; layoutGravado = 1;
+  if (antesLayout == layoutPerfil && antesGravado == layoutGravado) {
+    pthread_mutex_unlock(&travaPerfil); return 1;
+  }
+  ok = expGravarPerfil();
+  if (!ok) { layoutPerfil = antesLayout; layoutGravado = antesGravado; }
+  pthread_mutex_unlock(&travaPerfil);
+  return ok;
 }
 
 int experiencia_modo(void) {

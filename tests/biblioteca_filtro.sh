@@ -4,6 +4,9 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-bibfiltro.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 flags=()
+gcflag=(-Wl,-dead_strip)
+if [ "$(uname -s)" != Darwin ]; then gcflag=(-Wl,--gc-sections); fi
+if [ "${NV_NUVIO:-0}" = 1 ]; then flags+=(-DNV_TPK_NUVIO_HOME); fi
 if [ -n "${BIB_REV:-}" ]; then
   git show "$BIB_REV:src/biblioteca.c" > "$tmp/biblioteca.c"
   flags+=("-DBIB_FONTE=\"$tmp/biblioteca.c\"")
@@ -12,7 +15,7 @@ for plat in tv android; do
   def=(); [ "$plat" = android ] && def=(-DNV_ANDROID)
   cc ${flags[@]+"${flags[@]}"} ${def[@]+"${def[@]}"} tests/biblioteca_filtro.c src/salvos.c src/focus.c \
     -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-    -O1 -g -ffunction-sections -fdata-sections -Wl,-dead_strip -o "$tmp/teste"
+    -O1 -g -ffunction-sections -fdata-sections "${gcflag[@]}" -o "$tmp/teste"
   "$tmp/teste" | tee "$tmp/log"
   if [ "${BIB_EXIGIR_LOG:-1}" = 1 ]; then
     if ! grep -q 'modo=0 tipo=0 ocultar=1 .*total=130 .*excl_meta=0 grade=130' "$tmp/log" ||

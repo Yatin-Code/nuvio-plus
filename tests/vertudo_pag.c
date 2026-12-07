@@ -11,6 +11,21 @@ static const int anos[TOTAL] = {1994,1995,1997,2003,2004,2007,2007,2009,2012,201
                                 2019,2004,2005,2007,2007,1992,1992,1993,1996,2001};
 
 int main(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  assert(vertudo_seeall_colunas(1824.0f, 248.0f, 16.0f, 8) == 6);
+  assert(vertudo_seeall_colunas(1800.0f, 248.0f, 16.0f, 8) == 6);
+  assert(vertudo_seeall_colunas(1200.0f, 248.0f, 16.0f, 8) == 4);
+  assert(vertudo_seeall_colunas(200.0f, 248.0f, 16.0f, 8) == 1);
+  // Six-column See All navigation: hard edges stay put and vertical focus
+  // keeps its column, clamping it only when the last row is incomplete.
+  assert(vertudo_seeall_movimento(20, 0, 6, -1, -1) == 0);
+  assert(vertudo_seeall_movimento(20, 5, 6, 1, -1) == 5);
+  assert(vertudo_seeall_movimento(20, 2, 6, 2, -1) == 6); // unseen row -> column 0
+  assert(vertudo_seeall_movimento(20, 8, 6, -2, 2) == 2);
+  assert(vertudo_seeall_movimento(20, 16, 6, 2, 4) == 19); // clamp to short row
+  assert(vertudo_seeall_movimento(20, 19, 6, -2, 4) == 16); // restored row column
+  assert(vertudo_seeall_movimento(0, 0, 6, 2, -1) == 0);
+#endif
   int n = PAGINA, fim = 0, foco = 0;
   for (int quadro = 0; quadro < 50; quadro++) {
     if (vertudo_quer_mais(1, n, foco, 600, 0, fim, 0)) {

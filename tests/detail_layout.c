@@ -3,6 +3,23 @@
 #define extras_relacionado_imdb relacionado_tmdb_fixture
 // Cast: resolve missing person IDs offline, then open the filmography.
 #define pessoa_pedir capturar_pessoa
+#ifdef NV_TPK_NUVIO_HOME
+// 20: the loading/error surfaces are flag-only; the fixtures drive the same
+// state machine detail.c consumes.
+#define pessoa_falhou fixture_pessoa_falhou
+#define pessoa_carregando fixture_pessoa_carregando
+#define pessoa_tentar_novamente fixture_pessoa_tentar_novamente
+#endif
+#define pessoa_bio fixture_pessoa_bio
+#define pessoa_n_creditos fixture_pessoa_n_creditos
+#define pessoa_credito_titulo fixture_pessoa_credito_titulo
+#define pessoa_credito_papel fixture_pessoa_credito_papel
+#define pessoa_credito_ano fixture_pessoa_credito_ano
+#define pessoa_credito_poster fixture_pessoa_credito_poster
+#define pessoa_credito_backdrop fixture_pessoa_credito_backdrop
+#define pessoa_credito_imdb fixture_pessoa_credito_imdb
+#define pessoa_credito_tmdb fixture_pessoa_credito_tmdb
+#define pessoa_credito_tipo fixture_pessoa_credito_tipo
 #define ilha_avisar capturar_aviso
 #define ilha_atividade capturar_carga
 #include "../src/notasui.h"
@@ -14,6 +31,11 @@ int notas_n_fixture(const NotasSecao *s);
 #undef pessoa_pedir
 #undef ilha_avisar
 #undef ilha_atividade
+#ifdef NV_TPK_NUVIO_HOME
+#undef pessoa_falhou
+#undef pessoa_carregando
+#undef pessoa_tentar_novamente
+#endif
 #include <assert.h>
 static long rotaId;
 static char rotaTipo[16];
@@ -23,6 +45,13 @@ static const char *searchResponse;
 static SDL_atomic_t searchEntered, searchRelease;
 static SDL_atomic_t searchHold, searchHeld, searchResume;
 static int searches, loading;
+#ifdef NV_TPK_NUVIO_HOME
+// 20: fixtures for the flag-gated loading/error/retry dispatch.
+static int fixturePessoaFalhou, fixturePessoaCarregando, fixtureRetries;
+int fixture_pessoa_falhou(void) { return fixturePessoaFalhou; }
+int fixture_pessoa_carregando(void) { return fixturePessoaCarregando; }
+void fixture_pessoa_tentar_novamente(void) { fixtureRetries++; fixturePessoaFalhou = 0; fixturePessoaCarregando = 1; }
+#endif
 void capturar_carga(const char *text, float progress) {
   assert(text && text[0] && progress == -1.0f);
   loading++;
@@ -63,6 +92,22 @@ const char *relacionado_tmdb_fixture(int i) {
 }
 void capturar_pessoa(long tmdb, const char *n, const char *f) {
   (void)n; (void)f; pessoaId = tmdb;
+}
+static char fixturePersonBiography[1400];
+const char *fixture_pessoa_bio(void) { return fixturePersonBiography; }
+static int fixturePersonCount;
+static long fixturePersonIds[4];
+static const char *fixturePersonTypes[4];
+int fixture_pessoa_n_creditos(void) { return fixturePersonCount; }
+const char *fixture_pessoa_credito_titulo(int i) { (void)i; return "Fixture credit"; }
+const char *fixture_pessoa_credito_papel(int i) { (void)i; return ""; }
+const char *fixture_pessoa_credito_ano(int i) { (void)i; return "2020"; }
+const char *fixture_pessoa_credito_poster(int i) { (void)i; return ""; }
+const char *fixture_pessoa_credito_backdrop(int i) { (void)i; return ""; }
+const char *fixture_pessoa_credito_imdb(int i) { (void)i; return ""; }
+long fixture_pessoa_credito_tmdb(int i) { return i >= 0 && i < fixturePersonCount ? fixturePersonIds[i] : 0; }
+const char *fixture_pessoa_credito_tipo(int i) {
+  return i >= 0 && i < fixturePersonCount ? fixturePersonTypes[i] : "";
 }
 void capturar_aviso(const char *chave, int tipo, const char *icone,
                     const char *texto, unsigned ms, int tecla) {

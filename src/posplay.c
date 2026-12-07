@@ -707,15 +707,38 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       const CatEp *e = cat_episodio(idx, i);
       if (e && e->temporada == proxT && e->episodio == proxE) { px = e; break; }
     }
+#ifdef NV_TPK_NUVIO_HOME
+    int compacto = !aguardaCena && temProximo();
+    if (compacto) {
+      // The official next-episode overlay stays at the lower right of
+      // full-screen video (components-33.css:243–370).
+      float margem = fmaxf(32.0f, NV_TELA_W * .03f);
+      float largura = fminf(640.0f, NV_TELA_W - 2.0f * margem);
+      ilha = (GfxRect){NV_TELA_W - margem - largura, NV_TELA_H - 172.0f + sobe, largura, 140.0f};
+      tr = (GfxRect){ilha.x + 18.0f, ilha.y + 19.0f, 180.0f, 102.0f};
+      gfx_cor(ilha, 23.0f / ilha.h, .098f, .098f, .098f, .89f * a);
+      float r, g, b;
+      ajustes_acento(&r, &g, &b);
+      gfx_anel(ilha, 23.0f / ilha.h, 2.0f, r, g, b, a);
+    } else {
+#endif
     // O VIDEO SEGUE EM TELA CHEIA atras do cartao (R8): um veu suave na base
     // garante a leitura sobre qualquer cena, sem escurecer o video todo.
     gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 560.0f, NV_TELA_W, 560.0f }, 0, GFX_VEU_BAIXO,
              0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * a);
     plrui_material_video(ilha, 36.0f, a);
     tr = (GfxRect){ ilha.x + 28.0f, ilha.y + 28.0f, 448.0f, 252.0f };
+#ifdef NV_TPK_NUVIO_HOME
+    }
+#endif
     { const char *arte = (px && px->thumb[0]) ? px->thumb : (ci ? ci->backdrop : "");
       GLuint t = arte[0] ? tex_obter_larg(arte, tr.w) : 0;
+#ifdef NV_TPK_NUVIO_HOME
+      float raio = (compacto ? 15.0f : 22.0f) / tr.h;
+      gfx_cor(tr, raio, 0.102f, 0.106f, 0.125f, a);
+#else
       gfx_cor(tr, 22.0f / tr.h, 0.102f, 0.106f, 0.125f, a);
+#endif
       // DESFOCAR NAO ASSISTIDOS (#177): o proximo e o que a pessoa nao viu.
       if (t && posplay_desfocar_thumb(idx, proxT, proxE))
         t = gfx_desfocado(t, arte);
@@ -723,9 +746,46 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       // A textura retornada ja esta desfocada: nunca a envie de novo ao cache.
       if (t) {
         gfx_tex_aspect_atual = tex_aspecto(arte);
+#ifdef NV_TPK_NUVIO_HOME
+        gfx_rect(tr, t, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+#else
         gfx_rect(tr, t, GFX_CARD, 0, 0, 0, 22.0f / tr.h, 0, 0, 0, a);
+#endif
         gfx_tex_aspect_atual = 0.0f;
       } }
+#ifdef NV_TPK_NUVIO_HOME
+    if (compacto) {
+      float tx = tr.x + tr.w + 19.0f;
+      TxtLinha button = txt_linha(TXT_V2_18, i18n("Reproduzir"), 0, 0, 0, 255);
+      float cy = ilha.y + ilha.h * .5f;
+      float bw = button.w + 54.0f;
+      GfxRect pill = {ilha.x + ilha.w - bw - 18.0f, cy - 20.0f, bw, 40.0f};
+      float tw = fmaxf(1.0f, pill.x - tx - 19.0f);
+      char rot[224];
+      snprintf(rot, sizeof rot, i18n("T%dE%d"), proxT, proxE);
+      if (px && px->nome[0]) {
+        size_t usado = strlen(rot);
+        snprintf(rot + usado, sizeof rot - usado, " • %s", px->nome);
+      }
+      TxtLinha kicker = txt_linha_corta(TXT_V2_18, i18n("Próximo episódio"), 204, 204, 204, 255, tw);
+      TxtLinha title = txt_linha_corta(TXT_V2_24, rot, 255, 255, 255, 255, tw);
+      float ty = cy - (kicker.h + 2.0f + title.h + (resta ? 25.0f : 0.0f)) * .5f;
+      txt_desenhar_alpha(kicker, tx, ty, a);
+      ty += kicker.h + 2.0f;
+      txt_desenhar_alpha(title, tx, ty, a);
+      if (resta > 0) {
+        snprintf(cab, sizeof cab, i18n("A seguir em %d s"), resta);
+        TxtLinha status = txt_linha_corta(TXT_MINI, cab, 184, 184, 184, 255, tw);
+        txt_desenhar_alpha(status, tx, ty + title.h + 3.0f, a);
+      }
+      gfx_cor(pill, .5f, 1, 1, 1, a);
+      gfx_icone((GfxRect){pill.x + 14.0f, cy - 9.0f, 18.0f, 18.0f}, "pl_play-f", 0, 0, 0, a);
+      txt_desenhar_alpha(button, pill.x + 40.0f, cy - button.h * .5f, a);
+      if (visivel && a > .99f && a < 1.01f)
+        ponteiro_alvo(ilha.x, ilha.y, ilha.w, ilha.h, ponteiroComecar, NULL, 0, 0);
+      return;
+    }
+#endif
     dur[0] = 0;
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
     snprintf(num, sizeof num, i18n("T%dE%d"), proxT, proxE);

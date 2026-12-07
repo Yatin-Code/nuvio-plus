@@ -9,6 +9,17 @@
 static int testeDeitados;
 static int teste_posteres_deitados(void) { return testeDeitados; }
 #define ajustes_home_layout teste_home_layout
+#ifdef NV_TPK_NUVIO_HOME
+#define ajustes_home_layout_grid_oficial teste_grid_oficial
+#define ajustes_largura_poster_dp teste_largura_poster_dp
+#define ajustes_rail_moderna teste_rail_moderna
+static int testeGridOficial;
+static int teste_grid_oficial(void) { return testeGridOficial; }
+static int testeLarguraPosterDp = 126;
+static int teste_largura_poster_dp(void) { return testeLarguraPosterDp; }
+static int testeRailModerna;
+static int teste_rail_moderna(void) { return testeRailModerna; }
+#endif
 #define ajustes_hero_ligado teste_hero_ligado
 #define ajustes_espaco_titulos teste_espaco_titulos
 #define ajustes_hero_genero teste_hero_genero
@@ -1342,6 +1353,101 @@ int main(void) {
     assert(foco.fileira == 0 && foco.coluna == 2);
     ticksTeste = 0;
     puts("home 1.4.9 hold opens focused poster menu, focus returns: ok");
+  }
+#endif
+
+#ifdef NV_TPK_NUVIO_HOME
+  // Official Grid is a separate persisted mode even when the local fallback
+  // remains Modern. At 1920px it uses seven 232px-minimum columns and three
+  // 2:3 poster rows; Continue Watching remains its own horizontal layout.
+  {
+    int cols[] = {21, 4};
+    homeCom(HOME_LAYOUT_DINAMICA, 1);
+    testeGridOficial = 1;
+    nFileiras = 2;
+    fileiras[0] = (Fileira){.tipo = FILEIRA_NORMAL, .n = 21, .escala = 1.0f};
+    snprintf(fileiras[0].chave, sizeof fileiras[0].chave, "catalog");
+    fileiras[1] = (Fileira){.tipo = FILEIRA_CONTINUE, .n = 4, .escala = 1.0f};
+    snprintf(fileiras[1].chave, sizeof fileiras[1].chave, "continue_watching");
+    assert(gridOficial() && gridCatalogo(0) && !gridCatalogo(1));
+    assert(teste_home_layout() == HOME_LAYOUT_DINAMICA); // preserve old local fallback value
+    assert(layoutHome() == HOME_LAYOUT_PADRAO);          // Grid selects its banner-and-rows skeleton
+    testeRailModerna = 1;
+    assert(homeConteudoX() == 24.0f);               // Modern Sidebar overlays Grid content
+    assert(fabsf(homeFileiraX(0, 0) - 24.0f) < 0.01f);
+    testeRailModerna = 0;
+    assert(homeConteudoX() == 168.0f);              // fixed 144px rail + Grid's 24px inset
+    assert(fabsf(homeFileiraX(0, 0) - 168.0f) < 0.01f);
+    testeRailModerna = 1;
+    assert(gridColunas() == 7);
+    assert(gridMaxLinhas() == 3);
+    assert(fabsf(gridCelulaW() - ((1920.0f - 48.0f - 6.0f * 12.0f) / 7.0f)) < 0.01f);
+    testeRailModerna = 0;
+    assert(gridColunas() == 7);
+    assert(fabsf(gridCelulaW() - ((1920.0f - 168.0f - 24.0f - 6.0f * 12.0f) / 7.0f)) < 0.01f);
+    assert(homeFileiraX(0, 6) + gridCelulaW() <= 1920.0f - 24.0f + 0.01f);
+    testeRailModerna = 1;
+    assert(fabsf(gridCelulaH() - gridCelulaW() * 1.5f) < 0.01f);
+    assert(gridLinhas(0) == 3);
+    assert(fabsf(alturaTotalFil(0) - (3.0f * gridPassoY() - 16.0f)) < 0.01f);
+    assert(larguraFil(1) == 330.0f && alturaFil(1) == 186.0f);
+    assert(fileiraGapDepois(1) == 32.0f);
+    assert(fabsf(homeFileiraX(0, 1) - homeFileiraX(0, 0) - gridCelulaW() - 12.0f) < 0.01f);
+    assert(fabsf(homeFileiraX(0, 7) - homeFileiraX(0, 0)) < 0.01f);
+    focus_iniciar(&foco, 2, cols);
+    foco.fileira = 0; foco.coluna = 7;
+    assert(focoVertical(1) && foco.fileira == 0 && foco.coluna == 14);
+    assert(focoVertical(-1) && foco.fileira == 0 && foco.coluna == 7);
+    // Crossing the section boundary keeps the visual Grid row aligned: Down
+    // from its last poster row enters Continue Watching, Up returns to the
+    // last Grid row rather than an earlier duplicate-column item.
+    foco.coluna = 20;
+    assert(focoVertical(1) && foco.fileira == 1 && foco.coluna < 4);
+    foco.coluna = 3;
+    assert(focoVertical(-1) && foco.fileira == 0 && foco.coluna >= 14);
+    // See All participates in Grid row placement and navigation. With 13
+    // titles it occupies the last cell of row two instead of overlaying row one.
+    {
+      int seeAllCols[] = {14, 4};
+      fileiras[0].n = 13; fileiras[0].verTudo = 1;
+      focus_iniciar(&foco, 2, seeAllCols);
+      foco.fileira = 0; foco.coluna = 6;
+      assert(gridLinhas(0) == 2);
+      assert(focoVertical(1) && foco.fileira == 0 && foco.coluna == 13);
+      fileiras[0].n = 21; fileiras[0].verTudo = 0;
+    }
+    // Exact-full and one-over catalogues reserve the last grid cell for See
+    // All; without a See All route the full grid accepts all 21 titles.
+    {
+      CatItem gridItems[22] = {0};
+      CatFileira gridRow[1] = {0};
+      for (int i = 0; i < 22; i++) snprintf(gridItems[i].titulo, sizeof gridItems[i].titulo, "Grid %d", i);
+      snprintf(gridRow[0].chave, sizeof gridRow[0].chave, "grid-fixture");
+      snprintf(gridRow[0].titulo, sizeof gridRow[0].titulo, "Grid fixture");
+      snprintf(gridRow[0].base, sizeof gridRow[0].base, "https://example.invalid/addon");
+      snprintf(gridRow[0].catId, sizeof gridRow[0].catId, "grid-fixture");
+      gridRow[0].ini = 0; gridRow[0].n = 20;
+      cat_definir_tudo(gridItems, 20, gridRow, 1); filsAplicadas = -1; sincronizarFileiras();
+      assert(fileiras[0].n == 20 && fileiras[0].verTudo && foco.nColunas[0] == 21);
+      gridRow[0].n = 21;
+      cat_definir_tudo(gridItems, 21, gridRow, 1); filsAplicadas = -1; sincronizarFileiras();
+      assert(fileiras[0].n == 20 && fileiras[0].verTudo && foco.nColunas[0] == 21);
+      gridRow[0].base[0] = gridRow[0].catId[0] = 0;
+      gridRow[0].n = 21;
+      cat_definir_tudo(gridItems, 21, gridRow, 1); filsAplicadas = -1; sincronizarFileiras();
+      assert(fileiras[0].n == 21 && !fileiras[0].verTudo && foco.nColunas[0] == 21);
+      gridRow[0].n = 22;
+      cat_definir_tudo(gridItems, 22, gridRow, 1); filsAplicadas = -1; sincronizarFileiras();
+      assert(fileiras[0].n == 21 && !fileiras[0].verTudo && foco.nColunas[0] == 21);
+    }
+    testeLarguraPosterDp = 104;
+    assert(gridMaxLinhas() == 2);
+    fileiras[0].n = 14;
+    assert(gridLinhas(0) == 2);
+    testeLarguraPosterDp = 126;
+    testeGridOficial = 0;
+    homeCom(HOME_LAYOUT_MODERNA, 1);
+    assert(!gridOficial() && !gridCatalogo(0));
   }
 #endif
 

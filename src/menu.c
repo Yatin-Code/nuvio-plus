@@ -230,22 +230,22 @@ static int topo(void) { return ajustes_menu_topo(); }   // #461: barra no topo
 static float limita01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 
 #ifdef NV_TPK_NUVIO_HOME
-// OPT-IN HOME TEST FLAVOUR: draw the stock Nuvio 1.4.9 Modern Home sidebar.
-// layoutPreferences.js defaults are modernSidebar=false, collapseSidebar=false,
-// so this is the FIXED LEGACY rail (components-07.css), not the 368px modern
-// panel. Every value below is a CSS token divided by the fixed menu scale, so
-// the on-screen size is the CSS pixel value on the 1920x1080 canvas. Nothing
-// here runs in a normal build: the other layouts keep the established menu.
+// OPT-IN HOME TEST FLAVOUR: draw the stock Nuvio 1.4.9 Home sidebar.
+// modernSidebar defaults false, so Grid uses the fixed 144px rail unless the
+// user enables the floating Modern Sidebar. Every value below is a CSS token
+// divided by the fixed menu scale. Nothing here runs in a normal build.
 int menu_nuvio_home(void) {
   return !topo() && !ajustes_rail_moderna() && app_na_home() && !vertudo_aberta() &&
          (ajustes_home_layout() == HOME_LAYOUT_MODERNA ||
-          ajustes_home_layout_classico_oficial());
+          ajustes_home_layout_classico_oficial() ||
+          ajustes_home_layout_grid_oficial());
 }
 // The fixed rail remains available for the official fixed-sidebar preference.
 static int menuNuvioCompacto(void) {
   return !topo() && ajustes_rail_moderna() && app_na_home() && !vertudo_aberta() &&
          (ajustes_home_layout() == HOME_LAYOUT_MODERNA ||
-          ajustes_home_layout_classico_oficial());
+          ajustes_home_layout_classico_oficial() ||
+          ajustes_home_layout_grid_oficial());
 }
 int menu_nuvio_sidebar(void) { return menu_nuvio_home() || menuNuvioCompacto(); }
 

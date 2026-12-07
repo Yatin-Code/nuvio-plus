@@ -1,100 +1,83 @@
-// CLONE-02 — focused checks for the opt-in 1.4.9 Settings shell (photo 09).
-// Includes ajustes.c so the pure helpers are exercised; no GL window and no
-// network. Compiled with and without NV_TPK_NUVIO_HOME.
+// CLONE-02 — focused checks for the native 1.4.9 Settings shell.
+// Includes ajustes.c so section mapping and D-pad state need no GL or network.
 #include "../src/ajustes.c"
 #include <assert.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
-int main(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  // Official SECTION_META order, truncated only in the angled TV photo.
-  assert(CLONE02_N == 7);
-  assert(!strcmp(clone02Entrada(0), "Account"));
-  assert(!strcmp(clone02Entrada(1), "Profiles"));
-  assert(!strcmp(clone02Entrada(2), "Watch party"));
-  assert(!strcmp(clone02Entrada(3), "Appearance"));
-  assert(!strcmp(clone02Entrada(4), "Ambient Mode"));
-  assert(!strcmp(clone02Entrada(5), "Layout"));
-  assert(!strcmp(clone02Entrada(6), "Content & Discovery"));
-  // Watch party is the focused entry and the panel copy is the official text.
-  assert(CLONE02_FOCO == 2);
-  assert(!strcmp(clone02Titulo(), "Watch party"));
-  assert(!strcmp(clone02Subtitulo(), "Join friends with a party code"));
-  assert(!strcmp(clone02CartaoTitulo(), "Join a watch party"));
-  // Six-character code hint, not a longer placeholder.
-  assert(clone02CodigoTam() == 6);
-  assert(!strcmp(clone02CartaoDica(),
-                 "Enter the 6-character code your friend shared."));
-  // CLONE-03: synthetic remote events drive the nav/content state.
-  {
-    int indice, zona, ok, sidebar;
-    SDL_Event e = {0};
-    e.type = SDL_KEYDOWN;
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(indice == 2 && zona == 0);        // starts on Watch party / nav
-    e.key.keysym.sym = SDLK_UP;
-    ajustes_evento(&e);
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(indice == 0 && zona == 0);        // Up clamps, no wrap
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(indice == 0);
-    e.key.keysym.sym = SDLK_DOWN;
-    for (int i = 0; i < 10; i++) ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(indice == CLONE02_N - 1);         // Down clamps at the last entry
-    // The right panel follows the selected section, with cited official copy.
-    assert(!strcmp(clone02TituloSecao(0), "Account"));
-    assert(!strcmp(clone02SubtituloSecao(0), "Account and sync status"));
-    assert(!strcmp(clone02TituloSecao(1), "Profiles"));
-    assert(!strcmp(clone02SubtituloSecao(1), "Manage user profiles"));
-    assert(!strcmp(clone02TituloSecao(2), "Watch party"));
-    assert(!strcmp(clone02TituloSecao(3), "Appearance"));
-    assert(!strcmp(clone02SubtituloSecao(3),
-                   "Choose your color theme, font and language"));
-    assert(!strcmp(clone02TituloSecao(4), "Ambient Mode"));
-    assert(!strcmp(clone02TituloSecao(5), "Layout"));
-    assert(!strcmp(clone02TituloSecao(6), "Content & Discovery"));
-    assert(!strcmp(clone02SubtituloSecao(6),
-                   "Add-ons, plugins, catalogs, and discovery sources"));
-    e.key.keysym.sym = SDLK_LEFT;
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(sidebar == 1);                    // Left from nav requests sidebar
-    assert(ajustes_clone03_quer_sidebar() == 1);  // one-shot request for app.c
-    assert(ajustes_clone03_quer_sidebar() == 0);  // consumed once
-    e.key.keysym.sym = SDLK_RIGHT;
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(zona == 1);                       // Right enters section content
-    e.key.keysym.sym = SDLK_RETURN;
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(ok == 1);                         // OK is a presentation-only action
-    e.key.keysym.sym = SDLK_LEFT;
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(zona == 0);                       // Left returns to nav
-    e.key.keysym.sym = SDLK_RIGHT;
-    ajustes_evento(&e);
-    e.key.keysym.sym = SDLK_AC_BACK;
-    ajustes_evento(&e);
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(sidebar == 1);                    // Back from content opens sidebar
-    assert(ajustes_clone03_quer_sidebar() == 1);
-    assert(ajustes_clone03_quer_sidebar() == 0);  // consumed once
+static void key(SDL_Keycode sym) {
+  SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = sym;
+  ajustes_evento(&e);
+}
+
+int main(void) {
+  static const char *const expected[] = {
+    "Account", "Profiles", "Appearance", "Ambient Mode", "Layout",
+    "Content & Discovery", "Integration", "Streams", "Playback", "Trakt",
+    "Advanced", "About"
+  };
+  int i, index, zone, ok, sidebar;
+  const char *dir = getenv("NUVIO_DADOS");
+
+  if (dir && *dir) { dados_iniciar(dir); ajustes_dir(dir); }
+
+  // settingsWatchPartySection.js exposes the entry only when
+  // PartyRepository.isAvailable(). This native build has no party repository.
+  experiencia_perfil_carregar(perfis_ativo());
+  experiencia_conta_aplicar(EXP_MODO_AVANCADO, 1, 0, 0, 0, 0, 0, 0);
+  clone02Reiniciar();
+  assert(CLONE02_N == 13 && clone02SecoesN() == 12);
+  for (i = 0; i < clone02SecoesN(); i++) {
+    assert(!strcmp(clone02Entrada(i), expected[i]));
+    assert(strcmp(clone02Entrada(i), "Watch party"));
   }
-  // Reopening Settings resets the clone focus state behind the flag.
+  assert(!clone02Entrada(12)[0]);
+  assert(!strcmp(clone02TituloSecao(11), "About"));
+  assert(!strcmp(clone02Subtitulo(5), "Add-ons, plugins, catalogs, and discovery sources"));
+
+  // The shell canvas is authored at the standard 100% Settings scale.
+  gfx_escala_ui_definir(1.0f); gfx_escala_txt_definir(1.0f);
+  valor[AJ_TAMANHO_AJUSTES] = 2;
+  assert(ajustes_tamanho_ajustes() == 1.0f);
+
+  // Opens at Appearance, clamps at both ends, and keeps the official section
+  // focus order while Watch party is conditionally omitted.
+  clone02Reiniciar();
+  clone02Estado(&index, &zone, &ok, &sidebar);
+  assert(index == 2 && zone == 0);
+  key(SDLK_UP); key(SDLK_UP); key(SDLK_UP);
+  clone02Estado(&index, &zone, NULL, NULL); assert(index == 0);
+  for (i = 0; i < 30; i++) key(SDLK_DOWN);
+  clone02Estado(&index, &zone, NULL, NULL); assert(index == 11);
+  key(SDLK_DOWN); clone02Estado(&index, &zone, NULL, NULL); assert(index == 11);
+
+  // Shell focus enters content and returns to the nav rail; Back from either
+  // zone requests the app sidebar once.
+  clone02Reiniciar(); key(SDLK_RIGHT);
+  clone02Estado(&index, &zone, NULL, NULL); assert(zone == 1);
+  key(SDLK_LEFT); clone02Estado(&index, &zone, NULL, NULL); assert(zone == 0);
+  key(SDLK_ESCAPE);
+  assert(ajustes_quer_sair() && ajustes_clone03_quer_sidebar() == 1);
+  assert(ajustes_clone03_quer_sidebar() == 0);
+  clone02Reiniciar(); key(SDLK_RIGHT); key(SDLK_AC_BACK);
+  assert(ajustes_quer_sair() && ajustes_clone03_quer_sidebar() == 1);
+  assert(ajustes_clone03_quer_sidebar() == 0);
+
+  // The actual Settings entry point resets shell focus on re-entry.
+  clone02Indice = 0; clone02Zona = 1; clone02Ok = clone02PediuSidebar = 1;
   ajustes_iniciar();
-  { int indice, zona, ok, sidebar;
-    clone02Estado(&indice, &zona, &ok, &sidebar);
-    assert(indice == 2 && zona == 0 && ok == 0 && sidebar == 0); }
-  puts("PASS CLONE-02 official settings shell, Watch party focus and 6-char hint");
-  puts("PASS CLONE-03 nav/content D-pad clamping, Left sidebar, OK/Back");
-#else
-  puts("PASS CLONE-02 legacy settings smoke");
-#endif
+  clone02Estado(&index, &zone, &ok, &sidebar);
+  assert(index == 2 && zone == 0 && ok == 0 && sidebar == 0);
+
+  puts("PASS CLONE-02 Settings sections, conditional Watch party, 100% scale");
+  puts("PASS CLONE-03 shell focus, end clamping and sidebar Back route");
   return 0;
 }
+#else
+int main(void) {
+  puts("PASS CLONE-02 legacy Settings smoke");
+  return 0;
+}
+#endif

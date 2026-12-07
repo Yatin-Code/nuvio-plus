@@ -15,6 +15,9 @@
 // temporaria do mesmo tipo, e struct anonima nao permite declarar outra.
 typedef struct {
   char t[120], p[80], y[8], po[160], im[16];
+#ifdef NV_TPK_NUVIO_HOME
+  char bg[160];
+#endif
   // O credito de combined_credits NAO tem imdb_id — esse campo so existe no
   // endpoint detalhado do titulo. Sem guardar o id do TMDB e o tipo, nao havia
   // como traduzir o credito em nada que o Cinemeta entenda, e o OK nao fazia
@@ -27,6 +30,9 @@ static Credito cred[PES_MAX];
 static int nCred;
 
 static char nome[80], foto[200], bio[1400], area[24];
+#ifdef NV_TPK_NUVIO_HOME
+static char nascimento[16], falecimento[16], localNascimento[120];
+#endif
 static long idPedido;
 static unsigned geracao;
 typedef struct {
@@ -183,12 +189,20 @@ static void buscarPedido(const Pedido *pedido) {
 
   {
     char n[80] = "", f[160] = "", b[1400] = "", a[24] = "";
+#ifdef NV_TPK_NUVIO_HOME
+    char nasc[16] = "", fal[16] = "", local[120] = "";
+#endif
     Credito ach[PES_MAX];
     int k = 0;
 
     js_texto(corpo, NULL, "name", n, sizeof n);
     js_texto(corpo, NULL, "biography", b, sizeof b);
     js_texto(corpo, NULL, "known_for_department", a, sizeof a);
+#ifdef NV_TPK_NUVIO_HOME
+    js_texto(corpo, NULL, "birthday", nasc, sizeof nasc);
+    js_texto(corpo, NULL, "deathday", fal, sizeof fal);
+    js_texto(corpo, NULL, "place_of_birth", local, sizeof local);
+#endif
     { char caminho[128] = "";
       if (js_texto(corpo, NULL, "profile_path", caminho, sizeof caminho) &&
           caminho[0] == '/')
@@ -202,6 +216,9 @@ static void buscarPedido(const Pedido *pedido) {
         const char *fim = js_fim(p);
         char data[16] = "", caminho[128] = "";
         ach[k].t[0] = ach[k].p[0] = ach[k].y[0] = ach[k].po[0] = ach[k].im[0] = 0;
+#ifdef NV_TPK_NUVIO_HOME
+        ach[k].bg[0] = 0;
+#endif
         // Filme tem "title"/"release_date"; serie tem "name"/"first_air_date".
         if (!js_texto(p, fim, "title", ach[k].t, sizeof ach[k].t))
           js_texto(p, fim, "name", ach[k].t, sizeof ach[k].t);
@@ -213,6 +230,13 @@ static void buscarPedido(const Pedido *pedido) {
             caminho[0] == '/')
           snprintf(ach[k].po, sizeof ach[k].po,
                    "https://image.tmdb.org/t/p/w342%s", caminho);
+#ifdef NV_TPK_NUVIO_HOME
+        caminho[0] = 0;
+        if (js_texto(p, fim, "backdrop_path", caminho, sizeof caminho) &&
+            caminho[0] == '/')
+          snprintf(ach[k].bg, sizeof ach[k].bg,
+                   "https://image.tmdb.org/t/p/w1280%s", caminho);
+#endif
         js_texto(p, fim, "imdb_id", ach[k].im, sizeof ach[k].im);
         ach[k].tmdb = (long)js_num(p, fim, "id", 0.0);
         ach[k].tipo[0] = 0;
@@ -240,11 +264,19 @@ static void buscarPedido(const Pedido *pedido) {
       snprintf(foto, sizeof foto, "%s", f[0] ? f : pedido->foto);
       snprintf(bio,  sizeof bio,  "%s", b);
       snprintf(area, sizeof area, "%s", a[0] ? traduzArea(a) : "");
+#ifdef NV_TPK_NUVIO_HOME
+      snprintf(nascimento, sizeof nascimento, "%s", nasc);
+      snprintf(falecimento, sizeof falecimento, "%s", fal);
+      snprintf(localNascimento, sizeof localNascimento, "%s", local);
+#endif
       for (i = 0; i < k; i++) {
         snprintf(cred[i].t, sizeof cred[i].t, "%s", ach[i].t);
         snprintf(cred[i].p,  sizeof cred[i].p,  "%s", ach[i].p);
         snprintf(cred[i].y,    sizeof cred[i].y,    "%s", ach[i].y);
         snprintf(cred[i].po, sizeof cred[i].po, "%s", ach[i].po);
+#ifdef NV_TPK_NUVIO_HOME
+        snprintf(cred[i].bg, sizeof cred[i].bg, "%s", ach[i].bg);
+#endif
         snprintf(cred[i].im,   sizeof cred[i].im,   "%s", ach[i].im);
         cred[i].tmdb = ach[i].tmdb;
         snprintf(cred[i].tipo, sizeof cred[i].tipo, "%s", ach[i].tipo);
@@ -285,6 +317,9 @@ void pessoa_pedir(long tmdbId, const char *nomeConhecido, const char *fotoConhec
   geracao++;
   idPedido = tmdbId;
   nCred = 0; pronta = 0; falhou = 0; bio[0] = 0; area[0] = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  nascimento[0] = falecimento[0] = localNascimento[0] = 0;
+#endif
   // O nome e a foto que o elenco ja tinha entram na hora, para a tela abrir
   // com conteudo em vez de vazia enquanto a rede responde.
   snprintf(nomeSemente, sizeof nomeSemente, "%s", nomeConhecido ? nomeConhecido : "");
@@ -308,11 +343,35 @@ int pessoa_falhou(void) {
   pthread_mutex_unlock(&trava);
   return erro;
 }
+#ifdef NV_TPK_NUVIO_HOME
+int pessoa_carregando(void) {
+  pthread_mutex_lock(&trava);
+  int c = fioVivo && !pronta && !falhou;
+  pthread_mutex_unlock(&trava);
+  return c;
+}
+void pessoa_tentar_novamente(void) {
+  pthread_mutex_lock(&trava);
+  if (!falhou) { pthread_mutex_unlock(&trava); return; }
+  long id = idPedido;
+  char n[80], f[200];
+  snprintf(n, sizeof n, "%s", nomeSemente);
+  snprintf(f, sizeof f, "%s", fotoSemente);
+  pthread_mutex_unlock(&trava);
+  // The UI thread owns both person selection and Retry.
+  pessoa_pedir(id, n, f);
+}
+#endif
 int  pessoa_pronta(void)     { return pronta; }
 const char *pessoa_nome(void){ return nome; }
 const char *pessoa_foto(void){ return foto; }
 const char *pessoa_bio(void) { return bio; }
 const char *pessoa_area(void){ return area; }
+#ifdef NV_TPK_NUVIO_HOME
+const char *pessoa_nascimento(void){ return nascimento; }
+const char *pessoa_falecimento(void){ return falecimento; }
+const char *pessoa_local_nascimento(void){ return localNascimento; }
+#endif
 
 int pessoa_n_creditos(void)  { return nCred; }
 const char *pessoa_credito_titulo(int i) {
@@ -327,6 +386,11 @@ const char *pessoa_credito_ano(int i) {
 const char *pessoa_credito_poster(int i) {
   return (i >= 0 && i < nCred) ? cred[i].po : "";
 }
+#ifdef NV_TPK_NUVIO_HOME
+const char *pessoa_credito_backdrop(int i) {
+  return (i >= 0 && i < nCred) ? cred[i].bg : "";
+}
+#endif
 const char *pessoa_credito_imdb(int i) {
   return (i >= 0 && i < nCred) ? cred[i].im : "";
 }

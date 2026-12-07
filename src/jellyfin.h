@@ -192,6 +192,15 @@ int  jellyfin_entrar_quick_connect(void);
 int  jellyfin_entrar_senha(const char *usuario, char *senha);  // wipes senha
 void jellyfin_cancelar_entrada(void);
 void jellyfin_recarregar_bibliotecas(void);
+#ifdef NV_TPK_NUVIO_HOME
+// Settings Media Servers: retain the previous profile record until the new
+// server verifies and sign-in succeeds, so Back/failure/profile changes roll
+// back the staged identity without exposing provider secrets to the UI.
+int  jellyfin_media_definir_servidor(const char *url);
+int  emby_media_definir_servidor(const char *url);
+int  jellyfin_media_cancelar_conexao(void);
+int  emby_media_cancelar_conexao(void);
+#endif
 
 // Home rows. Copies the current snapshot without network; rows have empty
 // `base` (fixed rows: they do not consume the addon row limit).

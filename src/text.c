@@ -453,6 +453,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 20, PESO_REGULAR }, // TXT_SINOPSE_20
 #ifdef NV_TPK_NUVIO_HOME
   { 40, PESO_MEDIUM }, // TXT_LOGIN_CARD
+  { 34, PESO_REGULAR }, // TXT_G34R
 #endif
 };
 

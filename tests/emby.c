@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -241,6 +242,7 @@ static void integracao(void) {
   char *ev;
 
   emby_carregar();
+  free(controle("reset"));
   assert(emby_estado(det, sizeof det) == JF_EST_SEM_SERVIDOR && !emby_conectado() && !jellyfin_conectado());
 
   // ---- a Jellyfin address in the Emby row (and the reverse) is refused by product name
@@ -381,12 +383,173 @@ static void integracao(void) {
   printf("integration ok\n");
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static const char mediaEmbyContaAnterior[] =
+  "base=http://old-emby.invalid:8096/media\n"
+  "sid=0123456789abcdef0123456789abcdef\n"
+  "snome=Old Emby\n"
+  "ver=4.8.0\n"
+  "uid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+  "unome=Old Emby User\n"
+  "dev=media-restart-emby\n"
+  "token=old-emby-token\n";
+
+static void mediaEmbyExigirArquivoIgual(const char *esperado) {
+  char *atual = dados_ler("emby-p1.txt");
+  assert(atual && !strcmp(atual, esperado));
+  free(atual);
+}
+
+static void mediaEmbyCriarContaAnterior(void) {
+  char caminho[1024];
+  FILE *f;
+  dados_caminho(caminho, sizeof caminho, "emby-p1.txt");
+  f = fopen(caminho, "wb"); assert(f);
+  assert(fwrite(mediaEmbyContaAnterior, 1, sizeof mediaEmbyContaAnterior - 1, f) ==
+         sizeof mediaEmbyContaAnterior - 1);
+  assert(fclose(f) == 0);
+}
+
+static JfEstado esperarEmby(JfEstado alvo, unsigned prazo);
+
+static void mediaEmbyProbeCrash(const char *servidor, const char *dados) {
+  snprintf(dirDados, sizeof dirDados, "%s", dados);
+  mediaEmbyCriarContaAnterior();
+  emby_carregar();
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+  assert(emby_media_definir_servidor(servidor));
+  assert(esperarEmby(JF_EST_SERVIDOR_OK, 5000) == JF_EST_SERVIDOR_OK);
+  mediaEmbyExigirArquivoIgual(mediaEmbyContaAnterior);
+  _exit(0);  // Simulate process loss after probe and before authentication.
+}
+
+static void mediaEmbyRestartCheck(const char *dados) {
+  snprintf(dirDados, sizeof dirDados, "%s", dados);
+  emby_carregar();
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+  assert(!strcmp(emby_usuario(), "Old Emby User"));
+  assert(!strcmp(emby_servidor_curto(), "old-emby.invalid:8096/media"));
+  mediaEmbyExigirArquivoIgual(mediaEmbyContaAnterior);
+  emby_encerrar();
+  _exit(0);
+}
+
+static void mediaEmbyRodarFilho(const char *exe, const char *modo,
+                                const char *servidor, const char *dados) {
+  int status;
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (!pid) {
+    if (!strcmp(modo, "--media-probe-crash"))
+      execl(exe, exe, modo, servidor, dados, (char *)NULL);
+    else execl(exe, exe, modo, dados, (char *)NULL);
+    _exit(127);
+  }
+  assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+         WEXITSTATUS(status) == 0);
+}
+
+static void mediaEmbyTeste(const char *exe) {
+  char raizDados[512], dados[768], reinicio[900];
+  char servidor[512], alias[512], invalido[512], caminho[1024], senha[64];
+  char *antes, *resposta;
+  struct stat st;
+  snprintf(raizDados, sizeof raizDados, "%s", dirDados);
+  snprintf(dados, sizeof dados, "%s/media-transaction-emby", raizDados);
+  assert(mkdir(dados, 0700) == 0);
+  snprintf(dirDados, sizeof dirDados, "%s", dados);
+  mediaEmbyCriarContaAnterior();
+  snprintf(servidor, sizeof servidor, "%s/media/emby/", raiz);
+  snprintf(alias, sizeof alias, "%s/media-alt/emby/", raiz);
+  snprintf(invalido, sizeof invalido, "%s/jf/emby", raiz);
+  snprintf(caminho, sizeof caminho, "%s/emby-p1.txt", dados);
+  emby_carregar();
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+
+  // The previous account stays durable through verification; login atomically
+  // commits the new identity only after the real local authentication succeeds.
+  assert(emby_media_definir_servidor(servidor));
+  assert(esperarEmby(JF_EST_SERVIDOR_OK, 5000) == JF_EST_SERVIDOR_OK);
+  mediaEmbyExigirArquivoIgual(mediaEmbyContaAnterior);
+  snprintf(senha, sizeof senha, "%s", "emby p\xc3\xa4ssword");
+  assert(emby_entrar_senha("emby user", senha) && !senha[0]);
+  assert(esperarEmby(JF_EST_CONECTADO, 5000) == JF_EST_CONECTADO);
+  antes = dados_ler("emby-p1.txt");
+  assert(antes && strstr(antes, "base=http://127.0.0.1:") &&
+         strstr(antes, "token=embytoken0123456789abcdef0123456789") && strstr(antes, "\nsid="));
+  assert(strcmp(antes, mediaEmbyContaAnterior));
+  assert(stat(caminho, &st) == 0 && (st.st_mode & 077) == 0);
+
+  // Failed server verification rolls back to the exact prior durable record.
+  assert(emby_media_definir_servidor(invalido));
+  assert(esperarEmby(JF_EST_ERRO, 5000) == JF_EST_ERRO);
+  assert(emby_ultimo_erro() == JF_ERR_FORMATO);
+  assert(emby_media_cancelar_conexao());
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaEmbyExigirArquivoIgual(antes);
+
+  // Wrong credentials are refused by the actual fake Emby auth endpoint.
+  assert(emby_media_definir_servidor(alias));
+  assert(esperarEmby(JF_EST_SERVIDOR_OK, 5000) == JF_EST_SERVIDOR_OK);
+  mediaEmbyExigirArquivoIgual(antes);
+  snprintf(senha, sizeof senha, "%s", "wrong");
+  assert(emby_entrar_senha("emby user", senha) && !senha[0]);
+  assert(esperarEmby(JF_EST_ERRO, 5000) == JF_EST_ERRO);
+  assert(emby_ultimo_erro() == JF_ERR_AUTH);
+  assert(emby_media_cancelar_conexao());
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaEmbyExigirArquivoIgual(antes);
+
+  // Back during a delayed probe cancels the generation and keeps the old file.
+  resposta = controle("slow-public?s=1"); free(resposta);
+  assert(emby_media_definir_servidor(alias));
+  dormir(100);
+  assert(emby_estado(NULL, 0) == JF_EST_VERIFICANDO);
+  assert(emby_media_cancelar_conexao());
+  dormir(1200);
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaEmbyExigirArquivoIgual(antes);
+
+  // Profile switch drops the staged identity; the old profile still reloads intact.
+  resposta = controle("slow-public?s=1"); free(resposta);
+  assert(emby_media_definir_servidor(alias));
+  dormir(100);
+  perfilAtivo = 2; emby_perfil_trocou();
+  assert(emby_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
+  dormir(1200);
+  assert(emby_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
+  mediaEmbyExigirArquivoIgual(antes);
+  perfilAtivo = 1; emby_perfil_trocou();
+  assert(emby_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaEmbyExigirArquivoIgual(antes);
+  free(antes);
+
+  // Abrupt exit immediately after a successful probe, then a fresh process load.
+  snprintf(reinicio, sizeof reinicio, "%s/restart-emby", dados);
+  assert(mkdir(reinicio, 0700) == 0);
+  mediaEmbyRodarFilho(exe, "--media-probe-crash", servidor, reinicio);
+  mediaEmbyRodarFilho(exe, "--media-restart-check", "", reinicio);
+  snprintf(dirDados, sizeof dirDados, "%s", raizDados);
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (argc == 4 && !strcmp(argv[1], "--media-probe-crash")) {
+    snprintf(raiz, sizeof raiz, "%s", argv[2]);
+    mediaEmbyProbeCrash(argv[2], argv[3]);
+  }
+  if (argc == 3 && !strcmp(argv[1], "--media-restart-check"))
+    mediaEmbyRestartCheck(argv[2]);
+#endif
   assert(argc >= 3);
   snprintf(raiz, sizeof raiz, "%s", argv[1]);
   snprintf(dirDados, sizeof dirDados, "%s", argv[2]);
   testarProtocolo();
   integracao();
+#ifdef NV_TPK_NUVIO_HOME
+  mediaEmbyTeste(argv[0]);
+#endif
   emby_encerrar();
   jellyfin_encerrar();
   plex_encerrar();

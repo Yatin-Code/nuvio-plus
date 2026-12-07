@@ -9,6 +9,9 @@
 #include "telefoneui.h"
 #include "idioma.h"
 #include "relogiofim.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "horafmt.h"   // relogio do painel oficial; fora da flag nada muda
+#endif
 #include "plrui.h"
 #include "plrilha.h"
 #include "artehero.h"
@@ -19,6 +22,9 @@
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef NV_SHOT_HOOKS
+#include <stdlib.h>
+#endif
 
 // Os cinco segundos do web (playerScreen.js:567). Nao e um numero de gosto: e o
 // que separa "parei um instante" de "parei para ler". Encurtar faz o painel
@@ -41,6 +47,85 @@
 // Quantos nomes de elenco cabem. O web para em oito (:568); aqui o teto e o do
 // dado, nao o do layout: CatItem guarda seis.
 #define PAUSAO_ELENCO_MAX 6
+
+#ifdef NV_TPK_NUVIO_HOME
+// 05.2 — o painel de pausa OFICIAL da 1.4.9, variante tizen-tv. Fontes:
+//   css/components-31.css:424-437  (camada de tela cheia, opacidade)
+//   css/components-32.css:1-170    (veu de 3 camadas, relogio, ficha)
+//   css/components-32.css:271-415  (overrides .tizen-tv, os que a TV usa)
+//   playerScreenMethods-20-sync-native-paused-state-for-pause-overlay.js:160-207
+//     (a ordem e o conteudo do markup)
+//   playerScreenHelpers-02-language-code-aliases.js:445-447
+//     (PAUSE_OVERLAY_DELAY_MS 5000, MAX_PAUSE_OVERLAY_CAST 8)
+// O corpo de vidro logo abaixo continua sendo o caminho Legacy, byte a byte.
+#define NV_NUVIO_PAUSA_MARGEM     112.0f   // left/right do conteudo (era 96)
+#define NV_NUVIO_PAUSA_BASE       240.0f   // margem inferior da ficha (era 150)
+#define NV_NUVIO_PAUSA_CLOCK_TOPO  80.0f   // topo do relogio
+#define NV_NUVIO_PAUSA_CLOCK_PX    68.0f   // 68px / 64px, peso 400
+#define NV_NUVIO_PAUSA_CLOCK_LD    64.0f
+#define NV_NUVIO_PAUSA_KICK_LD     48.0f   // 32px / 48px
+#define NV_NUVIO_PAUSA_LOGO_H     192.0f   // .player-pause-logo (altura)
+#define NV_NUVIO_PAUSA_LOGO_CARGO 960.0f   // largura de carga do logo
+#define NV_NUVIO_PAUSA_TIT_VAO     24.0f   // logo/titulo, margin-top 24
+#define NV_NUVIO_PAUSA_TIT_LD      72.0f   // 56px / 72px, 2 linhas
+#define NV_NUVIO_PAUSA_META_VAO    16.0f   // .player-pause-meta-line
+#define NV_NUVIO_PAUSA_META_LD     48.0f   // 32px / 48px
+#define NV_NUVIO_PAUSA_EP_VAO      24.0f   // .player-pause-episode-title
+#define NV_NUVIO_PAUSA_EP_LD       56.0f   // 40px / 56px, 2 linhas
+#define NV_NUVIO_PAUSA_SIN_VAO     32.0f   // .player-pause-description
+#define NV_NUVIO_PAUSA_SIN_LD      48.0f   // 32px / 48px, 3 linhas
+#define NV_NUVIO_PAUSA_CAST_VAO    40.0f   // .player-pause-cast-section
+#define NV_NUVIO_PAUSA_CAST_ROT_LD 40.0f   // rotulo 28px / 40px
+#define NV_NUVIO_PAUSA_CHIP_VAO    24.0f   // fileira, margin-top 24
+#define NV_NUVIO_PAUSA_CHIP_H      80.0f   // 20 + 40 + 20 do chip
+#define NV_NUVIO_PAUSA_CHIP_RAIO   24.0f   // raio do chip, em px de layout
+#define NV_NUVIO_PAUSA_CHIP_PAD_X  36.0f   // padding horizontal do chip
+#define NV_NUVIO_PAUSA_CHIP_OLHO   28.0f   // chip a chip (gap 14dp)
+// MAX_PAUSE_OVERLAY_CAST = 8 no web; o dado daqui guarda seis nomes
+// (CatItem.elenco[6], ver o historico no topo do arquivo).
+#define NV_NUVIO_PAUSA_CAST_MAX    8
+
+// Os quatro stops CSS (0.6/0.4/0.2/0 em 0/30/60/100%). Cada trecho usa o
+// shader suave de GFX_VEU_CSS. O chapado no fim de cada trecho e a rampa
+// transparente sobre ele: os extremos coincidem, sem as emendas visiveis das
+// oito faixas de cor constante.
+static void nuvioPausaTrecho(float y, float h, float topo, float fim, float a) {
+  GfxRect r = { 0.0f, y, NV_TELA_W, h };
+  float rampa;
+  gfx_cor(r, 0, 0.0f, 0.0f, 0.0f, fim * a);
+  rampa = (topo - fim) / (1.0f - fim);
+  if (rampa > 0.0f) gfx_veu_css(r, 1, 0.0f, 1.0f, rampa * a);
+}
+
+static float nuvioPausaAlturaLinha(TxtLinha l, float alturaCss) {
+  return l.h > alturaCss ? l.h : alturaCss;
+}
+
+static void nuvioPausaHora(char *saida, size_t n) {
+#ifdef NV_SHOT_HOOKS
+  const char *fixa = getenv("NUVIO_SHOT_CLOCK");
+  if (fixa && strlen(fixa) == 5 && fixa[2] == ':') {
+    snprintf(saida, n, "%s", fixa);
+    return;
+  }
+#endif
+  hora_tela_t(saida, n, time(NULL));
+}
+
+// A meta do web separa codigo e nome: [ano, S1E2] na linha de meta e o nome do
+// episodio na linha de baixo. A linha que o player monta ("T1E2 · Nome") ja
+// tem os dois; cortar no primeiro separador.
+static void nuvioPausaEp(const char *linha, char *codigo, size_t nc,
+                         char *nome, size_t nn) {
+  const char *sep;
+  codigo[0] = nome[0] = 0;
+  if (!linha || !linha[0]) return;
+  sep = strstr(linha, " \xc2\xb7 ");
+  if (!sep) { snprintf(codigo, nc, "%s", linha); return; }
+  snprintf(codigo, nc, "%.*s", (int)(sep - linha), linha);
+  snprintf(nome, nn, "%s", sep + 4);
+}
+#endif
 
 static int    visivel;
 static float  anim;            // 0..1, a entrada por mola
@@ -169,6 +254,156 @@ static float metaPontos(const char *meta, float x, float y, float maxW, float a)
 static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
 
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena);
+#ifdef NV_TPK_NUVIO_HOME
+// 05.2: o corpo OFICIAL. Tudo aqui tem contraparte direta no CSS citado nas
+// constantes de cima; nada volta para o corpo de vidro.
+static void pausao_desenharNuvio_(Uint32 agora, const PausaoCena *cena, const CatItem *c, float a) {
+  float y, sobe, alt = 0.0f, lw = 0.0f, lh = 0.0f, larg;
+  float hKick = 0.0f, hTit = 0.0f, hMeta = 0.0f, hEp = 0.0f, hCast = 0.0f;
+  const char *marca;
+  GLuint logo = 0;
+  char codigo[64], nomeEp[160], ano[32], metaLinha[224];
+  TxtLinha lKick, lTit = { 0 }, lMeta, lEp = { 0 };
+  int temLogo, temCast, i;
+  (void)cena; (void)agora;
+
+  // --- VEU: as tres camadas do official (components-32.css:2-19), de baixo
+  // para cima: o vertical de 4 paradas em trechos suaves, o chapado de 0.34 e o
+  // horizontal 0.88 -> 0. A ordem importa: cada um compõe por cima do anterior.
+  nuvioPausaTrecho(0.0f, NV_TELA_H * 0.30f, 0.60f, 0.40f, a);
+  nuvioPausaTrecho(NV_TELA_H * 0.30f, NV_TELA_H * 0.30f, 0.40f, 0.20f, a);
+  nuvioPausaTrecho(NV_TELA_H * 0.60f, NV_TELA_H * 0.40f, 0.20f, 0.00f, a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.34f * a);
+  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 2, 0.0f, 1.0f, 0.88f * a);
+
+  larg = NV_TELA_W - 2.0f * NV_NUVIO_PAUSA_MARGEM;
+
+  // --- RELOGIO no alto a direita (components-32.css:21-36; o relogio do
+  // overlay e o relogio de parede do ui tick, methods-32:139-149). Live TV
+  // nunca chega aqui (podeSubir tem !ehCanal), como o `!isLivePlayback()`.
+  { char relogio[24];
+    nuvioPausaHora(relogio, sizeof relogio);
+    // components-32.css:21-36 — 68px / 64px, peso 400. TXT_LEG_170 e a unica
+    // linha de 68px regular do pacote; a familia e forçada para a da interface
+    // (a preferencia de legenda pode ser outra).
+    { TxtLinha lr = txt_linha_familia(TXT_LEG_170, relogio, 255, 255, 255, 242,
+                                      TXT_FAMILIA_INTER);
+      txt_desenhar_alpha(lr, NV_TELA_W - NV_NUVIO_PAUSA_MARGEM - lr.w,
+                         NV_NUVIO_PAUSA_CLOCK_TOPO +
+                           (NV_NUVIO_PAUSA_CLOCK_LD - lr.h) * 0.5f, a); } }
+
+  // --- FICHA: medida antes, ancorada na base (content: bottom 240) ----------
+  marca = artehero_logo_sessao(c);
+  logo = marca ? tex_obter_larg_qualquer(marca, (int)NV_NUVIO_PAUSA_LOGO_CARGO) : 0;
+  nuvioPausaEp(epLinha, codigo, sizeof codigo, nomeEp, sizeof nomeEp);
+  ano[0] = 0;
+  if (c->meta[0]) {
+    const char *sep = strstr(c->meta, " \xc2\xb7 ");
+    snprintf(ano, sizeof ano, "%.*s", sep ? (int)(sep - c->meta) : (int)strlen(c->meta), c->meta);
+  }
+  metaLinha[0] = 0;
+  if (ano[0] && codigo[0]) snprintf(metaLinha, sizeof metaLinha, "%s \xe2\x80\xa2 %s", ano, codigo);
+  else if (ano[0] || codigo[0]) snprintf(metaLinha, sizeof metaLinha, "%s", ano[0] ? ano : codigo);
+
+  lKick = txt_linha(TXT_PLR_CORPO, i18n("Você está assistindo"), 128, 128, 128, 255);
+  hKick = nuvioPausaAlturaLinha(lKick, NV_NUVIO_PAUSA_KICK_LD);
+  alt += hKick;
+  temLogo = logo != 0;
+  if (temLogo) {
+    float ar = tex_aspecto(marca);
+    lw = NV_NUVIO_PAUSA_LOGO_CARGO;
+    lh = ar > 0.0f ? lw / ar : NV_NUVIO_PAUSA_LOGO_H;
+    if (lh > NV_NUVIO_PAUSA_LOGO_H) { lh = NV_NUVIO_PAUSA_LOGO_H; lw = lh * ar; }
+    alt += NV_NUVIO_PAUSA_TIT_VAO + lh;
+  } else {
+    lTit = txt_linha_corta(TXT_TITULO2, c->titulo, 255, 255, 255, 255, larg);
+    hTit = nuvioPausaAlturaLinha(lTit, NV_NUVIO_PAUSA_TIT_LD);
+    alt += NV_NUVIO_PAUSA_TIT_VAO + hTit;
+  }
+  if (metaLinha[0]) {
+    lMeta = txt_linha(TXT_PLR_CORPO, metaLinha, 179, 179, 179, 255);
+    hMeta = nuvioPausaAlturaLinha(lMeta, NV_NUVIO_PAUSA_META_LD);
+    alt += NV_NUVIO_PAUSA_META_VAO + hMeta;
+  } else lMeta.h = 0.0f;
+  if (nomeEp[0]) {
+    // 40px/400: official .player-pause-episode-title (components-32.css:98);
+    // TXT_LEG_100 e a unica linha de 40px regular, sem o negrito do inspetor.
+    lEp = txt_linha_corta_familia(TXT_LEG_100, nomeEp, 255, 255, 255, 255, larg,
+                                  TXT_FAMILIA_INTER);
+    hEp = nuvioPausaAlturaLinha(lEp, NV_NUVIO_PAUSA_EP_LD);
+    alt += NV_NUVIO_PAUSA_EP_VAO + hEp;
+  }
+  if (c->sinopse[0])
+    alt += NV_NUVIO_PAUSA_SIN_VAO +
+           sinopse_bloco_corta(TXT_PLR_CORPO, c->sinopse, 0, 0, 0, -1.0f, 0.0f,
+                               larg, NV_NUVIO_PAUSA_SIN_LD, 0.0f, 3);
+  temCast = c->nElenco > 0;
+  if (temCast) {
+    TxtLinha lr = txt_linha(TXT_CALLOUT, i18n("Elenco"), 128, 128, 128, 255);
+    hCast = nuvioPausaAlturaLinha(lr, NV_NUVIO_PAUSA_CAST_ROT_LD);
+    alt += NV_NUVIO_PAUSA_CAST_VAO + hCast + NV_NUVIO_PAUSA_CHIP_VAO + NV_NUVIO_PAUSA_CHIP_H;
+  }
+
+  sobe = (1.0f - a) * 24.0f;
+  y = NV_TELA_H - NV_NUVIO_PAUSA_BASE - alt + sobe;
+
+  txt_desenhar_alpha(lKick, NV_NUVIO_PAUSA_MARGEM,
+                     y + (hKick - lKick.h) * 0.5f, a);
+  y += hKick;
+  if (temLogo) {
+    y += NV_NUVIO_PAUSA_TIT_VAO;
+    gfx_rect((GfxRect){ NV_NUVIO_PAUSA_MARGEM, y, lw, lh }, logo,
+             tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, a);
+    y += lh;
+  } else if (lTit.h > 0.0f) {
+    y += NV_NUVIO_PAUSA_TIT_VAO;
+    txt_desenhar_alpha(lTit, NV_NUVIO_PAUSA_MARGEM,
+                       y + (hTit - lTit.h) * 0.5f, a);
+    y += hTit;
+  }
+  if (lMeta.h > 0.0f) {
+    y += NV_NUVIO_PAUSA_META_VAO;
+    txt_desenhar_alpha(lMeta, NV_NUVIO_PAUSA_MARGEM,
+                       y + (hMeta - lMeta.h) * 0.5f, a);
+    y += hMeta;
+  }
+  if (lEp.h > 0.0f) {
+    y += NV_NUVIO_PAUSA_EP_VAO;
+    txt_desenhar_alpha(lEp, NV_NUVIO_PAUSA_MARGEM,
+                       y + (hEp - lEp.h) * 0.5f, a);
+    y += hEp;
+  }
+  if (c->sinopse[0]) {
+    y += NV_NUVIO_PAUSA_SIN_VAO;
+    y += sinopse_bloco_corta(TXT_PLR_CORPO, c->sinopse, 179, 179, 179, NV_NUVIO_PAUSA_MARGEM, y,
+                             larg, NV_NUVIO_PAUSA_SIN_LD, a, 3);
+  }
+  if (temCast) {
+    float x = NV_NUVIO_PAUSA_MARGEM;
+    TxtLinha lr = txt_linha(TXT_CALLOUT, i18n("Elenco"), 128, 128, 128, 255);
+    y += NV_NUVIO_PAUSA_CAST_VAO;
+    txt_desenhar_alpha(lr, x, y + (hCast - lr.h) * 0.5f, a);
+    y += hCast + NV_NUVIO_PAUSA_CHIP_VAO;
+    // Chip de texto so, como no web: fundo branco 0.1, raio 24, padding
+    // 20x36, 28px/40px, um chip por vez ate a margem (nowrap, overflow
+    // hidden; components-32.css:148-166 e :381-399). A foto de rosto e do
+    // vidro, que continua no Legacy.
+    for (i = 0; i < c->nElenco && i < NV_NUVIO_PAUSA_CAST_MAX; i++) {
+      TxtLinha ln = txt_linha_corta_familia(TXT_LEG_70, c->elenco[i].nome,
+                                            255, 255, 255, 255,
+                                            larg - NV_NUVIO_PAUSA_CHIP_PAD_X,
+                                            TXT_FAMILIA_INTER);
+      float w = (float)ln.w + 2.0f * NV_NUVIO_PAUSA_CHIP_PAD_X;
+      if (x + w > NV_TELA_W - NV_NUVIO_PAUSA_MARGEM) break;
+      gfx_cor((GfxRect){ x, y, w, NV_NUVIO_PAUSA_CHIP_H }, NV_NUVIO_PAUSA_CHIP_RAIO / NV_NUVIO_PAUSA_CHIP_H,
+              1, 1, 1, 0.10f * a);
+      txt_desenhar_alpha(ln, x + NV_NUVIO_PAUSA_CHIP_PAD_X,
+                         y + (NV_NUVIO_PAUSA_CHIP_H - (float)ln.h) * 0.5f, a);
+      x += w + NV_NUVIO_PAUSA_CHIP_OLHO;
+    }
+  }
+}
+#endif
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
   ESCALA_INI();
@@ -193,6 +428,12 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     idxItem = i; }
   c = cat_item(idxItem);
   if (!c) return;
+
+#ifdef NV_TPK_NUVIO_HOME
+  // 05.2: a ficha oficial. O corpo de vidro abaixo nao roda com a flag.
+  pausao_desenharNuvio_(agora, cena, c, a);
+  return;
+#endif
 
   // --- VEUS: o degrade da esquerda (.78 -> 0 a 80%) e o leve de baixo, pelo
   // shader com dither. A arte continua viva a direita.

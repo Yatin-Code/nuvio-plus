@@ -70,6 +70,7 @@
 #include "extras.h"
 #include "detail.h"
 #include "badges.h"
+#include "anos.h"
 #include "listas.h"
 #include "teclado.h"
 #include "trakt.h"
@@ -115,7 +116,12 @@ static int bibTinta2(void) { return 205; }
 // nao ha seletores ali, as acoes ocupam a faixa de cima.
 #define BIB_FIL_MODO   0
 #define BIB_FIL_PICK   1
+#ifdef NV_TPK_NUVIO_HOME
+#define BIB_FIL_PICK2  2
+#define BIB_FIL_GRADE  3
+#else
 #define BIB_FIL_GRADE  2
+#endif
 #define BIB_MAX_LINHAS (FOCUS_MAX_FILEIRAS - BIB_FIL_GRADE)
 #define BIB_GRADE_BASE (NV_TELA_H - NV_MARGEM_Y)
 // Em quantos px um poster desaparece ao subir por baixo do cabecalho. O recorte
@@ -137,7 +143,11 @@ static int bibTinta2(void) { return 205; }
 // dica de OK deixou de ser repetida: ela vai UMA vez para a linha de resumo, a
 // direita, so enquanto o foco esta nesta faixa. A faixa cai de 110 para 56 e a
 // grade sobe de 354 para BIB_GRADE_Y_TITULOS.
+#ifdef NV_TPK_NUVIO_HOME
+#define BIB_PICK_H      83.33f
+#else
 #define BIB_PICK_H      56.0f
+#endif
 #define BIB_PICK_RAIO   28.0f
 #define BIB_PICK_PADX   24.0f
 #define BIB_PICK_GAP    12.0f
@@ -145,8 +155,23 @@ static int bibTinta2(void) { return 205; }
 // tres metros, e "Display·Artwork" vira uma palavra colada. O ponto continua
 // sendo o separador visual, nao uma virgula nem um segundo rotulo.
 #define BIB_PICK_SEP_GAP 7.0f
+#ifdef NV_TPK_NUVIO_HOME
+// NuvioTVSmart 1.4.9 Library has Type, Sort, Genre, Year, Watched controls.
+// Keep these controls and their focus cells flag-only; Legacy keeps its
+// original three selectors and focus map byte for byte.
+#define BIB_N_PICK 5
+enum { BIB_PICK_TIPO, BIB_PICK_ORD, BIB_PICK_GENERO, BIB_PICK_ANO,
+       BIB_PICK_VISTO };
+#else
+#define BIB_N_PICK 3
+enum { BIB_PICK_TIPO, BIB_PICK_ORD, BIB_PICK_EXIB };
+#endif
 // Onde a grade de titulos/listas comeca: ver BIB_GRADE_Y (o mockup).
+#ifdef NV_TPK_NUVIO_HOME
 #define BIB_GRADE_Y_TITULOS BIB_GRADE_Y
+#else
+#define BIB_GRADE_Y_TITULOS BIB_GRADE_Y
+#endif
 
 // LISTA (a exibicao alternativa): uma linha por titulo, cartaz 2:3 a
 // esquerda, titulo + meta rica no meio e a COLUNA DA NOTA a direita.
@@ -246,16 +271,30 @@ static int bibTinta2(void) { return 205; }
 // Corpos calibrados pela LARGURA medida na captura do mockup (ver a mesma nota
 // em agendaui.c, escTitulo): a Inter variavel do navegador e ~9% mais larga
 // abaixo de 24 px que a Inter estatica daqui.
+#ifdef NV_TPK_NUVIO_HOME
+// Official Library geometry (components-10.css / components-24.css): title at
+// the page top, source tabs below, then two rows of full-width pickers.
+#define BIB_TOPO          24.0f
+#define BIB_FAIXA_Y      113.0f
+#define BIB_PICKER_Y     176.7f
+#define BIB_PICKER_ROW_D 105.0f
+#define BIB_GRADE_Y      395.0f
+#else
 #define BIB_TOPO          64.0f
 #define BIB_FAIXA_Y      193.0f
+#define BIB_GRADE_Y      284.0f
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+#define BIB_SEG_H         46.67f  // 56 px at the 1.2x header scale.
+#else
 #define BIB_SEG_H         55.0f   // .seg: 5 + (23 + 2 x 11) + 5
+#endif
 #define BIB_SEG_PAD        5.0f
 #define BIB_SEG_ITEM_PADX 20.0f
 #define BIB_SEG_ITEM_GAP   4.0f
 #define BIB_CHIP_H        45.0f   // .vid dos filtros: 12 + 21 + 12
 #define BIB_CHIP_PADX     20.0f
 #define BIB_FAIXA_GAP     16.0f   // entre seletor, fio e chips
-#define BIB_GRADE_Y      284.0f   // faixa + 36
 #define BIB_COLUNAS_MAX      7
 // Cartazes mantem o tamanho real (Escala de texto nao os muda): k compensa a tela
 // virtual da camada de texto (gfx_poster_k, 1 em 100%).
@@ -301,6 +340,27 @@ static int tipo = TIPO_TODOS;
 static int ordem = ORD_ADICIONADOS;
 static int exibicao = VIS_CARTAZ;
 static int fonte = FONTE_TRAKT;
+#ifdef NV_TPK_NUVIO_HOME
+// All / Watched / Unwatched, matching LibraryController's
+// selectedWatchedFilter and isTitleItemWatched (official libraryController.js).
+static int filtroVisto;
+static char filtroGenero[64];
+static int filtroAno;
+#define BIB_GEN_MAX 96
+#define BIB_ANO_MAX 80
+static char opcoesGenero[BIB_GEN_MAX][64];
+static int nOpcoesGenero;
+static int opcoesAno[BIB_ANO_MAX];
+static int nOpcoesAno;
+static int pickerOverlayAberto;
+static int pickerOverlayIndice;
+static int itemTemGenero(const char *raw, const char *wanted);
+static void reconstruir(void);
+static void gravarPref(void);
+static void pickerTexto(int p, const char **rot, const char **val);
+static float pickerX(int p);
+static float pickerLargura(int p);
+#endif
 static int fonteSalvos = -1; // Shared snapshot for the grid, badge and membership.
 static int pickSel = 0;          // qual dos tres seletores esta em foco
 
@@ -317,12 +377,32 @@ static float recadoAte;
 static int filtro[CAT_MAX + SALVOS_MAX];
 static int nFiltro = 0;
 static int totalModo = 0;
+static int pickerCount(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return modo == MODO_LISTAS ? 3 : BIB_N_PICK;
+#else
+  return BIB_N_PICK;
+#endif
+}
+static int pickerLinha(int p) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_LISTAS) return BIB_FIL_PICK;
+  return p >= BIB_PICK_GENERO ? BIB_FIL_PICK2 : BIB_FIL_PICK;
+#else
+  (void)p; return BIB_FIL_PICK;
+#endif
+}
+static void clampPickerSelection(void) {
+  int n = pickerCount();
+  if (pickSel < 0) pickSel = 0;
+  if (pickSel >= n) pickSel = n - 1;
+}
 // Quantos titulos cada modo de titulos tem (Salvos, Colecao), para a contagem
 // do seletor segmentado. Refeito em reconstruir(), nunca por quadro.
 static int contaModo[2];
 static Foco foco;
 static float animModo[BIB_N_MODOS];
-static float animPick[3];
+static float animPick[BIB_N_PICK];
 static float animFoco[BIB_MAX_LINHAS][BIB_COLUNAS_MAX];
 // Arte chegando, a mesma da home (revela.h): um registro por celula da grade.
 static RevelaArte revArte[BIB_MAX_LINHAS][BIB_COLUNAS_MAX];
@@ -371,17 +451,39 @@ static void lerPref(void) {
   if (p == prefPerfil) return;
   prefPerfil = p;
   exibicao = VIS_CARTAZ;
+#ifdef NV_TPK_NUVIO_HOME
+  filtroVisto = 0;
+  filtroGenero[0] = 0;
+  filtroAno = 0;
+#endif
   b = dados_ler(arquivoPref());
   if (!b) return;
   { const char *s = strstr(b, "exibicao\t");
     if (s) exibicao = atoi(s + 9) ? VIS_LISTA : VIS_CARTAZ; }
+#ifdef NV_TPK_NUVIO_HOME
+  { const char *s = strstr(b, "assistido\t");
+    if (s) { int v = atoi(s + 10); filtroVisto = v >= 0 && v <= 2 ? v : 0; } }
+  { const char *s = strstr(b, "genero\t");
+    if (s) { size_t n; s += 7; n = strcspn(s, "\r\n");
+      if (n >= sizeof filtroGenero) n = sizeof filtroGenero - 1;
+      memcpy(filtroGenero, s, n); filtroGenero[n] = 0; } }
+  { const char *s = strstr(b, "ano\t"); if (s) filtroAno = atoi(s + 4); }
+#endif
   free(b);
 }
 static void gravarPref(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  char txt[400];
+  snprintf(txt, sizeof txt,
+           "# Exibicao e filtros da Biblioteca neste perfil.\n"
+           "exibicao\t%d\nassistido\t%d\ngenero\t%s\nano\t%d\n",
+           exibicao, filtroVisto, filtroGenero, filtroAno);
+#else
   char txt[160];
   snprintf(txt, sizeof txt,
            "# Exibicao da Biblioteca neste perfil. 0 = cartazes, 1 = lista.\n"
            "exibicao\t%d\n", exibicao);
+#endif
   dados_gravar(arquivoPref(), txt);
 }
 
@@ -411,7 +513,13 @@ static int estado(void) {
   return temAberta ? EST_ITENS : EST_LISTAS;
 }
 // Primeira fileira de foco da grade. Com uma lista aberta nao ha seletores.
-static int gradeIni(void) { return estado() == EST_ITENS ? 1 : BIB_FIL_GRADE; }
+static int gradeIni(void) {
+  if (estado() == EST_ITENS) return 1;
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_LISTAS) return BIB_FIL_PICK2;
+#endif
+  return BIB_FIL_GRADE;
+}
 // A AREA UTIL SAI DA RAIL (26/09, dono: "quando a sidebar ta no modo pinned
 // ela corta a interface"). NV_BIB_X/NV_BIB_W sao a medida do web com a barra
 // RECOLHIDA — 96 de recuo, 1728 uteis. Presa, a rail cobre os primeiros 144 px
@@ -459,10 +567,28 @@ static float bibRel(void) { return bibHS() / gfx_escala_txt(); }
 static float hdrX(void) { return bibX() / bibRel(); }
 static float hdrW(void) { return bibW() / bibRel(); }
 static float hdrDir(void) { return bibDireita() / bibRel(); }
-static float bibControleMax(void) { return (hdrW() - BIB_FAIXA_GAP * 2.0f) / 3.0f; }
-static float pickerY(void) {
-  return BIB_FAIXA_Y + (BIB_SEG_H - BIB_CHIP_H) * 0.5f
-       + (bibRetrato() ? BIB_SEG_H + BIB_FAIXA_GAP : 0.0f);
+#ifdef NV_TPK_NUVIO_HOME
+static float larguraSeletor(void);
+static float bibControleMax(void) {
+  return (hdrW() - BIB_FAIXA_GAP * 2.0f) / 3.0f;
+}
+#else
+static float bibControleMax(void) { return (hdrW() - BIB_FAIXA_GAP * (pickerCount() - 1)) / pickerCount(); }
+#endif
+static float pickerY(int p) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo != MODO_LISTAS && p >= BIB_PICK_GENERO)
+    return BIB_PICKER_Y + BIB_PICKER_ROW_D;
+  if (modo != MODO_LISTAS) return BIB_PICKER_Y;
+#endif
+  float y = BIB_FAIXA_Y + (BIB_SEG_H - BIB_CHIP_H) * 0.5f
+          + (bibRetrato() ? BIB_SEG_H + BIB_FAIXA_GAP : 0.0f);
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo != MODO_LISTAS && p >= BIB_PICK_GENERO) y += BIB_SEG_H + BIB_FAIXA_GAP;
+#else
+  (void)p;
+#endif
+  return y;
 }
 // Cartazes: o cartaz fica nos 268 medidos e sai uma coluna (6 -> 5 com a rail
 // fixa: 5 x 268 + 4 x 24 = 1436 nos 1584). Encolher o cartaz para manter seis
@@ -587,7 +713,15 @@ static void remapear(int preservar) {
   linhas = nLinhas();
   if (linhas > FOCUS_MAX_FILEIRAS - ini) linhas = FOCUS_MAX_FILEIRAS - ini;
   if (estado() == EST_ITENS) cols[0] = 3;          // as tres acoes
-  else { cols[BIB_FIL_MODO] = BIB_N_MODOS; cols[BIB_FIL_PICK] = 3; }
+  else {
+    cols[BIB_FIL_MODO] = BIB_N_MODOS;
+#ifdef NV_TPK_NUVIO_HOME
+    cols[BIB_FIL_PICK] = modo == MODO_LISTAS ? 3 : BIB_PICK_GENERO;
+    cols[BIB_FIL_PICK2] = modo == MODO_LISTAS ? 1 : BIB_N_PICK - BIB_PICK_GENERO;
+#else
+    cols[BIB_FIL_PICK] = pickerCount();
+#endif
+  }
   for (r = 0; r < linhas; r++) {
     int resto = nCelulas - r * nc;
     cols[ini + r] = resto > nc ? nc : resto;
@@ -683,6 +817,245 @@ static int salvoNaFonte(const CatItem *ci) {
   return ci->naLista && (ci->listaFontes & (1u << fonteSalvos));
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static void adicionarOpcaoGenero(const char *p, size_t n) {
+  char nome[64];
+  size_t a = 0, b = n;
+  while (a < b && (p[a] == ' ' || p[a] == '\t')) a++;
+  while (b > a && (p[b - 1] == ' ' || p[b - 1] == '\t')) b--;
+  if (b <= a) return;
+  if (b - a >= sizeof nome) b = a + sizeof nome - 1;
+  for (size_t i = a; i < b; i++) {
+    unsigned char c = (unsigned char)p[i];
+    if (c < 32 || c == 127) return;
+    nome[i - a] = (char)c;
+  }
+  nome[b - a] = 0;
+  for (int i = 1; i < nOpcoesGenero; i++)
+    if (!strcasecmp(opcoesGenero[i], nome)) return;
+  if (nOpcoesGenero < BIB_GEN_MAX)
+    snprintf(opcoesGenero[nOpcoesGenero++], sizeof opcoesGenero[0], "%s", nome);
+}
+
+static void adicionarGeneros(const char *raw) {
+  const char *p = raw, *q;
+  if (!p) return;
+  while (*p) {
+    const char *comma = strchr(p, ',');
+    const char *bar = strchr(p, '|');
+    const char *dot = strstr(p, "·");
+    q = comma;
+    if (!q || (bar && bar < q)) q = bar;
+    if (!q || (dot && dot < q)) q = dot;
+    adicionarOpcaoGenero(p, q ? (size_t)(q - p) : strlen(p));
+    if (!q) break;
+    p = q + (*q == '\xc2' ? 2 : 1);
+  }
+}
+
+static void atualizarOpcoesFiltros(void) {
+  int n = cat_n();
+  int modoFacetas = modo;
+  nOpcoesGenero = 1;
+  opcoesGenero[0][0] = 0; // All
+  nOpcoesAno = 1;
+  opcoesAno[0] = 0; // All
+  if (n > CAT_MAX) n = CAT_MAX;
+  for (int i = 0; i < n; i++) {
+    const CatItem *ci = cat_item(i);
+    int ano, tipoItem;
+    if (!ci) continue;
+    /* Facets are scoped to the active Library collection, like the official
+       controller's `allItems` input. Unrelated catalog titles must not add
+       choices the current Saved/Collection view cannot contain. */
+    if (modoFacetas == MODO_SALVOS ? !salvoNaFonte(ci)
+                                   : !(ci->naColecao || comprado[i])) continue;
+    ano = nv_ano_meta(ci->meta);
+    tipoItem = ehSerie(ci) ? TIPO_SERIE : TIPO_FILME;
+    if (tipo == TIPO_TODOS || tipo == tipoItem) {
+      if (!filtroAno || ano == filtroAno) adicionarGeneros(ci->genero);
+    }
+    if ((tipo == TIPO_TODOS || tipo == tipoItem) &&
+        (!filtroGenero[0] || itemTemGenero(ci->genero, filtroGenero)) && ano) {
+      int j;
+      for (j = 1; j < nOpcoesAno; j++) if (opcoesAno[j] == ano) break;
+      if (j == nOpcoesAno && nOpcoesAno < BIB_ANO_MAX) opcoesAno[nOpcoesAno++] = ano;
+    }
+  }
+  /* Locally saved rows can outlive catalog discovery. They preserve year in
+     SalvoItem.meta, but not genres; don't fabricate genre facets for them. */
+  if (modoFacetas == MODO_SALVOS && ajustes_fonte_traz_locais(fonteSalvos)) {
+    for (int k = 0; k < salvos_n(); k++) {
+      const SalvoItem *sv = salvos_item(k);
+      int ano, j;
+      if (!sv || !sv->id[0] || cat_indice_por_imdb(sv->id) >= 0) continue;
+      if (tipo != TIPO_TODOS && (tipo == TIPO_SERIE) != ehSerieSalvo(sv)) continue;
+      if (filtroGenero[0]) continue; /* Saved-only rows do not persist genre metadata. */
+      ano = nv_ano_meta(sv->meta);
+      if (!ano) continue;
+      for (j = 1; j < nOpcoesAno; j++) if (opcoesAno[j] == ano) break;
+      if (j == nOpcoesAno && nOpcoesAno < BIB_ANO_MAX) opcoesAno[nOpcoesAno++] = ano;
+    }
+  }
+  for (int i = 1; i < nOpcoesGenero; i++)
+    for (int j = i + 1; j < nOpcoesGenero; j++)
+      if (strcasecmp(opcoesGenero[i], opcoesGenero[j]) > 0) {
+        char tmp[64]; memcpy(tmp, opcoesGenero[i], sizeof tmp);
+        memcpy(opcoesGenero[i], opcoesGenero[j], sizeof tmp);
+        memcpy(opcoesGenero[j], tmp, sizeof tmp);
+      }
+  for (int i = 1; i < nOpcoesAno; i++)
+    for (int j = i + 1; j < nOpcoesAno; j++)
+      if (opcoesAno[i] < opcoesAno[j]) { int tmp = opcoesAno[i]; opcoesAno[i] = opcoesAno[j]; opcoesAno[j] = tmp; }
+  /* Keep persisted selections while metadata or an account snapshot is still
+     empty/loading. They become active again as soon as matching metadata lands. */
+}
+
+static int itemTemGenero(const char *raw, const char *wanted) {
+  const char *p = raw, *q;
+  if (!wanted || !wanted[0]) return 1;
+  while (p && *p) {
+    const char *comma = strchr(p, ',');
+    const char *bar = strchr(p, '|');
+    const char *dot = strstr(p, "·");
+    q = comma;
+    if (!q || (bar && bar < q)) q = bar;
+    if (!q || (dot && dot < q)) q = dot;
+    size_t n = q ? (size_t)(q - p) : strlen(p);
+    while (n && (*p == ' ' || *p == '\t')) { p++; n--; }
+    while (n && (p[n - 1] == ' ' || p[n - 1] == '\t')) n--;
+    if (strlen(wanted) == n && !strncasecmp(p, wanted, n)) return 1;
+    if (!q) break;
+    p = q + (*q == '\xc2' ? 2 : 1);
+  }
+  return 0;
+}
+
+static void proximoGenero(void) {
+  int i;
+  for (i = 0; i < nOpcoesGenero; i++) if (!strcasecmp(filtroGenero, opcoesGenero[i])) break;
+  i = (i + 1) % (nOpcoesGenero > 0 ? nOpcoesGenero : 1);
+  snprintf(filtroGenero, sizeof filtroGenero, "%s", opcoesGenero[i]);
+}
+
+static void proximoAno(void) {
+  int i;
+  for (i = 0; i < nOpcoesAno; i++) if (filtroAno == opcoesAno[i]) break;
+  i = (i + 1) % (nOpcoesAno > 0 ? nOpcoesAno : 1);
+  filtroAno = opcoesAno[i];
+}
+
+static int pickerOverlayContagem(void) {
+  switch (pickSel) {
+    case BIB_PICK_TIPO: return BIB_N_TIPOS;
+    case BIB_PICK_ORD: return BIB_N_ORD;
+    case BIB_PICK_GENERO: {
+      int found = !filtroGenero[0];
+      for (int i = 1; i < nOpcoesGenero; i++) if (!strcasecmp(filtroGenero, opcoesGenero[i])) found = 1;
+      return nOpcoesGenero + (filtroGenero[0] && !found ? 1 : 0);
+    }
+    case BIB_PICK_ANO: {
+      int found = filtroAno == 0;
+      for (int i = 1; i < nOpcoesAno; i++) if (filtroAno == opcoesAno[i]) found = 1;
+      return nOpcoesAno + (filtroAno && !found ? 1 : 0);
+    }
+    case BIB_PICK_VISTO: return 3;
+    default: return 0;
+  }
+}
+
+static const char *pickerOverlayRotulo(int i) {
+  static char ano[16];
+  switch (pickSel) {
+    case BIB_PICK_TIPO: return ROT_TIPO[i];
+    case BIB_PICK_ORD: return ROT_ORD[i];
+    case BIB_PICK_GENERO:
+      if (i == 0) return i18n("Todos");
+      if (i < nOpcoesGenero) return opcoesGenero[i];
+      return filtroGenero;
+    case BIB_PICK_ANO:
+      if (i < nOpcoesAno && !opcoesAno[i]) return i18n("Todos");
+      snprintf(ano, sizeof ano, "%d", i < nOpcoesAno ? opcoesAno[i] : filtroAno); return ano;
+    case BIB_PICK_VISTO: return i == 0 ? i18n("Todos") : i == 1 ? i18n("Assistido") : i18n("Não assistido");
+    default: return "";
+  }
+}
+
+static int pickerOverlayAtual(void) {
+  int n = pickerOverlayContagem();
+  for (int i = 0; i < n; i++) {
+    const char *label = pickerOverlayRotulo(i);
+    switch (pickSel) {
+      case BIB_PICK_TIPO: if (i == tipo) return i; break;
+      case BIB_PICK_ORD: if (i == ordem) return i; break;
+      case BIB_PICK_GENERO: if (!strcasecmp(filtroGenero, i == 0 ? "" : label)) return i; break;
+      case BIB_PICK_ANO:
+        if (i < nOpcoesAno ? filtroAno == opcoesAno[i] : filtroAno != 0) return i;
+        break;
+      case BIB_PICK_VISTO: if (filtroVisto == i) return i; break;
+    }
+  }
+  return 0;
+}
+
+static void abrirPickerOverlay(void) {
+  pickerOverlayIndice = pickerOverlayAtual();
+  pickerOverlayAberto = 1;
+}
+
+static void aplicarPickerOverlay(void) {
+  int i = pickerOverlayIndice;
+  switch (pickSel) {
+    case BIB_PICK_TIPO: tipo = i; break;
+    case BIB_PICK_ORD: ordem = i; break;
+    case BIB_PICK_GENERO:
+      if (i < nOpcoesGenero) snprintf(filtroGenero, sizeof filtroGenero, "%s", i == 0 ? "" : opcoesGenero[i]);
+      break;
+    case BIB_PICK_ANO: if (i < nOpcoesAno) filtroAno = opcoesAno[i]; break;
+    case BIB_PICK_VISTO: filtroVisto = i; break;
+  }
+  reconstruir();
+  gravarPref();
+  pickerOverlayAberto = 0;
+}
+
+static int eventoPickerOverlay(SDL_Keycode k) {
+  int n = pickerOverlayContagem();
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
+    pickerOverlayAberto = 0; return 1;
+  }
+  if (k == SDLK_UP && pickerOverlayIndice > 0) pickerOverlayIndice--;
+  else if (k == SDLK_DOWN && pickerOverlayIndice + 1 < n) pickerOverlayIndice++;
+  else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) aplicarPickerOverlay();
+  return 1;
+}
+
+static void desenhaPickerOverlay(void) {
+  float rowH = 70.0f, headH = 0.0f;
+  int n = pickerOverlayContagem(), first = 0, visible = n < 8 ? n : 8;
+  float scale = bibRel();
+  float w = pickerLargura(pickSel) * scale;
+  float x = pickerX(pickSel) * scale;
+  float y = (pickerY(pickSel) + (modo != MODO_LISTAS ? BIB_PICK_H : BIB_CHIP_H)) * scale + 8.0f;
+  float h = headH + visible * rowH + 8.0f;
+  if (!pickerOverlayAberto || n <= 0) return;
+  if (y + h > NV_TELA_H - 24.0f) y = NV_TELA_H - h - 24.0f;
+  if (x + w > NV_TELA_W - 24.0f) x = NV_TELA_W - w - 24.0f;
+  if (pickerOverlayIndice >= visible) first = pickerOverlayIndice - visible + 1;
+  if (ajustes_vidro()) gfx_vidro_folha((GfxRect){x,y,w,h}, .36f, 1.0f);
+  else gfx_cor((GfxRect){x,y,w,h}, .36f, .10f, .105f, .12f, 1.0f);
+  for (int j = 0; j < visible; j++) {
+    int i = first + j;
+    GfxRect r = {x + 8, y + headH + j * rowH, w - 16, rowH};
+    if (i == pickerOverlayIndice)
+      gfx_cor(r, .08f, .30f, .32f, .37f, 1.0f);
+    { TxtLinha line = txt_linha_corta(TXT_ROW_TITULO, pickerOverlayRotulo(i),
+                                      245,245,245,255, w - 76);
+      txt_desenhar(line, x + 20, r.y + (rowH - line.h) * .5f); }
+  }
+}
+#endif
+
 static int contarModo(int m) {
   int n = cat_n(), total = 0;
   if (n > CAT_MAX) n = CAT_MAX;
@@ -707,6 +1080,9 @@ static int contarModo(int m) {
 static void reconstruirFonte(int novaFonte) {
   fonteSalvos = novaFonte;
   int n = cat_n();
+#ifdef NV_TPK_NUVIO_HOME
+  atualizarOpcoesFiltros();
+#endif
   int exclTipo = 0, exclMeta = 0, locaisFora = 0;
   int anoAtual = 0;
   if (ajustes_ocultar_nao_lancados()) {
@@ -747,6 +1123,16 @@ static void reconstruirFonte(int novaFonte) {
     totalModo++;
     if (tipo == TIPO_FILME && ehSerie(ci)) { exclTipo++; continue; }
     if (tipo == TIPO_SERIE && !ehSerie(ci)) { exclTipo++; continue; }
+#ifdef NV_TPK_NUVIO_HOME
+    if (filtroGenero[0] && !itemTemGenero(ci->genero, filtroGenero)) continue;
+    if (filtroAno && nv_ano_meta(ci->meta) != filtroAno) continue;
+    // The official controller filters with its watched-title id set (see
+    // libraryController.js:367-375). cat_visto is the native title-level
+    // predicate; unlike progress percentage it does not infer a completed
+    // series from one watched episode.
+    if (filtroVisto == 1 && !cat_visto(ci)) continue;
+    if (filtroVisto == 2 && cat_visto(ci)) continue;
+#endif
     // Mesmo criterio da Home: so ano futuro conhecido; sem meta permanece.
     if (anoAtual && nlanc_meta_futuro(ci->meta, anoAtual)) { exclMeta++; continue; }
     filtro[nFiltro++] = i;
@@ -766,6 +1152,18 @@ static void reconstruirFonte(int novaFonte) {
       locaisFora++;
       if (tipo == TIPO_FILME && ehSerieSalvo(s)) { exclTipo++; continue; }
       if (tipo == TIPO_SERIE && !ehSerieSalvo(s)) { exclTipo++; continue; }
+#ifdef NV_TPK_NUVIO_HOME
+      { CatItem temporario;
+        memset(&temporario, 0, sizeof temporario);
+        snprintf(temporario.imdb, sizeof temporario.imdb, "%s", s->id);
+        snprintf(temporario.tipo, sizeof temporario.tipo, "%s", ehSerieSalvo(s) ? "series" : "movie");
+        snprintf(temporario.meta, sizeof temporario.meta, "%s", s->meta);
+        if ((filtroGenero[0] && !itemTemGenero(temporario.genero, filtroGenero)) ||
+            (filtroAno && nv_ano_meta(temporario.meta) != filtroAno)) continue;
+        if ((filtroVisto == 1 && !cat_visto(&temporario)) ||
+            (filtroVisto == 2 && cat_visto(&temporario))) continue;
+      }
+#endif
       if (anoAtual && nlanc_meta_futuro(s->meta, anoAtual)) { exclMeta++; continue; }
       filtro[nFiltro++] = -k - 1;
     }
@@ -918,7 +1316,7 @@ static void fecharAberta(void) {
   // apareceu assim na captura, sobre a aba do Simkl.
   recado[0] = 0; recadoAte = 0.0f;
   remapear(0);
-  foco.fileira = BIB_FIL_GRADE;
+  foco.fileira = gradeIni();
   foco.coluna = 0;
 }
 
@@ -982,7 +1380,11 @@ static int colunaSobFaixa(void) {
     for (int a = 0; a < foco.coluna && a < BIB_N_MODOS; a++) x += larguraModo(a) + BIB_SEG_ITEM_GAP;
     cx = x + larguraModo(foco.coluna < BIB_N_MODOS ? foco.coluna : 0) * 0.5f;
   } else {
+#ifdef NV_TPK_NUVIO_HOME
+    cx = pickerX(pickSel) + pickerLargura(pickSel) * 0.5f;
+#else
     cx = pickerX(foco.coluna) + pickerLargura(foco.coluna) * 0.5f;
+#endif
   }
   if (passo < 1.0f) return 0;
   return (int)((cx * bibRel() - bibX()) / passo);  // cx e virtual do topo
@@ -991,15 +1393,26 @@ static int colunaSobFaixa(void) {
 static void descerDaFaixa(void) {
   int c;
   if (!nCelulas) return;
-  faixaNoPicker = foco.fileira == BIB_FIL_PICK;
+  faixaNoPicker = foco.fileira == BIB_FIL_PICK
+#ifdef NV_TPK_NUVIO_HOME
+                  || (foco.fileira == BIB_FIL_PICK2 && modo != MODO_LISTAS)
+#endif
+                  ;
   c = colunaSobFaixa();
-  foco.fileira = BIB_FIL_GRADE;
-  if (c >= foco.nColunas[BIB_FIL_GRADE]) c = foco.nColunas[BIB_FIL_GRADE] - 1;
+  foco.fileira = gradeIni();
+  if (c >= foco.nColunas[foco.fileira]) c = foco.nColunas[foco.fileira] - 1;
   foco.coluna = c < 0 ? 0 : c;
 }
 
 static void subirParaFaixa(void) {
-  if (faixaNoPicker) { foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel; }
+  if (faixaNoPicker) {
+    foco.fileira = pickerLinha(pickSel);
+#ifdef NV_TPK_NUVIO_HOME
+    foco.coluna = modo != MODO_LISTAS && pickSel >= BIB_PICK_GENERO ? pickSel - BIB_PICK_GENERO : pickSel;
+#else
+    foco.coluna = pickSel;
+#endif
+  }
   else               { foco.fileira = BIB_FIL_MODO; foco.coluna = modo; }
 }
 
@@ -1135,6 +1548,9 @@ static void biblioteca_evento_(const SDL_Event *e) {
   }
   if (e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
+#ifdef NV_TPK_NUVIO_HOME
+  if (pickerOverlayAberto) { eventoPickerOverlay(k); return; }
+#endif
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) {
     // Dentro de uma lista, o Back volta PARA A LISTA DE LISTAS antes de fechar
@@ -1169,6 +1585,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
       int novo = foco.coluna;
       if (novo != modo) {
         modo = novo;
+        clampPickerSelection();
         recado[0] = 0;
         if (modo == MODO_LISTAS) pedirFonte(); else reconstruir();
         foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
@@ -1177,24 +1594,46 @@ static void biblioteca_evento_(const SDL_Event *e) {
     return;
   }
 
-  // Seletores: esquerda/direita anda ENTRE os tres e, na ponta esquerda, volta
-  // para a barra de modos; OK cicla o valor do que esta em foco. O web abre um
-  // menu suspenso; num D-pad, ciclar no proprio seletor poupa a viagem de ida
-  // e volta ate a lista.
-  if (foco.fileira == BIB_FIL_PICK) {
-    if (k == SDLK_UP) { pediuRelogio = 1; return; }
-    if (k == SDLK_RIGHT && pickSel < 2) { pickSel++; foco.coluna = pickSel; return; }
-    if (k == SDLK_LEFT  && pickSel > 0) { pickSel--; foco.coluna = pickSel; return; }
-    if (k == SDLK_LEFT)  { foco.fileira = BIB_FIL_MODO; foco.coluna = BIB_N_MODOS - 1; return; }
+  // Selectors use two rows under Nuvio and one row in Legacy/Listas. The web
+  // opens a choice list; native OK now opens the matching D-pad overlay.
+  if (foco.fileira == BIB_FIL_PICK
+#ifdef NV_TPK_NUVIO_HOME
+      || (foco.fileira == BIB_FIL_PICK2 && modo != MODO_LISTAS)
+#endif
+      ) {
+    int linha = foco.fileira;
+    int local = foco.coluna;
+#ifdef NV_TPK_NUVIO_HOME
+    int limite = modo == MODO_LISTAS ? 3 : linha == BIB_FIL_PICK ? BIB_PICK_GENERO : BIB_N_PICK - BIB_PICK_GENERO;
+    int p = modo == MODO_LISTAS || linha == BIB_FIL_PICK ? local : BIB_PICK_GENERO + local;
+    if (k == SDLK_UP && linha == BIB_FIL_PICK2) {
+      pickSel = local < BIB_PICK_GENERO ? local : BIB_PICK_GENERO - 1;
+      foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel; return;
+    }
+    if (k == SDLK_DOWN && linha == BIB_FIL_PICK && modo != MODO_LISTAS) {
+      pickSel = BIB_PICK_GENERO + (local < BIB_N_PICK - BIB_PICK_GENERO ? local : BIB_N_PICK - BIB_PICK_GENERO - 1);
+      foco.fileira = BIB_FIL_PICK2; foco.coluna = pickSel - BIB_PICK_GENERO; return;
+    }
+#else
+    int limite = pickerCount(), p = local;
+#endif
+    if (k == SDLK_UP && linha == BIB_FIL_PICK) { pediuRelogio = 1; return; }
+    if (k == SDLK_RIGHT && local < limite - 1) { pickSel = p + 1; foco.coluna = local + 1; return; }
+    if (k == SDLK_LEFT && local > 0) { pickSel = p - 1; foco.coluna = local - 1; return; }
+    if (k == SDLK_LEFT && linha == BIB_FIL_PICK) { foco.fileira = BIB_FIL_MODO; foco.coluna = BIB_N_MODOS - 1; return; }
     if (k == SDLK_UP && ajustes_menu_topo()) { sair = 1; return; }
-    if (k == SDLK_DOWN) { descerDaFaixa(); return; }
+    if (k == SDLK_DOWN) { pickSel = p; descerDaFaixa(); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+#ifdef NV_TPK_NUVIO_HOME
+      pickSel = p;
+      if (modo != MODO_LISTAS) { abrirPickerOverlay(); return; }
+#endif
       if (modo == MODO_LISTAS) {
         if (pickSel == 0) {
           fonte = (fonte + 1) % BIB_N_FONTES;
           pedirFonte();
         } else if (pickSel == 1) alternarExibicao();
-        else {
+        else if (pickSel == 2) {
           // O terceiro seletor no modo Listas E a busca publica. Ele abre a
           // modal de digitacao que o app ja tem (src/teclado.c) em vez de uma
           // segunda grade de letras — ver a nota no topo daquele arquivo.
@@ -1206,9 +1645,24 @@ static void biblioteca_evento_(const SDL_Event *e) {
       } else {
         if (pickSel == 0)      { tipo = (tipo + 1) % BIB_N_TIPOS;   reconstruir(); }
         else if (pickSel == 1) { ordem = (ordem + 1) % BIB_N_ORD;   reconstruir(); }
-        else                     alternarExibicao();
+#ifdef NV_TPK_NUVIO_HOME
+        else if (pickSel == BIB_PICK_GENERO) { proximoGenero(); reconstruir(); gravarPref(); }
+        else if (pickSel == BIB_PICK_ANO) { proximoAno(); reconstruir(); gravarPref(); }
+        else if (pickSel == BIB_PICK_VISTO) {
+          filtroVisto = (filtroVisto + 1) % 3;
+          reconstruir();
+          gravarPref();
+        }
+#else
+        else                   alternarExibicao();
+#endif
       }
-      foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel;
+      foco.fileira = pickerLinha(pickSel);
+#ifdef NV_TPK_NUVIO_HOME
+      foco.coluna = modo != MODO_LISTAS && pickSel >= BIB_PICK_GENERO ? pickSel - BIB_PICK_GENERO : pickSel;
+#else
+      foco.coluna = pickSel;
+#endif
     }
     return;
   }
@@ -1220,12 +1674,23 @@ static void biblioteca_evento_(const SDL_Event *e) {
   else if (k == SDLK_LEFT) { if (!focus_mover_grade(&foco, -1, 0)) sair = 1; }
   else if (k == SDLK_DOWN) focus_mover_grade(&foco, 0, 1);
   else if (k == SDLK_UP) {
-    if (foco.fileira == BIB_FIL_GRADE) subirParaFaixa();
+    if (foco.fileira == gradeIni()) subirParaFaixa();
     else focus_mover_grade(&foco, 0, -1);
   }
 }
 
 // ---------------------------------------------------------------- atualizar
+
+static int pickerFocado(int p) {
+  if (estado() == EST_ITENS) return foco.fileira == 0 && foco.coluna == p;
+  if (foco.fileira != pickerLinha(p)) return 0;
+#ifdef NV_TPK_NUVIO_HOME
+  return foco.coluna == (modo != MODO_LISTAS && p >= BIB_PICK_GENERO
+                       ? p - BIB_PICK_GENERO : p);
+#else
+  return foco.coluna == p;
+#endif
+}
 
 static void biblioteca_atualizar_(float dt, Uint32 agora) {
   int linhas, r, c, ini = gradeIni();
@@ -1267,9 +1732,8 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
     animModo[a] = anim_mola(animModo[a], alvo, dt,
                             alvo > animModo[a] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
-  for (int p = 0; p < 3; p++) {
-    float alvo = (foco.fileira == (estado() == EST_ITENS ? 0 : BIB_FIL_PICK)
-                  && foco.coluna == p) ? 1.0f : 0.0f;
+  for (int p = 0; p < BIB_N_PICK; p++) {
+    float alvo = pickerFocado(p) ? 1.0f : 0.0f;
     animPick[p] = anim_mola(animPick[p], alvo, dt,
                             alvo > animPick[p] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
@@ -1529,8 +1993,13 @@ static void ponteiroPicker(int p, int b) {
   toqueLivre = 0;
 #endif
   (void)b;
-  if (estado() == EST_ITENS || p < 0 || p > 2) return;
-  pickSel = p; foco.fileira = BIB_FIL_PICK; foco.coluna = p;
+  if (estado() == EST_ITENS || p < 0 || p >= pickerCount()) return;
+  pickSel = p; foco.fileira = pickerLinha(p);
+#ifdef NV_TPK_NUVIO_HOME
+  foco.coluna = modo != MODO_LISTAS && p >= BIB_PICK_GENERO ? p - BIB_PICK_GENERO : p;
+#else
+  foco.coluna = p;
+#endif
 }
 static void ponteiroAcao(int a, int b) {
 #ifdef NV_TOUCH_UI
@@ -1551,6 +2020,35 @@ static void ponteiroCelula(int i, int b) {
 }
 
 static void desenhaModos(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  float x = hdrX(), ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  for (int a = 0; a < BIB_N_MODOS; a++) {
+    float w = larguraModo(a), v = anim_clamp(animModo[a], 0.0f, 1.0f);
+    GfxRect r = { x, BIB_FAIXA_Y, w, BIB_SEG_H };
+    int sel = a == modo, t = v > 0.5f ? ajustes_tinta_foco() : 255;
+    int tn = v > 0.5f ? ajustes_tinta_foco2() : 140;
+    char num[16];
+    TxtLinha l, ln;
+    ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroModo, NULL, a, 0);
+    if (ajustes_vidro()) gfx_vidro_folha(r, 0.5f, 1.0f);
+    else gfx_cor(r, 0.5f, .113f, .118f, .137f, 1.0f);
+    if (sel) gfx_cor(r, 0.5f, .22f, .23f, .26f, 1.0f);
+    if (v > 0.01f) {
+      if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, 0.5f, v, 1.0f);
+      else { brilhoFoco(r, 0.9f, v, 1.0f); gfx_cor(r, 0.5f, ar, ag, ab, v); }
+    }
+    textoModo(a, num, sizeof num);
+    l = txt_linha(TXT_ROW_TITULO, ROT_MODO[a], t, t, t, 255);
+    ln = num[0] ? txt_linha(TXT_CAPTION2, num, tn, tn, tn, 255) : (TxtLinha){0};
+    txtEsc(l, r.x + BIB_SEG_ITEM_PADX,
+           r.y + (r.h - (float)l.h * BIB_ESC_MODO) * 0.5f, BIB_ESC_MODO, 1.0f);
+    if (num[0]) txtEsc(ln, r.x + BIB_SEG_ITEM_PADX + (float)l.w * BIB_ESC_MODO + 8.0f,
+                       r.y + (r.h - (float)ln.h * BIB_ESC_N) * 0.5f, BIB_ESC_N, 1.0f);
+    x += w + 16.0f;
+  }
+  return;
+#else
   GfxRect c = { hdrX(), BIB_FAIXA_Y, larguraSeletor(), BIB_SEG_H };
   float x = c.x + BIB_SEG_PAD, ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
@@ -1598,9 +2096,30 @@ static void desenhaModos(void) {
   if (!bibRetrato())
     gfx_cor((GfxRect){ c.x + c.w + BIB_FAIXA_GAP, c.y + (c.h - 34.0f) * 0.5f, 1.0f, 34.0f },
             0.0f, 1, 1, 1, .12f);
+#endif
 }
 
 static void pickerTexto(int p, const char **rot, const char **val) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (p == BIB_PICK_VISTO) {
+    *rot = "Assistido";
+    *val = filtroVisto == 1 ? i18n("Assistido")
+         : filtroVisto == 2 ? i18n("Não assistido") : i18n("Todos");
+    return;
+  }
+  if (p == BIB_PICK_GENERO) {
+    *rot = ajustes_idioma_ingles() ? "Genre" : i18n("Gêneros");
+    *val = filtroGenero[0] ? filtroGenero : i18n("Todos");
+    return;
+  }
+  if (p == BIB_PICK_ANO) {
+    static char ano[12];
+    *rot = i18n("Ano");
+    if (filtroAno) { snprintf(ano, sizeof ano, "%d", filtroAno); *val = ano; }
+    else *val = i18n("Todos");
+    return;
+  }
+#endif
   if (modo == MODO_LISTAS) {
     *rot = p == 0 ? "Fonte" : p == 1 ? "Exibição" : "Listas públicas";
     *val = p == 0 ? ROT_FONTE[fonte] : p == 1 ? ROT_VIS[exibicao] : "Procurar";
@@ -1619,26 +2138,68 @@ static float pickerLargura(int p) {
   float w = (float)txt_linha(TXT_CAPTION2, rot, 117, 117, 117, 255).w * BIB_ESC_ROT + 6.0f
        + (float)txt_linha(TXT_HERO_SEC, val, 245, 245, 245, 255).w * BIB_ESC_VAL
        + BIB_CHIP_PADX * 2.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo != MODO_LISTAS) {
+    int n = p < BIB_PICK_GENERO ? BIB_PICK_GENERO : BIB_N_PICK - BIB_PICK_GENERO;
+    return (hdrW() - BIB_FAIXA_GAP * (n - 1)) / n;
+  }
   return bibRetrato() ? fminf(w, bibControleMax()) : w;
+#else
+  return bibRetrato() ? fminf(w, bibControleMax()) : w;
+#endif
 }
 
 static float pickerX(int p) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo != MODO_LISTAS) {
+    int start = p < BIB_PICK_GENERO ? 0 : BIB_PICK_GENERO;
+    int local = p - start;
+    return hdrX() + local * (pickerLargura(p) + BIB_FAIXA_GAP);
+  }
+  {
+    float x = hdrX() + (bibRetrato() ? 0.0f : larguraSeletor() + BIB_FAIXA_GAP * 2.0f + 1.0f);
+    for (int i = 0; i < p; i++) x += pickerLargura(i) + BIB_FAIXA_GAP;
+    return x;
+  }
+#else
   float x = hdrX() + (bibRetrato() ? 0.0f : larguraSeletor() + BIB_FAIXA_GAP * 2.0f + 1.0f);
   int i;
   for (i = 0; i < p; i++) x += pickerLargura(i) + BIB_FAIXA_GAP;
   return x;
+#endif
 }
 
 static void desenhaPicker(int p, float f) {
   const char *rot, *val;
   float w = pickerLargura(p);
-  GfxRect r = { pickerX(p), pickerY(), w, BIB_CHIP_H };
+  GfxRect r = { pickerX(p), pickerY(p), w,
+#ifdef NV_TPK_NUVIO_HOME
+                modo != MODO_LISTAS ? BIB_PICK_H : BIB_CHIP_H
+#else
+                BIB_CHIP_H
+#endif
+  };
   float v = anim_clamp(f, 0.0f, 1.0f);
   ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroPicker, NULL, p, 0);
   // Rest uses the shared frosted sheet; solid mode keeps #15161a.
   // Focus keeps the full accent fill, like every app button.
-  if (ajustes_vidro()) gfx_vidro_folha(r, 0.5f, 1.0f - v);
-  else gfx_cor(r, 0.5f, .082f, .086f, .102f, 1.0f - v);
+  if (ajustes_vidro()) gfx_vidro_folha(r,
+#ifdef NV_TPK_NUVIO_HOME
+                                       modo != MODO_LISTAS ? .36f : .5f,
+#else
+                                       .5f,
+#endif
+                                       1.0f - v);
+  else gfx_cor(r,
+#ifdef NV_TPK_NUVIO_HOME
+               modo != MODO_LISTAS ? .36f : .5f,
+               modo != MODO_LISTAS ? .13f : .082f,
+               modo != MODO_LISTAS ? .13f : .086f,
+               modo != MODO_LISTAS ? .13f : .102f,
+#else
+               .5f, .082f, .086f, .102f,
+#endif
+               1.0f - v);
   if (v > 0.01f) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -1650,6 +2211,17 @@ static void desenhaPicker(int p, float f) {
     TxtLinha tr, tv;
     float x = r.x + BIB_CHIP_PADX;
     pickerTexto(p, &rot, &val);
+ #ifdef NV_TPK_NUVIO_HOME
+    if (modo != MODO_LISTAS) {
+      tr = txt_linha(TXT_CAPTION2, rot, rotulo, rotulo, rotulo, 255);
+      tv = txt_linha(TXT_HERO_SEC, val, valor, valor, valor, 255);
+      txtEsc(tr, x, r.y + 12.0f, BIB_ESC_ROT, 1.0f);
+      txtEsc(tv, x, r.y + 39.0f, BIB_ESC_VAL, 1.0f);
+      // The official picker card reserves a trailing chevron at the right.
+      { TxtLinha arrow = txt_linha(TXT_ROW_TITULO, "⌄", 170, 170, 170, 255);
+        txtEsc(arrow, r.x + r.w - BIB_PICK_PADX - arrow.w, r.y + (r.h - arrow.h) * 0.5f, 1.0f, 1.0f); }
+    } else
+ #endif
     if (bibRetrato()) {
       float util = r.w - BIB_CHIP_PADX * 2.0f;
       tr = txt_linha_corta(TXT_CAPTION2, rot, rotulo, rotulo, rotulo, 255, util * .45f / BIB_ESC_ROT);
@@ -1659,9 +2231,18 @@ static void desenhaPicker(int p, float f) {
       tr = txt_linha(TXT_CAPTION2, rot, rotulo, rotulo, rotulo, 255);
       tv = txt_linha(TXT_HERO_SEC, val, valor, valor, valor, 255);
     }
+    #ifndef NV_TPK_NUVIO_HOME
     txtEsc(tr, x, r.y + (r.h - (float)tr.h * BIB_ESC_ROT) * 0.5f, BIB_ESC_ROT, 1.0f);
     x += (float)tr.w * BIB_ESC_ROT + 6.0f;
-    txtEsc(tv, x, r.y + (r.h - (float)tv.h * BIB_ESC_VAL) * 0.5f, BIB_ESC_VAL, 1.0f); }
+    txtEsc(tv, x, r.y + (r.h - (float)tv.h * BIB_ESC_VAL) * 0.5f, BIB_ESC_VAL, 1.0f);
+    #else
+    if (modo == MODO_LISTAS) {
+      txtEsc(tr, x, r.y + (r.h - (float)tr.h * BIB_ESC_ROT) * 0.5f, BIB_ESC_ROT, 1.0f);
+      x += (float)tr.w * BIB_ESC_ROT + 6.0f;
+      txtEsc(tv, x, r.y + (r.h - (float)tv.h * BIB_ESC_VAL) * 0.5f, BIB_ESC_VAL, 1.0f);
+    }
+    #endif
+  }
 }
 
 // Barra de acoes de uma lista aberta: fixar, levar para a Home e trocar o tipo
@@ -2284,7 +2865,7 @@ static void desenhaCabecalho(void) {
   // das duas listas e nenhum rotulo unico e completo: fica a conta na frente,
   // que e quem responde a pergunta que o selo existe para responder — "isto
   // acompanha meus outros aparelhos?".
-  { const char *f =
+    { const char *f =
         temAberta ? rotuloFonte(aberta.fonte)
       : modo == MODO_LISTAS ? (fonte == FONTE_NUVIO ? "NUVIO"
                              : fonte == FONTE_SIMKL ? "SIMKL"
@@ -2309,7 +2890,13 @@ static void desenhaCabecalho(void) {
     // um logo de 38 ao lado do titulo. O wordmark do Trakt fica, no tamanho em
     // que as letras dele medem o mesmo que as do selo de texto (caixa de 24 ->
     // ~13 px de letra) e na mesma tinta apagada.
-    { float yBase = BIB_TOPO + 81.0f;   // o fim da caixa do resumo
+    { float yBase = BIB_TOPO +
+#ifdef NV_TPK_NUVIO_HOME
+                    48.0f;
+#else
+                    81.0f;
+#endif
+      // Official header keeps its source label on the title line.
       if (!strcmp(f, "TRAKT")) {
         float w = marcaTraktLargura(24.0f);
         if (w > 0.0f) {
@@ -2325,6 +2912,9 @@ static void desenhaCabecalho(void) {
 
 // Resumo a direita da barra de modos, e o recado da ultima acao quando houver.
 static void desenhaResumo(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return; // Official Library header has no native title-count subtitle.
+#endif
   char resumo[220];
   const char *txt = resumo;
   if (recadoAte > 0.0f && recado[0]) txt = recado;
@@ -2415,7 +3005,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
     if (temAberta) desenhaAcoes();
     else {
       desenhaModos();
-      for (int p = 0; p < 3; p++)           desenhaPicker(p, animPick[p]);
+      for (int p = 0; p < pickerCount(); p++) desenhaPicker(p, animPick[p]);
     }
     desenhaResumo();
     ESCALA_MIN_FIM(); }
@@ -2423,6 +3013,9 @@ static void biblioteca_desenhar_(Uint32 agora) {
   if (nCelulas == 0) {
     desenhaVazio();
     if (teclado_aberto()) teclado_desenhar(agora);
+#ifdef NV_TPK_NUVIO_HOME
+    desenhaPickerOverlay();
+#endif
     gfx_borda_foco_atual = 1.0f;
     return;
   }
@@ -2580,6 +3173,9 @@ static void biblioteca_desenhar_(Uint32 agora) {
       }
     }
   }
+#ifdef NV_TPK_NUVIO_HOME
+  desenhaPickerOverlay();
+#endif
 }
 
 // ESCALA DE TEXTO E COMPONENTES (escala.h): as entradas publicas ligam a camada

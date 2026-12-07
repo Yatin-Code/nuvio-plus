@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -21,7 +22,7 @@ PASSWORD = "emby pässword"
 TOKEN = "embytoken0123456789abcdef0123456789"
 
 lock = threading.Lock()
-state = {"events": [], "unknown": []}
+state = {"events": [], "unknown": [], "slow_public": 0.0}
 
 
 def movie(i):
@@ -108,16 +109,31 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, state["events"])
                 if p == "/control/unknown":
                     return self.reply(200, state["unknown"])
+                if p == "/control/reset":
+                    state["events"] = []
+                    state["unknown"] = []
+                    return self.reply(200, {})
+                if p == "/control/slow-public":
+                    state["slow_public"] = float(q.get("s", ["1"])[0])
+                    return self.reply(200, {})
             return self.reply(404)
         if p == "/jf/emby/System/Info/Public":
             return self.reply(200, {"ServerName": "Actually Jellyfin", "Version": "10.10.3",
                                     "ProductName": "Jellyfin Server", "Id": SERVER_ID})
-        if not p.startswith("/media/emby/"):
+        if p.startswith("/media/emby/"):
+            p = p[len("/media/emby"):]
+        elif p.startswith("/media-alt/emby/"):
+            p = p[len("/media-alt/emby"):]
+        else:
             return self.reply(404, {"error": "not here"})
-        p = p[len("/media/emby"):]
         if p == "/System/Info/Public" and method == "GET":
             if self.hdr_auth() is None:
                 return self.reply(400)
+            with lock:
+                slow = state["slow_public"]
+                state["slow_public"] = 0.0
+            if slow:
+                time.sleep(slow)
             return self.reply(200, {"ServerName": "Emby Home", "Version": "4.8.8.0", "Id": SERVER_ID,
                                     "LocalAddress": "http://10.0.0.3:8096", "WanAddress": ""})
         if p == "/Users/AuthenticateByName" and method == "POST":

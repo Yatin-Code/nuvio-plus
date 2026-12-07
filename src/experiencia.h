@@ -81,6 +81,8 @@ int  experiencia_layout_gravado(void);    // hasChosenLayout
 // nao inventa escolha. Os ints `tem*` dizem quais vieram.
 int  experiencia_conta_aplicar(int modo, int temModo, int desprezado, int temDesprezado,
                                int layout, int temLayout, int gravado, int temGravado);
+// Settings changes only homeLayout/hasChosenLayout; preserves mode and setup state.
+int  experiencia_layout_definir_settings(int layout);
 
 // chooseMode("ESSENTIAL") / chooseLayout(layout) OFICIAIS
 // (experienceModeSelectionScreen.js:65-96): gravam o estado do perfil. O push

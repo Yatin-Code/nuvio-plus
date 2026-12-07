@@ -15,7 +15,6 @@ for _ in $(seq 50); do [ -s "$tmp/port" ] && break; sleep 0.1; done
 test -s "$tmp/port"
 port=$(sed -n '1p' "$tmp/port")
 base="http://127.0.0.1:$port"
-mkdir -p "$tmp/dados"
 flags=(-O1 -g -std=gnu11 -Wall -Wextra -Werror -Isrc -pthread)
 flags+=(-I/opt/homebrew/include)
 if command -v sdl2-config >/dev/null; then
@@ -23,14 +22,26 @@ if command -v sdl2-config >/dev/null; then
   flags+=($(sdl2-config --cflags) -I"$(sdl2-config --prefix)/include")
 fi
 if [ "$(uname -s)" != Darwin ]; then flags+=(-ldl); fi
+# GCC diagnoses several long-standing bounded snprintf/copy helpers as
+# truncation/restrict errors at -O1; keep them visible without failing these
+# scoped regressions. Other warnings remain fatal.
+if cc -v 2>&1 | grep -q 'gcc version'; then
+  flags+=(-Wno-error=format-truncation -Wno-error=restrict)
+fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${SANITIZE:-0}" = thread ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
-cc "${flags[@]}" tests/emby.c src/jellyfin.c src/plex.c src/servidores.c src/rede.c src/redeurl.c src/js.c src/jsw.c \
-  -o "$tmp/teste"
-"$tmp/teste" "$base" "$tmp/dados" > "$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
-# Logs carry operation/status/latency only: no token, private path, e-mail or address.
-if grep -nE 'embytoken|emby p.ssword|/srv/private|tok-fixture|X-Emby' "$tmp/log"; then
-  echo 'secret leaked into the log' >&2; exit 1
-fi
-grep -c '^\[emby\]' "$tmp/log" | sed 's/^/emby log lines: /'
-tail -n 4 "$tmp/log" | grep -v '^\[emby\]' || true
+for mode in off on; do
+  mode_flags=()
+  [ "$mode" = on ] && mode_flags=(-DNV_TPK_NUVIO_HOME)
+  mkdir -p "$tmp/dados-$mode"
+  cc "${flags[@]}" "${mode_flags[@]}" tests/emby.c src/jellyfin.c src/plex.c src/servidores.c src/rede.c src/redeurl.c src/js.c src/jsw.c \
+    -o "$tmp/teste-$mode"
+  "$tmp/teste-$mode" "$base" "$tmp/dados-$mode" > "$tmp/log-$mode" 2>&1 || { cat "$tmp/log-$mode"; exit 1; }
+  # Logs carry operation/status/latency only: no token, private path, e-mail or address.
+  if grep -nE 'embytoken|emby p.ssword|/srv/private|tok-fixture|X-Emby' "$tmp/log-$mode"; then
+    echo 'secret leaked into the log' >&2; exit 1
+  fi
+  echo "emby backend mode=$mode"
+  grep -c '^\[emby\]' "$tmp/log-$mode" | sed 's/^/emby log lines: /'
+  tail -n 4 "$tmp/log-$mode" | grep -v '^\[emby\]' || true
+done

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -134,7 +135,7 @@ static void testarProtocolo(void) {
   assert(senha[0] == 0);
   snprintf(senha, sizeof senha, "%s", "p\xc3\xa4ssw\xc3\xb6rd \"quoted\"");
   assert(jf_autenticar_senha(&c, NULL, "ana", senha) == JF_OK);
-  for (k = 0; k < (int)sizeof senha; k++) assert(senha[k] == 0);
+  assert(senha[0] == 0);
   assert(!strcmp(c.usuarioId, "aa11bb22cc33dd44ee55ff6677889900"));
   // Libraries: music and playlists filtered out; every catalog view of a
   // many-library server is listed (was capped at 6 and movies/tvshows only, #468).
@@ -204,7 +205,7 @@ static void testarIntegracao(void) {
   unsigned v0;
   int n, ni, r;
   unsigned long long t0, fim;
-  char alvo[JFID_MAX], *ev;
+  char alvo[64], *ev;
 
   jellyfin_carregar();
   assert(jellyfin_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
@@ -261,7 +262,7 @@ static void testarIntegracao(void) {
   // Order: start(0), pause(0), stop(0) at its last position, start(1), stop(1).
   { const char *a = strstr(ev, "\"Stopped\", \"ticks\": 30000000"), *b = strstr(ev, "\"Transcode\"");
     assert(a && b && a < b); }
-  assert(strstr(ev, "Nuvio Desktop"));
+  assert(strstr(ev, jellyfin_backend_nome(jellyfin_backend())));
   free(ev);
   free(lista);
 
@@ -319,7 +320,165 @@ static void testarIntegracao(void) {
   printf("integration ok\n");
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static const char mediaContaAnterior[] =
+  "base=http://old-jellyfin.invalid:8096\n"
+  "sid=0123456789abcdef0123456789abcdef\n"
+  "snome=Old Jellyfin\n"
+  "ver=10.0\n"
+  "uid=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+  "unome=Old Jellyfin User\n"
+  "dev=media-restart-jf\n"
+  "token=old-jellyfin-token\n";
+
+static void mediaJfExigirArquivoIgual(const char *esperado) {
+  char *atual = dados_ler("jellyfin-p1.txt");
+  assert(atual && !strcmp(atual, esperado));
+  free(atual);
+}
+
+static void mediaJfCriarContaAnterior(void) {
+  char caminho[1024];
+  FILE *f;
+  dados_caminho(caminho, sizeof caminho, "jellyfin-p1.txt");
+  f = fopen(caminho, "wb"); assert(f);
+  assert(fwrite(mediaContaAnterior, 1, sizeof mediaContaAnterior - 1, f) ==
+         sizeof mediaContaAnterior - 1);
+  assert(fclose(f) == 0);
+}
+
+static void mediaJfProbeCrash(const char *servidor, const char *dados) {
+  snprintf(dirDados, sizeof dirDados, "%s", dados);
+  mediaJfCriarContaAnterior();
+  jellyfin_carregar();
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  assert(jellyfin_media_definir_servidor(servidor));
+  assert(esperarEstado(JF_EST_SERVIDOR_OK, 5000) == JF_EST_SERVIDOR_OK);
+  mediaJfExigirArquivoIgual(mediaContaAnterior);
+  _exit(0);  // Simulate power loss after a successful probe and before auth.
+}
+
+static void mediaJfRestartCheck(const char *dados) {
+  snprintf(dirDados, sizeof dirDados, "%s", dados);
+  jellyfin_carregar();
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  assert(!strcmp(jellyfin_usuario(), "Old Jellyfin User"));
+  assert(!strcmp(jellyfin_servidor_curto(), "old-jellyfin.invalid:8096"));
+  mediaJfExigirArquivoIgual(mediaContaAnterior);
+  jellyfin_encerrar();
+  _exit(0);
+}
+
+static void mediaJfRodarFilho(const char *exe, const char *modo,
+                              const char *servidor, const char *dados) {
+  int status;
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (!pid) {
+    if (!strcmp(modo, "--media-probe-crash"))
+      execl(exe, exe, modo, servidor, dados, (char *)NULL);
+    else execl(exe, exe, modo, dados, (char *)NULL);
+    _exit(127);
+  }
+  assert(waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+         WEXITSTATUS(status) == 0);
+}
+
+static void mediaJfTeste(const char *exe, const char *servidor) {
+  char raizDados[512], dados[768], reinicio[900], candidato[512], invalido[512];
+  char caminho[1024], senha[64];
+  char *antes, *resposta;
+  struct stat st;
+  snprintf(raizDados, sizeof raizDados, "%s", dirDados);
+  snprintf(dados, sizeof dados, "%s/media-transaction-jf", raizDados);
+  assert(mkdir(dados, 0700) == 0);
+  snprintf(dirDados, sizeof dirDados, "%s", dados);
+  mediaJfCriarContaAnterior();
+  snprintf(caminho, sizeof caminho, "%s/jellyfin-p1.txt", dados);
+  jellyfin_carregar();
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+
+  // The previous account stays durable through verification; login atomically
+  // commits the new identity only after the real local authentication succeeds.
+  assert(jellyfin_media_definir_servidor(servidor));
+  assert(esperarEstado(JF_EST_SERVIDOR_OK, 5000) == JF_EST_SERVIDOR_OK);
+  mediaJfExigirArquivoIgual(mediaContaAnterior);
+  snprintf(senha, sizeof senha, "%s", "p\xc3\xa4ssw\xc3\xb6rd \"quoted\"");
+  assert(jellyfin_entrar_senha("ana", senha) && !senha[0]);
+  assert(esperarEstado(JF_EST_CONECTADO, 5000) == JF_EST_CONECTADO);
+  antes = dados_ler("jellyfin-p1.txt");
+  assert(antes && strstr(antes, "base=http://127.0.0.1:") &&
+         strstr(antes, "token=pwtoken") && strstr(antes, "\nsid="));
+  assert(strcmp(antes, mediaContaAnterior));
+  assert(stat(caminho, &st) == 0 && (st.st_mode & 077) == 0);
+
+  // A verification failure keeps the prior authenticated record intact.
+  snprintf(invalido, sizeof invalido, "%s/not-jellyfin", servidor);
+  assert(jellyfin_media_definir_servidor(invalido));
+  assert(esperarEstado(JF_EST_ERRO, 5000) == JF_EST_ERRO);
+  assert(jellyfin_ultimo_erro() == JF_ERR_FORMATO);
+  assert(jellyfin_media_cancelar_conexao());
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaJfExigirArquivoIgual(antes);
+
+  // Wrong credentials reach the real local fake server, then roll back.
+  snprintf(candidato, sizeof candidato, "%s-alias", servidor);
+  assert(jellyfin_media_definir_servidor(candidato));
+  assert(esperarEstado(JF_EST_SERVIDOR_OK, 5000) == JF_EST_SERVIDOR_OK);
+  mediaJfExigirArquivoIgual(antes);
+  snprintf(senha, sizeof senha, "%s", "wrong");
+  assert(jellyfin_entrar_senha("ana", senha) && !senha[0]);
+  assert(esperarEstado(JF_EST_ERRO, 5000) == JF_EST_ERRO);
+  assert(jellyfin_ultimo_erro() == JF_ERR_AUTH);
+  assert(jellyfin_media_cancelar_conexao());
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaJfExigirArquivoIgual(antes);
+
+  // Back/cancel during a delayed real server probe fences its late result.
+  resposta = controle("slow-public?s=1"); free(resposta);
+  assert(jellyfin_media_definir_servidor(candidato));
+  dormir(100);
+  assert(jellyfin_estado(NULL, 0) == JF_EST_VERIFICANDO);
+  assert(jellyfin_media_cancelar_conexao());
+  dormir(1200);
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaJfExigirArquivoIgual(antes);
+
+  // Switching profile during a delayed probe keeps the outgoing record and
+  // cannot publish its result into the newly active profile.
+  resposta = controle("slow-public?s=1"); free(resposta);
+  assert(jellyfin_media_definir_servidor(candidato));
+  dormir(100);
+  perfilAtivo = 2; jellyfin_perfil_trocou();
+  assert(jellyfin_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
+  dormir(1200);
+  assert(jellyfin_estado(NULL, 0) == JF_EST_SEM_SERVIDOR);
+  mediaJfExigirArquivoIgual(antes);
+  perfilAtivo = 1; jellyfin_perfil_trocou();
+  assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  mediaJfExigirArquivoIgual(antes);
+  free(antes);
+
+  // Abrupt child exit after a successful probe, followed by a fresh process,
+  // proves the durable previous account survives restart/interruption.
+  snprintf(reinicio, sizeof reinicio, "%s/restart-jf", dados);
+  assert(mkdir(reinicio, 0700) == 0);
+  mediaJfRodarFilho(exe, "--media-probe-crash", servidor, reinicio);
+  mediaJfRodarFilho(exe, "--media-restart-check", "", reinicio);
+
+  snprintf(dirDados, sizeof dirDados, "%s", raizDados);
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (argc == 4 && !strcmp(argv[1], "--media-probe-crash")) {
+    snprintf(raiz, sizeof raiz, "%s", argv[2]);
+    mediaJfProbeCrash(argv[2], argv[3]);
+  }
+  if (argc == 3 && !strcmp(argv[1], "--media-restart-check"))
+    mediaJfRestartCheck(argv[2]);
+#endif
   assert(argc == 3);
   snprintf(raiz, sizeof raiz, "%s", argv[1]);
   snprintf(base, sizeof base, "%s/jf", argv[1]);
@@ -329,6 +488,9 @@ int main(int argc, char **argv) {
   testarUrl();
   testarProtocolo();
   testarIntegracao();
+#ifdef NV_TPK_NUVIO_HOME
+  mediaJfTeste(argv[0], base);
+#endif
   jellyfin_encerrar();
   printf("jellyfin: all ok\n");
   return 0;

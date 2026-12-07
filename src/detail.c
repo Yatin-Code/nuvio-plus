@@ -244,6 +244,12 @@ static int  idxTemCopia;
 // figures. Only the plain duration/country footer labels use it; the rating
 // chip and every Legacy label keep the interface family.
 #define NV_NUVIO_DET_TABULAR_FAM TXT_FAMILIA_JETBRAINS
+// 03.3: a largura oficial do rodape ("1m" ~44px) so e alcancada com o estilo
+// de 32px/500; o TXT_V2_24 (24px) dava ~32px. Exposto para o teste conferir
+// que a production desenha com o mesmo estilo que ele mede.
+#ifdef NV_TPK_NUVIO_HOME
+TxtEstilo nuvioRodapeEstilo(void) { return TXT_V3_LN; }
+#endif
 // 06.1 — official 1.4.9 series season tabs at 1920 (components-53.css):
 // 80px tall, 19px/40px padding, radius 40, 32px text, 24px gap. The shared
 // Glass constants are 60px/26px/20px, so the opt-in path uses these instead.
@@ -355,6 +361,11 @@ static CtxHold holdLista;
 static GfxRect relFocoRect, colFocoRect, pesFocoRect;
 static char    relFocoArte[NV_TEX_URL_MAX], colFocoArte[NV_TEX_URL_MAX], pesFocoArte[NV_TEX_URL_MAX];
 static int  pessoaFoco;
+#ifdef NV_TPK_NUVIO_HOME
+static int  pessoaZona, pessoaFiltro;
+static int  pessoaBioExpandida;
+static int  pessoaBioLinha;
+#endif
 // Primeira LINHA visivel da filmografia. A grade tem 6 por linha e cabem duas
 // linhas na tela; sem isto o resto dos creditos era cortado sem aviso.
 static int  pessoaLinha;
@@ -393,6 +404,101 @@ static int pessoaColunas(void) {
   int n = (int)((NV_TELA_W - ANC(NV_DETP_X) - PES_COL_X + PES_CARD_GAP) / (PES_CARD_W + PES_CARD_GAP));
   return n < 1 ? 1 : n > PES_POR_LINHA ? PES_POR_LINHA : n;
 }
+#ifdef NV_TPK_NUVIO_HOME
+static int pessoaIndiceVisivel(int vis) {
+  int i, atual = 0, n = pessoa_n_creditos();
+  for (i = 0; i < n; i++) {
+    const char *tipo = pessoa_credito_tipo(i);
+    if (pessoaFiltro == 1 && strcmp(tipo, "movie")) continue;
+    if (pessoaFiltro == 2 && strcmp(tipo, "tv")) continue;
+    if (atual++ == vis) return i;
+  }
+  return -1;
+}
+static int pessoaVisiveis(void) {
+  int i, n = pessoa_n_creditos(), total = 0;
+  for (i = 0; i < n; i++) {
+    const char *tipo = pessoa_credito_tipo(i);
+    if (pessoaFiltro == 1 && strcmp(tipo, "movie")) continue;
+    if (pessoaFiltro == 2 && strcmp(tipo, "tv")) continue;
+    total++;
+  }
+  return total;
+}
+static int pessoaTemTipos(void) {
+  int i, n = pessoa_n_creditos(), filme = 0, serie = 0;
+  for (i = 0; i < n; i++) {
+    if (!strcmp(pessoa_credito_tipo(i), "movie")) filme = 1;
+    if (!strcmp(pessoa_credito_tipo(i), "tv")) serie = 1;
+  }
+  return filme && serie;
+}
+static float pessoaBioAltura(float largura) {
+  if (!pessoa_bio()[0]) return 0;
+  return txt_bloco(TXT_CALLOUT, pessoa_bio(), 0, 0, 0, -1, 0,
+                   largura, 40.0f, 0.0f, 0);
+}
+static int pessoaBioPodeExpandir(float largura) {
+  return pessoaBioAltura(largura) > 200.0f;
+}
+static float pessoaBioTopo(void) {
+  int fatos = (pessoa_nascimento()[0] != 0) + (pessoa_local_nascimento()[0] != 0);
+  return 180.0f + fatos * 48.0f + (fatos ? 16.0f : 0.0f);
+}
+static int pessoaBioLimite(void) {
+  float altura = NV_TELA_H - pessoaBioTopo() - 32.0f;
+  return (int)ceilf(fmaxf(0.0f, pessoaBioAltura(NV_TELA_W - 560.0f) - altura) / 40.0f);
+}
+
+// personCredits.js:167–212 accepts YYYY-MM-DD and DD-MM-YYYY and rejects
+// impossible calendar dates before formatting them or calculating age.
+static int pessoaData(const char *texto, struct tm *data) {
+  int ano, mes, dia, iso;
+  texto += strspn(texto, " \t\r\n");
+  size_t n = strcspn(texto, " \t\r\n");
+  if (n != 10 || texto[n + strspn(texto + n, " \t\r\n")]) return 0;
+  iso = texto[4] == '-';
+  for (int i = 0; i < 10; i++) {
+    int separador = iso ? i == 4 || i == 7 : i == 2 || i == 5;
+    if (separador ? texto[i] != '-' : texto[i] < '0' || texto[i] > '9') return 0;
+  }
+  int campos = iso ? sscanf(texto, "%4d-%2d-%2d", &ano, &mes, &dia)
+                   : sscanf(texto, "%2d-%2d-%4d", &dia, &mes, &ano);
+  if (campos != 3) return 0;
+  if (ano < 100 || mes < 1 || mes > 12 || dia < 1) return 0;
+  static const int dias[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  int bissexto = mes == 2 && ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0);
+  if (dia > dias[mes - 1] + bissexto) return 0;
+  *data = (struct tm){.tm_year = ano - 1900, .tm_mon = mes - 1, .tm_mday = dia};
+  return 1;
+}
+
+static void pessoaNascimentoLinha(char *linha, size_t cap, time_t agora) {
+  int idioma = ajustes_idioma();
+  struct tm inicio, fim;
+  const char *nascimento = pessoa_nascimento(), *falecimento = pessoa_falecimento();
+  char nasc[48], fal[48];
+  int temInicio = pessoaData(nascimento, &inicio);
+  int temFim = pessoaData(falecimento, &fim);
+  snprintf(nasc, sizeof nasc, "%s", nascimento);
+  snprintf(fal, sizeof fal, "%s", falecimento);
+  if (temInicio)
+    idioma_data_curta(idioma, inicio.tm_mday, idioma_mes_curto(idioma, inicio.tm_mon),
+                      inicio.tm_year + 1900, nasc, sizeof nasc);
+  if (temFim)
+    idioma_data_curta(idioma, fim.tm_mday, idioma_mes_curto(idioma, fim.tm_mon),
+                      fim.tm_year + 1900, fal, sizeof fal);
+  int n = snprintf(linha, cap, "%s: %s%s%s", idioma == IDIOMA_EN ? "Born" : "Nascido",
+                   nasc, fal[0] ? " — †" : "", fal);
+  if (temInicio && (temFim || localtime_r(&agora, &fim)) && n > 0 && (size_t)n < cap) {
+    int idade = fim.tm_year - inicio.tm_year;
+    if (fim.tm_mon < inicio.tm_mon ||
+        (fim.tm_mon == inicio.tm_mon && fim.tm_mday < inicio.tm_mday)) idade--;
+    if (idade >= 0)
+      snprintf(linha + n, cap - (size_t)n, idioma == IDIOMA_EN ? " (age %d)" : " (%d anos)", idade);
+  }
+}
+#endif
 
 static int maisAcoes;
 static int  botao = 0;      // botao em foco no hero
@@ -1815,6 +1921,12 @@ void detail_mostrar_pessoa(long tmdb, const char *nome, const char *foto) {
   pessoaAberta = 1;
   pessoaFoco = 0;
   pessoaLinha = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  pessoaZona = 1;
+  pessoaFiltro = 0;
+  pessoaBioExpandida = 0;
+  pessoaBioLinha = 0;
+#endif
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toquePessoa); toquePessoaOffset = 0;
 #endif
@@ -2859,9 +2971,17 @@ static int listaAceitaMenu(void) {
   if (colListaAberta)
     return colListaFoco >= 0 && colListaFoco < extras_n_colecao() &&
            extras_colecao_tmdb(colListaFoco) > 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (pessoaAberta) {
+    int i = pessoaIndiceVisivel(pessoaFoco);
+    return pessoaZona == 1 && i >= 0 &&
+           (pessoa_credito_imdb(i)[0] || pessoa_credito_tmdb(i) > 0);
+  }
+#else
   if (pessoaAberta)
     return pessoaFoco >= 0 && pessoaFoco < pessoa_n_creditos() &&
            (pessoa_credito_imdb(pessoaFoco)[0] || pessoa_credito_tmdb(pessoaFoco) > 0);
+#endif
   return nivel >= 1 && foco.fileira == SEC_RELACIONADOS && !focoAmigos &&
          foco.coluna >= 0 && foco.coluna < extras_n_relacionados() &&
          extras_relacionado_imdb(foco.coluna)[0];
@@ -2878,6 +2998,17 @@ static int menuNaLista(void) {
                           extras_colecao_poster(colListaFoco), colFocoRect, colFocoArte);
   }
   if (pessoaAberta) {
+#ifdef NV_TPK_NUVIO_HOME
+    int i = pessoaIndiceVisivel(pessoaFoco);
+    if (i < 0) return 0;
+    const char *id = pessoa_credito_imdb(i);
+    long t = pessoa_credito_tmdb(i);
+    int idx = ctxlista_indice(id, t);
+    if (idx >= 0) return ctxlista_abrir(idx, pesFocoRect, pesFocoArte);
+    return ctxlista_pedir(id, t, pessoa_credito_tipo(i),
+                          pessoa_credito_titulo(i), pessoa_credito_ano(i),
+                          pessoa_credito_poster(i), pesFocoRect, pesFocoArte);
+#else
     const char *id = pessoa_credito_imdb(pessoaFoco);
     long t = pessoa_credito_tmdb(pessoaFoco);
     int idx = ctxlista_indice(id, t);
@@ -2885,6 +3016,7 @@ static int menuNaLista(void) {
     return ctxlista_pedir(id, t, pessoa_credito_tipo(pessoaFoco),
                           pessoa_credito_titulo(pessoaFoco), pessoa_credito_ano(pessoaFoco),
                           pessoa_credito_poster(pessoaFoco), pesFocoRect, pesFocoArte);
+#endif
   }
   { const char *id = extras_relacionado_imdb(foco.coluna);
     long t = !strncmp(id, "tmdb:", 5) ? atol(id + 5) : 0;
@@ -2903,7 +3035,13 @@ static void abrirCredito(void) {
   // Quem troca de fato e o roteador (app.c) — daqui so sai o pedido.
   //
   // Keep the person page visible until the router opens the title.
+#ifdef NV_TPK_NUVIO_HOME
+  int i = pessoaIndiceVisivel(pessoaFoco);
+  if (i < 0) return;
+  const char *id = pessoa_credito_imdb(i);
+#else
   const char *id = pessoa_credito_imdb(pessoaFoco);
+#endif
   int alvo = id[0] ? cat_indice_por_imdb(id) : -1;
   if (alvo >= 0) { pedAbrir = alvo; }
   // Nao esta no catalogo: busca o meta e abre quando chegar. Quem
@@ -2911,16 +3049,31 @@ static void abrirCredito(void) {
   // O credito quase nunca traz imdb_id, entao o caminho normal e pelo
   // id do TMDB.
   else if (id[0]) {
+#ifdef NV_TPK_NUVIO_HOME
+    desc_pedir_titulo_semente(id, 0, pessoa_credito_tipo(i),
+                              pessoa_credito_titulo(i), pessoa_credito_ano(i),
+                              pessoa_credito_poster(i));
+#else
     desc_pedir_titulo_semente(id, 0, pessoa_credito_tipo(pessoaFoco),
                               pessoa_credito_titulo(pessoaFoco), pessoa_credito_ano(pessoaFoco),
                               pessoa_credito_poster(pessoaFoco));
+#endif
   }
+#ifdef NV_TPK_NUVIO_HOME
+  else if (pessoa_credito_tmdb(i) > 0) {
+    desc_pedir_titulo_semente("", pessoa_credito_tmdb(i),
+                              pessoa_credito_tipo(i),
+                              pessoa_credito_titulo(i), pessoa_credito_ano(i),
+                              pessoa_credito_poster(i));
+  }
+#else
   else if (pessoa_credito_tmdb(pessoaFoco) > 0) {
     desc_pedir_titulo_semente("", pessoa_credito_tmdb(pessoaFoco),
                               pessoa_credito_tipo(pessoaFoco),
                               pessoa_credito_titulo(pessoaFoco), pessoa_credito_ano(pessoaFoco),
                               pessoa_credito_poster(pessoaFoco));
   }
+#endif
 }
 
 // O QUE A ILHA "MAIS OPCOES" ESCOLHEU (detmais.h). Eram os ramos dos quatro
@@ -3037,6 +3190,21 @@ static void detail_evento_(const SDL_Event *e) {
   // cartaz. Filmografia e saga sao telas proprias: o gesto decide na soltura.
   // Nas Recomendacoes o resto da pagina segue como estava (OK no KEYDOWN arma o
   // okDesceEm); aqui so se mede o limiar, que detail_atualizar dispara.
+#ifdef NV_TPK_NUVIO_HOME
+  int pessoaFalha = pessoaAberta && pessoa_falhou();
+  if (pessoaAberta && (pessoaFalha || pessoa_carregando())) {
+    if (e->type != SDL_KEYDOWN || e->key.repeat) return;
+    SDL_Keycode k = e->key.keysym.sym;
+    if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
+        k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      pessoaAberta = 0;
+    } else if (pessoaFalha && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) {
+      pessoa_tentar_novamente();
+      pessoaZona = 1;
+    }
+    return;
+  }
+#endif
   { int r = ctxhold_evento(&holdLista, e, listaAceitaMenu());
     if (r == CTXH_LONGO) {
       if (menuNaLista()) { okDesceEm = 0; return; }
@@ -3052,35 +3220,101 @@ static void detail_evento_(const SDL_Event *e) {
   if (colListaAberta) { eventoListaColecao(e); return; }
   if (pessoaAberta) {
     if (e->type != SDL_KEYDOWN) return;
+#ifdef NV_TPK_NUVIO_HOME
+    {
+#else
     { int n = pessoa_n_creditos();
+#endif
       switch (e->key.keysym.sym) {
         // Coluna 0 da filmografia: a barra lateral por cima (dono, 03/10);
         // antes a ESQUERDA voltava para o ultimo da linha de cima.
         case SDLK_LEFT:
+#ifdef NV_TPK_NUVIO_HOME
+          if (pessoaZona == 0) {
+            if (pessoaFiltro > 0) { pessoaFiltro--; pessoaFoco = 0; }
+          } else if (pessoaZona == 1 && pessoaFoco > 0) pessoaFoco--;
+#else
           if (pessoaFoco % pessoaColunas() == 0) pediuMenu = 1;
           else pessoaFoco--;
+#endif
           return;
+#ifdef NV_TPK_NUVIO_HOME
+        case SDLK_RIGHT:
+          if (pessoaZona == 0) {
+            if (pessoaFiltro < 2) { pessoaFiltro++; pessoaFoco = 0; }
+          } else if (pessoaZona == 1 && pessoaFoco + 1 < pessoaVisiveis()) pessoaFoco++;
+          return;
+#else
         case SDLK_RIGHT: if (pessoaFoco + 1 < n) pessoaFoco++; return;
+#endif
         case SDLK_UP:
+#ifdef NV_TPK_NUVIO_HOME
+          if (pessoaBioExpandida) {
+            int maxLinha = pessoaBioLimite();
+            if (pessoaBioLinha > 0) pessoaBioLinha = pessoaBioLinha > 4 ? pessoaBioLinha - 4 : 0;
+            if (pessoaBioLinha > maxLinha) pessoaBioLinha = maxLinha;
+            return;
+          }
+          if (pessoaZona == 1) {
+            if (pessoaTemTipos()) pessoaZona = 0;
+            else if (pessoaBioPodeExpandir(NV_TELA_W - 560.0f)) pessoaZona = 2;
+          } else if (pessoaZona == 0 && pessoaBioPodeExpandir(NV_TELA_W - 560.0f)) pessoaZona = 2;
+          return;
+#else
           if (pessoaFoco >= pessoaColunas()) pessoaFoco -= pessoaColunas();
           else pediuRelogio = 1;
           if (pessoaFoco / pessoaColunas() < pessoaLinha) pessoaLinha--;
           return;
+#endif
         case SDLK_DOWN:
+#ifdef NV_TPK_NUVIO_HOME
+          if (pessoaBioExpandida) {
+            int maxLinha = pessoaBioLimite();
+            pessoaBioLinha += 4;
+            if (pessoaBioLinha > maxLinha) pessoaBioLinha = maxLinha;
+            return;
+          }
+          if ((pessoaZona == 0 || pessoaZona == 2) && pessoaVisiveis() > 0) pessoaZona = 1;
+          return;
+#else
           if (pessoaFoco + pessoaColunas() < n) pessoaFoco += pessoaColunas();
           // A grade ROLA quando o foco passa da segunda linha visivel. Duas
           // linhas cabem na tela; a terceira em diante entra empurrando.
           if (pessoaFoco / pessoaColunas() > pessoaLinha + 1) pessoaLinha++;
           return;
+#endif
         case SDLK_ESCAPE:
         case SDLK_BACKSPACE:
         case SDLK_DELETE:
+#ifdef NV_TPK_NUVIO_HOME
+        case SDLK_AC_BACK:
+          if (pessoaBioExpandida) { pessoaBioExpandida = 0; pessoaBioLinha = 0; pessoaZona = 2; }
+          else pessoaAberta = 0;
+          return;
+#else
         case SDLK_AC_BACK: pessoaAberta = 0; return;
+#endif
         case SDLK_RETURN:
+#ifdef NV_TPK_NUVIO_HOME
+        case SDLK_KP_ENTER:
+          if (pessoaZona == 0) pessoaZona = 1;
+          else if (pessoaZona == 2 && !pessoaBioExpandida) { pessoaBioExpandida = 1; pessoaBioLinha = 0; }
+          else if (pessoaZona == 2 && pessoaBioExpandida) { pessoaBioExpandida = 0; pessoaBioLinha = 0; }
+          else abrirCredito();
+          return;
+#else
         case SDLK_KP_ENTER: abrirCredito(); return;
+#endif
         default: break;
       } }
+#ifdef NV_TPK_NUVIO_HOME
+    if (e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      if (pessoaBioExpandida) { pessoaBioExpandida = 0; pessoaBioLinha = 0; pessoaZona = 2; }
+      else pessoaAberta = 0;
+    }
+#else
     if (e->key.keysym.scancode == NV_SCANCODE_BACK) pessoaAberta = 0;
+#endif
     return;
   }
     // A aba "Mais como este" e uma LISTA VERTICAL dentro da fileira do elenco.
@@ -3806,9 +4040,14 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   }
 #endif
   if (pessoaAberta && pessoa_falhou()) {
+#ifdef NV_TPK_NUVIO_HOME
+    pessoaZona = 3;
+    ctxhold_cancelar(&holdLista);
+#else
     pessoaAberta = 0;
     ilha_avisar("det-elenco-sem-pagina", ILHA_INFO, NULL,
                 i18n("Esta pessoa não tem página ainda"), 4000u, 0);
+#endif
   }
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) trailerDetalheTela();
@@ -4983,7 +5222,7 @@ static void desenhaHeroNuvio(float a, float desloc) {
         cx += chipGap;
       }
 #ifdef NV_TPK_NUVIO_HOME
-      TxtLinha l = txt_linha_familia(i == 0 ? TXT_V3_LN : TXT_V2_24,
+      TxtLinha l = txt_linha_familia(i == 0 ? nuvioRodapeEstilo() : TXT_V2_24,
                                      partes[i], 208, 208, 208, 255,
                                      NV_NUVIO_DET_TABULAR_FAM);
 #else
@@ -7989,16 +8228,245 @@ static void desenhaEsqueletoElenco(float a) {
   }
 }
 
-// FICHA DA PESSOA — a tela que o web chama de castDetailScreen. Ocupa a tela
-// inteira sobre um fundo opaco, com a foto e a bio a esquerda e a filmografia
-// em cartoes de poster a direita. Nao ha layout medido do web para copiar aqui
-// (a tela do web e uma pagina rolavel de largura fluida), entao as medidas
-// seguem as que esta tela ja usa: gutter de 96, poster de 212x318, cartao com
-// o mesmo raio dos outros.
+// FICHA DA PESSOA — `castDetailScreen`. The Nuvio path is flag-guarded below;
+// this is the existing Legacy layout, with portrait and biography at left and
+// a poster grid at right. Preserve its metrics and navigation unchanged.
+
+#ifdef NV_TPK_NUVIO_HOME
+static void pessoaRetryAtivar(int i, int b) {
+  (void)i; (void)b;
+  if (pessoaAberta) {
+    pessoa_tentar_novamente();
+    pessoaZona = 1;
+  }
+}
+
+static void pessoaDesenharErro(float a) {
+  const float cx = NV_TELA_W * .5f, y = (NV_TELA_H - 240.0f) * .5f;
+  const int en = ajustes_idioma_ingles();
+  const char *rotulo = en ? "Retry" : i18n("Tentar novamente");
+  char mensagem[160];
+  snprintf(mensagem, sizeof mensagem,
+           en ? "Failed to load details for %s" : "Não foi possível carregar a página de %s",
+           pessoa_nome());
+  TxtLinha titulo = txt_linha(TXT_HEADLINE, en ? "Something went wrong" : i18n("Algo deu errado"),
+                              255, 255, 255, 255);
+  TxtLinha texto = txt_linha_corta(TXT_CALLOUT, mensagem, 179, 179, 179, 255, NV_TELA_W - 192.0f);
+  TxtLinha botao = txt_linha(TXT_CALLOUT, rotulo, 17, 17, 17, 255);
+  float w = (botao.w + 80.0f) * 1.1f;
+  GfxRect r = {cx - w * .5f, y + 156.0f, w, 88.0f};
+  txt_desenhar_alpha(titulo, cx - titulo.w * .5f, y, a);
+  txt_desenhar_alpha(texto, cx - texto.w * .5f, y + 72.0f, a);
+  gfx_cor(r, .5f, .878f, .878f, .878f, a);
+  txt_desenhar_alpha(botao, cx - botao.w * .5f, r.y + (r.h - botao.h) * .5f, a);
+  ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pessoaRetryAtivar, 0, 0);
+}
+
+static void pessoaDesenharCarregando(float a) {
+  const float x = 464.0f, w = NV_TELA_W - x - 96.0f;
+  const float larguras[] = {.60f, .48f, .72f, .86f};
+  float fase = (SDL_GetTicks() % 1200u) / 1200.0f;
+  float alfa = a * (.775f + .225f * cosf(6.2831853f * fase));
+  TxtLinha nome = txt_linha_corta(TXT_TITULO2, pessoa_nome(), 255, 255, 255, 255, w);
+  txt_desenhar_alpha(nome, x, 72.0f, a);
+  gfx_cor((GfxRect){96, 64, 320, 480}, 32.0f / 480.0f, .133f, .133f, .133f, alfa);
+  for (int i = 0; i < 4; i++)
+    gfx_cor((GfxRect){x, 180.0f + i * 48.0f, w * larguras[i], 28}, 8.0f / 28.0f,
+            .133f, .133f, .133f, alfa);
+  gfx_cor((GfxRect){96, 584, 280, 40}, .2f, .133f, .133f, .133f, alfa);
+  gfx_cor((GfxRect){400, 586, 72, 36}, 8.0f / 36.0f, .133f, .133f, .133f, alfa);
+  for (int i = 0; i < 7; i++) {
+    float px = 96.0f + i * 248.0f;
+    gfx_cor((GfxRect){px, 664, 224, 336}, 24.0f / 336.0f, .133f, .133f, .133f, alfa);
+    gfx_cor((GfxRect){px, 1016, 224, 32}, .25f, .133f, .133f, .133f, alfa);
+  }
+}
+#endif
 
 static void desenhaPessoa(float a) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a);
+
+#ifdef NV_TPK_NUVIO_HOME
+  if (pessoa_falhou()) { pessoaDesenharErro(a); return; }
+  // Piecewise-linear accent over the backdrop (components-51.css:283–292).
+  static const float pos[] = {0.0f, 0.12f, 0.28f, 0.45f, 0.60f};
+  static const float alfa[] = {0.26f, 0.18f, 0.10f, 0.04f, 0.0f};
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  for (int i = 0; i < 4; i++) {
+    float base = alfa[i + 1] * a;
+    float topo = (alfa[i] - alfa[i + 1]) * a / (1.0f - base);
+    gfx_rect((GfxRect){tela.w * pos[i], 0, tela.w * (pos[i + 1] - pos[i]), tela.h},
+             0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, base, ar, ag, ab, topo);
+  }
+  if (pessoa_carregando()) { pessoaDesenharCarregando(a); return; }
+  // Official castDetail: 320x480 portrait at (96,64), 48px gap, person info
+  // beside it, then one horizontally browsed filmography row. Evidence:
+  // NuvioTVSmart/css/components-51.css:273-371,445-520 and
+  // castDetailScreenMethods-01-get-route-state-key.js:311-354,373-403,430-455;
+  // personCredits.js:74-89 selects backdrop_path for landscape artwork.
+  {
+    const float xFoto = 96.0f, yFoto = 64.0f, fotoW = 320.0f, fotoH = 480.0f;
+    const float xInfo = xFoto + fotoW + 48.0f;
+    GLuint t = pessoa_foto()[0] ? tex_obter_larg(pessoa_foto(), fotoW) : 0;
+    GfxRect r = { xFoto, yFoto, fotoW, fotoH };
+    if (t) {
+      gfx_tex_aspect_atual = tex_aspecto(pessoa_foto());
+      gfx_rect(r, t, GFX_CARD, 0, 0, 0, 32.0f / fotoH, 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else {
+      gfx_cor(r, 32.0f / fotoH, .176f, .176f, .176f, a);
+      if (!pessoa_foto()[0]) {
+        const char *nome = pessoa_nome();
+        char primeiro[5] = "?", inicial[12];
+        if (nome[0]) {
+          size_t n = 1;
+          while (n < 4 && ((unsigned char)nome[n] & 0xc0u) == 0x80u) n++;
+          memcpy(primeiro, nome, n);
+          primeiro[n] = '\0';
+        }
+        idioma_maiusc_em(ajustes_idioma(), inicial, sizeof inicial, primeiro);
+        TxtLinha l = txt_linha(TXT_TITULO1, inicial, 128, 128, 128, 255);
+        float fator = 96.0f / NV_FT_TITULO1;
+        float w = l.w * fator, h = l.h * fator;
+        if (l.tex) gfx_rect((GfxRect){r.x + (r.w - w) * .5f, r.y + (r.h - h) * .5f, w, h},
+                            l.tex, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
+      }
+    }
+
+    {
+      float y = 72.0f + 72.0f + 36.0f;
+      TxtLinha ln = txt_linha_corta(TXT_TITULO2, pessoa_nome(), 255, 255, 255, 255,
+                                    NV_TELA_W - xInfo - 96.0f);
+      txt_desenhar_alpha(ln, xInfo, 72.0f, a);
+      if (pessoa_nascimento()[0]) {
+        char data[132];
+        pessoaNascimentoLinha(data, sizeof data, time(NULL));
+        TxtLinha fact = txt_linha_corta(TXT_CALLOUT, data, 179, 179, 179, 255,
+                                       NV_TELA_W - xInfo - 96.0f);
+        txt_desenhar_alpha(fact, xInfo, y, a); y += 48.0f;
+      }
+      if (pessoa_local_nascimento()[0]) {
+        TxtLinha fact = txt_linha_corta(TXT_CALLOUT, pessoa_local_nascimento(),
+                                        179, 179, 179, 255,
+                                        NV_TELA_W - xInfo - 96.0f);
+        txt_desenhar_alpha(fact, xInfo, y, a); y += 48.0f;
+      }
+      if (pessoa_bio()[0]) {
+        y = pessoaBioTopo();
+        int expandivel = pessoaBioPodeExpandir(NV_TELA_W - xInfo - 96.0f);
+        if (pessoaZona == 2 && expandivel) {
+          GfxRect portrait = { xFoto, yFoto, fotoW, fotoH };
+          gfx_anel(portrait, 32.0f / fotoH, 2.0f, 1.0f, 1.0f, 1.0f, a);
+        }
+        if (pessoaBioExpandida) {
+          GfxRect bioClip = { xInfo, y, NV_TELA_W - xInfo - 96.0f, NV_TELA_H - y - 32.0f };
+          gfx_recorte(bioClip.x, bioClip.y, bioClip.w, bioClip.h);
+          txt_bloco(TXT_CALLOUT, pessoa_bio(), 179, 179, 179, xInfo,
+                    y - pessoaBioLinha * 40.0f, bioClip.w, 40.0f, a, 0);
+          gfx_sem_recorte();
+        } else {
+          txt_bloco(TXT_CALLOUT, pessoa_bio(), 179, 179, 179, xInfo, y,
+                    NV_TELA_W - xInfo - 96.0f, 40.0f, a, 5);
+        }
+      }
+    }
+
+    if (!pessoaBioExpandida && pessoa_n_creditos() > 0) {
+      int n = pessoa_n_creditos(), i;
+      const float x0 = 96.0f, headerY = 584.0f, rowY = 664.0f;
+      // Official components-51.css:512-568 uses 224x336 posters by default
+      // and 480x270 media when modernLandscapePostersEnabled is on. Match the
+      // existing AJ_LANDSCAPE preference exposed as ajustes_posteres_deitados().
+      const int landscape = ajustes_posteres_deitados();
+      const float cardW = landscape ? 480.0f : 224.0f;
+      const float cardH = landscape ? 270.0f : 336.0f;
+      const float gap = 24.0f;
+      const float viewportW = NV_TELA_W - 192.0f, step = cardW + gap;
+      const int showTabs = pessoaTemTipos();
+      int total = pessoaVisiveis();
+      const float maxScroll = fmaxf(0.0f, total * step - gap - viewportW);
+      float scrollX = fminf(maxScroll, fmaxf(0.0f, (pessoaFoco * step) - (viewportW - step)));
+      TxtLinha lt = txt_linha(TXT_HEADLINE,
+          ajustes_idioma() == IDIOMA_EN ? "Filmography" : "Filmografia",
+          245, 248, 255, 255);
+      txt_desenhar_alpha(lt, x0, headerY, a);
+      {
+        char count[20];
+        snprintf(count, sizeof count, "%d", total);
+        TxtLinha num = txt_linha(TXT_DET_META, count, 190, 195, 205, 255);
+        GfxRect badge = { x0 + lt.w + 24.0f, headerY + 8.0f, num.w + 32.0f, 40.0f };
+        gfx_cor(badge, 8.0f / badge.h, 0.176f, 0.176f, 0.176f, a);
+        txt_desenhar_alpha(num, badge.x + 16.0f, badge.y + (badge.h - num.h) / 2.0f, a);
+        if (showTabs) {
+          const char *labels[] = { "Todos", "Filmes", "Séries" };
+          const char *english[] = { "All", "Movies", "Series" };
+          float tx = badge.x + badge.w + 32.0f;
+          int tabsFocused = pessoaZona == 0;
+          int f;
+          for (f = 0; f < 3; f++) {
+            int selected = f == pessoaFiltro;
+            const char *label = ajustes_idioma() == IDIOMA_EN ? english[f] : i18n(labels[f]);
+            int red = selected ? (tabsFocused ? 45 : 234) : 255;
+            int green = selected ? (tabsFocused ? 45 : 221) : 255;
+            int blue = selected && tabsFocused ? 45 : 255;
+            TxtLinha tab = txt_linha(TXT_CALLOUT, label, red, green, blue,
+                                      selected || tabsFocused ? 255 : 102);
+            GfxRect pill = { tx, headerY, tab.w + 64.0f, 56.0f };
+            if (selected) {
+              if (tabsFocused) gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, a);
+              else gfx_cor(pill, 0.5f, 0.29f, 0.27f, 0.35f, 0.4f * a);
+            }
+            txt_desenhar_alpha(tab, tx + 32.0f, headerY + (pill.h - tab.h) / 2.0f, a);
+            tx += pill.w + 16.0f;
+          }
+        }
+      }
+      // The official track includes 8 px of top padding and scrolls across
+      // the full screen, leaving room for the focused artwork and its outline.
+      gfx_recorte(0.0f, rowY - 8.0f, NV_TELA_W, NV_TELA_H - rowY + 8.0f);
+      {
+       int shown = 0;
+       for (i = 0; i < n; i++) {
+        const char *tipo = pessoa_credito_tipo(i);
+        if ((pessoaFiltro == 1 && strcmp(tipo, "movie")) ||
+            (pessoaFiltro == 2 && strcmp(tipo, "tv"))) continue;
+        float x = x0 + shown * step - scrollX;
+        if (x + cardW < 0.0f || x > NV_TELA_W) { shown++; continue; }
+        GfxRect card = { x, rowY, cardW, cardH };
+        const char *art = landscape ? pessoa_credito_backdrop(i) : pessoa_credito_poster(i);
+        const char *po = posterprov_card_formato(NULL, pessoa_credito_imdb(i),
+                    pessoa_credito_tmdb(i), pessoa_credito_tipo(i), art, landscape);
+        GLuint poster = po[0] ? tex_obter_larg(po, cardW) : 0;
+        int focused = pessoaZona == 1 && shown == pessoaFoco;
+        float radius = raioCartaz(cardW, cardH);
+        if (focused) {
+          card.x -= cardW * 0.01f;
+          card.y -= cardH * 0.01f;
+          card.w *= 1.02f;
+          card.h *= 1.02f;
+          gfx_anel_fora(card, radius, 0.0f, 4.0f, 1.0f, 1.0f, 1.0f, a);
+          pesFocoRect = card;
+          snprintf(pesFocoArte, sizeof pesFocoArte, "%s", po);
+        }
+        if (poster) {
+          gfx_tex_aspect_atual = tex_aspecto(po);
+          gfx_rect(card, poster, GFX_CARD, 0.0f, 0, 0, radius, 0, 0, 0, a);
+          gfx_tex_aspect_atual = 0.0f;
+        } else gfx_cor(card, radius, 0.13f, 0.13f, 0.13f, a);
+        {
+          TxtLinha title = txt_linha_corta(TXT_DET_META2, pessoa_credito_titulo(i),
+                                             230, 234, 242, 255, cardW);
+          txt_desenhar_alpha(title, x + 4.0f, rowY + cardH + 16.0f, a);
+        }
+        shown++;
+       }
+      }
+      gfx_sem_recorte();
+    }
+  }
+#else
 
   // Foto pedida pela largura com que desenha (PES_FOTO_W=280, cap 352) — o
   // 640 unico decodificava o retrato inteiro para 280 de cartao. Ver
@@ -8099,6 +8567,7 @@ static void desenhaPessoa(float a) {
     if (telefoneui_ativo()) gfx_sem_recorte();
 #endif
   }
+#endif
 }
 
 

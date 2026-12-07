@@ -1,0 +1,42 @@
+#!/bin/bash
+# Focused host test for the guarded Settings shell and D-pad return behavior.
+set -eu
+cd "$(dirname "$0")/.."
+work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-settings-shell.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/data"
+export NUVIO_DADOS="$work/data"
+read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+read -r -a sdlLibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+flags=(-O1 -g -Isrc "${sdlCflags[@]}" -DNV_LINUX_DESKTOP -DNV_TESTE_HOME -Wno-deprecated-declarations -Wno-macro-redefined)
+for mode in off on; do
+  mode_flags=()
+  [ "$mode" = on ] && mode_flags=(-DNV_TPK_NUVIO_HOME)
+  objects=()
+  mode_dir="$work/$mode"
+  mkdir -p "$mode_dir"
+  cache_var="NUVIO_SETTINGS_OBJECT_DIR_${mode^^}"
+  cache_dir="${!cache_var:-}"
+  if [ -n "$cache_dir" ]; then
+    if [ ! -d "$cache_dir" ]; then
+      echo "$cache_var must name an existing same-flag object directory" >&2
+      exit 2
+    fi
+    for object in "$cache_dir"/*.o "$cache_dir"/dts/*.o; do
+      [ -e "$object" ] || continue
+      case "$(basename "$object")" in ajustes.o|main.o|test*.o) continue ;; esac
+      objects+=("$object")
+    done
+  else
+    for source in src/*.c src/dts/*.c; do
+      case "$source" in src/main.c|src/ajustes.c) continue;; esac
+      object="$mode_dir/$(basename "$source" .c).o"
+      cc "${flags[@]}" "${mode_flags[@]}" -c "$source" -o "$object"
+      objects+=("$object")
+    done
+  fi
+  cc "${flags[@]}" "${mode_flags[@]}" -DNV_TESTE_HOME tests/settings_shell_nuvio.c -o "$mode_dir/test.o" -c
+  cc "${objects[@]}" "$mode_dir/test.o" -o "$mode_dir/test" -lm -lz -lGL "${sdlLibs[@]}"
+  echo "== settings flag=$mode"
+  "$mode_dir/test"
+done

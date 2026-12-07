@@ -223,7 +223,11 @@ static void avisarCascaAberto(int v) { (void)v; tex_pressao_reproducao(v); }
 // IDs estaveis: a ordem visual e de navegacao vem de transporteAcoes.
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
+#ifdef NV_TPK_NUVIO_HOME
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_SPEED, PLR_NBTNS };
+#else
        PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NBTNS };
+#endif
 
 // Avanco em curso: enquanto vale, posSeg e do DONO e nao do pipeline.
 static int    scrubbing, scrubPassos, scrubTocava, scrubDir, scrubToque;
@@ -426,6 +430,11 @@ static int   shotEpgOk, shotNumero, shotAtras, shotFav;   // shotFav: 1 = botao,
 static AoVivoEpg shotEpg;
 #endif
 static int   pedFaixas = 0;
+#ifdef NV_TPK_NUVIO_HOME
+// Official standalone speed modal (the audio sheet keeps its independent row).
+static int   speedDialogVisible, speedDialogIndex, speedDialogSource = PLR_SPEED;
+static float speedDialogScroll;
+#endif
 static int   esperandoFonte = 0;   // aberto sem URL, esperando o addon responder
 #ifdef NV_ANDROID
 static struct {
@@ -2015,6 +2024,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
   retomarSeg = 0.0; retomadaNaPreparacao = 0;
 #endif
   botao = PLR_PLAY;
+#ifdef NV_TPK_NUVIO_HOME
+  speedDialogVisible = 0; speedDialogIndex = vel_indice(VEL_NORMAL); speedDialogSource = PLR_SPEED;
+#endif
   memset(focoB, 0, sizeof focoB);
   posSeg = 0.0f; relogio_zerar(&relLeg); velmed_zerar(&velMed);
   ultimoInput = SDL_GetTicks();
@@ -2889,6 +2901,9 @@ static void fecharSessao(int manter) {
   retido = manter; if (!manter) retidoVoo = 0;
   prepararRetencao = 0; saidaIlhaDesde = 0;
   esperandoFonte = 0; aberto = 0; saindo = 0; pediuSair = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  speedDialogVisible = 0;
+#endif
   cinemaArteIniciar(NULL);
   pedProxT = pedProxE = trocaEpisodio = pedRecarregar = 0;
   scrubbing = scrubToque = 0; scrubInicio = 0.0;
@@ -3330,6 +3345,17 @@ static int temUltimoBotao(void) {
   return epE > 0 || extras_n_relacionados() > 0;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// Match faixas.c: unsupported platforms and live channels have no speed action;
+// passthrough keeps the action visible but disabled.
+static int nuvioSpeedVisivel(void) {
+  return video_velocidade_suportada() && !ehCanal();
+}
+static int nuvioSpeedHabilitada(void) {
+  return nuvioSpeedVisivel() && !video_velocidade_bloqueada();
+}
+#endif
+
 // Sources captures this token, never a mutable catalogue/list index.
 unsigned player_recarregar_contexto(void) {
   return aberto && !saindo && !mini && !retido && !ehCanal() &&
@@ -3360,6 +3386,9 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
   a[n++] = (PlrAcao){PLR_AUDIO, 1};
   a[n++] = (PlrAcao){PLR_ASPECTO, 1};
   a[n++] = (PlrAcao){PLR_FONTES, 1};
+#ifdef NV_TPK_NUVIO_HOME
+  if (nuvioSpeedVisivel()) a[n++] = (PlrAcao){PLR_SPEED, nuvioSpeedHabilitada()};
+#endif
   if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
   return n;
 }
@@ -3721,6 +3750,46 @@ int player_janela_proximo(double antecedencia) {
 // aparelho nao existe comando que aconteca com a barra escondida sem trazer a
 // barra junto — o usuario precisa ver o efeito do que apertou.
 static void acordar(void) { abrecine_acordou(&cine, player_carregando()); visivel = 1; ultimoInput = SDL_GetTicks(); }
+
+#ifdef NV_TPK_NUVIO_HOME
+static void nuvioSpeedDialogFechar(void) {
+  int origem = speedDialogSource;
+  speedDialogVisible = 0;
+  botao = transporteHabilitado(origem) ? origem : PLR_PLAY;
+  barraFoco = 0; skipFoco = 0;
+  acordar();
+}
+
+static void nuvioSpeedDialogAbrir(void) {
+  if (!nuvioSpeedHabilitada()) return;
+  speedDialogSource = botao;
+  speedDialogIndex = vel_indice(video_velocidade_atual());
+  speedDialogScroll = 0;
+  speedDialogVisible = 1;
+  barraFoco = 0; skipFoco = 0;
+  acordar();
+}
+
+// Arrows move the pending focus only; OK applies the highlighted rate. Back
+// drops that pending choice and returns focus to the Speed action that opened it.
+static void nuvioSpeedDialogTecla(SDL_Keycode k) {
+  if (!speedDialogVisible) return;
+  pausao_activity();
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
+    nuvioSpeedDialogFechar();
+    return;
+  }
+  if (k == SDLK_UP) {
+    if (speedDialogIndex > 0) speedDialogIndex--;
+  } else if (k == SDLK_DOWN) {
+    if (speedDialogIndex < VEL_N - 1) speedDialogIndex++;
+  } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+    if (nuvioSpeedHabilitada() && speedDialogIndex >= 0 && speedDialogIndex < VEL_N)
+      video_velocidade(VEL_LISTA[speedDialogIndex]);
+  }
+  acordar();
+}
+#endif
 // Tira os controles da frente (BAIXO na fileira, CIMA no topo, #305). Nao
 // chama acordar(): isso os recolocaria no mesmo evento e o comando pareceria
 // quebrado. O proximo toque direcional os revela de novo.
@@ -4205,6 +4274,9 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_CC: pedFaixas = 2; break;
     case PLR_AUDIO: pedFaixas = 1; break;
     case PLR_FONTES: pedFontes = 1; break;
+#ifdef NV_TPK_NUVIO_HOME
+    case PLR_SPEED: nuvioSpeedDialogAbrir(); break;
+#endif
     case PLR_EPISODIOS:
       if (ehCanal()) pedGuia = 1;
       else if (epE > 0) episodios_abrir(idxAtual(), epT, epE);
@@ -4220,6 +4292,19 @@ void player_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN ||
       e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SPACE))
     confirmacaoTransporteRetida = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  // A modal owns every key while open, including Back, before pause/reaction and
+  // player navigation can consume it.
+  if (speedDialogVisible && !dvtela_ativa()) {
+    if (e->type == SDL_KEYDOWN) {
+      SDL_Keycode k = e->key.keysym.sym;
+      if (e->key.keysym.scancode == NV_SCANCODE_BACK) k = SDLK_AC_BACK;
+      int ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
+      if (!e->key.repeat || !ok) nuvioSpeedDialogTecla(k);
+    }
+    return;
+  }
+#endif
   // O painel de pos-reproducao come a tecla quando esta no ar; ele e a coisa
   // mais recente na tela e o dono esta olhando para ele. O 2 e o BAIXO: ele
   // dispensa o painel E pede a barra de tempo de volta, que e o gesto que o
@@ -4360,6 +4445,25 @@ void player_evento(const SDL_Event *e) {
   // No filme continua a proporcao.
   if ((k == SDLK_0 || k == SDLK_KP_0) && ehCanal()) { pedUltimo = 1; return; }
   if (k == SDLK_0 || k == SDLK_KP_0) { player_aspecto_ciclar(); return; }
+
+  // Os atalhos oficiais do player web sao E (Episodios) e C (Fontes):
+  // playerScreenMethods-71-on-key-down.js:199-216. Sao teclas de teclado,
+  // nao scancodes de controle Samsung. No controle comum, os mesmos paineis
+  // continuam acessiveis pelos botoes Fontes/Episodios do OSD (PLR_FONTES /
+  // PLR_EPISODIOS, tratados por acionar()); nao inventar tecla remota.
+#ifdef NV_TPK_NUVIO_HOME
+  if (!e->key.repeat && !ehCanal() && k == SDLK_c) {
+    // Use the same request path as PLR_FONTES so app_atualizar supplies the
+    // episode line, preferred source, header and preview before opening.
+    pedFontes = 1;
+    return;
+  }
+  if (!e->key.repeat && !ehCanal() && k == SDLK_e) {
+    if (cat_n_episodios(idxAtual()) > 0)
+      episodios_abrir(idxAtual(), epE > 0 ? epT : 1, epE > 0 ? epE : 1);
+    return;
+  }
+#endif
 
   // CANAL AO VIVO: OSD proprio (aovivo.h) e teclas proprias. BAIXO e o botao
   // AZUL abrem o overlay do guia em qualquer estado — e la que mora "o que esta
@@ -5055,6 +5159,9 @@ void player_atualizar(float dt, Uint32 agora) {
 #ifdef NV_TPK
       && !vooAtivo   // the bar stays while the TV is still seeking
 #endif
+#ifdef NV_TPK_NUVIO_HOME
+      && !speedDialogVisible
+#endif
       ) visivel = 0;
   if (epE > 0 && !strstr(linhaEp, " · ")) player_definir_episodio(epT, epE);
   introTmdbTardio(agora);
@@ -5083,6 +5190,9 @@ void player_atualizar(float dt, Uint32 agora) {
                    // "comeca pausado" do Dolby Vision em MKV (video_iniciando).
                    !video_iniciando() && !dvtela_visivel() &&
                    !episodios_aberto() && !stream_folha_aberta() &&
+#ifdef NV_TPK_NUVIO_HOME
+                   !speedDialogVisible &&
+#endif
                    !faixas_aberta() && !player_janela_proximo(0) && !posplay_visivel(),
                    idxAtual(), item() ? item()->imdb : "", linhaEp);
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
@@ -5287,6 +5397,9 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
 static const char *iconeBotao(int i) {
   switch (i) {
     case PLR_PLAY:      return tocando ? "pl_pause-f" : "pl_play-f";
+#ifdef NV_TPK_NUVIO_HOME
+    case PLR_SPEED:     return "aj_gauge";
+#endif
     case PLR_CC:        return "pl_captions";
     case PLR_AUDIO:     return "pl_audio-lines";
     case PLR_ASPECTO:   return "pl_ratio";
@@ -5299,6 +5412,14 @@ static const char *iconeBotao(int i) {
 static const char *rotuloBotao(int i) {
   switch (i) {
     case PLR_PLAY:      return tocando ? "Pausar" : "Continuar";
+#ifdef NV_TPK_NUVIO_HOME
+    case PLR_SPEED: {
+      static char rotulo[16];
+      vel_rotulo(rotulo, sizeof rotulo, video_velocidade_atual());
+      plrui_decimal(rotulo);
+      return rotulo;
+    }
+#endif
     case PLR_CC:        return "Legendas";
     case PLR_AUDIO:     return "\xc3\x81udio";
     case PLR_ASPECTO:   return "Propor\xc3\xa7\xc3\xa3o";
@@ -6331,6 +6452,76 @@ static void capaReabertura(GfxRect furo, const CatItem *c, Uint32 agora) {
 }
 #endif
 
+#ifdef NV_TPK_NUVIO_HOME
+static void nuvioSpeedPonteiroFoco(int i, int b) {
+  (void)b;
+  if (speedDialogVisible && i >= 0 && i < VEL_N) speedDialogIndex = i;
+}
+static void nuvioSpeedPonteiroAplicar(int i, int b) {
+  if (!speedDialogVisible || i < 0 || i >= VEL_N) return;
+  nuvioSpeedPonteiroFoco(i, b);
+  nuvioSpeedDialogTecla(SDLK_RETURN);
+}
+
+static void nuvioSpeedDialogDesenhar(void) {
+  float s, x, y, w, h, pad, rowH, gap, contentX, contentW;
+  int selecionado, i;
+  if (!speedDialogVisible || dvtela_ativa()) return;
+  ESCALA_INI();
+  s = fminf(NV_VTELA_W / 1920.0f, NV_VTELA_H / 1080.0f);
+  if (s <= 0.0f) s = 1.0f;
+  w = fminf(600.0f * s, NV_VTELA_W - 48.0f * s);
+  pad = 48.0f * s;
+  rowH = 114.0f * s;
+  gap = 6.0f * s;
+  h = fminf(952.0f * s, NV_VTELA_H - 128.0f * s);
+  x = 88.0f * s;
+  y = NV_VTELA_H - 128.0f * s - h;
+  GfxRect tela = { 0, 0, NV_VTELA_W, NV_VTELA_H };
+  gfx_veu_css_base(tela, 2, 1.0f, 1.0f, .88f, .34f);
+  gfx_veu_css(tela, 1, 1.13f, 1.0f, .60f);
+  gfx_cor((GfxRect){x, y, w, h}, 32.0f * s / h, .102f, .102f, .102f, 1.0f);
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, tela.w, tela.h, NULL, ponteiroBotaoInativo, 0, 0);
+  contentX = x + pad; contentW = w - pad * 2.0f;
+  { TxtLinha title = txt_linha_corta(TXT_TITULO2, "Velocidade de reprodução", 255, 255, 255, 255, contentW);
+    txt_desenhar(title, contentX, y + pad); }
+  float topo = y + 143.0f * s, fim = y + h - 8.0f * s;
+  float focoY = speedDialogIndex * 120.0f, janela = (fim - topo) / s;
+  speedDialogScroll = fmaxf(focoY + 114.0f - janela, fminf(focoY, speedDialogScroll));
+  y = topo - speedDialogScroll * s;
+  gfx_recorte(contentX, topo, contentW, fim - topo);
+  selecionado = vel_indice(video_velocidade_atual());
+  for (i = 0; i < VEL_N; i++) {
+    GfxRect r = { contentX, y, contentW, rowH };
+    y += rowH + gap;
+    if (r.y + rowH <= topo || r.y >= fim) continue;
+    char rate[16];
+    const char *sub = VEL_LISTA[i] == VEL_NORMAL ? "Normal" : "Velocidade de reprodução";
+    TxtLinha main, detail;
+    vel_rotulo(rate, sizeof rate, VEL_LISTA[i]); plrui_decimal(rate);
+    float raio = 24.0f * s / rowH;
+    if (i == selecionado) gfx_cor(r, raio, .96f, .96f, .96f, 1);
+    if (i == speedDialogIndex) gfx_anel(r, raio, 4.0f * s, 1, 1, 1, 1);
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, fim, nuvioSpeedPonteiroFoco,
+                        nuvioSpeedPonteiroAplicar, i, 0);
+    int texto = i == selecionado ? 17 : 255;
+    int secundario = i == selecionado ? 17 : i == speedDialogIndex ? 255 : 179;
+    main = txt_linha(TXT_G30B, rate, texto, texto, texto, 255);
+    detail = txt_linha_corta(TXT_G28R, sub, secundario, secundario, secundario, 255, contentW - 84.0f * s);
+    { float textH = (float)main.h + 2.0f * s + (float)detail.h;
+      float textY = r.y + (rowH - textH) * 0.5f;
+      txt_desenhar(main, contentX + 28.0f * s, textY);
+      txt_desenhar(detail, contentX + 28.0f * s, textY + (float)main.h + 2.0f * s); }
+    if (i == selecionado)
+      gfx_icone((GfxRect){ contentX + contentW - 66.0f * s, r.y + (rowH - 32.0f * s) * 0.5f,
+                           32.0f * s, 32.0f * s }, "aj_check", 0, 0, 0, 1);
+  }
+  gfx_sem_recorte();
+  ESCALA_FIM();
+}
+#endif
+
 void player_desenhar(Uint32 agora) {
   if (!aberto) return;
   const CatItem *c = item();
@@ -6879,7 +7070,13 @@ void player_desenhar(Uint32 agora) {
     // e conteudo do filme. Desenha-la antes do retorno preserva ASS/SRT/VTT
     // durante a maior parte da reproducao, quando a barra nao esta na tela.
     desenharLegendaExterna();
+#ifdef NV_TPK_NUVIO_HOME
+    desenharAcoesEpisodio();
+    nuvioSpeedDialogDesenhar();
+    return;
+#else
     desenharAcoesEpisodio(); return;
+#endif
   }   // tocando limpo
 
   // OS VEUS DO GLASS UI (mockup aprovado em 03/10): so dois degrades, o de
@@ -6914,6 +7111,9 @@ void player_desenhar(Uint32 agora) {
    */
   desenharLegendaExterna();
   desenharOsd(agora, a, ac, c);
+#ifdef NV_TPK_NUVIO_HOME
+  nuvioSpeedDialogDesenhar();
+#endif
 }
 
 // O CORPO DO OSD (barra, titulo, Seekr, botoes, tempo, selos e o botao de
@@ -7242,6 +7442,12 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       if (ponteiroNoPlayer() && af > 0.3f)
         ponteiro_alvo(alvo.x, alvo.y, alvo.w, alvo.h, habilitada ? ponteiroBotao : NULL,
                       habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, i, 0);
+#ifdef NV_TPK_NUVIO_HOME
+      if (i == PLR_SPEED) {
+        TxtLinha rate = txt_linha_corta(TXT_G21B, rot, tinta, tinta, tinta, 255, r.w - 8.0f);
+        txt_desenhar_alpha(rate, r.x + (r.w - rate.w) * .5f, cyB - rate.h * .5f, alpha);
+      } else
+#endif
       { float tamanho = toque ? 64.0f / gfx_escala_ui() : 30.0f;
         float ix = transporteCurto ? r.x + (diametro - tamanho) * 0.5f :
           x + (PLR_BTN_D - 30.0f) * 0.5f + (22.0f - (PLR_BTN_D - 30.0f) * 0.5f) * f;

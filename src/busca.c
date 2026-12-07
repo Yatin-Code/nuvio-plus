@@ -2071,9 +2071,9 @@ static void desenhaInicioNuvio(void) {
   const float x = 48.0f, y = 22.0f, tam = 110.0f;
   float xCampo = x + (discover ? 134.0f : 0.0f);
   const GfxRect botao = { x, y, tam, tam };
-  const GfxRect campo = { xCampo, y, NV_TELA_W - xCampo - x, tam };
-  const float meio = NV_TELA_W * 0.5f;
-  TxtLinha texto = txt_linha(TXT_G30M, nConsulta ? consulta : "Search movies & series",
+  const GfxRect campo = { xCampo, y, NV_TELA_W - xCampo - x - 14.0f, tam };
+  const float meio = (NV_TELA_W - 16.0f) * 0.5f;
+  TxtLinha texto = txt_linha(TXT_G34R, nConsulta ? consulta : "Search movies & series",
                               nConsulta ? 244 : 140, nConsulta ? 244 : 140,
                               nConsulta ? 244 : 140, 255);
   TxtLinha titulo = txt_linha(TXT_TITULO2, "Start Searching", 255, 255, 255, 255);
@@ -2084,16 +2084,22 @@ static void desenhaInicioNuvio(void) {
   if (discover) {
     gfx_cor(botao, 0.2f, 0.13f, 0.13f, 0.13f, 1);
     if (buscaNuvioDiscover) gfx_anel(botao, 0.2f, 2.0f, 1, 1, 1, 1);
-    gfx_icone((GfxRect){ x + 28, y + 28, 54, 54 }, "mt_explorar", 1, 1, 1, 1);
     ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, buscaNuvioAtivar, 1, 0);
   }
   gfx_cor(campo, 0.2f, 0.13f, 0.13f, 0.13f, 1);
   if (!discover || !buscaNuvioDiscover) gfx_anel(campo, 0.2f, 2.0f, 1, 1, 1, 1);
   txt_desenhar(texto, xCampo + 32.0f, y + (tam - texto.h) * 0.5f);
+  if (discover && !buscaNuvioDiscover && !nConsulta) {
+    gfx_cor((GfxRect){xCampo + 32.0f, y + 35.0f, 2.0f, 40.0f}, 0.0f, 0.45f, 0.45f, 0.45f, 1.0f);
+  }
   ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, NULL, buscaNuvioAtivar, 0, 0);
-  gfx_icone((GfxRect){ meio - 50, 237, 100, 100 }, "menu_search", 0.50f, 0.50f, 0.50f, 1);
-  txt_desenhar(titulo, meio - titulo.w * 0.5f, 376.0f);
-  txt_desenhar(dica, meio - dica.w * 0.5f, 448.0f);
+  // Exact filled Material `explore` artwork copied from the GPL official app.
+  if (discover) gfx_icone((GfxRect){ x + 28, y + 28, 54, 54 }, "search_explore", 1, 1, 1, 1);
+  // 125px artwork bounds the 100px Material search glyph, matching the
+  // 136px `.search-empty-icon` box at a 136px body size in components-09.css.
+  gfx_icone((GfxRect){ meio - 62.5f, 225, 125, 125 }, "menu_search", 0.50f, 0.50f, 0.50f, 1);
+  txt_desenhar(titulo, meio - titulo.w * 0.5f, 372.0f);
+  txt_desenhar(dica, meio - dica.w * 0.5f, 445.0f);
 }
 #endif
 

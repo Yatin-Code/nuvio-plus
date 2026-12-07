@@ -36,10 +36,8 @@ int  addonsui_addon_ao_vivo(int i);
 int  addonsui_oficial(void);   // 1 com o shell official em cena (apos abrir)
 int  addonsui_linhas(void);    // linhas focaveis: 2 no Essential (o oficial so
                                // tem manage + refresh, pluginScreen.js:342) e
-                               // 3 no Advanced (entra a linha
-                               // reorder_home_catalogs, :285-299; Add-on order
-                               // e Collections sao os passos 15/23 e nao tem
-                               // linha morta aqui)
+                               // 5 no Advanced (Manage, catalog order, add-on
+                               // order, Collections, Refresh).
 int  addonsui_overlay(void);   // overlay do QR aberto (openQrOverlay oficial)
 int  addonsui_linha_foco(void);  // a linha focada da rota oficial (o
                                  // addonsui_foco de cima e o foco da lista Glass)
@@ -53,6 +51,7 @@ int  addonsui_pediu_catalogos(void);
 // Router.navigate("addonOrder") (pluginScreen.js:218-226). Mesmo contrato do
 // de cima; o app.c abre a tela e a consome.
 int  addonsui_pediu_ordem(void);
+int  addonsui_pediu_colecoes(void);
 
 // A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26).
 const char *addonsui_url_celular(void);

@@ -377,6 +377,77 @@ static int focoEtapa;       // Sistema com rastro de etapas: a etapa em foco
 static int vis[REG_MAX * 2];
 static unsigned char visCtx[REG_MAX * 2];
 static int nVis;
+
+// CONSOLE DE DEPURACAO (checkpoint 34), sob NV_TPK_NUVIO_HOME.
+// `console` e a flag de RUNTIME, separada de `aberto`: o painel Legado continua
+// com a sua tecla vermelha e os seus estados, e esta rota so liga quando o
+// chamador abre o console. `aberto` tambem e posto a 1 para que app.c congele a
+// tela de tras e ponha a camada de ponteiro — sem isso os eventos chegariam a
+// Ajustes por baixo do console.
+#ifdef NV_TPK_NUVIO_HOME
+static int console;
+static int consFoco;        // 0 = botao Voltar; 1 = lista (foco inicial, como no JS)
+static int consScroll;      // primeiro evento desenhado na lista
+#define RC_PAD    72.0f
+#define RC_TOP    56.0f
+#define RC_BOT    64.0f
+#define RC_CAB   112.0f     // altura da cabecalho (96) + folga (16)
+#define RC_CARD  108.0f     // altura de um cartao de evento
+static float consAlturaFrame(void) { return NV_TELA_H - RC_TOP - RC_CAB - RC_BOT; }
+static int consLinhasVisiveis(void) {
+  int n = (int)((consAlturaFrame() - 56.0f) / RC_CARD);
+  return n > 1 ? n : 1;
+}
+// A lista do console e so avisos e erros. SEM linhas de CONTEXTO (o RG_PROB do
+// painel Legado guarda a linha anterior apagada): o console nao pode mostrar
+// uma linha normal. A ordem e a de sempre em lin[], e a mascara de URL ja foi
+// aplicada em fatiar()/mascarar().
+static void consFiltrar(void) {
+  int i;
+  nVis = 0;
+  for (i = 0; i < nLin; i++) {
+    const RegLinha *L = &lin[i];
+    if (L->sev < 1) continue;
+    vis[nVis] = i; visCtx[nVis++] = 0;
+  }
+  { int max = nVis - consLinhasVisiveis(); if (max < 0) max = 0;
+    if (consScroll > max) consScroll = max;
+    if (consScroll < 0) consScroll = 0; }
+}
+static void consRecarregar(void) {
+  carregar();
+  consFiltrar();
+  if (!pausado) {
+    consScroll = nVis - consLinhasVisiveis();
+    if (consScroll < 0) consScroll = 0;
+  }
+}
+static void consSeguir(void) {
+  pausado = 0; novas = 0;
+  consRecarregar();
+}
+static void consMover(int d) {
+  const int cabem = consLinhasVisiveis();
+  const int passo = (int)fmaxf(1.0f, roundf(cabem * .72f));
+  const int max = nVis > cabem ? nVis - cabem : 0;
+  if (!consFoco) { if (d > 0) consFoco = 1; return; }
+  if (d < 0) {
+    if (consScroll == 0) { consFoco = 0; return; }
+    if (!pausado) { pausado = 1; marcaPausa = marcaLida; novas = 0; }
+    consScroll = consScroll > passo ? consScroll - passo : 0;
+  } else {
+    consScroll = consScroll + passo < max ? consScroll + passo : max;
+    if (consScroll == max && pausado) consSeguir();
+  }
+}
+static void consFechar(void) {
+  console = 0; aberto = 0;
+  consFoco = 1; consScroll = 0;
+  pausado = 0; novas = 0; foco = -1; detalhe = 0; segEd = 0; focoEnviar = 0;
+  focoEtapa = 0; area = RG_TUDO;
+}
+#endif
+
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueRegistro, toqueEtapas, toqueAreas;
 static float toqueRegistroOffset, toqueEtapasOffset, toqueAreasOffset;
@@ -462,7 +533,11 @@ static void passoAoVivo(void) {
   fflush(stdout);
   m = marcaAtual();
   if (m == marcaLida) return;
+#ifdef NV_TPK_NUVIO_HOME
+  if (!pausado) { if (console) consRecarregar(); else recarregar(); return; }
+#else
   if (!pausado) { recarregar(); return; }
+#endif
   // Pausado: conta as linhas que chegaram depois da pausa, sem mexer na lista.
 #ifdef __EMSCRIPTEN__
   novas = (int)(m - marcaPausa);
@@ -507,6 +582,24 @@ void registro_abrir(void) {
   abrir();
   if (!registro_ja_aberto()) { jaAberto = 1; dados_gravar("registro-aberto.txt", "1\n"); }
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+int registro_envio_aberto(void);   // definido em registro_envio.inc, mais abaixo
+void registro_abrir_console(void) {
+  // Rota independente: nao chama abrir() (isso montaria o painel Legado), nao
+  // mexe em jaAberto e nao dispara nenhum envio. Se alguma camada
+  // modal ja estiver no ar, a abertura e ignorada em vez de disputar o teclado.
+  if (aberto || registro_envio_aberto() || legal) return;
+#ifdef NV_TOUCH_UI
+  toquerol_limpar(&toqueAreas); toqueAreasOffset = 0;
+#endif
+  console = 1; aberto = 1;
+  area = RG_TUDO; segEd = 0; pausado = 0; foco = -1; detalhe = 0; focoEnviar = 0;
+  novas = 0; focoEtapa = 0; consFoco = 1; consScroll = 0;
+  fflush(stdout);   // o que este fio ja imprimiu entra no arquivo antes da leitura
+  consRecarregar();
+}
+#endif
 
 static void fecharAviso(void) {
   if (!aviso) return;
@@ -562,6 +655,27 @@ int registro_envio_aberto(void);
 int registro_envio_evento(const SDL_Event *e);
 
 int registro_evento(const SDL_Event *e) {
+#ifdef NV_TPK_NUVIO_HOME
+  // O console e uma tela cheia e SOMENTE DE LEITURA. Antes de qualquer
+  // navegacao de toque, do aviso, do consentimento legal ou da alternancia da
+  // tecla vermelha: nada do que acontece aqui pode chegar a Ajustes por baixo.
+  if (console) {
+    if (e->type != SDL_KEYDOWN) return 1;   // KEYUP, TEXTINPUT, ponteiro: engolidos
+    {
+      SDL_Keycode k = e->key.keysym.sym;
+      if (nv_tecla_voltar(e)) { consFechar(); engolirSoltura(e); return 1; }
+      if (k == SDLK_UP || k == SDLK_PAGEUP) { consMover(-1); return 1; }
+      if (k == SDLK_DOWN || k == SDLK_PAGEDOWN) { consMover(1); return 1; }
+      if (ehOk(k)) {
+        // OK no botao Voltar fecha; OK na lista nao faz nada (nao ha detalhe,
+        // nao ha envio): o console so le.
+        if (consFoco == 0) { consFechar(); engolirSoltura(e); }
+        return 1;
+      }
+      return 1;
+    }
+  }
+#endif
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) {
     if (toquerol_livre(&toqueRegistro) && nVis > 0) {
@@ -663,6 +777,121 @@ int registro_evento(const SDL_Event *e) {
 #include "registro_ilha.inc"
 #include "registro_envio.inc"
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- CONSOLE DE DEPURACAO (checkpoint 34) ------------------------------------
+// Tela cheia, nao as duas ilhas do painel Legado: cabecalho com Voltar, titulo,
+// subtitulo e contagem; uma moldura com cartoes de aviso/erro.
+// As medidas seguem components-25.css:.debug-console-* em px de 1080p. Nada
+// aqui escreve arquivo, chama rede ou desenha "Enviar agora": e uma leitura.
+static void desenhaConsole(void) {
+  float ar, ag, ab;
+  float fx = RC_PAD, fy = RC_TOP + RC_CAB;
+  float fw = NV_TELA_W - 2.0f * RC_PAD, fh = consAlturaFrame();
+  float bx = RC_PAD, by = RC_TOP, bw = 220.0f, bh = 72.0f;
+  int cabem = consLinhasVisiveis(), max = nVis - consLinhasVisiveis();
+  TxtLinha vol = rgT(TXT_ILHA_ITEM, i18n("Voltar"));
+  float backContent = bx + (bw - vol.w - 34.0f) * .5f;
+  if (max < 0) max = 0;
+  if (consScroll > max) consScroll = max;
+  ajustes_acento(&ar, &ag, &ab);
+
+  // O fundo opaco impede que Ajustes apareca entre os elementos, como exige o
+  // .debug-console-shell (background: var(--bg-color)).
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.059f, 0.067f, 0.082f, 1.0f);
+
+  // .debug-console-header: botao Voltar a esquerda, titulo/subtitulo no meio,
+  // .debug-console-count a direita.
+  if (consFoco == 0) {
+    rgPilulaAcento((GfxRect){ bx, by, bw, bh }, bh * 0.5f, 1);
+    rgIconeT("pl_chevron-left", backContent, by + (bh - 22) * 0.5f, 22, 1);
+    txt_desenhar(vol, backContent + 34, by + (bh - vol.h) * 0.5f);
+  } else {
+    rgNeutro((GfxRect){ bx, by, bw, bh }, bh * 0.5f, 0.08f, RG_CHIP_SOL, 1);
+    rgIcone("pl_chevron-left", backContent, by + (bh - 22) * 0.5f, 22, 0.82f);
+    txt_desenhar_alpha(vol, backContent + 34, by + (bh - vol.h) * 0.5f, 0.85f);
+  }
+  { TxtLinha t = rgT(TXT_V2_A3TIT, ajustes_idioma_ingles() ? "Console debug" : "Console de depuração");
+    TxtLinha s = rgTC(TXT_AJ_18, ajustes_idioma_ingles() ? "Last warnings and errors captured from this app session" : "Últimos avisos e erros capturados nesta sessão",
+                      fmaxf(240.0f, fw - bw - 300.0f));
+    txt_desenhar(t, bx + bw + 40, by + 2);
+    txt_desenhar_alpha(s, bx + bw + 40, by + 2 + t.h + 10, 0.62f);
+    // formatBootTimingSummary() e o botao de captura de legendas do Tizen do
+    // modulo oficial nao tem fonte aqui: sem mecanismo novo de log/backend,
+    // os dois ficam pendentes e nao sao desenhados.
+  }
+  { char cnt[40];
+    TxtLinha nc;
+    float cw, cx;
+    snprintf(cnt, sizeof cnt, ajustes_idioma_ingles() ? "%d events" : "%d eventos", nVis);
+    nc = rgT(TXT_AJ_CHIP, cnt);
+    cw = nc.w + 44; cx = NV_TELA_W - RC_PAD - cw;
+    rgNeutro((GfxRect){ cx, by + (bh - 54) * 0.5f, cw, 54 }, 27, 0.08f, RG_CHIP_SOL, 1);
+    txt_desenhar_alpha(nc, cx + 22, by + (bh - nc.h) * 0.5f, 0.72f);
+  }
+
+  // .debug-console-log-frame / .debug-console-log-list.
+  rgIlha((GfxRect){ fx, fy, fw, fh }, 32, 0.9f, 0.055f, 0.059f, 0.071f);
+  if (consFoco == 1) gfx_cor((GfxRect){ fx + 24, fy, fw - 48, 3 }, 0, ar, ag, ab, 0.9f);
+  if (semFonte || nVis <= 0) {
+    // .debug-console-empty: nenhum evento de aviso/erro nesta sessao.
+    float cx = fx + fw * 0.5f, cy = fy + fh * 0.5f - 110.0f;
+    TxtLinha t, s;
+    rgNeutro((GfxRect){ cx - 48, cy, 96, 96 }, 30, 0.07f, RG_CHIP_SOL, 1);
+    rgIcone("aj_scroll-text", cx - 22, cy + 26, 44, 0.7f);
+    t = rgT(TXT_ILHA_PERGUNTA, ajustes_idioma_ingles() ? "No warnings or errors" : "Nenhum aviso ou erro");
+    txt_desenhar(t, cx - t.w * 0.5f, cy + 96 + 28);
+    s = rgTC(TXT_AJ_SUB, ajustes_idioma_ingles() ? "Console warning/error events will appear here until the app is closed." : "Avisos e erros desta sessão aparecem aqui.", fw - 160);
+    txt_desenhar_alpha(s, cx - s.w * 0.5f, cy + 96 + 28 + t.h + 12, 0.62f);
+  } else {
+    float lx = fx + 28, ly = fy + 28, lw = fw - 96, lh = fh - 56;
+    int k;
+    gfx_recorte(lx, ly, lw, lh);
+    for (k = consScroll; k < nVis; k++) {
+      const RegLinha *L = &lin[vis[k]];
+      float cy = ly + (k - consScroll) * RC_CARD;
+      TxtLinha lv, sq;
+      int ini[3], nl, i;
+      const char *m = L->t + L->msg;
+      if (cy > ly + lh) break;
+      rgCart((GfxRect){ lx, cy, lw, RC_CARD - 12 });
+      // .debug-console-event-header: nivel, tempo e sequencia (#linha). O log
+      // nativo nao carrega timestamp por evento, entao o campo de tempo fica
+      // vazio em vez de inventar um horario.
+      if (L->sev == 2) {
+        lv = txt_linha(TXT_AJ_KBD, "ERROR", 255, 138, 128, 255);
+        gfx_cor((GfxRect){ lx + 20, cy + 14, lv.w + 24, 34 }, 17.0f / 34.0f, RG_VERM, 0.16f);
+      } else {
+        lv = txt_linha(TXT_AJ_KBD, "WARN", 255, 213, 79, 255);
+        gfx_cor((GfxRect){ lx + 20, cy + 14, lv.w + 24, 34 }, 17.0f / 34.0f, RG_AMBAR, 0.16f);
+      }
+      txt_desenhar(lv, lx + 32, cy + 14 + (34 - lv.h) * 0.5f);
+      { char s[24]; snprintf(s, sizeof s, "#%d", vis[k] + 1); sq = rgT(TXT_MONO15, s); }
+      txt_desenhar_alpha(sq, lx + lw - 20 - sq.w, cy + 20, 0.55f);
+      // .debug-console-message: o TEXTO JA MASCARADO pelo fatiar(), com o
+      // "/…" apagado por rgMensagem(). Nenhuma linha normal entra na lista.
+      nl = rgQuebra(m, (int)((lw - 80) / rgCharW()), ini, 3);
+      for (i = 0; i < nl; i++) {
+        char b[REG_COL];
+        int fim = i + 1 < nl ? ini[i + 1] : (int)strlen(m);
+        snprintf(b, sizeof b, "%.*s", fim - ini[i], m + ini[i]);
+        rgMensagem(TXT_MONO16, b, rgCorMsg(L, 0, 0), lx + 20, cy + 58 + i * 26, 1.0f, lw - 40);
+      }
+    }
+    gfx_sem_recorte();
+    // .debug-console-scroll-indicator e .debug-console-scroll-rail/thumb.
+    if (consScroll > 0) rgIcone("aj_arrow-up", fx + fw * 0.5f - 14, fy + 8, 28, 0.55f);
+    if (consScroll < max) rgIcone("aj_arrow-down", fx + fw * 0.5f - 14, fy + fh - 36, 28, 0.55f);
+    if (max > 0) {
+      float ry = fy + 28, rh = fh - 56, rx = fx + fw - 24, th = rh * cabem / nVis;
+      if (th < 48) th = 48;
+      gfx_cor((GfxRect){ rx, ry, 6, rh }, 3, 1, 1, 1, 0.08f);
+      gfx_cor((GfxRect){ rx, ry + (consScroll / (float)max) * (rh - th), 6, th },
+              3, ar, ag, ab, 0.74f);
+    }
+  }
+}
+#endif
+
 // Leitura legal com as mesmas pecas de texto longo do painel de registro.
 static void legalPonteiro(int a, int b) { (void)a; (void)b; }
 static void desenhaLegal(void) {
@@ -696,6 +925,16 @@ static void registro_desenharCorpo_(void) {
   // RECORTE DESLIGADO ANTES DE DESENHAR: se uma tela esquecer o recorte ligado,
   // o unico sintoma seria o painel de DIAGNOSTICO nao aparecer.
   gfx_sem_recorte();
+#ifdef NV_TPK_NUVIO_HOME
+  // O console e tela cheia e estah acima do aviso e do consentimento legal:
+  // estes ficam intactos para voltarem quando o usuario sair com Voltar.
+  if (console) {
+    ponteiro_camada();
+    passoAoVivo();
+    desenhaConsole();
+    return;
+  }
+#endif
   // PONTEIRO (#99): o aviso e um cartao que qualquer tecla dispensa — camada
   // sem alvos, o clique e o OK (registro_evento o fecha) e nao vaza para a
   // tela de tras. O painel aberto ja e camada em app.c.

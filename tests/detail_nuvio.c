@@ -63,16 +63,21 @@ int main(void) {
   // 03.3: footer duration/country use the Nuvio Desktop tabular face. Measure
   // with the pure TTF width API; txt_linha_familia() rasterises and needs GL.
   assert(NV_NUVIO_DET_TABULAR_FAM == TXT_FAMILIA_JETBRAINS);
+  // The production footer draws the duration with this style (flag-only
+  // accessor); TXT_V2_24 was only the country label and measuring it here
+  // made the improvement look smaller than it is.
+  assert(nuvioRodapeEstilo() == TXT_V3_LN);
   assert(txt_iniciar("deploy/app", 1));
   { TxtFamilia ant = txt_fonte_interface();
-    int prop = txt_largura(TXT_V2_24, "1m");
+    int prop = txt_largura(nuvioRodapeEstilo(), "1m");
     txt_definir_fonte_interface(NV_NUVIO_DET_TABULAR_FAM);
-    int tab = txt_largura(TXT_V2_24, "1m");
+    int tab = txt_largura(nuvioRodapeEstilo(), "1m");
     txt_definir_fonte_interface(ant);
     printf("03.3 footer \"1m\" width: proportional=%d tabular=%d ratio=%.2f\n",
            prop, tab, prop ? (float)tab / (float)prop : 0.0f);
     assert(prop > 0 && tab > 0);
-    assert(tab > prop);   // tabular face is materially wider than Inter
+    assert(tab > prop);           // tabular face is materially wider than Inter
+    assert(tab >= 40 && tab <= 46);  // official 1.4.9 capture: ~44px at 1080p
   }
 
   // 03.5: the r4 official frames (official-resume.png, official-play.png)
@@ -248,6 +253,124 @@ int main(void) {
   { GfxRect card = elencoCartao(0, 500);
     assert(card.w == 300.0f); }
   puts("06.4 credits card geometry: ok");
+
+  // Check actor browse tabs, filtered focus-to-TMDB mapping, and Back to the
+  // parent detail. The three fixture records deliberately interleave media.
+  fixturePersonCount = 3;
+  fixturePersonIds[0] = 101; fixturePersonTypes[0] = "tv";
+  fixturePersonIds[1] = 202; fixturePersonTypes[1] = "movie";
+  fixturePersonIds[2] = 303; fixturePersonTypes[2] = "tv";
+  aberto = 1; saindo = 0;
+  detail_mostrar_pessoa(77, "Sample Actor", "");
+  assert(pessoaAberta && pessoaId == 77 && pessoaFiltro == 0 && pessoaZona == 1);
+  { SDL_Event e = {0}; e.type = SDL_KEYDOWN;
+    e.key.keysym.sym = SDLK_UP; detail_evento(&e);
+    assert(pessoaZona == 0);
+    e.key.keysym.sym = SDLK_LEFT; detail_evento(&e);
+    assert(pessoaFiltro == 0); /* first tab does not wrap to the last */
+    e.key.keysym.sym = SDLK_RIGHT; detail_evento(&e);
+    assert(pessoaFiltro == 1 && pessoaIndiceVisivel(0) == 1);
+    e.key.keysym.sym = SDLK_RIGHT; detail_evento(&e);
+    assert(pessoaFiltro == 2);
+    e.key.keysym.sym = SDLK_RIGHT; detail_evento(&e);
+    assert(pessoaFiltro == 2); /* last tab does not wrap to the first */
+    e.key.keysym.sym = SDLK_LEFT; detail_evento(&e);
+    assert(pessoaFiltro == 1);
+    pessoaZona = 2; pessoaFoco = 1;
+    e.key.keysym.sym = SDLK_LEFT; detail_evento(&e);
+    assert(pessoaZona == 2 && pessoaFoco == 1);
+    e.key.keysym.sym = SDLK_RIGHT; detail_evento(&e);
+    assert(pessoaZona == 2 && pessoaFoco == 1);
+    pessoaZona = 1; pessoaFoco = 0;
+    e.key.keysym.sym = SDLK_DOWN; detail_evento(&e);
+    assert(pessoaZona == 1);
+    e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
+    e.type = SDL_KEYUP; detail_evento(&e);
+    assert(rotaId == 202 && !strcmp(rotaTipo, "movie"));
+    e.type = SDL_KEYDOWN;
+    e.key.keysym.sym = SDLK_AC_BACK; detail_evento(&e);
+    assert(!pessoaAberta && aberto && !saindo);
+  }
+  puts("20 actor filters, remote focus, title open and parent Back: ok");
+  {
+    struct tm data;
+    assert(pessoaData("2000-02-29", &data));
+    assert(data.tm_year == 100 && data.tm_mon == 1 && data.tm_mday == 29);
+    assert(pessoaData(" 18-12-1963 ", &data));
+    assert(data.tm_year == 63 && data.tm_mon == 11 && data.tm_mday == 18);
+    assert(!pessoaData("1900-02-29", &data));
+    assert(!pessoaData("2000-04-31", &data));
+    assert(!pessoaData("01-01-110-", &data));
+  }
+  puts("20 actor date formats and invalid dates: ok");
+
+  // With no film/series tab row, Up from posters reaches a long-biography
+  // portrait. OK expands it, Back collapses it, and Down returns only when a
+  // poster exists. Portrait arrows cannot move the poster index.
+  fixturePersonCount = 1; fixturePersonTypes[0] = "movie";
+  snprintf(fixturePersonBiography, sizeof fixturePersonBiography,
+           "%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s",
+           "A person with a deliberately long biography that wraps across many lines.",
+           "The text remains in the portrait information column while it is expanded.",
+           "Remote navigation keeps the selected credit stable until Down returns to it.",
+           "Additional biographical detail provides enough content to require expansion.",
+           "Another sentence extends the fixture without adding invented application data.",
+           "This final sentence makes the long text exceed the five-line collapsed view.",
+           "The layout can then show the full biography on the 1080p screen.",
+           "Further text keeps the biography scrollable for the remote control.",
+           "The person remains focused during opening and closing of the biography.",
+           "The filmography poster stays available below the portrait after closing.",
+           "This fixture is deterministic and is used only by the host behavior test.",
+           "No network or external metadata is used by this actor screen test.",
+           "The title card is a single movie so no filter tabs should appear.",
+           "Up from the poster row should therefore focus the portrait directly.",
+           "Pressing Back closes only the expanded biography on the first press.",
+           "A second press returns to the parent detail screen.");
+  detail_mostrar_pessoa(77, "Sample Actor", "");
+  { SDL_Event e = {0}; e.type = SDL_KEYDOWN;
+    assert(pessoaZona == 1 && !pessoaTemTipos());
+    e.key.keysym.sym = SDLK_UP; detail_evento(&e);
+    assert(pessoaZona == 2);
+    e.key.keysym.sym = SDLK_LEFT; detail_evento(&e);
+    assert(pessoaZona == 2 && pessoaFoco == 0);
+    e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
+    assert(pessoaBioExpandida);
+    e.key.keysym.sym = SDLK_AC_BACK; detail_evento(&e);
+    assert(pessoaAberta && !pessoaBioExpandida && pessoaZona == 2);
+    e.key.keysym.sym = SDLK_DOWN; detail_evento(&e);
+    assert(pessoaZona == 1 && pessoaVisiveis() == 1);
+    e.key.keysym.sym = SDLK_AC_BACK; detail_evento(&e);
+    assert(!pessoaAberta);
+  }
+  puts("20 actor portrait focus, biography expand/Back, and row return: ok");
+
+  // 20: failure keeps the ficha open and moves focus to Retry (the official
+  // route stays mounted with focusZone "error"); OK re-issues the request
+  // through the pessoa retry API and Back returns to the parent title page.
+  fixturePersonCount = 0;
+  detail_mostrar_pessoa(77, "Sample Actor", "");
+  assert(pessoaAberta && pessoaZona == 1);
+  fixturePessoaCarregando = 1; fixturePessoaFalhou = 0;
+  detail_atualizar(0, SDL_GetTicks());
+  assert(pessoaAberta && pessoaZona == 1);   // loading: no error dispatch yet
+  { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
+    detail_evento(&e);
+    assert(fixtureRetries == 0 && fixturePessoaCarregando);
+  }
+  fixturePessoaCarregando = 0; fixturePessoaFalhou = 1;
+  detail_atualizar(0, SDL_GetTicks());
+  assert(pessoaAberta && pessoaZona == 3);   // error keeps the route mounted
+  { SDL_Event e = {0}; e.type = SDL_KEYDOWN;
+    e.key.keysym.sym = SDLK_DOWN; detail_evento(&e);
+    assert(pessoaZona == 3);                 // the error screen ignores browsing
+    e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
+    assert(fixtureRetries == 1 && pessoaZona == 1 && fixturePessoaCarregando);
+    fixturePessoaCarregando = 0;
+    e.key.keysym.sym = SDLK_AC_BACK; detail_evento(&e);
+    assert(!pessoaAberta && aberto && !saindo);
+  }
+  fixturePessoaFalhou = fixturePessoaCarregando = fixtureRetries = 0;
+  puts("20 actor error dispatch, Retry and Back: ok");
 
   puts("PASS nuvio movie detail: Play/Resume labels, action order, Play/Save, Back");
 #else

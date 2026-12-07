@@ -3391,6 +3391,31 @@ int addons_motivo_vazio(char *dst, unsigned n) {
   return 1;
 }
 
+#ifdef NV_SHOT_HOOKS
+// tests/source_nuvio.c (04.6): a failed request without network. Fills the
+// search summary the same way the finished search thread would leave it when
+// addons did not answer (or the extra answer came in incomplete), so the
+// stream sheet can exercise its failed-request panel on the host.
+void addons_shot_fontes_falharam(int semResposta, int extraIncompleta) {
+  // Realistic search summary: two installed/enabled source addons were
+  // queried and (when semResposta > 0) did not answer. Leaving the counters
+  // at zero made addons_motivo_vazio() report "no add-on installed" — an
+  // unrelated cause — and let the test accept the wrong reason.
+  memset(&resumo, 0, sizeof resumo);
+  resumo.valido = 1;
+  resumo.instalados = 2;
+  resumo.comFonte = 2;
+  resumo.ligadosComFonte = 2;
+  resumo.consultados = 2;
+  resumo.semResposta = semResposta;
+  resumo.responderam = semResposta < 2 ? 2 - semResposta : 0;
+  resumo.comFontes = 0;
+  resumo.extraIncompleta = extraIncompleta;
+  snprintf(resumo.vazio, sizeof resumo.vazio, "%s", "Torrentio");
+  snprintf(resumo.mudo, sizeof resumo.mudo, "%s", "AIOStreams");
+}
+#endif
+
 typedef struct {
   char id[64], tipo[16], base[NV_ADDON_URL_MAX];
   FontecacheEscopo escopo;

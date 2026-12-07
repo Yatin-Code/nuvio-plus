@@ -213,6 +213,44 @@ int main(void) {
     assert(!stream_automatico_disponivel(0));
     puts("failed source stays visible; automatic falls back: ok");
   }
+
+  // 04.6: the failed-request panel (streamScreenMethods-09-render.js:112-127).
+  // The gate follows the official render chain: rows in view or a local cause
+  // (quality filter, chips) never show it; only a real request failure with
+  // no rows in the tab does. The failure is injected through the shot hook.
+  assert(stream_folha_erro_ativo() == 0);          // rows in view
+  filtro = 3;                                      // empty MediaFusion tab
+  assert(nFiltrados() == 0);
+  assert(stream_folha_erro_ativo() == 0);          // empty tab, request healthy
+  addons_shot_fontes_falharam(1, 0);
+  assert(addons_fontes_falharam());
+  assert(stream_folha_erro_ativo() == 1);
+  { char causa[160];
+    assert(addons_motivo_vazio(causa, sizeof causa));   // the panel's message
+    // The reason must be the real request failure, not the unrelated
+    // "no source add-on installed" copy (the shot hook now fills the
+    // installed/enabled/queried counters as a real search would).
+    assert(!strcmp(causa, "1 sem este título · 1 sem resposta")); }
+  // The error panel belongs on All when the actual request returned no rows.
+  // A provider with no returned streams has no tab after a fresh open, so
+  // don't try to navigate to the stale MediaFusion tab from the prior result.
+  // The list group acts as Retry (data-stream-row="0") and OK re-asks addons.
+  tecla(SDLK_AC_BACK);
+  assert(!stream_folha_aberta());
+  stream_atualizar_lista(NULL, 0);
+  addons_shot_fontes_falharam(1, 0);
+  stream_folha_abrir();
+  assert(grupo == 1 && foco == 0);
+  assert(filtro == 0 && nFiltrados() == 0);
+  assert(stream_folha_erro_ativo() == 1);
+  tecla(SDLK_RETURN);
+  assert(stream_folha_recarregar() == 1);
+  assert(stream_folha_recarregar() == 0);
+  // A local cause keeps its own message instead of the request panel.
+  addons_shot_fontes_falharam(0, 0);
+  assert(stream_folha_erro_ativo() == 0);
+  filtro = 0;
+  puts("failed-request panel gates, focuses and retries: ok");
 #endif
 
   tecla(SDLK_AC_BACK);

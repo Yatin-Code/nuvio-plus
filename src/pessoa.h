@@ -19,11 +19,22 @@ void pessoa_contexto_titulo(const char *imdb, const char *tipo);
 int  pessoa_pronta(void);
 // Latest request failed; selecting the person again retries it.
 int pessoa_falhou(void);
+#ifdef NV_TPK_NUVIO_HOME
+// 1 entre o pedido e a resposta (dados ou falha): a tela desenha o esqueleto.
+int pessoa_carregando(void);
+// Reaproveita o ultimo pedido falhado (o retryLoad do castDetail oficial).
+void pessoa_tentar_novamente(void);
+#endif
 const char *pessoa_nome(void);
 const char *pessoa_foto(void);
 const char *pessoa_bio(void);
 // "Atuacao", "Direcao"... o known_for_department do TMDB, traduzido.
 const char *pessoa_area(void);
+#ifdef NV_TPK_NUVIO_HOME
+const char *pessoa_nascimento(void);
+const char *pessoa_falecimento(void);
+const char *pessoa_local_nascimento(void);
+#endif
 
 // Filmografia, ja ordenada por popularidade (a mesma ordem do web).
 int  pessoa_n_creditos(void);
@@ -31,6 +42,9 @@ const char *pessoa_credito_titulo(int i);
 const char *pessoa_credito_papel(int i);
 const char *pessoa_credito_ano(int i);
 const char *pessoa_credito_poster(int i);
+#ifdef NV_TPK_NUVIO_HOME
+const char *pessoa_credito_backdrop(int i);
+#endif
 // IMDb id do titulo, quando o TMDB informa; vazio quando nao. Sem ele nao ha
 // como abrir a pagina do titulo, entao o cartao fica so como informacao.
 const char *pessoa_credito_imdb(int i);

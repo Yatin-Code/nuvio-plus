@@ -49,6 +49,7 @@
 #include "essencial.h"     // o setup inicial de addons do Essential (etapa 13)
 #include "catalogos.h"     // reordenar catalogos da home (etapa 14)
 #include "ordemaddons.h"   // ordem dos addons (etapa 15)
+#include "colecoesui.h"    // colecoes da conta (etapa 23)
 #endif
 #include "perfisessao.h"
 #include "sync.h"
@@ -185,6 +186,9 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include "faixas.h"
 #include "legenda2.h"
 #include "episodios.h"
+#if defined(NV_TPK_NUVIO_HOME) || defined(NV_TEST_PLAYER_PANEL_ROUTING)
+#include "pausao.h"
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -1089,6 +1093,9 @@ static void trocarTela(Tela nova) {
     case TELA_GUIA:       guia_abrir();         break;
     case TELA_BUSCA:      busca_iniciar();      break;
     case TELA_BIBLIOTECA: biblioteca_iniciar(); break;
+#ifdef NV_TPK_NUVIO_HOME
+    case TELA_COLECOES: colecoesui_iniciar(); break;
+#endif
     case TELA_AGENDA:     agendaui_iniciar();   break;
     case TELA_PERFIL:     perfil_abrir(); pedirPerfil(); break;
     case TELA_AJUSTES:    ajustes_iniciar();    break;
@@ -4321,6 +4328,49 @@ static int relogioPedidoPagina(void) {
   }
 }
 
+#if defined(NV_TPK_NUVIO_HOME) || defined(NV_TEST_PLAYER_PANEL_ROUTING)
+// Keep the keyboard shortcuts reachable while either player sheet owns the
+// event stream. app_evento normally returns to the sheet before player_evento
+// can see E/C, whereas the official player's handler lets unclaimed keys fall
+// through to its panel toggles (playerScreenMethods-71-on-key-down.js:199-216).
+static int playerPainelAtalho(const SDL_Event *e) {
+  SDL_Keycode k;
+  int idx;
+  SDL_Event close = {0};
+  if (!e || e->type != SDL_KEYDOWN || e->key.repeat || !player_aberto()) return 0;
+  k = e->key.keysym.sym;
+  if (k != SDLK_c && k != SDLK_e) return 0;
+  if ((!episodios_aberto() && !stream_folha_aberta()) || pausao_visivel() ||
+      episodios_menu_aberto_qualquer() || sinopse_aberta() ||
+      stream_folha_modal_aberta()) return 0;
+
+  if (k == SDLK_c) {
+    if (episodios_aberto()) {
+      episodios_fechar();
+      // Reuse PLR_FONTES' pending request so app_atualizar carries over all
+      // title/episode/preference context before the sheet is built.
+      player_evento(e);
+    } else {
+      close.type = SDL_KEYDOWN; close.key.keysym.sym = SDLK_ESCAPE;
+      stream_folha_evento(&close);
+    }
+    return 1;
+  }
+
+  if (episodios_aberto()) {
+    episodios_fechar();
+    return 1;
+  }
+  idx = player_indice();
+  if (idx < 0 || cat_n_episodios(idx) <= 0) return 0;
+  close.type = SDL_KEYDOWN; close.key.keysym.sym = SDLK_ESCAPE;
+  stream_folha_evento(&close);
+  // Use the ordinary E key path so episode focus resumes at the current item.
+  player_evento(e);
+  return 1;
+}
+#endif
+
 void app_evento(const SDL_Event *e) {
   static int backRetido;
   static Uint32 backUltimo;
@@ -4647,6 +4697,9 @@ void app_evento(const SDL_Event *e) {
   // esta em pe nada mais deve responder ao D-pad.
   if (faixas_pilula_tecla(e)) return;
   if (faixas_aberta()) { faixas_evento(e); return; }
+#if defined(NV_TPK_NUVIO_HOME) || defined(NV_TEST_PLAYER_PANEL_ROUTING)
+  if (playerPainelAtalho(e)) return;
+#endif
   if (episodios_aberto()) { episodios_evento(e); return; }
   if (stream_folha_aberta()) { stream_folha_evento(e); return; }
   // O OVERLAY DO GUIA fica acima do player: aberto, ele e quem recebe o D-pad
@@ -4757,7 +4810,7 @@ void app_evento(const SDL_Event *e) {
   }
 
 #ifdef NV_TPK_NUVIO_HOME
-  if (e->type == SDL_KEYDOWN && sidebar_permitida() && menu_nuvio_sidebar() &&
+  if (e->type == SDL_KEYDOWN && tela != TELA_COLECOES && sidebar_permitida() && menu_nuvio_sidebar() &&
       (e->key.keysym.sym == SDLK_AC_BACK || e->key.keysym.sym == SDLK_ESCAPE ||
        e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE)) {
     if (!e->key.repeat) menu_abrir_por_voltar();
@@ -4769,6 +4822,9 @@ void app_evento(const SDL_Event *e) {
     case TELA_GUIA:       guia_evento(e);       break;
     case TELA_BUSCA:      busca_evento(e);      break;
     case TELA_BIBLIOTECA: biblioteca_evento(e); break;
+#ifdef NV_TPK_NUVIO_HOME
+    case TELA_COLECOES: colecoesui_evento(e); break;
+#endif
     case TELA_AGENDA:     agendaui_evento(e);   break;
     case TELA_PERFIL:     perfil_evento(e);     break;
     case TELA_SOCIAL:     amigoperfil_evento(e); break;
@@ -5736,6 +5792,13 @@ void app_atualizar(float dt, Uint32 agora) {
     addonsui_abrir();
     trocarTela(TELA_ADDONS);
   }
+  if (tela == TELA_ADDONS && addonsui_pediu_colecoes()) {
+    trocarTela(TELA_COLECOES);
+  }
+  if (tela == TELA_COLECOES && colecoesui_quer_sair()) {
+    addonsui_abrir();
+    trocarTela(TELA_ADDONS);
+  }
 #endif
   if (tela == TELA_AJUSTES) {
     int buscaAjustes = ajustes_pediu_busca();
@@ -5760,7 +5823,12 @@ void app_atualizar(float dt, Uint32 agora) {
       case AJ_TELA_GUIA_TV:    trocarTela(TELA_GUIA);       menu_definir_destino(MENU_GUIA);       break;
       case AJ_TELA_BIBLIOTECA: trocarTela(TELA_BIBLIOTECA); menu_definir_destino(MENU_BIBLIOTECA); break;
       case AJ_TELA_AGENDA:     trocarTela(TELA_AGENDA);     menu_definir_destino(MENU_AGENDA);     break;
-      case AJ_TELA_EXPLORAR:   trocarTela(TELA_EXPLORAR);   menu_definir_destino(MENU_EXPLORAR);   break;
+      case AJ_TELA_EXPLORAR:
+        trocarTela(TELA_EXPLORAR);
+#ifdef NV_TPK_NUVIO_HOME
+        explorar_abrir_discover(0);
+#endif
+        menu_definir_destino(MENU_EXPLORAR); break;
       case AJ_TELA_PERFIL:     trocarTela(TELA_PERFIL);     menu_definir_destino(MENU_PERFIL);     break;
       default: break;
     }
@@ -5827,6 +5895,7 @@ void app_atualizar(float dt, Uint32 agora) {
     snprintf(discoverConsulta, sizeof discoverConsulta, "%s", busca_consulta());
     busca_encerrar();
     trocarTela(TELA_EXPLORAR);
+    explorar_abrir_discover(1);
     menu_definir_destino(MENU_EXPLORAR);
     discoverDaBusca = 1;
   } else if (tela == TELA_EXPLORAR && discoverDaBusca &&
@@ -5915,7 +5984,12 @@ void app_atualizar(float dt, Uint32 agora) {
         if (player_mini_ativo() && player_id_canal()[0]) guiaComCanalNoAr();
         else trocarTela(TELA_GUIA);
         break;
-      case MENU_EXPLORAR:   trocarTela(TELA_EXPLORAR);   break;
+      case MENU_EXPLORAR:
+        trocarTela(TELA_EXPLORAR);
+#ifdef NV_TPK_NUVIO_HOME
+        explorar_abrir_discover(0);
+#endif
+        break;
       case MENU_BUSCAR:     trocarTela(TELA_BUSCA);      break;
       case MENU_BIBLIOTECA: trocarTela(TELA_BIBLIOTECA); break;
       case MENU_AGENDA:     trocarTela(TELA_AGENDA);     break;
@@ -7195,6 +7269,9 @@ void app_atualizar(float dt, Uint32 agora) {
     case TELA_EXPLORAR:   explorar_atualizar(dt, agora);   break;
     case TELA_BUSCA:      busca_atualizar(dt, agora);      break;
     case TELA_BIBLIOTECA: biblioteca_atualizar(dt, agora); break;
+#ifdef NV_TPK_NUVIO_HOME
+    case TELA_COLECOES: break;
+#endif
     case TELA_AGENDA:     agendaui_atualizar(dt, agora);   break;
     case TELA_PERFIL:     break;
     case TELA_AJUSTES:    ajustes_atualizar(dt, agora);    break;
@@ -7307,6 +7384,9 @@ static void desenharAtrasDoPainel(void *ctx) {
       case TELA_GUIA:       guia_desenhar(agora);       break;
       case TELA_BUSCA:      busca_desenhar(agora);      break;
       case TELA_BIBLIOTECA: biblioteca_desenhar(agora); break;
+#ifdef NV_TPK_NUVIO_HOME
+      case TELA_COLECOES: colecoesui_desenhar(agora); break;
+#endif
       case TELA_AGENDA:     agendaui_desenhar(agora);   break;
       case TELA_PERFIL:     perfil_desenhar(agora);     break;
       case TELA_SOCIAL:     amigoperfil_desenhar(agora);     break;
@@ -7363,7 +7443,8 @@ static void desenharAtrasDoPainel(void *ctx) {
   // (menu_sobre), ate recolher; a rail fixa nao aparece na pagina.
 #ifdef NV_TPK_NUVIO_HOME
   if (menu_visivel() && sidebar_permitida() && (!detail_aberto() || menu_sobre()) &&
-      (tela != TELA_BUSCA || menu_aberto() || !busca_inicio_nuvio())) {
+      (tela != TELA_BUSCA || menu_aberto() || !busca_inicio_nuvio()) &&
+      !(tela == TELA_EXPLORAR && discoverDaBusca)) {
 #else
   if (menu_visivel() && sidebar_permitida() && (!detail_aberto() || menu_sobre())) {
 #endif

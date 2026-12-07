@@ -27,6 +27,9 @@
 #include "mapa.h"
 #include "posterprov.h"
 #include "catalogo.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "fileiras.h"
+#endif
 #include "descoberta.h"
 #include "tex_cache.h"
 #include "gfx.h"
@@ -79,7 +82,11 @@ static float explorarDireita(void) {
 #define EX_VZ_GAP       12.0f
 #define EX_VZ_LINHA     196.0f
 
-enum { MODO_CLIMAS = 0, MODO_CLIMA, MODO_VIZ };
+enum { MODO_CLIMAS = 0, MODO_CLIMA, MODO_VIZ
+#ifdef NV_TPK_NUVIO_HOME
+  , MODO_DISCOVER
+#endif
+};
 enum { ORIGEM_NADA = 0, ORIGEM_CLIMA, ORIGEM_DETALHE };
 
 typedef struct {
@@ -171,6 +178,317 @@ static ExPasso trilha[EX_TRILHA_MAX];
 static int nTrilha;
 static int origem;
 static int vzLinha = -1, vzCol;       // -1 = botao "Abrir titulo"
+
+#ifdef NV_TPK_NUVIO_HOME
+// Search's official Discover page is hosted by this route, but remains a
+// separate mode from the title-launched climate/neighbour explorer above.
+#define EX_DISC_CAT_MAX 256
+#define EX_DISC_GEN_MAX 48
+#define EX_DISC_COLS 6
+static int discTipos[2], discNTipos, discTipo;
+static int discCatalogos[EX_DISC_CAT_MAX], discNCatalogos, discCatalogo;
+static char discCatalogoChave[192];
+static unsigned discCatalogoRev;
+static char discGeneros[EX_DISC_GEN_MAX][64];
+static int discNGeneros, discGenero, discFiltro = -1, discOpcao, discOpcaoInicio;
+static char discTipoAtual[16] = "movie", discGeneroAtual[64];
+static int discLinha, discColuna, discFocoFiltro;
+static int discSemSidebar;
+static float discScroll;
+
+static int discCatalogoIndice(void) {
+  if (discNCatalogos < 1 || discCatalogo < 0 || discCatalogo >= discNCatalogos) return -1;
+  int n = cat_n_fileiras();
+  for (int i = 0; i < n; i++) {
+    if (i == discCatalogos[discCatalogo]) return i;
+  }
+  return -1;
+}
+
+static int discCatalogosDoTipo(void) {
+  int n = 0;
+  for (int i = 0; i < discNCatalogos; i++) {
+    const CatFileira *f = cat_fileira(discCatalogos[i]);
+    if (f && !strcmp(f->tipo, discTipoAtual)) n++;
+  }
+  return n;
+}
+
+static const char *discCatalogoAddon(int indice) {
+  const CatFileira *f = indice >= 0 ? cat_fileira(indice) : NULL;
+  if (!f) return "Nuvio";
+  for (int i = 0; i < fil_n(); i++) {
+    const char *chave = fil_chave(i);
+    if (chave && !strcmp(chave, f->chave)) {
+      const char *addon = fil_linha_addon(i);
+      if (addon && addon[0]) return addon;
+    }
+  }
+  return "Nuvio";
+}
+
+static void discCatalogosMontar(void) {
+  char chaveAnterior[sizeof discCatalogoChave];
+  snprintf(chaveAnterior, sizeof chaveAnterior, "%s", discCatalogoChave);
+  int tipoAnterior = discTipo;
+  int n = cat_n_fileiras();
+  discTipos[0] = discTipos[1] = 0;
+  discNTipos = 0; discNCatalogos = 0;
+  discTipo = 0; discCatalogo = -1;
+  for (int i = 0; i < n && discNCatalogos < EX_DISC_CAT_MAX; i++) {
+    const CatFileira *f = cat_fileira(i);
+    if (!f || !f->base[0] || !f->catId[0] ||
+        (strcmp(f->tipo, "movie") && strcmp(f->tipo, "series"))) continue;
+    int t = !strcmp(f->tipo, "series") ? 1 : 0;
+    if (!discTipos[t]) { discTipos[t] = 1; discNTipos++; }
+    discCatalogos[discNCatalogos++] = i;
+  }
+  if (discTipos[tipoAnterior]) discTipo = tipoAnterior;
+  else if (discTipos[0]) discTipo = 0;
+  else if (discTipos[1]) discTipo = 1;
+  else discTipo = 0;
+  if (discTipo == 0 && discTipos[0]) snprintf(discTipoAtual, sizeof discTipoAtual, "movie");
+  else if (discTipo == 1 && discTipos[1]) snprintf(discTipoAtual, sizeof discTipoAtual, "series");
+  else { discTipo = 0; snprintf(discTipoAtual, sizeof discTipoAtual, "movie"); }
+  int primeiro = -1;
+  for (int i = 0; i < discNCatalogos; i++) {
+    const CatFileira *f = cat_fileira(discCatalogos[i]);
+    if (f && !strcmp(f->tipo, discTipoAtual)) {
+      if (primeiro < 0) primeiro = i;
+      if (chaveAnterior[0] && !strcmp(f->chave, chaveAnterior)) { primeiro = i; break; }
+    }
+  }
+  discCatalogo = primeiro >= 0 ? primeiro : 0;
+  const CatFileira *sel = discNCatalogos ? cat_fileira(discCatalogos[discCatalogo]) : NULL;
+  snprintf(discCatalogoChave, sizeof discCatalogoChave, "%s", sel ? sel->chave : "");
+  discCatalogoRev = cat_revisao();
+  discFocoFiltro = 0;
+}
+
+static void discGenerosMontar(void) {
+  discNGeneros = 0;
+  int fi = discCatalogoIndice();
+  const CatFileira *f = fi >= 0 ? cat_fileira(fi) : NULL;
+  if (!f) return;
+  for (int i = 0; i < f->n && discNGeneros < EX_DISC_GEN_MAX; i++) {
+    CatItem it;
+    if (!cat_copiar_item(f->ini + i, &it)) continue;
+    char texto[sizeof it.genero]; snprintf(texto, sizeof texto, "%s", it.genero);
+    char *p = texto;
+    int primeira = 1;
+    while (*p && discNGeneros < EX_DISC_GEN_MAX) {
+      while (*p == ' ' || *p == '\t') p++;
+      char *fim = strstr(p, "·");
+      if (fim) *fim = 0;
+      size_t tam = strlen(p);
+      while (tam && (p[tam - 1] == ' ' || p[tam - 1] == '\t')) p[--tam] = 0;
+      if (!primeira && tam) {
+        int existe = 0;
+        for (int g = 0; g < discNGeneros; g++) if (!strcmp(discGeneros[g], p)) existe = 1;
+        if (!existe) snprintf(discGeneros[discNGeneros++], sizeof discGeneros[0], "%s", p);
+      }
+      primeira = 0;
+      if (!fim) break;
+      p = fim + strlen("·");
+    }
+  }
+}
+
+static void discAbrirCatalogo(void) {
+  int fi = discCatalogoIndice();
+  const CatFileira *f = fi >= 0 ? cat_fileira(fi) : NULL;
+  snprintf(discCatalogoChave, sizeof discCatalogoChave, "%s", f ? f->chave : "");
+  discScroll = 0.0f; discLinha = discColuna = 0;
+  discGenerosMontar();
+  discGenero = 0; discGeneroAtual[0] = 0;
+  if (f) desc_vertudo_abrir(f->base, f->tipo, f->catId);
+  else desc_vertudo_fechar();
+}
+
+static void discAplicarGenero(void) {
+  int fi = discCatalogoIndice();
+  const CatFileira *f = fi >= 0 ? cat_fileira(fi) : NULL;
+  discScroll = 0.0f; discLinha = discColuna = 0;
+  if (f) desc_vertudo_filtro(f->base, f->tipo, f->catId, discGeneroAtual);
+}
+
+static int discItem(int i, CatItem *it) { return desc_vertudo_item(i, it); }
+
+static void discAbrirItem(void) {
+  CatItem it;
+  int i = discLinha * EX_DISC_COLS + discColuna;
+  if (!discItem(i, &it)) return;
+  if (!strncmp(it.imdb, "tmdb:", 5)) {
+    desc_pedir_titulo_tmdb(atol(it.imdb + 5), !strcmp(it.tipo, "series") ? "tv" : "movie");
+    return;
+  }
+  int idx = it.imdb[0] ? cat_indice_por_imdb(it.imdb) : -1;
+  if (idx < 0) idx = cat_acrescentar(&it);
+  if (idx >= 0) { pediuIndice = idx; pediuAbrir = 1; abrindo = 1; }
+}
+
+static void discPickerMover(int delta) {
+  int n = discFiltro == 0 ? discNTipos : discFiltro == 1 ? discCatalogosDoTipo() : discNGeneros + 1;
+  if (n < 1) { discOpcao = 0; return; }
+  discOpcao = (discOpcao + delta + n) % n;
+  if (discOpcao < discOpcaoInicio) discOpcaoInicio = discOpcao;
+  else if (discOpcao >= discOpcaoInicio + 12) discOpcaoInicio = discOpcao - 11;
+}
+
+static void discPickerConfirmar(void) {
+  if (discFiltro == 0) {
+    int tipos[2], n = 0;
+    if (discTipos[0]) tipos[n++] = 0;
+    if (discTipos[1]) tipos[n++] = 1;
+    if (discOpcao < n) {
+      discTipo = tipos[discOpcao];
+      snprintf(discTipoAtual, sizeof discTipoAtual, "%s", discTipo ? "series" : "movie");
+      for (int i = 0; i < discNCatalogos; i++) {
+        const CatFileira *f = cat_fileira(discCatalogos[i]);
+        if (f && !strcmp(f->tipo, discTipoAtual)) { discCatalogo = i; break; }
+      }
+      discAbrirCatalogo();
+    }
+  } else if (discFiltro == 1) {
+    int k = 0;
+    for (int i = 0; i < discNCatalogos; i++) {
+      const CatFileira *f = cat_fileira(discCatalogos[i]);
+      if (!f || strcmp(f->tipo, discTipoAtual)) continue;
+      if (k++ == discOpcao) { discCatalogo = i; discAbrirCatalogo(); break; }
+    }
+  } else if (discFiltro == 2) {
+    if (discOpcao == 0) discGeneroAtual[0] = 0;
+    else snprintf(discGeneroAtual, sizeof discGeneroAtual, "%s", discGeneros[discOpcao - 1]);
+    discGenero = discOpcao;
+    discAplicarGenero();
+  }
+  discFiltro = -1;
+  discOpcaoInicio = 0;
+}
+
+static void discEvento(SDL_Keycode k) {
+  int n = desc_vertudo_n();
+  int nVisiveis = n;
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+    if (discFiltro >= 0) { discFiltro = -1; return; }
+    sair = 1; return;
+  }
+  if (discFiltro >= 0) {
+    if (k == SDLK_UP) discPickerMover(-1);
+    else if (k == SDLK_DOWN) discPickerMover(1);
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) discPickerMover(k == SDLK_LEFT ? -1 : 1);
+    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) discPickerConfirmar();
+    return;
+  }
+  if (discFocoFiltro >= 0) {
+    if (k == SDLK_LEFT && discFocoFiltro > 0) discFocoFiltro--;
+    else if (k == SDLK_RIGHT && discFocoFiltro < 2) discFocoFiltro++;
+    else if (k == SDLK_DOWN) { discLinha = discColuna = 0; discFocoFiltro = -1; }
+    else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      discFiltro = discFocoFiltro; discOpcao = discOpcaoInicio = 0;
+    }
+    return;
+  }
+  if (!nVisiveis) return;
+  if (k == SDLK_UP && discLinha == 0) { discFocoFiltro = discColuna < 2 ? discColuna : 2; return; }
+  if (k == SDLK_LEFT && discLinha == 0 && discColuna == 0) { discFocoFiltro = 2; return; }
+  if (k == SDLK_LEFT && discColuna > 0) discColuna--;
+  else if (k == SDLK_RIGHT && discColuna + 1 < EX_DISC_COLS && discLinha * EX_DISC_COLS + discColuna + 1 < nVisiveis) discColuna++;
+  else if (k == SDLK_UP && discLinha > 0) discLinha--;
+  else if (k == SDLK_DOWN) {
+    if ((discLinha + 1) * EX_DISC_COLS + discColuna < nVisiveis) discLinha++;
+    else if (!desc_vertudo_carregando() && !desc_vertudo_fim() && !desc_vertudo_erro()) desc_vertudo_mais();
+  } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (desc_vertudo_erro()) desc_vertudo_mais();
+    else discAbrirItem();
+  }
+}
+
+static void discTexto(const char *s, float x, float y, int size, int r, int g, int b) {
+  TxtLinha t = txt_linha(size, s ? s : "", r, g, b, 255);
+  txt_desenhar(t, x, y);
+}
+
+static void discDesenhar(Uint32 agora) {
+  (void)agora;
+  int n = desc_vertudo_n();
+  const CatFileira *f = discCatalogoIndice() >= 0 ? cat_fileira(discCatalogoIndice()) : NULL;
+  float rail = discSemSidebar ? 0.0f : ajustes_rail_largura_fixa();
+  if (!discSemSidebar && rail < 1.0f && menu_visivel() && !menu_nuvio_sidebar()) rail = 144.0f;
+  float xMain = 48.0f + rail;
+  float contentW = NV_TELA_W - xMain - 48.0f;
+  float filterGap = 24.0f;
+  float filterW = fminf(586.0f, (contentW - filterGap * 2.0f) / 3.0f);
+  float cardGap = 10.0f;
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, 1);
+  discTexto("Discover", xMain, 24, TXT_TITULO2, 255, 255, 255);
+  char sub[256];
+  snprintf(sub, sizeof sub, "%s · %s", discCatalogoAddon(discCatalogoIndice()), discTipo ? "Series" : "Movie");
+  discTexto(sub, xMain, 88, TXT_CAPTION, 170, 176, 196);
+  for (int i = 0; i < 3; i++) {
+    float x = xMain + i * (filterW + filterGap);
+    GfxRect r = { x, 140.0f, filterW, 104.0f };
+    gfx_cor(r, 0.346f, 0.18f, 0.18f, 0.18f, 1.0f);
+    if (discFiltro == i || (discFiltro < 0 && discFocoFiltro == i)) gfx_anel(r, 0.346f, 3.0f, 1, 1, 1, 1);
+    discTexto(i == 0 ? "Type" : i == 1 ? "Catalog" : "Genre", x + 28, 159, TXT_CAPTION2, 151, 156, 168);
+    const char *val = i == 0 ? (discTipo ? "Series" : "Movie") :
+      i == 1 ? (f ? f->titulo : "Select") : (discGeneroAtual[0] ? desc_genero_pt(discGeneroAtual) : "Default");
+    discTexto(val, x + 28, 192, TXT_G30M, 255, 255, 255);
+    discTexto("v", x + filterW - 40.0f, 187, TXT_G20M, 180, 184, 192);
+  }
+  int cards = n > 0 ? n : desc_vertudo_carregando() ? EX_DISC_COLS * 3 : 0;
+  int primeiraLinha = (int)(discScroll / 400.0f);
+  int ultimaLinha = (int)((discScroll + NV_TELA_H - 269.0f) / 400.0f) + 1;
+  if (primeiraLinha < 0) primeiraLinha = 0;
+  int maxLinhas = (cards + EX_DISC_COLS - 1) / EX_DISC_COLS;
+  if (ultimaLinha > maxLinhas) ultimaLinha = maxLinhas;
+  gfx_recorte(xMain, 269.0f, contentW, NV_TELA_H - 269.0f);
+  for (int row = primeiraLinha; row < ultimaLinha; row++) for (int col = 0; col < EX_DISC_COLS; col++) {
+    int i = row * EX_DISC_COLS + col;
+    if (i >= cards) break;
+    float x = xMain + col * (248.0f + cardGap), y = 269.0f + row * 400.0f - discScroll;
+    GfxRect r = { x, y, 248.0f, 372.0f };
+    if (desc_vertudo_carregando() && n == 0) gfx_cor(r, 0.018f, 0.13f, 0.13f, 0.13f, 1);
+    else {
+      CatItem it;
+      if (!discItem(i, &it)) continue;
+      const char *art = posterprov_card_addon(it.origem, it.imdb, it.tmdb, it.tipo, it.poster);
+      GLuint tex = art && art[0] ? tex_obter_larg(art, 248) : 0;
+      if (tex) gfx_rect(r, tex, GFX_ARTE, 0, 0, 0, 0.016f, 1, 1, 1, 1);
+      else gfx_cor(r, 0.018f, 0.13f, 0.13f, 0.13f, 1);
+      if (discLinha == row && discColuna == col) gfx_anel(r, 0.045f, 3, 1, 1, 1, 1);
+      discTexto(it.titulo, x, y + 380, TXT_BODY, 220, 220, 220);
+    }
+  }
+  gfx_sem_recorte();
+  if (!n && !desc_vertudo_carregando()) {
+    const char *msg = desc_vertudo_erro() ? "Could not load titles. Press OK to retry." : "No titles found.";
+    discTexto(msg, xMain, 292, TXT_G30M, 190, 190, 190);
+  }
+  if (discFiltro >= 0) {
+    float x = xMain + discFiltro * (filterW + filterGap);
+    int options = discFiltro == 0 ? discNTipos : discFiltro == 1 ? discCatalogosDoTipo() : discNGeneros + 1;
+    for (int j = 0; j < 12; j++) {
+      int option = discOpcaoInicio + j;
+      if (option >= options) break;
+      char label[128];
+      if (discFiltro == 0) {
+        int k = discTipos[0] ? option : 1;
+        snprintf(label, sizeof label, "%s", k ? "Series" : "Movie");
+      } else if (discFiltro == 1) {
+        int k = 0; const CatFileira *cf = NULL;
+        for (int z = 0; z < discNCatalogos; z++) { const CatFileira *tmp = cat_fileira(discCatalogos[z]);
+          if (tmp && !strcmp(tmp->tipo, discTipoAtual) && k++ == option) { cf = tmp; break; } }
+        snprintf(label, sizeof label, "%s", cf ? cf->titulo : "Catalog");
+      } else snprintf(label, sizeof label, "%s", option ? desc_genero_pt(discGeneros[option - 1]) : "Default");
+      GfxRect r = { x, 248.0f + j * 48.0f, filterW, 44.0f };
+      gfx_cor(r, 0.08f, 0.11f, 0.11f, 0.11f, 1);
+      if (discOpcao == option) gfx_anel(r, 0.08f, 2.0f, 1, 1, 1, 1);
+      discTexto(label, x + 18, r.y + 9, TXT_BODY, 245, 245, 245);
+    }
+  }
+}
+#endif
 
 // --- utilidades -----------------------------------------------------------------
 
@@ -589,6 +907,16 @@ void explorar_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k;
   k = e->key.keysym.sym;
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_DISCOVER) {
+    if (discCatalogoRev != cat_revisao()) {
+      discCatalogosMontar();
+      discAbrirCatalogo();
+    }
+    if (!e->key.repeat) discEvento(k);
+    return;
+  }
+#endif
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
     if (e->key.repeat) return;
     if (modo == MODO_VIZ) subir();
@@ -1439,10 +1767,29 @@ void explorar_iniciar(void) {
   clAberto = -1;
   nTrilha = 0;
   origem = ORIGEM_NADA;
+#ifdef NV_TPK_NUVIO_HOME
+  discTipo = discCatalogo = discNGeneros = discGenero = discLinha = discColuna = 0;
+  discFiltro = -1; discOpcao = 0; discFocoFiltro = 0; discScroll = 0;
+  discTipoAtual[0] = 0; discGeneroAtual[0] = 0;
+  discTipos[0] = discTipos[1] = 0; discNCatalogos = discNTipos = 0;
+#endif
   trocarModo(MODO_CLIMAS);
   mapa_climas_pedir();
   mapa_climas_copiar(&climas, &climasRev);
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+void explorar_abrir_discover(int semSidebar) {
+  pediuRelogio = 0;
+  sair = pediuAbrir = abrindo = 0;
+  discSemSidebar = semSidebar != 0;
+  discCatalogosMontar();
+  discFiltro = -1; discOpcao = 0; discFocoFiltro = 0;
+  discGeneroAtual[0] = 0; discScroll = 0.0f;
+  trocarModo(MODO_DISCOVER);
+  discAbrirCatalogo();
+}
+#endif
 
 void explorar_abrir_titulo(const MapaObra *o) {
   pediuRelogio = 0;
@@ -1456,11 +1803,27 @@ void explorar_encerrar(void) {
   pediuRelogio = 0;
   pediuAbrir = 0;
   sair = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_DISCOVER) desc_vertudo_fechar();
+#endif
 }
 
 void explorar_atualizar(float dt, Uint32 agora) {
   int reduzida = ajustes_animacoes_reduzidas();
   (void)agora;
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_DISCOVER) {
+    if (desc_vertudo_n() > 0 && !desc_vertudo_carregando()) {
+      int maxLin = (desc_vertudo_n() - 1) / EX_DISC_COLS;
+      if (discLinha > maxLin) discLinha = maxLin;
+      discColuna = anim_clamp(discColuna, 0, EX_DISC_COLS - 1);
+      if (discLinha * EX_DISC_COLS + discColuna >= desc_vertudo_n())
+        discColuna = (desc_vertudo_n() - 1) % EX_DISC_COLS;
+      discScroll = discLinha > 1 ? (float)(discLinha - 1) * 400.0f : 0.0f;
+    }
+    return;
+  }
+#endif
   if (mapa_climas_copiar(&climas, &climasRev)) {
 #ifdef NV_TOUCH_UI
     if(telefoneui_ativo() && modo!=MODO_VIZ)
@@ -1504,6 +1867,9 @@ void explorar_atualizar(float dt, Uint32 agora) {
 }
 
 void explorar_desenhar(Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_DISCOVER) { discDesenhar(agora); return; }
+#endif
 #ifdef NV_TOUCH_UI
   toqueCl.offset=NULL;
   toquePagina.offset=NULL;

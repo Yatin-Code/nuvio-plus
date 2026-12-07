@@ -3,7 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef NV_TPK_NUVIO_HOME
+const int VEL_LISTA[VEL_N] = { 25, 50, 75, 100, 125, 150, 175, 200 };
+#else
 const int VEL_LISTA[VEL_N] = { 75, 100, 125, 150, 175, 200 };
+#endif
 
 int vel_indice(int cent) {
   int i, melhor = 1, dMelhor = 1 << 30;

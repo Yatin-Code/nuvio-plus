@@ -1,3 +1,4 @@
+#include "addonurl.h"
 #include <string.h>
 #include "nvtmp.h"
 // Exercise sync.c's actual network/copy publication with the actual collection
@@ -11,7 +12,11 @@
 #define colfileiras_sincronizar syncordem_colfileiras_stub
 #define colfileiras_receber syncordem_colfileiras_receber_stub
 #define colfileiras_contexto syncordem_colfileiras_contexto_stub
+#define nuvem_rpc_com syncordem_nuvem_rpc_com
+#define nuvem_tabela syncordem_nuvem_tabela
 #include "syncordem.c"
+#undef nuvem_rpc_com
+#undef nuvem_tabela
 #undef main
 #undef sessao_rpc
 #undef sessao_tabela
@@ -34,6 +39,15 @@ int addons_n(void) { return 0; }
 int addons_base_desligada(const char *b) { (void)b; return 0; }   // 203-desligados
 const char *addons_base(int i) { (void)i; return ""; }
 const char *addons_id_manifesto(int i) { (void)i; return ""; }
+void addons_catalogo_chave(const char *id, const char *base, const char *type,
+                           const char *catalog, char *dest, unsigned size) {
+  char fallback[32];
+  if (!id || !*id) {
+    nv_addon_chave(base, fallback, sizeof fallback);
+    id = fallback;
+  }
+  snprintf(dest, size, "%s_%s_%s", id, type, catalog);
+}
 char *dados_caminho(char *dst, unsigned n, const char *nome) {
   snprintf(dst, n, "%s/%s", dados_dir(), nome); return dst;
 }
@@ -49,6 +63,14 @@ char *sessao_tabela(const char *table, const char *query, int *status) {
     *status = 503; return strdup("{\"error\":\"unavailable\"}");
   }
   return syncordem_tabela(table, query, status);
+}
+char *nuvem_rpc_com(const char *funcao, const char *corpo, const char *bearer, int *status) {
+  (void)bearer;
+  return sessao_rpc(funcao, corpo, status);
+}
+char *nuvem_tabela(const char *table, const char *query, const char *bearer, int *status) {
+  (void)bearer;
+  return sessao_tabela(table, query, status);
 }
 static void folder(const char *id) {
   assert(col_n() == 1 && col_folder(0));

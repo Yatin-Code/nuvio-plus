@@ -29,6 +29,7 @@ typedef enum {
   ,TELA_ESSENCIAL_SETUP      // setup inicial de addons do Essential (essencial.c, 13)
   ,TELA_CATALOGOS            // reordenar catalogos da home (catalogos.c, 14)
   ,TELA_ORDEMADDONS          // ordem dos addons (ordemaddons.c, 15)
+  ,TELA_COLECOES             // colecoes da conta (colecoesui.c, 23)
 #endif
 } Tela;
 

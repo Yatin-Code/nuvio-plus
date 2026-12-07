@@ -28,6 +28,7 @@
 #include "progresso.h"
 #include <time.h>
 #include "ctxmenu.h"
+#include "plrui.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
@@ -50,7 +51,7 @@
 #include <math.h>
 
 // MEDIDAS do web (catalogSeeAllScreen, .seeall-card): cartaz de 248 de largura
-// e raio 12. A 1920 cabem 5 colunas com o gutter da tela dos dois lados.
+// e raio 12. See All usa a largura toda da viewport, sem painel lateral.
 // #359: com a rail fixa da Moderna o x0 vai a ~218 e a 5a coluna entrava
 // ~42 px por baixo do painel da direita. Quantas colunas cabem sai de
 // vtColunas (x0 de ajustes_conteudo_x ate o painel); recolhida e Padrao
@@ -59,16 +60,20 @@ static int vtColunas(void);
 static float vtCardLargura(void);
 static float vtCardAltura(void);
 #define VT_COLS      vtColunas()
-#define VT_COLS_MAX  5
+#define VT_COLS_MAX  8
 #define VT_CARD_BASE_W (248.0f / gfx_escala_txt())
 #define VT_CARD_W   vtCardLargura()
 #define VT_CARD_H   vtCardAltura()
 // .seeall-grid tinha 16; na TV o dono pediu mais ar entre os cartazes (13/10).
-#define VT_GAP_X    (vtTelefone() ? 16.0f : 28.0f / gfx_escala_txt())
+#define VT_GAP_X    (vtTelefone() || seeAllNuvio() ? 16.0f : 28.0f / gfx_escala_txt())
 #define VT_GAP_Y    (20.0f + 40.0f)       // gap + a linha de titulo sob o cartaz
 // GRADE na TV: sem o nome sob o cartaz (o painel ja diz tudo), so o vao.
-#define VT_GRADE_GAP_Y (vtTelefone() ? VT_GAP_Y : 44.0f)
-#define VT_TOPO    (collection ? 332.0f : 244.0f)
+#define VT_GRADE_GAP_Y (seeAllNuvio() ? (ajustes_rotulos_poster() ? 91.0f : 28.0f) : vtTelefone() ? VT_GAP_Y : 44.0f)
+#ifdef NV_TPK_NUVIO_HOME
+#define VT_TOPO    (seeAllNuvio() ? seeAllTopo() : collection ? 332.0f : 244.0f)
+#else
+#define VT_TOPO    (seeAllNuvio() ? 108.0f : collection ? 332.0f : 244.0f)
+#endif
 // LARGURA UTIL DA GRADE: as 5 colunas de sempre (5 x 248 + 4 x 16). Toda
 // exibicao cabe nela, e o painel de detalhe a direita nunca e invadido.
 #define VT_CW      vtLarguraUtil()
@@ -91,6 +96,19 @@ static float vtCardAltura(void);
 #define VT_PAN_ART_H (330.0f / gfx_escala_txt())
 #define VT_PAN_ART_W (220.0f / gfx_escala_txt())
 static int   aberta, foco, pedAbrir = -1;
+static int catalogoSeeAll;
+#ifdef NV_TPK_NUVIO_HOME
+static short seeAllColunaPorLinha[VT_MAX];
+static void seeAllLinhasReiniciar(void) {
+  for (int i = 0; i < VT_MAX; i++) seeAllColunaPorLinha[i] = -1;
+}
+static void seeAllLembrarLinha(int indice, int colunas) {
+  int linha;
+  if (colunas < 1 || indice < 0 || indice >= VT_MAX) return;
+  linha = indice / colunas;
+  if (linha < VT_MAX) seeAllColunaPorLinha[linha] = (short)(indice % colunas);
+}
+#endif
 static int pedRelogio;
 static float anim, scrollY, velY;
 #ifdef NV_TOUCH_UI
@@ -107,6 +125,45 @@ static float tabRol;
 static int vtTelefone(void) {
   return telefoneui_ativo();
 }
+// A single-catalog See All route is still implemented by vertudo.c, but its
+// shell follows catalogSeeAllScreen rather than the collection detail view.
+static int seeAllNuvio(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return catalogoSeeAll;
+#else
+  return 0;
+#endif
+}
+#ifndef NV_TPK_NUVIO_HOME
+static const char *seeAllAddonName(void) {
+  return "";
+}
+#else
+static char seeAllAddon[96];
+
+static void seeAllGuardarAddon(const char *base) {
+  seeAllAddon[0] = '\0';
+  if (!base || !*base) return;
+  addons_lista_travar();
+  int n = addons_n();
+  for (int i = 0; i < n; i++) {
+    if (!strcmp(base, addons_base(i))) {
+      snprintf(seeAllAddon, sizeof seeAllAddon, "%s", addons_nome(i));
+      break;
+    }
+  }
+  addons_lista_destravar();
+}
+
+static int seeAllTemSubtitulo(void) {
+  return seeAllAddon[0] && ajustes_nome_addon();
+}
+
+// .seeall-title: 56px × 1.08. A subtitle adds 6px + 20px × 1.25.
+static float seeAllTopo(void) {
+  return 108.0f + (seeAllTemSubtitulo() ? 31.0f : 0.0f);
+}
+#endif
 static float vtEscala(void) { return vtTelefone() ? gfx_escala_ui() : gfx_escala_txt(); }
 /* Keep measurements valid outside drawing too (focus, gestures and menus). */
 #undef NV_TELA_W
@@ -115,9 +172,10 @@ static float vtEscala(void) { return vtTelefone() ? gfx_escala_ui() : gfx_escala
 #define NV_TELA_H (NV_LAYOUT_REAL_H / vtEscala())
 static int vtTimelineRetrato(void) { return timeline && vtTelefone() && NV_TELA_H > NV_TELA_W; }
 static float vtInicio(void) {
+  if (seeAllNuvio()) return 48.0f;
   return vtTelefone() ? 48.0f + ajustes_rail_largura_fixa() / vtEscala() : ajustes_conteudo_x();
 }
-static float vtFim(void) { return vtTelefone() ? NV_TELA_W - 48.0f : VT_PAN_X - VT_PAN_VAO; }
+static float vtFim(void) { return vtTelefone() || seeAllNuvio() ? NV_TELA_W - 48.0f : VT_PAN_X - VT_PAN_VAO; }
 static float vtCabecalhoLargura(float x, float original) {
   if (!vtTelefone()) return original;
   float fim = NV_TELA_W - 48.0f;
@@ -139,13 +197,29 @@ static GfxRect vtTimelineArte(GfxRect card) {
 // ajustes_conteudo_x, a fonte unica do recuo) e o painel, com VT_PAN_VAO de
 // folga. Tira colunas, nao encolhe o cartaz (regra de ajustes_area_conteudo).
 static float vtLarguraUtil(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (seeAllNuvio()) return vtFim() - vtInicio();
+#endif
   float w = 5.0f * VT_CARD_W + 4.0f * VT_GAP_X;
   // #521: with the fixed rail only four columns fit left of the panel; the wide
   // layouts must shrink to what is left instead of running under it.
   return vtTelefone() ? w : fminf(w, vtFim() - vtInicio());
 }
+static float vtPassoX(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (seeAllNuvio() && VT_COLS > 0)
+    return (vtFim() - vtInicio() + VT_GAP_X) / VT_COLS;
+#endif
+  return VT_CARD_W + VT_GAP_X;
+}
 static int vtColunas(void) {
   if (timeline) return 1;
+#ifdef NV_TPK_NUVIO_HOME
+  if (seeAllNuvio()) {
+    int n = vertudo_seeall_colunas(vtFim() - vtInicio(), VT_CARD_BASE_W, VT_GAP_X, VT_COLS_MAX);
+    return n < 1 ? 1 : n > VT_COLS_MAX ? VT_COLS_MAX : n;
+  }
+#endif
   if (vtTelefone()) {
     if (NV_TELA_H > NV_TELA_W) return 3;
     int n = (int)((vtFim() - vtInicio() + VT_GAP_X) / (VT_CARD_BASE_W + VT_GAP_X));
@@ -155,7 +229,7 @@ static int vtColunas(void) {
   // de texto); contar na camada ampliada perderia uma coluna por quadro.
   float livre = (NV_LAYOUT_REAL_W - NV_CHROME_EDGE - VT_PAN_W - VT_PAN_VAO) / gfx_escala_txt() - ajustes_conteudo_x() + VT_GAP_X;
   int n = (int)(livre / (VT_CARD_BASE_W + VT_GAP_X) + 0.001f);
-  return n < 1 ? 1 : n > VT_COLS_MAX ? VT_COLS_MAX : n;
+  return n < 1 ? 1 : n > 5 ? 5 : n;
 }
 static float vtCardLargura(void) {
   if (!vtTelefone() || timeline) return VT_CARD_BASE_W;
@@ -641,6 +715,7 @@ void vertudo_colecao(const ColFolder *folder) {
   int i;
   pedRelogio = 0;
   if(!folder||!folder->nSources)return;
+  catalogoSeeAll = 0;
   vitTudo = 0; vitTudoTecla = 0;
   vitCancelar();
   memset(tabAnim, 0, sizeof tabAnim);
@@ -663,6 +738,10 @@ void vertudo_colecao(const ColFolder *folder) {
 
 void vertudo_abrir(const char *base, const char *tipo, const char *catId,
                    const char *tit) {
+  catalogoSeeAll = 1;
+#ifdef NV_TPK_NUVIO_HOME
+  seeAllLinhasReiniciar();
+#endif
   vitTudo = 0; vitTudoTecla = 0;
   vitCancelar();
   pedRelogio = 0;
@@ -681,8 +760,20 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   if(layEscolha==VT_LAY_VITRINE)layEscolha=VT_LAY_AUTO;   // "Ver tudo" e uma fileira so
   if(collection) {
     for(int i=0;i<collection->nSources;i++)if(!strcmp(collection->sources[i].catId,catId)&&!strcmp(collection->sources[i].type,tipo)){source=tabCursor=i;break;}
-    snprintf(titulo,sizeof titulo,"%s",collection->title);
+    if (!seeAllNuvio()) snprintf(titulo,sizeof titulo,"%s",collection->title);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (seeAllNuvio()) {
+    // Catalog See All is a single-catalog grid. Folder metadata may select
+    // the matching source above, but must not replace its title, layout or
+    // navigation with the collection's tabs/preferences.
+    seeAllGuardarAddon(base);
+    if (!titulo[0]) snprintf(titulo, sizeof titulo, "%s", i18n("Catálogo"));
+    collection = NULL;
+    layEscolha = VT_LAY_GRADE;
+    tabFocus = 0;
+  }
+#endif
   snprintf(catalogId,sizeof catalogId,"%s",catId);
   ranked=strstr(catId,"top100")||strstr(catId,"top250")||strstr(catId,"top10");
   armarOnda();
@@ -953,7 +1044,7 @@ static void montar(int n) {
     default: {  // GRADE: preserva o recuo da rail fixa (#359).
       int cols = VT_COLS;
       for (i = 0; i < n; i++)
-        cel(i, (i % cols) * (VT_CARD_W + VT_GAP_X), (i / cols) * (VT_CARD_H + VT_GRADE_GAP_Y),
+        cel(i, (i % cols) * vtPassoX(), (i / cols) * (VT_CARD_H + VT_GRADE_GAP_Y),
             VT_CARD_W, VT_CARD_H, i / cols, i % cols);
       break; }
   }
@@ -2203,14 +2294,37 @@ void vertudo_evento(const SDL_Event *e) {
     return;
   }
   if (precisaMontar(n)) montar(n);
-  if(k==SDLK_UP&&collection&&(n<1||celLin[foco]==0)){tabFocus=1;tabCursor=cursorInicial();return;}
+  if(k==SDLK_UP&&collection&&!seeAllNuvio()&&(n<1||celLin[foco]==0)){tabFocus=1;tabCursor=cursorInicial();return;}
   if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&desc_vertudo_erro()){desc_vertudo_mais();return;}
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat && temMaisVistos()) {
     carregarMaisVistos(0, 0); return;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (seeAllNuvio() && n > 0) {
+    int delta = k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 :
+                k == SDLK_UP ? -2 : k == SDLK_DOWN ? 2 : 0;
+    if (delta) {
+      int linha = foco / VT_COLS, preferida = -1;
+      seeAllLembrarLinha(foco, VT_COLS);
+      if (delta == -2 || delta == 2) {
+        int destino = linha + (delta < 0 ? -1 : 1);
+        if (destino >= 0 && destino < VT_MAX)
+          preferida = seeAllColunaPorLinha[destino];
+      }
+      foco = vertudo_seeall_movimento(n, foco, VT_COLS, delta, preferida);
+      seeAllLembrarLinha(foco, VT_COLS);
+      if (k == SDLK_UP && linha == 0) { scrollY = 0.0f; velY = 0.0f; }
+      lembrarFoco();
+      if (vertudo_quer_mais(ordenaPorAno(), n, foco, 600,
+                            desc_vertudo_carregando(), desc_vertudo_fim(),
+                            desc_vertudo_erro())) desc_vertudo_mais();
+      return;
+    }
+  }
+#endif
   // ESQUERDA no primeiro item de uma linha: a barra lateral (ver pedMenu).
-  if (k == SDLK_LEFT && (n < 1 || foco == 0 || celLin[foco - 1] != celLin[foco])) { pedMenu = 1; return; }
-  if (n < 1) { if (k == SDLK_UP) pedRelogio = 1; return; }
+  if (k == SDLK_LEFT && !seeAllNuvio() && (n < 1 || foco == 0 || celLin[foco - 1] != celLin[foco])) { pedMenu = 1; return; }
+  if (n < 1) { if (k == SDLK_UP && !seeAllNuvio()) pedRelogio = 1; return; }
   if (k == SDLK_RIGHT && foco + 1 < n) foco++;
   else if (k == SDLK_LEFT) foco--;
   else if (k == SDLK_DOWN && lay == VT_LAY_FLUXO) return;
@@ -3079,6 +3193,60 @@ static GfxRect cartaoArte(int i, GfxRect r0, const char *arte, float ac, Uint32 
   }
   return r;
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+static const char *artePoster(const CatItem *it);
+// catalogSeeAllScreen uses an unlit, fixed-size poster with a CSS border and
+// outer focus ring. Keep this path independent of the configurable Home-card
+// sheen, depth, zoom and radius settings.
+static void seeAllPoster(int i, const CatItem *it, float x, float y,
+                         float w, float h, float alpha, Uint32 agora, int sel) {
+  const char *art = artePoster(it);
+  GLuint tex = art && art[0] ? tex_obter_larg(art, w) : 0;
+  float border = 2.0f, cardRadius = 12.0f / h;
+  float fundo = (sel ? 48.0f : 34.0f) / 255.0f;
+  float acR, acG, acB;
+  GfxRect box = {x, y, w, h};
+  GfxRect img = {x + border, y + border, w - 2.0f * border, h - 2.0f * border};
+  float oldCover = gfx_card_forcar_cover_atual;
+  float oldVeu = gfx_card_veu_tela_atual;
+  float oldBorda = gfx_borda_foco_atual;
+  float oldVarre = gfx_varre_atual;
+  float oldAspect = gfx_tex_aspect_atual;
+  float oldHeroi[4];
+  float arteAlpha;
+  memcpy(oldHeroi, gfx_card_heroi_veu_atual, sizeof oldHeroi);
+  if (sel) {
+    ajustes_acento(&acR, &acG, &acB);
+    gfx_cor((GfxRect){x - border, y - border, w + 2.0f * border,
+                      h + 2.0f * border},
+            (12.0f + border) / (h + 2.0f * border),
+            acR, acG, acB, alpha);
+  }
+  if (sel) {
+    gfx_cor(img, 10.0f / img.h, fundo, fundo, fundo, alpha);
+  } else gfx_cor(box, cardRadius, fundo, fundo, fundo, alpha);
+  if (tex) {
+    arteAlpha = i < VT_MAX ? revela_arte(&revArte[i], 1, agora) : 1.0f;
+    gfx_card_forcar_cover_atual = 1.0f;
+    gfx_card_veu_tela_atual = 0.0f;
+    gfx_borda_foco_atual = 0.0f;
+    gfx_varre_atual = 10000.0f; // move the legacy specular entirely outside the poster
+    memset(gfx_card_heroi_veu_atual, 0, sizeof gfx_card_heroi_veu_atual);
+    gfx_tex_aspect_atual = tex_aspecto(art);
+    gfx_rect(img, tex, GFX_CARD, 1.0f, 0.0f, 0.0f,
+             10.0f / img.h, 0, 0, 0, alpha * arteAlpha);
+  } else if (i < VT_MAX) {
+    (void)revela_arte(&revArte[i], 0, agora);
+  }
+  gfx_card_forcar_cover_atual = oldCover;
+  gfx_card_veu_tela_atual = oldVeu;
+  gfx_borda_foco_atual = oldBorda;
+  gfx_varre_atual = oldVarre;
+  gfx_tex_aspect_atual = oldAspect;
+  memcpy(gfx_card_heroi_veu_atual, oldHeroi, sizeof oldHeroi);
+}
+#endif
 static const char *artePoster(const CatItem *it) {
   const char *pp = posterprov_card_addon(it->origem, it->imdb, it->tmdb, it->tipo, it->poster);
   return pp[0] ? pp : it->backdrop;
@@ -3179,7 +3347,29 @@ static const char *arteDeitada(const CatItem *it) {
 static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, float h,
                         float ac, Uint32 agora, int sel) {
   int c = sel ? 255 : 214;
-  if (lay == VT_LAY_GRADE) {
+  if (seeAllNuvio()) {
+#ifdef NV_TPK_NUVIO_HOME
+    seeAllPoster(i, it, cx, cy, w, h, ac, agora, sel);
+    // The official See All adds a badge only to watched titles. It has
+    // no progress strips or rank numerals on catalog posters.
+    if (vistoItem(it)) badges_check_cartao((GfxRect){cx, cy, w, h}, 0, ac);
+    if (ajustes_rotulos_poster()) {
+      TxtLinha label = txt_linha_corta(TXT_CALLOUT, it->titulo, 255, 255, 255, 255, w - 4.0f);
+      txt_desenhar_alpha(label, cx + 2.0f, cy + h + 8.0f, ac);
+      int ano = nv_ano_meta(it->meta);
+      if (ano > 0) {
+        char textoAno[16];
+        int tinta = sel ? 209 : 179;
+        snprintf(textoAno, sizeof textoAno, "%d", ano);
+        TxtLinha meta = txt_linha_corta(TXT_CAPTION2, textoAno, tinta, tinta, tinta, 255, w - 4.0f);
+        txt_desenhar_alpha(meta, cx + 2.0f, cy + h + 44.0f, ac);
+      }
+    }
+    return;
+#else
+    cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
+#endif
+  } else if (lay == VT_LAY_GRADE) {
     // A GRADE DE SEMPRE, pixel por pixel: o mesmo raio e o mesmo foco de antes.
     GfxRect r0 = { cx, cy, w, h }, r = r0;
     float raio = ajustes_raio_poster_px() / VT_CARD_W, aArte;
@@ -3204,8 +3394,31 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
     }
   } else cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
   marcaEstado((GfxRect){ cx, cy, w, h }, it, ac);
-  if (lay != VT_LAY_GRADE || vtTelefone()) { TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, c, c, c, 255, w);
-    txt_desenhar_alpha(l, cx, cy + h + 10.0f, ac * (sel ? 1.0f : 0.86f)); }
+#ifdef NV_TPK_NUVIO_HOME
+  if (lay != VT_LAY_GRADE || vtTelefone()) {
+    TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, c, c, c, 255, w);
+    txt_desenhar_alpha(l, cx, cy + h + 10.0f, ac * (sel ? 1.0f : 0.86f));
+  }
+#else
+  if (lay != VT_LAY_GRADE || vtTelefone() ||
+      (seeAllNuvio() && ajustes_rotulos_poster())) {
+    TxtLinha l = txt_linha_corta(seeAllNuvio() ? TXT_CALLOUT : TXT_DET_META2,
+                                 it->titulo, c, c, c, 255, w);
+    txt_desenhar_alpha(l, cx + (seeAllNuvio() ? 2.0f : 0.0f),
+                       cy + h + (seeAllNuvio() ? 8.0f : 10.0f),
+                       ac * (sel ? 1.0f : 0.86f));
+    if (seeAllNuvio() && ajustes_rotulos_poster()) {
+      int ano = nv_ano_meta(it->meta);
+      char textoAno[8];
+      if (ano > 0) {
+        snprintf(textoAno, sizeof textoAno, "%d", ano);
+        { TxtLinha meta = txt_linha_corta(TXT_CAPTION2, textoAno, c, c, c, 255, w - 4.0f);
+          txt_desenhar_alpha(meta, cx + 2.0f, cy + h + 44.0f,
+                             ac * (sel ? 0.82f : 0.68f)); }
+      }
+    }
+  }
+#endif
   if (ranked && lay == VT_LAY_GRADE) {
     char rank[8];snprintf(rank,sizeof rank,"%d",it->ranking > 0 ? it->ranking : i+1);
     TxtLinha edge=txt_linha(TXT_RANK,rank,234,236,241,255),ink=txt_linha(TXT_RANK,rank,17,18,22,255);
@@ -3592,8 +3805,8 @@ void vertudo_desenhar(Uint32 agora) {
   if (ondaArmada && n > 0) { ondaEm = agora ? agora : 1u; ondaArmada = 0; }
   if (ondaEm && revela_onda_fim(ondaEm, agora)) ondaEm = 0;
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a); }
-  themeBackground(a);
+    if (seeAllNuvio()) gfx_cor(tela, 0.0f, 13.0f/255.0f, 13.0f/255.0f, 13.0f/255.0f, a);
+    else { gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a); themeBackground(a); } }
 
   // DECADAS: o cabecalho da secao de cima fica PRESO no topo enquanto ela rola;
   // os cartazes passam a ser recortados abaixo dele. A secao seguinte, ao
@@ -3656,8 +3869,8 @@ void vertudo_desenhar(Uint32 agora) {
       default:             cartazGrade(i, &it, cx, cy, w, h, ac, agora, sel);
     }
   }
-  if (!n) botaoMaisVistos(a, x0, VT_TOPO + 32.0f, 0);
-  if(!n&&desc_vertudo_carregando())for(int i=0;i<VT_COLS;i++) {
+  if (!n && !seeAllNuvio()) botaoMaisVistos(a, x0, VT_TOPO + 32.0f, 0);
+  if(!n&&desc_vertudo_carregando()&&!seeAllNuvio())for(int i=0;i<VT_COLS;i++) {
     float w=vtTelefone()&&!timeline?VT_CARD_W:248.0f;
     float h=vtTelefone()&&!timeline?VT_CARD_H:372.0f;
     gfx_cor((GfxRect){x0+i*(w+VT_GAP_X),VT_TOPO,w,h},.06f,.12f,.13f,.15f,a);
@@ -3667,12 +3880,67 @@ void vertudo_desenhar(Uint32 agora) {
   if (n > 0 && lay != VT_LAY_FLUXO)
     gfx_rect((GfxRect){ 0, NV_TELA_H - 120.0f, NV_TELA_W, 120.0f }, 0, GFX_VEU_BAIXO,
              0, 0, 0, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 0.92f * a);
+  if (seeAllNuvio()) {
+    float emptyH = 0.0f;
+    if (!n) {
+#ifdef NV_TPK_NUVIO_HOME
+      const char *mensagem = semFonte ? mensagemSemFonte(NULL) :
+                             desc_vertudo_erro() ? i18n("Não foi possível carregar. OK para tentar novamente.") :
+                             ajustes_idioma_ingles() ? "No items available" :
+                             i18n("Nenhum título recebido");
+      TxtLinha vazio = txt_linha(TXT_CALLOUT, mensagem, 179, 179, 179, 255);
+#else
+      const char *mensagem = semFonte ? mensagemSemFonte(NULL) :
+                             desc_vertudo_erro() ? i18n("Não deu para carregar") :
+                             i18n("Nenhum título recebido");
+      TxtLinha vazio = txt_linha(TXT_CALLOUT, mensagem, 186, 192, 203, 255);
+#endif
+      txt_desenhar_alpha(vazio, 48.0f, VT_TOPO + 24.0f, a);
+      emptyH = vazio.h;
+    }
+    if (desc_vertudo_carregando()) {
+      int linhas = n > 0 ? (n + VT_COLS - 1) / VT_COLS : 0;
+      float fim = linhas ? VT_TOPO + (linhas - 1) *
+                            (VT_CARD_H + VT_GRADE_GAP_Y) + VT_CARD_H +
+                            (ajustes_rotulos_poster() ? 71.0f : 8.0f)
+                         : VT_TOPO;
+      float y = fim - scrollY + (n ? 18.0f : 48.0f + emptyH), centro = NV_TELA_W * 0.5f;
+#ifdef NV_TPK_NUVIO_HOME
+      if (!n) y += 18.0f; // Loader padding follows the empty grid as well.
+      const char *texto = ajustes_idioma_ingles() ? "Loading..." : i18n("Carregando…");
+      TxtLinha carregando = txt_linha(TXT_DET_META2, texto, 179, 179, 179, 255);
+#else
+      TxtLinha carregando = txt_linha(TXT_DET_META2, i18n("Carregando…"),
+                                      186, 192, 203, 255);
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+      plrui_anel_nuvio(centro, y + 48.0f, 96.0f, agora, a);
+#else
+      plrui_anel(centro, y + 48.0f, 96.0f, 0, agora, a);
+#endif
+      txt_desenhar_alpha(carregando, centro - carregando.w * 0.5f,
+                         y + 108.0f, a);
+    }
+  }
   gfx_sem_recorte();
 
   // CABECALHO por cima do recorte, entao ele nunca compete com a arte.
-  themeHeader(a,x0);
+  if (seeAllNuvio()) {
+    TxtLinha tt = txt_linha_corta(TXT_TITULO2, titulo, 242, 243, 247, 255,
+                                  NV_TELA_W - 96.0f);
+    txt_desenhar_alpha(tt, 48.0f, 24.0f, a);
+#ifdef NV_TPK_NUVIO_HOME
+    if (seeAllTemSubtitulo()) {
+      char subtitulo[132];
+      snprintf(subtitulo, sizeof subtitulo, i18n("de %s"), seeAllAddon);
+      TxtLinha linha = txt_linha_corta(TXT_CAPTION2, subtitulo, 179, 179, 179, 255,
+                                       NV_TELA_W - 96.0f);
+      txt_desenhar_alpha(linha, 48.0f, 90.0f, a);
+    }
+#endif
+  } else themeHeader(a,x0);
   if (collection) botaoExibicao(a, cabCy);
 
-  if (n > 0 && !vtTelefone()) { if (lay == VT_LAY_FLUXO) fluxoInfo(a, x0); else painel(a); }
+  if (n > 0 && !vtTelefone() && !seeAllNuvio()) { if (lay == VT_LAY_FLUXO) fluxoInfo(a, x0); else painel(a); }
   gfx_escala_sair(escalaAnterior);
 }

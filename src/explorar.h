@@ -13,6 +13,11 @@ void explorar_iniciar(void);
 // Chamar DEPOIS de explorar_iniciar: Voltar no primeiro degrau pede a pagina
 // do titulo de volta (explorar_pediu_abrir).
 void explorar_abrir_titulo(const MapaObra *o);
+#ifdef NV_TPK_NUVIO_HOME
+// The official Search Discover route uses the Explore screen host, while
+// detail-launched Explore keeps its separate climate/neighbour flow.
+void explorar_abrir_discover(int semSidebar);
+#endif
 void explorar_encerrar(void);
 void explorar_evento(const SDL_Event *e);
 void explorar_atualizar(float dt, Uint32 agora);

@@ -3482,6 +3482,17 @@ static const char *stream_folha_vazio_mensagem(int buscando, int bloqueou,
   if (chipsMsg) return chipsMsg;
   return i18n("Nenhuma fonte disponível");
 }
+// 04.6 — streamScreenMethods-09-render.js:109-127: the error branch runs after
+// the row branches and before the empty branch, so the panel only appears when
+// the tab in view has no rows, nothing is pending and a request actually
+// failed (addons_fontes_falharam). Local causes keep their own messages: a
+// quality filter or a chip that hid every row is not a network failure, and
+// the panel must not diagnose it as one (see PARITY-PLAN 04.6).
+static int stream_folha_erro_ativo(void) {
+  if (canalFolha || addons_estado() == ADD_BUSCANDO) return 0;
+  if (nFiltrados() > 0 || stream_filtro_bloqueou() || fraseVazioChips()) return 0;
+  return addons_fontes_falharam();
+}
 #endif
 
 // Abas na ORDEM DE EXIBICAO (a dos addons), e a aba escolhida segue pelo
@@ -4729,6 +4740,9 @@ static char  ptProv[96];
 static int   ptEscolhaFonte = -1, ptEscolhaK = -1;
 static unsigned ptEscolhaGeracao;
 static PartesLista ptEscolhaL;
+// The app-level player shortcut router must leave nested source dialogs alone.
+// stream_folha_evento handles these before returning to the sheet's own keys.
+int stream_folha_modal_aberta(void) { return detAberto || ptAberto; }
 #define PT_LINHA_H 84.0f
 #define PT_JAN_H   440.0f
 // AS LINHAS DA MODAL (dono, 16/10): "Escolher outra copia" no topo (menos num
@@ -5029,6 +5043,12 @@ void stream_folha_evento(const SDL_Event *e) {
     }
     else if(grupo==0) {grupo=1;foco=0;}
     else if(grupo==2) limparChips();
+#ifdef NV_TPK_NUVIO_HOME
+    // 04.6: with the failed-request panel up, the list group IS the Retry
+    // button (official data-stream-row="0", streamScreenMethods-09-render.js:124):
+    // OK re-asks the addons, the same refreshStreams action the web button has.
+    else if (stream_folha_erro_ativo()) recarregar=1;
+#endif
     else okNaLinha();
   }
 }
@@ -6461,12 +6481,12 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       s = "Nenhuma fonte passa pelos filtros";
     if (addons_estado()!=ADD_BUSCANDO && fraseVazioChips()) s = fraseVazioChips();
 #ifdef NV_TPK_NUVIO_HOME
-    int vazio = 0;
+    int vazio = 0, erro = stream_folha_erro_ativo();
     if (!canalFolha) {
       int buscando = addons_estado() == ADD_BUSCANDO;
       int bloqueou = stream_filtro_bloqueou();
       const char *chips = fraseVazioChips();
-      vazio = !buscando && !bloqueou && !chips;
+      vazio = !buscando && !bloqueou && !chips && !erro;
       s = stream_folha_vazio_mensagem(buscando, bloqueou, chips);
     }
 #endif
@@ -6495,7 +6515,35 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           : i18n("Use Recarregar para tentar novamente.")); s=frase; }
     }
 #ifdef NV_TPK_NUVIO_HOME
-    if (vazio) {
+    if (erro) {
+      // 04.6 — the official failed-request panel (components-51.css:166-193,
+      // streamScreenMethods-09-render.js:124): a centered column in the same
+      // .stream-route-empty metrics — warning icon, the request error, and
+      // the focusable Retry pill (padding 20x40, radius 16, card-bg; focused:
+      // secondary fill + 4px outline). The reason is re-read here because the
+      // error panel also covers a provider tab that came back empty while
+      // other addons failed (n > 0, this tab has no rows).
+      float centro = (lx + tr) * 0.5f, y = FOLHA_TOPO + 72.0f;
+      char causaErro[192];
+      const char *msg = addons_motivo_vazio(causaErro, sizeof causaErro) ? causaErro : s;
+      const char *rot = ajustes_idioma() == IDIOMA_EN ? "Retry" : i18n("Tentar novamente");
+      TxtLinha lm = txt_linha_corta(TXT_CAPTION, msg, 179, 179, 179, 255, rw - 160);
+      TxtLinha lr = txt_linha(TXT_CAPTION, rot, 255, 255, 255, 255);
+      float pw = (float)lr.w + 80.0f, ph = 70.0f;   // 20 + 30 + 20 with the 20px/30px type
+      GfxRect pil = { centro - pw * 0.5f, y + 40.0f + 16.0f + (float)lm.h + 24.0f, pw, ph };
+      int focado = grupo == 1 && foco == 0;
+      gfx_icone((GfxRect){ centro - 20.0f, y, 40.0f, 40.0f }, "aj_triangle-alert",
+                0.768f, 0.780f, 0.800f, anim);
+      txt_desenhar_alpha(lm, centro - lm.w * 0.5f, y + 56.0f, anim);
+      if (focado) {
+        gfx_cor(pil, 16.0f / ph, 0.961f, 0.961f, 0.961f, anim);
+        gfx_anel(pil, 16.0f / ph, 4.0f, 0.961f, 0.961f, 0.961f, anim);
+        lr = txt_linha(TXT_CAPTION, rot, 17, 17, 17, 255);
+      } else {
+        gfx_cor(pil, 16.0f / ph, 0.133f, 0.133f, 0.133f, anim);
+      }
+      txt_desenhar_alpha(lr, pil.x + 40.0f, pil.y + (ph - (float)lr.h) * 0.5f, anim);
+    } else if (vazio) {
       const char *dica = i18n("Tente instalar mais addons para encontrar links");
       float centro = (lx + tr) * 0.5f;
       TxtLinha titulo = txt_linha_corta(TXT_CAPTION, s, 196, 199, 204, 255, rw - 64);

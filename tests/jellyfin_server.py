@@ -30,6 +30,7 @@ state = {
     "events": [],
     "polls": 0,
     "slow": 0.0,
+    "slow_public": 0.0,
     "secret": "QcSecret0123456789",
 }
 
@@ -109,11 +110,22 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         if p.startswith("/control/"):
             return self.control(p, q)
-        if not p.startswith("/jf/"):
+        if p.startswith("/jf/"):
+            p = p[3:]
+        elif p.startswith("/jf-alias/"):
+            p = p[len("/jf-alias"):]
+        else:
             return self.reply(404, {"error": "not here"})
-        p = p[3:]
         dev, tok = self.auth()
+        if p == "/not-jellyfin/System/Info/Public" and method == "GET":
+            return self.reply(200, {"ServerName": "Wrong product", "Version": "4.8.0",
+                                    "ProductName": "Emby Server", "Id": SERVER_ID})
         if p == "/System/Info/Public" and method == "GET":
+            with lock:
+                slow = state["slow_public"]
+                state["slow_public"] = 0.0
+            if slow:
+                time.sleep(slow)
             return self.reply(200, {"LocalAddress": "http://10.0.0.2:8096", "ServerName": "Home Server",
                                     "Version": "10.10.3", "ProductName": "Jellyfin Server",
                                     "Id": SERVER_ID, "StartupWizardCompleted": True})
@@ -262,6 +274,9 @@ class Handler(BaseHTTPRequestHandler):
                 body = b"{}"
             elif p == "/control/slow":
                 state["slow"] = float(q.get("s", ["4"])[0])
+                body = b"{}"
+            elif p == "/control/slow-public":
+                state["slow_public"] = float(q.get("s", ["1"])[0])
                 body = b"{}"
             else:
                 body = b"{}"

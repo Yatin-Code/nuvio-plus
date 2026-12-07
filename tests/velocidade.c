@@ -41,27 +41,56 @@ int main(void) {
   char b[16];
   int i;
   android_speed();
-  // A lista: curta, crescente, com o 1x dentro.
-  assert(VEL_N == 6);
-  for (i = 1; i < VEL_N; i++) assert(VEL_LISTA[i] > VEL_LISTA[i - 1]);
+  // Keep Legacy's list while matching the official list in the flag-on player.
+#ifdef NV_TPK_NUVIO_HOME
+  { static const int expected[] = { 25, 50, 75, 100, 125, 150, 175, 200 };
+    int normalIndex = 3;
+#else
+  { static const int expected[] = { 75, 100, 125, 150, 175, 200 };
+    int normalIndex = 1;
+#endif
+    assert(VEL_N == sizeof expected / sizeof expected[0]);
+    for (i = 0; i < VEL_N; i++) {
+      assert(VEL_LISTA[i] == expected[i]);
+      if (i) assert(VEL_LISTA[i] > VEL_LISTA[i - 1]);
+    }
+    assert(VEL_LISTA[0] == expected[0] && VEL_LISTA[VEL_N - 1] == expected[VEL_N - 1]);
+    // Official speed dialog initially focuses the exact current rate; default
+    // 1x is item four on the flag-on list and item two in Legacy.
+    assert(vel_indice(VEL_NORMAL) == normalIndex);
+  }
   assert(VEL_LISTA[vel_indice(VEL_NORMAL)] == VEL_NORMAL);
-  assert(VEL_LISTA[0] == 75 && VEL_LISTA[VEL_N - 1] == 200);
 
   // Passo: um toque = um valor; nas pontas fica parado (sem volta).
+#ifdef NV_TPK_NUVIO_HOME
+  assert(vel_passo(25, -1) == 25);
+  assert(vel_passo(25, 1) == 50);
+  assert(vel_passo(50, 1) == 75);
+#else
+  assert(vel_passo(75, -1) == 75);
+#endif
   assert(vel_passo(100, 1) == 125);
   assert(vel_passo(125, 1) == 150);
   assert(vel_passo(150, -1) == 125);
   assert(vel_passo(100, -1) == 75);
-  assert(vel_passo(75, -1) == 75);
+#ifdef NV_TPK_NUVIO_HOME
+  assert(vel_passo(75, -1) == 50);
+#endif
   assert(vel_passo(200, 1) == 200);
   assert(vel_passo(150, 0) == 150);
   // Fora da lista anda a partir do mais proximo.
   assert(vel_indice(130) == vel_indice(125));
   assert(vel_passo(130, 1) == 150);
+#ifdef NV_TPK_NUVIO_HOME
+  assert(vel_passo(0, 1) == 50);
+#else
   assert(vel_passo(0, 1) == 100);
-  { int v = 75, n = 0; while (v != 200) { v = vel_passo(v, 1); n++; } assert(n == VEL_N - 1); }
+#endif
+  { int v = VEL_LISTA[0], n = 0; while (v != 200) { v = vel_passo(v, 1); n++; } assert(n == VEL_N - 1); }
 
   // Rotulo com ponto (plrui_decimal troca pela virgula onde a lingua pede).
+  vel_rotulo(b, sizeof b, 25);  assert(!strcmp(b, "0.25x"));
+  vel_rotulo(b, sizeof b, 50);  assert(!strcmp(b, "0.5x"));
   vel_rotulo(b, sizeof b, 100); assert(!strcmp(b, "1x"));
   vel_rotulo(b, sizeof b, 75);  assert(!strcmp(b, "0.75x"));
   vel_rotulo(b, sizeof b, 125); assert(!strcmp(b, "1.25x"));
@@ -76,6 +105,8 @@ int main(void) {
   assert(perto(vel_tempo_real(3600.0, 150), 2400.0));
   assert(perto(vel_tempo_real(3600.0, 200), 1800.0));
   assert(perto(vel_tempo_real(3600.0, 75), 4800.0));
+  assert(perto(vel_tempo_real(3600.0, 50), 7200.0));
+  assert(perto(vel_tempo_real(3600.0, 25), 14400.0));
   assert(perto(vel_tempo_real(5.0, 125), 4.0));      // contagem final do proximo episodio
   assert(perto(vel_tempo_real(3600.0, 0), 3600.0));  // valor invalido = 1x
   assert(perto(vel_tempo_real(0.0, 150), 0.0));
@@ -105,7 +136,9 @@ int main(void) {
     r = rodar(&m, 1.5, 6.0, 1);
     assert(r == VELMED_CONFIRMOU && m.efetiva == 150);
     assert(rodar(&m, 1.5, 12.0, 1) == VELMED_NADA && m.efetiva == 150);   // segue confirmada
-    // 0,75x e 2x tambem se distinguem de 1x.
+    // Each official step, including 0,25x and 0,5x, measures separately.
+    velmed_pedir(&m, 25);  assert(rodar(&m, 0.25, 6.0, 1) == VELMED_CONFIRMOU && m.efetiva == 25);
+    velmed_pedir(&m, 50);  assert(rodar(&m, 0.5, 6.0, 1) == VELMED_CONFIRMOU && m.efetiva == 50);
     velmed_pedir(&m, 75);  assert(rodar(&m, 0.75, 6.0, 1) == VELMED_CONFIRMOU && m.efetiva == 75);
     velmed_pedir(&m, 200); assert(rodar(&m, 2.0, 6.0, 1) == VELMED_CONFIRMOU && m.efetiva == 200);
     velmed_pedir(&m, 125); assert(rodar(&m, 1.25, 6.0, 1) == VELMED_CONFIRMOU && m.efetiva == 125);

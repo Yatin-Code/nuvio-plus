@@ -6,6 +6,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef NV_TPK_NUVIO_HOME
+static void speed_key(SDL_Keycode key) {
+  SDL_Event e;
+  SDL_zero(e);
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = key;
+  player_evento(&e);
+}
+#endif
+
 int main(void) {
 #ifdef NV_TPK_NUVIO_HOME
   // Official components-30.css: 0.28 top / 0.58 at 58% / 0.92 bottom.
@@ -71,19 +81,68 @@ int main(void) {
   // the 200ms opacity fade. Paused/dialog/seek suppression is the legacy path.
   assert(nuvioEscondeMs() == 4200u);
   assert(NV_NUVIO_ESCONDE_MS == 4200u && NV_NUVIO_CTRL_FADE_MS == 200u);
-  // 05.4: panels. The in-player panels are owned by faixas.c; src/player.c
-  // only opens them via pedFaixas, so only the existing state is asserted.
-  // Official PLAYER_SPEEDS is [0.25..2] (8 values); native VEL_LISTA is
-  // [0.75..2] (6) — reported as a gap, not changed here (out of scope).
-  assert(VEL_N == 6);
-  assert(VEL_LISTA[0] == 75 && VEL_LISTA[VEL_N - 1] == 200);
+  // 05.4: match official PLAYER_SPEEDS and initial 1x selection.
+  assert(VEL_N == 8);
+  assert(VEL_LISTA[0] == 25 && VEL_LISTA[1] == 50 && VEL_LISTA[VEL_N - 1] == 200);
+  assert(vel_indice(VEL_NORMAL) == 3);
   assert(vel_passo(100, 1) == 125 && vel_passo(100, -1) == 75);
   assert(VEL_NORMAL == 100);
-  puts("PASS player 1.4.9: scrim, identity, 96 ring, error shell, Go Back exits, pause/seek metrics, 4200ms control timeout, panel state");
+  // The standalone action preserves platform/live/passthrough guards, opens
+  // focused on the current rate, does not preview rates while navigating, and
+  // applies only on OK. Back cancels the pending row and restores its source.
+  { PlrAcao acoes[PLR_NBTNS]; int n, i, found = 0;
+    assert(nuvioSpeedVisivel());
+    n = transporteAcoes(acoes);
+    for (i = 0; i < n; i++) if (acoes[i].id == PLR_SPEED) found = 1;
+    assert(found && transporteHabilitado(PLR_SPEED));
+    canalSessao = 1;
+    assert(!nuvioSpeedVisivel());
+    n = transporteAcoes(acoes); found = 0;
+    for (i = 0; i < n; i++) if (acoes[i].id == PLR_SPEED) found = 1;
+    assert(!found);
+    canalSessao = 0;
+  }
+  { int i;
+    aberto = 1; saindo = 0; visivel = 1; barraFoco = skipFoco = 0;
+    video_velocidade(VEL_NORMAL); botao = PLR_SPEED;
+    assert(ativarBotao(PLR_SPEED, 0));
+    assert(speedDialogVisible && speedDialogIndex == 3 && speedDialogSource == PLR_SPEED);
+    for (i = 0; i < 9; i++) speed_key(SDLK_UP);
+    assert(speedDialogIndex == 0 && video_velocidade_atual() == VEL_NORMAL);
+    for (i = 0; i < 9; i++) speed_key(SDLK_DOWN);
+    assert(speedDialogIndex == VEL_N - 1);
+    speedDialogIndex = vel_indice(VEL_NORMAL);
+    speed_key(SDLK_DOWN);
+    assert(speedDialogIndex == 4 && video_velocidade_atual() == VEL_NORMAL);
+    speed_key(SDLK_ESCAPE);
+    assert(!speedDialogVisible && botao == PLR_SPEED && video_velocidade_atual() == VEL_NORMAL);
+
+    assert(ativarBotao(PLR_SPEED, 0));
+    assert(speedDialogIndex == 3);
+    speed_key(SDLK_DOWN);
+    speed_key(SDLK_RETURN);
+    assert(speedDialogVisible && video_velocidade_atual() == 125);
+    speed_key(SDLK_UP);
+    assert(speedDialogIndex == 3 && video_velocidade_atual() == 125);
+    speed_key(SDLK_AC_BACK);
+    assert(!speedDialogVisible && botao == PLR_SPEED && video_velocidade_atual() == 125);
+    assert(ativarBotao(PLR_SPEED, 0));
+    assert(speedDialogIndex == 4);
+    SDL_Event back; SDL_zero(back);
+    back.type = SDL_KEYDOWN;
+    back.key.keysym.scancode = NV_SCANCODE_BACK;
+    player_evento(&back);
+    assert(!speedDialogVisible && botao == PLR_SPEED);
+    video_velocidade(VEL_NORMAL);
+    aberto = 0;
+  }
+  puts("PASS player 1.4.9: shell, pause/seek metrics, 4200ms controls, speed list/picker/focus/Back/apply");
 #else
   // Flag-off smoke: the legacy helpers are not present; the production file
   // still compiles and the opening state machine starts clean.
   assert(!player_fonte_falhou());
+  assert(VEL_N == 6 && vel_indice(VEL_NORMAL) == 1);
+  assert(VEL_LISTA[0] == 75 && VEL_LISTA[VEL_N - 1] == 200);
   puts("PASS legacy player smoke (flag off)");
 #endif
   return 0;

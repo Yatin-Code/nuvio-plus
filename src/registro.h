@@ -68,6 +68,12 @@ int registro_legal_aberto(void);
 // 1 depois que o painel foi aberto por Ajustes uma vez (o "NOVO" da linha).
 int  registro_ja_aberto(void);
 
+#ifdef NV_TPK_NUVIO_HOME
+// Console separado de leitura de avisos e erros. A rota reutiliza as
+// entradas mascaradas do registro e nao envia dados.
+void registro_abrir_console(void);
+#endif
+
 // O PAINEL DE ENVIO DO REGISTRO (Ajustes > Sobre e ajuda > Enviar registro, e
 // o "Enviar agora" do painel): ilha modal com o fim do log, o andamento, o
 // CODIGO de seis caracteres do recibo (regcodigo.h) ou o motivo da falha
