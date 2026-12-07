@@ -14,6 +14,25 @@ const ColFolder *col_folder(int i){return i>=0&&i<count?&data[i]:NULL;}
 void col_chave_pasta(const ColFolder *f,char *d,unsigned n){snprintf(d,n,"collection_%s",f?f->groupId:"");}
 int col_grupo_chave(const char *k,int *out,int max){int i,n=0;groupQueryCalls++;for(i=0;i<count&&n<max;i++){char s[192];col_chave_pasta(&data[i],s,sizeof s);if(!strcmp(s,k))out[n++]=i;}return n;}
 void vertudo_colecao(const ColFolder *f){opened=(int)(f-data);}
+// Nome local: o teste da tela prova que a acao chega no store com o groupId
+// certo; a persistencia e o isolamento por perfil ficam em tests/colecoes.c.
+static int nomeTemG2, editChamadas, restChamadas;
+static char editChave[64], editTexto[64];
+int col_nome_tem(const char *g){return !strcmp(g,"g2")&&nomeTemG2;}
+int col_nome_editar(const char *g,const char *t){editChamadas++;snprintf(editChave,sizeof editChave,"%s",g);snprintf(editTexto,sizeof editTexto,"%s",t);if(!strcmp(g,"g2"))nomeTemG2=1;return 1;}
+int col_nome_restaurar(const char *g){(void)g;restChamadas++;nomeTemG2=0;return 1;}
+// Teclado compartilhado (teclado.h): o teste fecha a modal na mao e injeta o
+// valor inteiro que ela devolveria.
+static int kbAberto, kbResultado; static char kbTexto[64];
+void teclado_abrir_com(const char*titulo,const char*dica,int max,const char*alfabeto,const char*inicial){(void)titulo;(void)dica;(void)max;(void)alfabeto;kbAberto=1;snprintf(kbTexto,sizeof kbTexto,"%s",inicial?inicial:"");}
+void teclado_tipo(int t){(void)t;}
+void teclado_permitir_vazio(int p){(void)p;}
+int teclado_aberto(void){return kbAberto;}
+void teclado_evento(const SDL_Event *e){(void)e;}
+int teclado_resultado(void){int r=kbResultado;kbResultado=0;return r;}
+const char *teclado_texto(void){return kbTexto;}
+void teclado_atualizar(float dt,Uint32 agora){(void)dt;(void)agora;}
+void teclado_desenhar(Uint32 agora){(void)agora;}
 void gfx_cor(GfxRect r,float round,float red,float green,float blue,float a){(void)r;(void)round;(void)red;(void)green;(void)blue;(void)a;}
 void gfx_anel(GfxRect r,float round,float width,float red,float green,float blue,float a){(void)r;(void)round;(void)width;(void)red;(void)green;(void)blue;(void)a;}
 void gfx_recorte(float x,float y,float w,float h){(void)x;(void)y;(void)w;(void)h;clipCalls++;clipLevel++;}
@@ -73,6 +92,36 @@ int main(void){int i;
     assert(LIST_TOP+5*CARD_STEP-colecoesui_scroll()+CARD_H<=LIST_BOTTOM);
   }
   assert(clipCalls==unclipCalls&&clipCalls>0&&clipLevel==0);
-  printf("collections route: multi-folder choice/Back, detail selection, long-list focus scroll PASS\n");
+  // CARD ACTION EDITOR (checkpoint 25): LEFT/RIGHT on a row selects Rename or
+  // Use original, OK opens the local-name editor, the shared keyboard returns
+  // the whole value, and Save hands the groupId + text to the store. Back
+  // cancels without writing; the original action removes the local name.
+  colecoesui_iniciar();
+  for(i=0;i<7;i++)event(SDLK_UP);
+  assert(colecoesui_foco()==0 && colecoesui_acao()==0);
+  event(SDLK_DOWN);
+  assert(colecoesui_foco()==1);   // Collection B, groupId g2
+  event(SDLK_RIGHT); assert(colecoesui_acao()==1);
+  event(SDLK_LEFT);  assert(colecoesui_acao()==0);
+  event(SDLK_RIGHT);
+  event(SDLK_RETURN); assert(colecoesui_editando());
+  event(SDLK_RETURN); assert(teclado_aberto());       // OK on the name field
+  assert(!strcmp(teclado_texto(),"Collection B"));    // starts from the shown name
+  snprintf(kbTexto,sizeof kbTexto,"My B");
+  kbAberto=0; kbResultado=TECLADO_PRONTO;             // modal Concluir
+  colecoesui_desenhar(0);                             // no update hook in app.c
+  event(SDLK_RETURN);                                 // Save
+  assert(!colecoesui_editando() && editChamadas==1);
+  assert(!strcmp(editChave,"g2") && !strcmp(editTexto,"My B") && colecoesui_acao()==0);
+  event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
+  event(SDLK_AC_BACK); assert(!colecoesui_editando() && editChamadas==1);
+  nomeTemG2=1;
+  event(SDLK_RIGHT); event(SDLK_RIGHT);
+  assert(colecoesui_acao()==2);
+  event(SDLK_RETURN);
+  assert(restChamadas==1 && colecoesui_acao()==0);
+  colecoesui_desenhar(0);
+  assert(clipCalls==unclipCalls&&clipLevel==0);
+  printf("collections route: multi-folder choice/Back, detail selection, long-list focus scroll, local-name editor PASS\n");
   return 0;
 }

@@ -7,6 +7,29 @@
 #include <stdlib.h>
 #include <unistd.h>
 const char *addons_base_por_id(const char *id) { return id && !strcmp(id, "org.x") ? "https://resolvido" : ""; }
+// Persistencia dos nomes locais no teste: um arquivo por perfil, em memoria.
+// O nome real e colecoes-nomes-p<N>.txt; o perfil sai do proprio nome para o
+// teste provar o isolamento sem tocar em disco.
+static int perfilTeste = 1;
+static char *nomesGravados[3];
+static int perfilDoArquivo(const char *nome) {
+  int p = 0;
+  if (nome && sscanf(strstr(nome, "-p") ? strstr(nome, "-p") : "", "-p%d", &p) == 1 &&
+      p >= 1 && p <= 2) return p;
+  return 0;
+}
+char *dados_ler(const char *nome) {
+  int p = perfilDoArquivo(nome);
+  return p && nomesGravados[p] ? strdup(nomesGravados[p]) : NULL;
+}
+int dados_gravar(const char *nome, const char *conteudo) {
+  int p = perfilDoArquivo(nome);
+  if (!p) return 0;
+  free(nomesGravados[p]);
+  nomesGravados[p] = strdup(conteudo ? conteudo : "");
+  return nomesGravados[p] != NULL;
+}
+int salvos_perfil_atual(void) { return perfilTeste; }
 int main(void) {
   const char *web =
     "[{\"collections_json\":{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"backdropImageUrl\":\"https://img/bg.jpg\","
@@ -291,6 +314,66 @@ int main(void) {
     snprintf(s.title, sizeof s.title, "mdblist.13914"); snprintf(s.catId, sizeof s.catId, "mdblist.13914");
     col_nome_fonte(&s, "Top 2024", n, sizeof n); assert(!strcmp(n, "Top 2024"));
     puts("ok  nome da aba: titulo da conta, senao manifesto, nunca id cru"); }
+
+  // NOME LOCAL DA COLECAO (checkpoint 25). O store nativo nao escreve na
+  // conta; o override e por perfil, aplicado depois de cada montagem, e a Home
+  // le o mesmo group. Estes sao os quatro contratos: aplica, sobrevive ao sync,
+  // e isolado por perfil, e "Usar o original" devolve o nome da conta.
+  { const char *conta =
+      "{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"viewMode\":\"ROWS\",\"pinToTop\":true,"
+      "\"folders\":[{\"id\":\"f1\",\"title\":\"Netflix\",\"tileShape\":\"POSTER\","
+      "\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\",\"futureField\":7}]}]}]}";
+    const char *contaRenomeada =
+      "{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming da conta\",\"folders\":["
+      "{\"id\":\"f1\",\"title\":\"Netflix\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+    unsigned rev;
+    perfilTeste = 1;
+    assert(col_definir_json(conta) == 1);
+    assert(!strcmp(col_folder(0)->group, "Streaming") && !col_nome_tem("c1"));
+    rev = col_revisao();
+    assert(col_nome_editar("c1", "  Minhas series  "));
+    assert(col_revisao() != rev);
+    assert(!strcmp(col_folder(0)->group, "Minhas series"));
+    assert(col_nome_tem("c1"));
+    assert(nomesGravados[1] && strstr(nomesGravados[1], "c1\tMinhas series"));
+    // Um titulo vazio nao apaga o que existe; um groupId vazio nao grava nada.
+    assert(!col_nome_editar("", "X"));
+    assert(!col_nome_editar("c1", "   "));
+    assert(!strcmp(col_folder(0)->group, "Minhas series"));
+    // Ciclo de sync: a conta manda outro nome, o override deste perfil vence.
+    assert(col_definir_json(contaRenomeada) == 1);
+    assert(!strcmp(col_folder(0)->group, "Minhas series"));
+    // "Usar o original" imediatamente depois do sync usa o nome NOVO da conta,
+    // nao o que estava na tela quando o override foi criado.
+    rev = col_revisao();
+    assert(col_nome_restaurar("c1"));
+    assert(col_revisao() != rev);
+    assert(!strcmp(col_folder(0)->group, "Streaming da conta") && !col_nome_tem("c1"));
+    assert(col_nome_editar("c1", "Minhas series"));
+    assert(!strcmp(col_folder(0)->group, "Minhas series"));
+    // "Reinicio": solta a memoria e remonta a partir do snapshot + arquivo.
+    col_esquecer_perfil();
+    assert(col_definir_json(contaRenomeada) == 1);
+    assert(!strcmp(col_folder(0)->group, "Minhas series"));
+    // Perfil 2 tem o arquivo dele: a colecao volta ao nome da conta.
+    perfilTeste = 2;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaRenomeada) == 1);
+    assert(!strcmp(col_folder(0)->group, "Streaming da conta") && !col_nome_tem("c1"));
+    // Perfil 1 de novo: o nome local continua la.
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaRenomeada) == 1);
+    assert(!strcmp(col_folder(0)->group, "Minhas series"));
+    // "Usar o original": devolve o nome da conta e apaga a linha do perfil.
+    rev = col_revisao();
+    assert(col_nome_restaurar("c1"));
+    assert(col_revisao() != rev);
+    assert(!strcmp(col_folder(0)->group, "Streaming da conta"));
+    assert(!col_nome_tem("c1"));
+    assert(!col_nome_restaurar("c1"));
+    assert(!nomesGravados[1] || !strstr(nomesGravados[1], "c1\t"));
+    puts("ok  nome local: aplica, sobrevive ao sync, isola por perfil, restaura o original"); }
 
   puts("colecoes: tudo ok");
   return 0;

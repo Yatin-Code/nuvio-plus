@@ -15,6 +15,20 @@
 #define COL_MAX 2048
 #define COL_SOURCE_MAX 32
 #define COL_FONTES_MAX 4096
+/* NOMES LOCAIS (checkpoint 25). O editor do site grava o titulo da colecao na
+   conta; o Tizen nao tem escrita de colecao (so sync_pull_collections). Este e
+   o recorte que o store nativo suporta: um nome de EXIBICAO por colecao
+   (groupId), gravado no perfil ativo e aplicado depois de cada reconstrucao,
+   sem tocar no snapshot da conta nem inventar campo de rede. */
+#define COL_NOME_MAX 64
+#define COL_NOMES_MAX 64
+// 1 quando ha um nome local para a colecao.
+int col_nome_tem(const char *groupId);
+// Grava o nome de exibicao da colecao no perfil ativo. 0 para groupId vazio,
+// titulo vazio ou que nao caiba em COL_NOME_MAX. A Home remonta (col_revisao).
+int col_nome_editar(const char *groupId, const char *titulo);
+// Volta ao nome que a conta/pacote mandou e apaga o nome local. 0 se nao havia.
+int col_nome_restaurar(const char *groupId);
 typedef struct {
   char title[128], base[600], type[8], catId[96], genre[96]; char addonId[96];
   // PROVEDOR NAO-ADDON (issue #44). Vazio = catalogo de addon, identificado por

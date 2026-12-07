@@ -11,6 +11,8 @@ int colecoesui_foco(void);
 int colecoesui_modo_pastas(void);
 int colecoesui_pastas_n(void);
 int colecoesui_foco_pasta(void);
+int colecoesui_editando(void);
+int colecoesui_acao(void);
 float colecoesui_scroll(void);
 #endif
 #endif

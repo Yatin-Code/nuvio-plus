@@ -11,6 +11,12 @@
 #include <strings.h>
 #include <unistd.h>
 #include <pthread.h>
+/* NOMES LOCAIS (checkpoint 25). Fracos para os testes de colecao continuarem
+   linkando colecoes.c sozinho; no app completo resolvem para dados.c/salvos.c.
+   Sem eles o nome local continua valendo na sessao, so nao persiste. */
+extern char *dados_ler(const char *nome) __attribute__((weak));
+extern int dados_gravar(const char *nome, const char *conteudo) __attribute__((weak));
+extern int salvos_perfil_atual(void) __attribute__((weak));
 static pthread_mutex_t colTrava = PTHREAD_MUTEX_INITIALIZER;
 // PASTAS EM BLOCOS (#255). Um bloco de 64 so e alocado quando a montagem chega
 // nele, e nunca e devolvido: col_folder entrega o ENDERECO da pasta, e quem o
@@ -140,6 +146,178 @@ static void aplicarExtras(void) {
   fecharSobras();
 }
 
+// ------------------------------------------------------- nomes locais (25)
+// O titulo de uma colecao da CONTA so existe no snapshot: o Tizen nao tem
+// escrita de colecao (sync_push_collections nao foi portado). O que da para
+// fazer sem inventar campo nem escrever na conta e um nome de EXIBICAO local,
+// por perfil, aplicado depois de cada reconstrucao — a Home e a rota de
+// colecoes leem o mesmo `group`, entao as duas concordam.
+typedef struct { char chave[COL_NOME_MAX]; char nome[COL_NOME_MAX]; char original[COL_NOME_MAX]; } ColNomeLocal;
+static ColNomeLocal nomesLocais[COL_NOMES_MAX];
+static int nNomesLocais, nomesLidos, nomesPerfil;
+
+static int perfilNomes(void) { return salvos_perfil_atual ? salvos_perfil_atual() : 1; }
+static void arquivoNomes(char *dst, size_t n) {
+  snprintf(dst, n, "colecoes-nomes-p%d.txt", perfilNomes());
+}
+static int acharNomeLocal(const char *chave) {
+  for (int i = 0; i < nNomesLocais; i++) if (!strcmp(nomesLocais[i].chave, chave)) return i;
+  return -1;
+}
+// TAB e quebra de linha viram espaco: sao os separadores do arquivo. Espacos
+// das pontas somem para um titulo so de brancos nao virar nome valido.
+static void nomeLimpo(char *dst, size_t n, const char *s) {
+  size_t i = 0;
+  if (!n) return;
+  while (s && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) s++;
+  for (; s && *s && i + 1 < n; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+    dst[i++] = (char)c;
+  }
+  while (i > 0 && dst[i - 1] == ' ') i--;
+  dst[i] = 0;
+}
+static int chaveValida(const char *s) {
+  if (!s || !s[0] || strlen(s) >= COL_NOME_MAX) return 0;
+  for (; *s; s++) if ((unsigned char)*s < 0x20) return 0;
+  return 1;
+}
+static void lerNomes(void) {
+  int p = perfilNomes();
+  char arq[96];
+  if (nomesLidos && nomesPerfil == p) return;
+  nNomesLocais = 0;
+  nomesPerfil = p;
+  nomesLidos = 1;
+  if (!dados_ler) return;
+  arquivoNomes(arq, sizeof arq);
+  { char *b = dados_ler(arq), *linha;
+    if (!b) return;
+    for (linha = b; *linha; ) {
+      char *fim = strchr(linha, '\n'), *tab;
+      if (fim) *fim++ = 0; else fim = linha + strlen(linha);
+      if (linha[0] && linha[0] != '#' && (tab = strchr(linha, '\t')) != NULL) {
+        char nome[COL_NOME_MAX];
+        *tab++ = 0;
+        nomeLimpo(nome, sizeof nome, tab);
+        if (chaveValida(linha) && nome[0]) {
+          int j = acharNomeLocal(linha);
+          if (j < 0) {
+            if (nNomesLocais >= COL_NOMES_MAX) { linha = fim; continue; }
+            j = nNomesLocais++;
+            memset(&nomesLocais[j], 0, sizeof nomesLocais[j]);
+            snprintf(nomesLocais[j].chave, sizeof nomesLocais[j].chave, "%s", linha);
+          }
+          snprintf(nomesLocais[j].nome, sizeof nomesLocais[j].nome, "%s", nome);
+        }
+      }
+      linha = fim;
+    }
+    free(b); }
+}
+static int gravarNomes(void) {
+  char arq[96], txt[COL_NOMES_MAX * (COL_NOME_MAX * 2 + 4) + 160];
+  size_t k = 0;
+  if (!dados_gravar) return 0;
+  arquivoNomes(arq, sizeof arq);
+  k += (size_t)snprintf(txt + k, sizeof txt - k,
+      "# Nomes locais de colecoes neste perfil.\n# groupId\\ttitulo\n");
+  for (int i = 0; i < nNomesLocais && k + COL_NOME_MAX * 2 + 4 < sizeof txt; i++)
+    k += (size_t)snprintf(txt + k, sizeof txt - k, "%s\t%s\n",
+                          nomesLocais[i].chave, nomesLocais[i].nome);
+  return dados_gravar(arq, txt);
+}
+// Depois de TODA montagem: a conta/pacote manda o nome cru, o override vence.
+static void aplicarNomes(void) {
+  lerNomes();
+  if (!nNomesLocais) return;
+  for (int i = 0; i < count; i++) {
+    ColFolder *f = &PASTA(i);
+    int j;
+    if (!f->groupId[0]) continue;
+    j = acharNomeLocal(f->groupId);
+    if (j < 0) continue;
+    /* `group` is raw here after a rebuild. If it already shows the override
+       this is a second pass over the same snapshot: keep the captured raw name
+       (a later account rename refreshes it because the raw name differs). */
+    if (strcmp(f->group, nomesLocais[j].nome)) {
+      snprintf(nomesLocais[j].original, sizeof nomesLocais[j].original, "%s", f->group);
+      snprintf(f->group, sizeof f->group, "%s", nomesLocais[j].nome);
+    }
+  }
+}
+int col_nome_tem(const char *groupId) {
+  int tem;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerNomes();
+  tem = acharNomeLocal(groupId) >= 0;
+  pthread_mutex_unlock(&colTrava);
+  return tem;
+}
+int col_nome_editar(const char *groupId, const char *titulo) {
+  char nome[COL_NOME_MAX];
+  int j, mudou = 0;
+  if (!chaveValida(groupId)) return 0;
+  nomeLimpo(nome, sizeof nome, titulo);
+  if (!nome[0]) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerNomes();
+  j = acharNomeLocal(groupId);
+  if (j < 0) {
+    if (nNomesLocais >= COL_NOMES_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+    j = nNomesLocais++;
+    memset(&nomesLocais[j], 0, sizeof nomesLocais[j]);
+    snprintf(nomesLocais[j].chave, sizeof nomesLocais[j].chave, "%s", groupId);
+    for (int i = 0; i < count; i++)
+      if (!strcmp(PASTA(i).groupId, groupId)) {
+        snprintf(nomesLocais[j].original, sizeof nomesLocais[j].original, "%s", PASTA(i).group);
+        break;
+      }
+  }
+  if (strcmp(nomesLocais[j].nome, nome)) {
+    snprintf(nomesLocais[j].nome, sizeof nomesLocais[j].nome, "%s", nome);
+    mudou = 1;
+  }
+  for (int i = 0; i < count; i++) {
+    if (strcmp(PASTA(i).groupId, groupId)) continue;
+    if (!nomesLocais[j].original[0])
+      snprintf(nomesLocais[j].original, sizeof nomesLocais[j].original, "%s", PASTA(i).group);
+    if (strcmp(PASTA(i).group, nome)) {
+      snprintf(PASTA(i).group, sizeof PASTA(i).group, "%s", nome);
+      mudou = 1;
+    }
+  }
+  if (mudou) revisao++;
+  gravarNomes();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_nome_restaurar(const char *groupId) {
+  int j, mudou = 0;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerNomes();
+  j = acharNomeLocal(groupId);
+  if (j < 0) { pthread_mutex_unlock(&colTrava); return 0; }
+  for (int i = 0; i < count; i++) {
+    if (strcmp(PASTA(i).groupId, groupId)) continue;
+    if (nomesLocais[j].original[0] && strcmp(PASTA(i).group, nomesLocais[j].original)) {
+      snprintf(PASTA(i).group, sizeof PASTA(i).group, "%s", nomesLocais[j].original);
+      mudou = 1;
+    }
+  }
+  memmove(&nomesLocais[j], &nomesLocais[j + 1],
+          sizeof nomesLocais[0] * (size_t)(nNomesLocais - j - 1));
+  nNomesLocais--;
+  if (mudou) revisao++;
+  gravarNomes();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+
+
 static int fontesValidas(const ColFolder *v) {
   return v->nSources < 0 ? 0 : (v->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : v->nSources);
 }
@@ -169,6 +347,7 @@ int col_extra_definir(const ColFolder *v, int n) {
     nExtras++;
   }
   aplicarExtras();
+  aplicarNomes();
   free(velho);
   // A home so remonta quando ESTE numero muda. Sem o bump, fixar uma lista na
   // Home so apareceria no proximo ciclo de rede.
@@ -551,7 +730,7 @@ static int carregarPacote(const char *dir) {
       v->local=1;
       if(v->nSources&&v->title[0]){nNovas+=v->nSources;count++;}
     }
-  }free(body);fecharMontagem();aplicarExtras();return count;
+  }free(body);fecharMontagem();aplicarExtras();aplicarNomes();return count;
 }
 int col_carregar(const char *dir) {
   pthread_mutex_lock(&colTrava);
@@ -1136,6 +1315,7 @@ static int definirJson(const char *json) {
         printf("[colecoes] %d URL(s) de capa/GIF passavam de 511 bytes e foram descartadas\n", fGifCortado); }
   }
   aplicarExtras();
+  aplicarNomes();
   for (int i = 0; i < count; i++) resolverBases(&PASTA(i));
   int mudou = count != antesTela || assinatura() != assinaturaAntes;
   if (mudou) revisao++;
@@ -1213,6 +1393,11 @@ void col_esquecer_perfil(void) {
   contaAplicada = 0;
   count = 0;
   semConta = 1;
+  // Os nomes locais sao DO PERFIL. A proxima montagem os le do perfil novo;
+  // aqui so soltamos a tabela do anterior (nada e apagado do disco).
+  nNomesLocais = 0;
+  nomesLidos = 0;
+  nomesPerfil = 0;
   aplicarExtras();
   // Nenhuma pasta aponta mais para o bloco da conta (so as extras ficaram).
   free(fontesConta); fontesConta = NULL; nFontes = 0;
