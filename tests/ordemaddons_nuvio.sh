@@ -22,8 +22,10 @@ for source in src/*.c src/dts/*.c; do
   # ordemaddons.c entra PELO TESTE (o modulo inteiro); experiencia.c, ajustes.c
   # e addonsui.c sao recompilados POR MODO (o estado do perfil, a tabela de
   # opcoes e a rota oficial de addons sao codigo guardado — o padrao do
-  # essencial, do addons_manager e dos catalogos). main.c nao roda em teste.
-  case "$source" in src/main.c|src/experiencia.c|src/ordemaddons.c|src/ajustes.c|src/addonsui.c) continue;; esac
+  # essencial, do addons_manager e dos catalogos). jellyfin.c e registro.c
+  # tambem: ajustes.c no modo Home chama as pontes de media e o console de
+  # registro, que so existem sob NV_TPK_NUVIO_HOME. main.c nao roda em teste.
+  case "$source" in src/main.c|src/experiencia.c|src/ordemaddons.c|src/ajustes.c|src/addonsui.c|src/jellyfin.c|src/registro.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -34,9 +36,12 @@ for modo in off on; do
   cc "${base[@]}" "${opt[@]}" -c src/ajustes.c -o "$work/ajustes-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/experiencia.c -o "$work/experiencia-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/addonsui.c -o "$work/addonsui-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/jellyfin.c -o "$work/jellyfin-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/registro.c -o "$work/registro-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c tests/ordemaddons_nuvio.c -o "$work/test-$modo.o"
   cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/experiencia-$modo.o" \
-    "$work/addonsui-$modo.o" "$work/test-$modo.o" \
+    "$work/addonsui-$modo.o" "$work/jellyfin-$modo.o" "$work/registro-$modo.o" \
+    "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
   echo "== ordemaddons flag=$modo"
   "$work/test-$modo"

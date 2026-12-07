@@ -37,10 +37,16 @@
 //                                            struct do addons.c nao guarda
 //                                            version); o cartao mostra so o
 //                                            nome, como o oficial ja faz
-//                                            quando version e vazio.
-//   isSavingOrder                         -> a gravacao nativa e sincrona
-//                                            (publicar por passo); nao ha
-//                                            janela assincrona para engolir.
+//                                            quando version e vazio. O corpo
+//                                            cru do manifesto so vive na cache
+//                                            de memoria da descoberta, entao
+//                                            nao serve como metadado do perfil.
+//   isSavingOrder                         -> a gravacao nativa e sincrona;
+//                                            nao ha janela assincrona para
+//                                            engolir. A sessao inteira e so
+//                                            PREVIA: o store so muda no
+//                                            confirmar (transacao com voltas
+//                                            inversas se uma gravacao falhar).
 //
 // MEDIDAS: components-66.css:145-178 (.addon-order-card 40/24, h2 32/48,
 // p 24), components-28.css:369-449 (.catalog-order-shell/main/title/subtitle/
@@ -108,17 +114,21 @@ static int    sair;
 // applyFocus grampa para o que existe na montagem).
 static int focoLinha;
 
-// A sessao (reorderSession.js): a chave da linha em movimento, a posicao DELA
-// quando comecou (o cancelamento volta exato) e quantos passos dados.
+// A sessao (reorderSession.js): a chave da linha em movimento, o indice DELA
+// na lista VISIVEL quando comecou (o cancelamento volta exato) e o snapshot
+// dessa lista. Nada e gravado no store enquanto a sessao esta aberta: `itens`
+// e a previa.
 static int  sesEm;
 static char sesChave[FONTEFALHA_CHAVE];
 static int  sesOrigem;
-static int  sesPassos;
+static OaItem sesAntes[FONTEFALHA_MAX_ADDONS];
+static int  sesNAntes;
 
 // Onde a lista rolou (o scroll do .catalog-order-main; sem barra, como o CSS).
 static float scrollY;
 
 static void sessaoTerminar(int confirmou);
+static int  confirmarOrdem(void);
 
 // O registro da folha dos Ajustes (faMontar, ajustes.c:9027): a ordem da
 // configuracao preserva as posicoes existentes e poe os novos no fim.
@@ -196,7 +206,7 @@ int ordemaddons_iniciar(void) {
   sesEm = 0;
   sesChave[0] = 0;
   sesOrigem = -1;
-  sesPassos = 0;
+  sesNAntes = 0;
   scrollY = 0.0f;                 // o scroll da pagina oficial recomeca
   registrar();
   reconstruir();
@@ -223,68 +233,92 @@ const char *ordemaddons_subtitulo(void) { return OA_TXT_SUB; }
 const char *ordemaddons_vazio(void)     { return OA_TXT_VAZIO; }
 
 // --- SESSAO (reorderSession.js + addonOrderScreen.js:155-232) -------------------
-// startReorder: o OK na linha comeca a sessao com o foco nela. O modelo NAO e
-// tocado ao comecar — o oficial so aplica a ordem no finishReorder (o cancel
-// restaura do snapshot), mas aqui cada passo ja grava no store (publicar) e o
-// cancelamento desfaz a caminhada, como a tela de catalogos (14).
+// startReorder: o OK na linha comeca a sessao com o foco nela. O store NAO e
+// tocado ao comecar — so `itens` (a previa) muda ao mover. O cancel restaura o
+// snapshot inteiro sem uma escrita; o confirmar aplica a ordem de uma vez.
 static void sessaoComecar(int linha) {
   if (linha < 0 || linha >= nItens) return;
   sesEm = 1;
   snprintf(sesChave, sizeof sesChave, "%s", itens[linha].chave);
-  sesOrigem = itens[linha].pos;
-  sesPassos = 0;
+  sesOrigem = linha;
+  sesNAntes = nItens;
+  if (sesNAntes > 0) memcpy(sesAntes, itens, sizeof(OaItem) * (size_t)sesNAntes);
   focoLinha = linha;
 }
 
 // moveReorder (addonOrderScreen.js:186-204): troca com a vizinha DA LISTA e o
-// foco SEGUE a linha em movimento. A vizinha e a proxima LIGADA do modelo; o
-// delta no fontefalha pula as desligadas, que ficam no lugar — o merge do
-// oficial tambem preserva a vaga das linhas fora da tela (finishReorder).
+// foco SEGUE a linha em movimento. A troca e so na previa: o store continua na
+// ordem antiga (inclusive a politica de fontes) ate o Enter confirmar.
 static void sessaoMover(int dir) {
-  int iCur = acharItem(sesChave), alvo, delta;
+  int iCur = acharItem(sesChave), alvo;
   if (iCur < 0) { sessaoTerminar(1); return; }
   alvo = iCur + dir;
   if (alvo < 0 || alvo >= nItens) return;        // borda: nao anda
-  delta = itens[alvo].pos - itens[iCur].pos;
-  if (!fontefalha_addon_mover(sesChave, delta)) return;
-  sync_proteger_ajustes_locais();
-  sesPassos++;
-  reconstruir();
-  focoLinha = acharItem(sesChave);
-  if (focoLinha < 0) { sessaoTerminar(1); return; }
+  { OaItem tmp = itens[iCur]; itens[iCur] = itens[alvo]; itens[alvo] = tmp; }
+  focoLinha = alvo;
 }
 
-// finishReorder (Enter) e o cancelamento (Back consumido). Confirmou: a ordem
-// ja esta gravada (cada passo publicou) e nada mais a fazer. Cancelou: anda de
-// volta ao indice de origem com os MESMOS passos vizinhos, em ordem inversa —
-// a caminhada e exata, como o restore do oficial (:222-238).
+// A CONFIRMACAO E UMA TRANSACAO NO STORE EXISTENTE: as linhas visiveis
+// preenchem as MESMAS vagas que ja ocupavam (as desligadas/antigas ficam no
+// lugar, como o merge do finishReorder oficial), e qualquer passo que falhe
+// desfaz as trocas ja feitas. Cada `delta` e a distancia direta ate a vaga —
+// fontefalha_addon_mover troca as duas pontas e preserva o resto. Devolve
+// quantas trocas gravou (0 = ordem igual), ou -1 se falhou e desfez.
+typedef struct { char chave[FONTEFALHA_CHAVE]; int delta; } OaTroca;
+static int confirmarOrdem(void) {
+  FonteFalhaConfig c;
+  OaTroca trocas[FONTEFALHA_MAX_ADDONS];
+  int vagas[FONTEFALHA_MAX_ADDONS];
+  int nVagas = 0, nTrocas = 0, i, k;
+  fontefalha_config(&c);
+  for (i = 0; i < c.nAddons; i++)
+    if (acharItem(c.addon[i].chave) >= 0 && nVagas < FONTEFALHA_MAX_ADDONS)
+      vagas[nVagas++] = i;
+  if (nVagas != nItens) return -1;               // lista mudou: nao adivinha
+  for (k = 0; k < nItens; k++) {
+    int cur = posicaoDe(itens[k].chave), delta;
+    if (cur < 0) goto falhou;
+    if (cur == vagas[k]) continue;
+    delta = vagas[k] - cur;
+    if (!fontefalha_addon_mover(itens[k].chave, delta)) goto falhou;
+    snprintf(trocas[nTrocas].chave, sizeof trocas[nTrocas].chave, "%s",
+             itens[k].chave);
+    trocas[nTrocas].delta = delta;
+    nTrocas++;
+  }
+  return nTrocas;
+falhou:
+  while (nTrocas > 0) {                          // volta as trocas ao contrario
+    nTrocas--;
+    fontefalha_addon_mover(trocas[nTrocas].chave, -trocas[nTrocas].delta);
+  }
+  return -1;
+}
+
+// finishReorder (Enter) e o cancelamento (Back consumido). Confirmou: aplica a
+// previa ao store e recarrega; falhou a gravacao, restaura a previa (o store
+// ja voltou) e fecha a sessao. Cancelou: restaura o snapshot, sem escrita.
 static void sessaoTerminar(int confirmou) {
   char chave[FONTEFALHA_CHAVE];
+  int origem = sesOrigem, trocas = -1;
   if (!sesEm) return;
   snprintf(chave, sizeof chave, "%s", sesChave);
-  if (!confirmou) {
-    int guarda = FONTEFALHA_MAX_ADDONS + 1;
-    while (guarda-- > 0) {
-      int iCur = acharItem(sesChave), cur, alvo, delta;
-      cur = posicaoDe(sesChave);
-      if (iCur < 0 || cur < 0 || cur == sesOrigem) break;
-      alvo = iCur + (sesOrigem > cur ? 1 : -1);
-      if (alvo < 0 || alvo >= nItens) break;
-      delta = itens[alvo].pos - itens[iCur].pos;
-      if (!fontefalha_addon_mover(sesChave, delta)) break;
-      reconstruir();
-    }
-  }
   sesEm = 0;
   sesChave[0] = 0;
   sesOrigem = -1;
-  sesPassos = 0;
-  reconstruir();
-  if (!confirmou) {   // o foco volta para a linha restaurada
+  if (confirmou) trocas = confirmarOrdem();
+  if (trocas >= 0) {
+    if (trocas > 0) sync_proteger_ajustes_locais();
+    reconstruir();
     focoLinha = acharItem(chave);
-    if (focoLinha < 0) focoLinha = 0;
-    normalizarFoco();
+    if (focoLinha < 0) focoLinha = origem;
+  } else {
+    nItens = sesNAntes;                          // previa de volta, exata
+    if (nItens > 0) memcpy(itens, sesAntes, sizeof(OaItem) * (size_t)nItens);
+    focoLinha = origem;
   }
+  sesNAntes = 0;
+  normalizarFoco();
 }
 
 // --- TECLAS ---------------------------------------------------------------------

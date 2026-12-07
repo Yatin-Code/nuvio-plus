@@ -7,10 +7,17 @@
 // A PERSISTENCIA E O STORE NATIVO DA ORDEM DOS ADDONS: a configuracao do
 // fontefalha (fontefalha.c — a mesma que a folha "Ordem dos add-ons" dos
 // Ajustes edita, ajustes.c:faMover), chaveada pelo hash da base
-// (fontefalha_addon_chave) e gravada a cada passo por publicar(). O oficial
-// grava setAddonOrder na lista local do perfil e avisa os ouvintes; o nativo
-// usa esta ordem para a politica de fonte (rank/retry) e para o desempate da
-// exibicao de streams (fontefalha.c:424, streams.c:816).
+// (fontefalha_addon_chave). O oficial grava setAddonOrder na lista local do
+// perfil e avisa os ouvintes; o nativo usa esta ordem para a politica de fonte
+// (rank/retry) e para o desempate da exibicao de streams
+// (fontefalha.c:424, streams.c:816).
+//
+// A EDICAO E TRANSACIONAL, como o setAddonOrder oficial: mover na sessao mexe
+// so na previa em memoria; a ordem gravada (e a prioridade de fontes) so muda
+// no Enter, quando as linhas visiveis preenchem as MESMAS vagas que ja tinham
+// no store (as desligadas/antigas ficam no lugar). O Back restaura o snapshot
+// exato sem uma escrita; se a gravacao do confirmar falhar, as trocas ja
+// publicadas sao desfeitas na ordem inversa e a previa volta.
 //
 // O QUE NAO TEM PORTA NATIVA, registrado e nao aproximado:
 //   - a ordem da LISTA de addons (a que a descoberta percorre para consultar)
@@ -24,8 +31,8 @@
 //     nativo (o struct do addons.c nao guarda version); o cartao mostra so o
 //     nome, como o oficial ja faz quando version e vazio.
 //   - isSavingOrder (o oficial engole as teclas durante o setAddonOrder
-//     assincrono): a gravacao nativa e sincrona (publicar no passo), entao
-//     nao ha janela para engolir.
+//     assincrono): a gravacao nativa e sincrona no Enter, entao nao ha janela
+//     assincrona para engolir. A sessao e previa ate confirmar.
 #ifndef NV_ORDEMADDONS_H
 #define NV_ORDEMADDONS_H
 

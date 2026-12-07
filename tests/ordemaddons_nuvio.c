@@ -2,8 +2,9 @@
 // a copia official (fallbacks em ingles), o modelo dos addons LIGADOS na ordem
 // da configuracao do fontefalha (o store nativo da ordem, o mesmo da folha dos
 // Ajustes), o foco singleton que sobrevive ao unmount, a sessao do TvReorderList
-// (OK comeca, OK de novo salva) com o cancelamento exato pelo Back, e a
-// persistencia que sobrevive ao remount.
+// (OK comeca, OK de novo salva) como PREVIA transacional — a ordem gravada so
+// muda no Enter —, o cancelamento exato pelo Back e a persistencia/vagas das
+// desligadas que sobrevivem ao remount.
 //
 // ../src/ordemaddons.c e INCLUIDO pelo teste (o padrao do clone01: alcancar o
 // modulo inteiro). O RESTO e real: addons.c recebe a lista por
@@ -34,20 +35,21 @@ static SDL_Event tecla(SDL_Keycode k) {
 }
 
 // A lista da conta no shape do sync (AddonRemoto): dois ligados e um
-// desligado — o desligado NAO entra na tela (getInstalledAddons oficial sem
-// includeDisabled), mas continua na lista do app.
+// desligado ENTRE eles — o desligado NAO entra na tela (getInstalledAddons
+// oficial sem includeDisabled), mas continua na lista do app e a vaga dele no
+// store tem de ficar no lugar quando os visiveis sao reordenados.
 static void montarLista(void) {
   AddonRemoto l[3];
   memset(l, 0, sizeof l);
   snprintf(l[0].nome, sizeof l[0].nome, "Addon Alfa");
   snprintf(l[0].url, sizeof l[0].url, "https://alfa.example/manifest.json");
   l[0].ativo = 1;
-  snprintf(l[1].nome, sizeof l[1].nome, "Addon Beta");
-  snprintf(l[1].url, sizeof l[1].url, "https://beta.example/manifest.json");
-  l[1].ativo = 1;
-  snprintf(l[2].nome, sizeof l[2].nome, "Addon Gama");
-  snprintf(l[2].url, sizeof l[2].url, "https://gama.example/manifest.json");
-  l[2].ativo = 0;
+  snprintf(l[1].nome, sizeof l[1].nome, "Addon Gama");
+  snprintf(l[1].url, sizeof l[1].url, "https://gama.example/manifest.json");
+  l[1].ativo = 0;
+  snprintf(l[2].nome, sizeof l[2].nome, "Addon Beta");
+  snprintf(l[2].url, sizeof l[2].url, "https://beta.example/manifest.json");
+  l[2].ativo = 1;
   assert(addons_definir_lista(l, 3) == 1);
 }
 
@@ -59,6 +61,21 @@ static int posicaoDoNome(const char *nome) {
       return fontefalha_addon_posicao(chave);
     }
   return -1;
+}
+
+// O arquivo do store, byte a byte: prova que a previa/cancelamento nao gravou.
+static int lerStore(char *dst, unsigned n) {
+  char caminho[1200];
+  FILE *f;
+  size_t l;
+  snprintf(caminho, sizeof caminho, "%s/fontefalha.txt", dados_dir());
+  dst[0] = 0;
+  f = fopen(caminho, "rb");
+  if (!f) return 0;
+  l = fread(dst, 1, n - 1, f);
+  dst[l] = 0;
+  fclose(f);
+  return 1;
 }
 #endif
 
@@ -92,14 +109,18 @@ int main(void) {
   // --- O MODELO, DA LISTA NATIVA ----------------------------------------------
   montarLista();
   assert(addons_n() == 3);
-  assert(addons_ativo(0) && addons_ativo(1) && !addons_ativo(2));
+  assert(addons_ativo(0) && !addons_ativo(1) && addons_ativo(2));
   // Perfil novo: nenhum modo gravado; a tela nao tem portao de modo.
   assert(experiencia_modo() == EXP_MODO_NENHUM);
   assert(ordemaddons_iniciar() == 1);
-  // So os LIGADOS, na ordem do registro (o fontefalha nasce na ordem da lista).
+  // So os LIGADOS, na ordem do registro (o fontefalha nasce na ordem da lista,
+  // com a vaga da desligada entre Alfa e Beta).
   assert(ordemaddons_itens_n() == 2);
   assert(!strcmp(ordemaddons_item_nome(0), "Addon Alfa"));
   assert(!strcmp(ordemaddons_item_nome(1), "Addon Beta"));
+  assert(posicaoDoNome("Addon Alfa") == 0);
+  assert(posicaoDoNome("Addon Gama") == 1);
+  assert(posicaoDoNome("Addon Beta") == 2);
   assert(ordemaddons_foco() == 0);
   assert(!ordemaddons_em_sessao() && ordemaddons_sessao_linha() == -1);
 
@@ -128,28 +149,47 @@ int main(void) {
   assert(ordemaddons_em_sessao() && ordemaddons_foco() == 1);
   assert(!strcmp(ordemaddons_item_nome(0), "Addon Beta"));
   assert(!strcmp(ordemaddons_item_nome(1), "Addon Alfa"));
-  // A ordem gravou NA HORA (publicar por passo): a posicao do store ja mudou.
-  assert(posicaoDoNome("Addon Beta") < posicaoDoNome("Addon Alfa"));
-  // OK confirma: a sessao fecha e a ordem fica.
+  // A PREVIA NAO GRAVOU: o store (e a prioridade de fontes) continua na ordem
+  // antiga ate o Enter — a vaga da desligada inclusive.
+  assert(posicaoDoNome("Addon Alfa") == 0);
+  assert(posicaoDoNome("Addon Gama") == 1);
+  assert(posicaoDoNome("Addon Beta") == 2);
+  // OK confirma: a sessao fecha, a ordem visivel preenche as MESMAS vagas
+  // (Beta, Gama desligada, Alfa) e a desligada nao sai do lugar.
   { SDL_Event e = tecla(SDLK_RETURN); ordemaddons_evento(&e); }
   assert(!ordemaddons_em_sessao());
   assert(!strcmp(ordemaddons_item_nome(0), "Addon Beta"));
+  assert(posicaoDoNome("Addon Beta") == 0);
+  assert(posicaoDoNome("Addon Gama") == 1);
+  assert(posicaoDoNome("Addon Alfa") == 2);
 
   // --- O CANCELAMENTO EXATO (consumeBackRequest) ------------------------------
-  // O foco ficou na linha em movimento (1, Alfa). UP leva Alfa para cima;
-  // o Back restaura a ordem de origem e poe o foco na linha restaurada.
-  { SDL_Event e = tecla(SDLK_RETURN); ordemaddons_evento(&e); }
-  assert(ordemaddons_em_sessao() && ordemaddons_sessao_linha() == 1);
-  { SDL_Event e = tecla(SDLK_UP); ordemaddons_evento(&e); }
-  assert(ordemaddons_foco() == 0);
-  assert(!strcmp(ordemaddons_item_nome(0), "Addon Alfa"));
-  { SDL_Event e = tecla(SDLK_AC_BACK); ordemaddons_evento(&e); }
-  assert(!ordemaddons_em_sessao());
-  assert(ordemaddons_quer_sair() == 0);          // o Back foi CONSUMIDO
-  assert(!strcmp(ordemaddons_item_nome(0), "Addon Beta"));   // origem de volta
-  assert(!strcmp(ordemaddons_item_nome(1), "Addon Alfa"));
-  assert(ordemaddons_foco() == 1);               // na linha restaurada
-  assert(posicaoDoNome("Addon Beta") < posicaoDoNome("Addon Alfa"));
+  // O foco ficou na linha em movimento (1, Alfa). UP leva Alfa para cima sem
+  // tocar no store; o Back restaura a ordem de origem, poe o foco na linha
+  // restaurada e nao grava nada.
+  { char antes[4096];
+    assert(lerStore(antes, sizeof antes));
+    { SDL_Event e = tecla(SDLK_RETURN); ordemaddons_evento(&e); }
+    assert(ordemaddons_em_sessao() && ordemaddons_sessao_linha() == 1);
+    { SDL_Event e = tecla(SDLK_UP); ordemaddons_evento(&e); }
+    assert(ordemaddons_foco() == 0);
+    assert(!strcmp(ordemaddons_item_nome(0), "Addon Alfa"));
+    assert(posicaoDoNome("Addon Beta") == 0);
+    assert(posicaoDoNome("Addon Gama") == 1);
+    assert(posicaoDoNome("Addon Alfa") == 2);
+    { SDL_Event e = tecla(SDLK_AC_BACK); ordemaddons_evento(&e); }
+    assert(!ordemaddons_em_sessao());
+    assert(ordemaddons_quer_sair() == 0);          // o Back foi CONSUMIDO
+    assert(!strcmp(ordemaddons_item_nome(0), "Addon Beta"));   // origem de volta
+    assert(!strcmp(ordemaddons_item_nome(1), "Addon Alfa"));
+    assert(ordemaddons_foco() == 1);               // na linha restaurada
+    assert(posicaoDoNome("Addon Beta") == 0);
+    assert(posicaoDoNome("Addon Gama") == 1);
+    assert(posicaoDoNome("Addon Alfa") == 2);
+    { char depois[4096];
+      assert(lerStore(depois, sizeof depois));
+      assert(!strcmp(antes, depois));              // previa/cancel nao gravou
+    } }
 
   // --- O BACK FORA DA SESSAO e da rota ----------------------------------------
   { SDL_Event e = tecla(SDLK_AC_BACK); ordemaddons_evento(&e); }
