@@ -6507,15 +6507,17 @@ static void nuvioSpeedDialogDesenhar(void) {
                         nuvioSpeedPonteiroAplicar, i, 0);
     int texto = i == selecionado ? 17 : 255;
     int secundario = i == selecionado ? 17 : i == speedDialogIndex ? 255 : 179;
+    float check = 48.0f * s, checkX = contentX + contentW - 24.0f * s - check;
     main = txt_linha(TXT_G30B, rate, texto, texto, texto, 255);
-    detail = txt_linha_corta(TXT_G28R, sub, secundario, secundario, secundario, 255, contentW - 84.0f * s);
+    detail = txt_linha_corta(TXT_G28R, sub, secundario, secundario, secundario, 255,
+                             checkX - contentX - 36.0f * s);
     { float textH = (float)main.h + 2.0f * s + (float)detail.h;
       float textY = r.y + (rowH - textH) * 0.5f;
       txt_desenhar(main, contentX + 28.0f * s, textY);
       txt_desenhar(detail, contentX + 28.0f * s, textY + (float)main.h + 2.0f * s); }
     if (i == selecionado)
-      gfx_icone((GfxRect){ contentX + contentW - 66.0f * s, r.y + (rowH - 32.0f * s) * 0.5f,
-                           32.0f * s, 32.0f * s }, "aj_check", 0, 0, 0, 1);
+      gfx_icone((GfxRect){ checkX, r.y + (rowH - check) * 0.5f, check, check },
+                "aj_check", 17.0f / 255.0f, 17.0f / 255.0f, 17.0f / 255.0f, 1);
   }
   gfx_sem_recorte();
   ESCALA_FIM();
