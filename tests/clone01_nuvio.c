@@ -283,12 +283,28 @@ int main(void) {
     assert(CLONE01_OPCOES_BOTAO_PAD_X == 32.0f);
     assert(clone01OpcoesBotaoH(34.0f) == 80.0f);
     assert(clone01OpcoesBotaoH(45.0f) == 85.0f);
-    // closeOptionsDialog: back/dismiss restores focus to the held profile;
-    // a vanished profile falls back to the first card ("profile:1").
-    assert(clone01OpcoesRestaurarFoco(2, 5) == 2);
-    assert(clone01OpcoesRestaurarFoco(0, 5) == 0);
-    assert(clone01OpcoesRestaurarFoco(9, 5) == 0);
-    assert(clone01OpcoesRestaurarFoco(-1, 0) == -1);
+    // closeOptionsDialog restores focus by profile id, not by slot (official
+    // pendingFocusKey "profile:<id>"): a reordered list must still land on the
+    // same person, and a vanished profile falls back to the first card.
+    { int ids[5] = { 4, 7, 9, 11, 13 };
+      assert(clone01OpcoesSlotDoIndice(ids, 5, 4) == 0);
+      assert(clone01OpcoesSlotDoIndice(ids, 5, 9) == 2);
+      assert(clone01OpcoesSlotDoIndice(ids, 5, 13) == 4);
+      assert(clone01OpcoesSlotDoIndice(ids, 5, 99) == -1);   // vanished
+      assert(clone01OpcoesSlotDoIndice(ids, 5, 0) == -1);    // no id
+      assert(clone01OpcoesSlotDoIndice(NULL, 0, 9) == -1); }
+    assert(clone01OpcoesRestaurarFoco(9, 0) == -1);   // empty chooser
+    // components-06.css focused button: scale(1.1) on a ~300ms spring, with
+    // 150ms panel enter (components-06.css .nuvio-dialog-panel-enter).
+    assert(CLONE01_OPCOES_ESCALA_FOCO == 1.1f);
+    assert(CLONE01_OPCOES_ENTRADA_MS == 150.0f);
+    assert(CLONE01_OPCOES_FOCO_MS == 300.0f);
+    // .nuvio-dialog-title is 40px Medium; the guarded TXT_LOGIN_CARD is the
+    // one native style declared as 40 / 500.  The weight itself cannot be
+    // read through txt_estilo_medidas here: this harness compiles src/*.c
+    // flag-off and only the test unit flag-on, so the flag-only tail of the
+    // ESTILOS table is absent and the lookup would clamp to style 0.
+    assert(CLONE01_OPCOES_TITULO == TXT_LOGIN_CARD);
   }
   { // 10.11 remote long-Enter (Methods-05:213-261).  The keyboard hold uses
     // the official PROFILE_HOLD_DELAY_MS of 650ms
@@ -311,6 +327,16 @@ int main(void) {
     assert(clone01SoltarVeredito(0, 649) == 0);
     assert(clone01SoltarVeredito(0, 650) == 1);
     assert(clone01SoltarVeredito(1, 0) == 1);
+    // Remote release routing: a long hold on the SAME card is consumed by the
+    // Options dialog and must never fall through to escolher(); a short
+    // release selects the focused card; a long hold whose card lost focus is
+    // still the ordinary selection; blocked states do nothing.
+    assert(clone01SoltarDecisao(0, 1, 2, 2, 4) == PS_SOLTAR_OPCOES);
+    assert(clone01SoltarDecisao(0, 1, 2, 2, 4) != PS_SOLTAR_ESCOLHER);
+    assert(clone01SoltarDecisao(0, 0, 2, 2, 4) == PS_SOLTAR_ESCOLHER);
+    assert(clone01SoltarDecisao(0, 1, 2, 3, 4) == PS_SOLTAR_ESCOLHER);
+    assert(clone01SoltarDecisao(1, 1, 2, 2, 4) == PS_SOLTAR_NADA);
+    assert(clone01SoltarDecisao(0, 1, 2, -1, 0) == PS_SOLTAR_NADA);
     // The held key's KEYUP is consumed either way: with no profiles on the
     // host the guards reject, but the clock is disarmed — one decision per
     // press.
@@ -366,6 +392,25 @@ int main(void) {
       assert(cloneOpcoesAberto == 0 && cloneOpcoesSlot == -1);
       psOpcoesSuprimir = 0;
     }
+    // Enter/focus ramps: the panel fades/scales in from the open state, the
+    // focused row grows toward the 1.1 button scale, and closing clears both.
+    cloneOpcoesAberto = 1; cloneOpcoesSlot = 0; cloneOpcoesFoco = 0;
+    cloneOpcoesIndice = 0;
+    cloneOpcoesAbertura = 0.0f;
+    memset(cloneOpcoesFocoAnim, 0, sizeof cloneOpcoesFocoAnim);
+    perfilsel_atualizar(1.0f / 60.0f, 10000);
+    assert(cloneOpcoesAbertura > 0.0f && cloneOpcoesAbertura <= 1.0f);
+    assert(cloneOpcoesFocoAnim[0] > 0.0f);
+    assert(cloneOpcoesFocoAnim[1] == 0.0f);
+    cloneOpcoesFoco = 1;   // moving focus shrinks row 0 and grows row 1
+    { int q;
+      for (q = 0; q < 30; q++)
+        perfilsel_atualizar(1.0f / 60.0f, 10016u + (Uint32)q * 16u); }
+    assert(cloneOpcoesFocoAnim[1] > cloneOpcoesFocoAnim[0]);
+    cloneOpcoesFechar();
+    assert(cloneOpcoesAberto == 0 && cloneOpcoesSlot == -1 && cloneOpcoesIndice == 0);
+    assert(cloneOpcoesAbertura == 0.0f);
+    assert(cloneOpcoesFocoAnim[0] == 0.0f && cloneOpcoesFocoAnim[1] == 0.0f);
   }
   { // 10.12 Set PIN from Profile Options (Methods-05:113-131,273-306;
     // Methods-06:20-49,117-143).  Copy is the official PROFILE_PIN_TEXT.

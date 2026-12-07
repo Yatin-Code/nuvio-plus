@@ -812,11 +812,17 @@ static char cloneEditorErro[128];          // the refusal the overlay shows
 // 10.10 Profile Options dialog state (see the block near cloneEditorAbrir).
 static int cloneOpcoesAberto;
 static int cloneOpcoesSlot = -1;   // slot whose card was held
+static int cloneOpcoesIndice;      // profile_index of that card (official focus key)
 static int cloneOpcoesFoco;        // action row; 0 = Edit (the only action)
+#define CLONE01_OPCOES_LINHAS_MAX 8
+static float cloneOpcoesAbertura;  // 0..1 panel/backdrop enter (150ms)
+static float cloneOpcoesFocoAnim[CLONE01_OPCOES_LINHAS_MAX];  // per-row focus
 
 // 10.11 remote long-Enter: the official PROFILE_HOLD_DELAY_MS
-// (profileSelectionScreen.js:84).  The pointer/touch hold keeps the shared
-// NV_HOLD_MS (700ms, layout.h) — 50ms later than the official keyboard path.
+// (profileSelectionScreen.js:84).  This timer belongs to the remote Enter
+// key only: 1.4.9 activates a profile by pointer/touch CLICK
+// (Methods-03 bindEvents: card click -> activateFocusedNode), so the native
+// pointer layer keeps its ordinary click and registers no hold target.
 #define CLONE01_HOLD_MS 650
 static Uint32 psOkDesde;           // RETURN held on a card (0 = desarmado)
 static int psOkSlot = -1;          // card the hold started on
@@ -1527,7 +1533,10 @@ void perfilsel_iniciar(void) {
   cloneEditorLayout = clone01EditorLayoutBase();
   cloneOpcoesAberto = 0;
   cloneOpcoesSlot = -1;
+  cloneOpcoesIndice = 0;
   cloneOpcoesFoco = 0;
+  cloneOpcoesAbertura = 0.0f;
+  memset(cloneOpcoesFocoAnim, 0, sizeof cloneOpcoesFocoAnim);
   psOkDesde = 0; psOkSlot = -1; psOkTentou = 0; psLeitura = 0;
   psOpcoesSuprimir = 0;
   pinSetEtapa = 0; pinRascunho[0] = 0; pinGravando = 0; pinAvisoOk[0] = 0;
@@ -2079,25 +2088,27 @@ static void cloneEditorEvento(const SDL_Event *e) {
 // 10.10 Profile Options hold entry.  Holding a selected, non-add profile card
 // for the official 650ms (PROFILE_HOLD_DELAY_MS, profileSelectionScreen.js:84)
 // opens the "Profile Options" dialog (Methods-05 openOptionsDialog:213-271);
-// releasing the held key must not activate the profile (the hold already
+// releasing the held Enter must not activate the profile (the hold already
 // opened the menu — official suppressEnterUntilKeyUp), the dialog's Edit
 // action opens the editor (Methods-07:106-120 "open-edit-profile"), and
 // back/dismiss restores focus to the same profile (Methods-05:264-271
-// closeOptionsDialog).  Shell from components-05.css:400-460 NuvioDialog:
-// backdrop rgba(0,0,0,0.84) with 48px side padding; panel 37.5vw wide
-// (360dp at the 960dp reference screen), #1a1a1a, 2px rgba(255,255,255,0.06)
-// border, radius 32px, 48px padding, 32px column gap.  Action buttons per
+// closeOptionsDialog, which restores by profile id, not slot).  Shell from
+// components-05.css:400-460 NuvioDialog: backdrop rgba(0,0,0,0.84) with 48px
+// side padding; panel 37.5vw wide (360dp at the 960dp reference screen),
+// #1a1a1a, 2px rgba(255,255,255,0.06) border, radius 32px, 48px padding, 32px
+// column gap.  Enter: backdrop fade 150ms + panel scale 0.9 -> 1 over 150ms
+// (components-06.css .nuvio-dialog-panel-enter).  Action buttons per
 // components-06.css .nuvio-dialog-button: full-width pill, 20px/32px padding,
-// min-height 80px, 28px Medium text (TXT_CALLOUT), #242424 unfocused,
-// focused white with #121212 text — the white fill is the focus indicator,
-// standing in for the official 1.1 focused scale.  The dialog title is 40px
-// Medium (components-06.css .nuvio-dialog-title); TXT_ILHA_TITULO (40/700) is
-// the closest weight the native scale carries.  Set/Change/Remove PIN, Copy
-// Settings and Delete are later parity rows: not drawn, not faked.  The
-// finger threshold itself is the shared pointer clock NV_HOLD_MS (700ms),
-// 50ms later than the official 650ms — known delta, reported.  The native
-// chooser draws no add-profile card and has no management mode, so the
-// official add/management guards do not apply.
+// min-height 80px, 28px Medium text (TXT_CALLOUT), #242424 unfocused, focused
+// white with #121212 text and the official 1.1 focused scale (300ms spring,
+// approximated by a 300ms ramp; color rides the same progress).  The dialog
+// title is 40px Medium (components-06.css .nuvio-dialog-title); the guarded
+// TXT_LOGIN_CARD is the one native style that carries exactly 40/500.
+// Set/Change/Remove PIN, Copy Settings and Delete: PIN rows landed in
+// 10.12-10.14; Copy Settings and Delete stay out (no safe backend here).  The
+// native chooser draws no add-profile card and has no management mode, so the
+// official add/management guards do not apply.  Pointer/touch activation is
+// the official click (Methods-03 bindEvents), never a hold.
 #define CLONE01_OPCOES_W_VW         37.5f
 #define CLONE01_OPCOES_BG           0.84f
 #define CLONE01_OPCOES_PAD          48.0f
@@ -2106,6 +2117,10 @@ static void cloneEditorEvento(const SDL_Event *e) {
 #define CLONE01_OPCOES_BOTAO_MIN    80.0f
 #define CLONE01_OPCOES_BOTAO_PAD_V  20.0f
 #define CLONE01_OPCOES_BOTAO_PAD_X  32.0f
+#define CLONE01_OPCOES_TITULO       TXT_LOGIN_CARD
+#define CLONE01_OPCOES_ENTRADA_MS   150.0f
+#define CLONE01_OPCOES_FOCO_MS      300.0f
+#define CLONE01_OPCOES_ESCALA_FOCO  1.1f
 
 static float clone01OpcoesPainelW(float viewportW) {
   return viewportW * CLONE01_OPCOES_W_VW / 100.0f;
@@ -2115,30 +2130,50 @@ static float clone01OpcoesBotaoH(float lineH) {
                lineH + 2.0f * CLONE01_OPCOES_BOTAO_PAD_V);
 }
 
-// closeOptionsDialog: focus returns to the held profile; if it vanished, the
-// first card (official pendingFocusKey fallback "profile:1").
-static int clone01OpcoesRestaurarFoco(int slot, int n) {
-  if (slot >= 0 && slot < n) return slot;
-  return n > 0 ? 0 : -1;
+// restoreFocus resolves the official pendingFocusKey "profile:<id>" against
+// the list as it is NOW.  The held slot alone would point at a different
+// person if the sync reordered the list while the dialog was open, so the
+// profile_index is the key and the slot is only the lookup result.
+static int clone01OpcoesSlotDoIndice(const int *indices, int n, int indice) {
+  int i;
+  if (!indices || indice <= 0) return -1;
+  for (i = 0; i < n; i++)
+    if (indices[i] == indice) return i;
+  return -1;
+}
+static int clone01OpcoesRestaurarFoco(int indice, int n) {
+  int i, idx[CONTA_PERFIL_MAX];
+  if (n > CONTA_PERFIL_MAX) n = CONTA_PERFIL_MAX;
+  for (i = 0; i < n; i++) {
+    const ContaPerfil *p = perfis_item(i);
+    idx[i] = p ? p->indice : 0;
+  }
+  i = clone01OpcoesSlotDoIndice(idx, n, indice);
+  if (i >= 0) return i;
+  return n > 0 ? 0 : -1;   // official fallback: the first card ("profile:1")
 }
 
 static void cloneOpcoesFechar(void) {
-  foco = clone01OpcoesRestaurarFoco(cloneOpcoesSlot, perfis_n());
+  foco = clone01OpcoesRestaurarFoco(cloneOpcoesIndice, perfis_n());
   cloneOpcoesAberto = 0;
   cloneOpcoesSlot = -1;
+  cloneOpcoesIndice = 0;
   cloneOpcoesFoco = 0;
+  cloneOpcoesAbertura = 0.0f;
+  memset(cloneOpcoesFocoAnim, 0, sizeof cloneOpcoesFocoAnim);
   psOpcoesSuprimir = 0;  // the latch dies with the dialog
 }
 
-// Pointer hold entry (startPendingProfileHold -> openOptionsDialog): the
-// pointer layer moved focus to the held card and delivers the hold's RETURN
-// with ponteiro_ok_longo() set; that RETURN must not reach escolher().
+// Remote hold entry (startPendingProfileHold -> openOptionsDialog).
 static void cloneOpcoesAbrir(int slot) {
   const ContaPerfil *p = perfis_item(slot);
   if (!p || preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto) return;
   cloneOpcoesAberto = 1;
   cloneOpcoesSlot = slot;
+  cloneOpcoesIndice = p->indice;
   cloneOpcoesFoco = 0;
+  cloneOpcoesAbertura = 0.0f;   // enter animation starts on this open
+  memset(cloneOpcoesFocoAnim, 0, sizeof cloneOpcoesFocoAnim);
   // Official NuvioDialog constructs with _enterSuppressed =
   // suppressEnterUntilKeyUp, always true for Profile Options
   // (nuvioDialog.js:78-85, Methods-05:181-182): every open arms the latch,
@@ -2146,6 +2181,7 @@ static void cloneOpcoesAbrir(int slot) {
   // and never reached this dialog.
   psOpcoesSuprimir = 1;
 }
+
 
 // Methods-07 "open-edit-profile": the dialog closes and the editor opens for
 // the same profile.
@@ -2242,6 +2278,18 @@ static void cloneOpcoesAtivarAlvo(int a, int b) {
   else cloneOpcoesRemover();
 }
 
+// Official backdrop click (nuvioDialog.js mount: e.target === backdrop) only
+// dismisses outside the panel; the panel body absorbs it.  The four strips
+// keep that split, so a click on the panel padding never closes the dialog.
+static void cloneOpcoesFundoAlvo(int a, int b) {
+  (void)a; (void)b;
+  if (cloneOpcoesAberto) cloneOpcoesFechar();
+}
+
+static GfxRect clone01OpcoesEscalaRetangulo(GfxRect r, float cx, float cy, float s) {
+  return (GfxRect){ cx + (r.x - cx) * s, cy + (r.y - cy) * s, r.w * s, r.h * s };
+}
+
 static void cloneOpcoesEvento(const SDL_Event *e) {
   SDL_Keycode k = e ? e->key.keysym.sym : SDLK_UNKNOWN;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
@@ -2274,51 +2322,76 @@ static void cloneOpcoesDesenha(float a) {
   const float vh = NV_TELA_H;
   const float w = clone01OpcoesPainelW(vw);
   const float px = (vw - w) * 0.5f;
+  const float entra = anim_suave(cloneOpcoesAbertura);
+  const float s = 0.9f + 0.1f * entra;   // official panel scaleIn(0.9)
+  const float da = a * entra;            // official 150ms fadeIn
   TxtLinha titulo, acao;
-  GfxRect panel, botao;
-  float bh, topo;
+  GfxRect panel, base, botao;
+  float bh, topo, cx, cy;
   int linhas, l;
   if (!perfis_item(cloneOpcoesSlot)) return;
   ponteiro_camada();
   linhas = cloneOpcoesLinhas(cloneOpcoesSlot);
-  titulo = txt_linha(TXT_ILHA_TITULO, "Profile Options", 255, 255, 255, 255);
+  if (linhas > CLONE01_OPCOES_LINHAS_MAX) linhas = CLONE01_OPCOES_LINHAS_MAX;
+  titulo = txt_linha(CLONE01_OPCOES_TITULO, "Profile Options", 255, 255, 255, 255);
   acao = txt_linha(TXT_CALLOUT, "Edit", 255, 255, 255, 255);
   bh = clone01OpcoesBotaoH((float)acao.h);
   topo = CLONE01_OPCOES_PAD + titulo.h
        + (float)linhas * bh + (float)(linhas - 1) * CLONE01_OPCOES_GAP
        + CLONE01_OPCOES_PAD;
-  panel = (GfxRect){ px, (vh - topo) * 0.5f, w, topo };
-  gfx_cor((GfxRect){0, 0, vw, vh}, 0.0f, 0.0f, 0.0f, 0.0f, CLONE01_OPCOES_BG * a);
-  gfx_cor(panel, CLONE01_OPCOES_RAIO / panel.h, 0.102f, 0.102f, 0.102f, 1.0f * a);
-  gfx_anel_fora(panel, CLONE01_OPCOES_RAIO / panel.h, 0.0f, 2.0f,
-                1.0f, 1.0f, 1.0f, 0.06f * a);
-  txt_desenhar_alpha(titulo, panel.x + CLONE01_OPCOES_PAD,
-                     panel.y + CLONE01_OPCOES_PAD, a);
+  base = (GfxRect){ px, (vh - topo) * 0.5f, w, topo };
+  cx = base.x + base.w * 0.5f;
+  cy = base.y + base.h * 0.5f;
+  panel = clone01OpcoesEscalaRetangulo(base, cx, cy, s);
+
+  gfx_cor((GfxRect){0, 0, vw, vh}, 0.0f, 0.0f, 0.0f, 0.0f, CLONE01_OPCOES_BG * da);
+  gfx_cor(panel, CLONE01_OPCOES_RAIO / topo, 0.102f, 0.102f, 0.102f, 1.0f * da);
+  gfx_anel_fora(panel, CLONE01_OPCOES_RAIO / topo, 0.0f, 2.0f,
+                1.0f, 1.0f, 1.0f, 0.06f * da);
+  { GfxRect pt = clone01OpcoesEscalaRetangulo(
+        (GfxRect){ base.x + CLONE01_OPCOES_PAD, base.y + CLONE01_OPCOES_PAD, 0, 0 },
+        cx, cy, s);
+    txt_desenhar_alpha(titulo, pt.x, pt.y, da); }
+
+  // Backdrop strips: outside the panel only.  Buttons are registered after
+  // them, so the topmost hit inside the panel is the button.
+  ponteiro_alvo(0, 0, vw, panel.y, NULL, cloneOpcoesFundoAlvo, 0, 0);
+  ponteiro_alvo(0, panel.y + panel.h, vw, vh - (panel.y + panel.h),
+                NULL, cloneOpcoesFundoAlvo, 0, 0);
+  ponteiro_alvo(0, panel.y, panel.x, panel.h, NULL, cloneOpcoesFundoAlvo, 0, 0);
+  ponteiro_alvo(panel.x + panel.w, panel.y, vw - (panel.x + panel.w), panel.h,
+                NULL, cloneOpcoesFundoAlvo, 0, 0);
+
   // .nuvio-dialog-button: #242424 pill, left-aligned 28px Medium label;
-  // focused: white bg, #121212 text (no extra ring — the white fill is the
-  // official focus treatment).
-  botao = (GfxRect){ panel.x + CLONE01_OPCOES_PAD,
-                     panel.y + CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP,
+  // focused: white bg, #121212 text and scale(1.1) (components-06.css).
+  // Background/color ride the focus progress, the 200ms color tween.
+  botao = (GfxRect){ base.x + CLONE01_OPCOES_PAD,
+                     base.y + CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP,
                      w - 2.0f * CLONE01_OPCOES_PAD, bh };
   for (l = 0; l < linhas; l++) {
     const char *rotulo = l == 0 ? "Edit"
                        : cloneOpcoesTemPin(cloneOpcoesSlot) ? clone01PinBotaoSet()
                        : l == 1 ? clone01PinBotaoMudar()
                        : clone01PinBotaoRemover();
-    acao = txt_linha(TXT_CALLOUT, rotulo,
-                     cloneOpcoesFoco == l ? 18 : 255,
-                     cloneOpcoesFoco == l ? 18 : 255,
-                     cloneOpcoesFoco == l ? 18 : 255, 255);
-    gfx_cor(botao, 0.5f, cloneOpcoesFoco == l ? 1.0f : 0.141f,
-            cloneOpcoesFoco == l ? 1.0f : 0.141f,
-            cloneOpcoesFoco == l ? 1.0f : 0.141f, 1.0f * a);
-    txt_desenhar_alpha(acao, botao.x + CLONE01_OPCOES_BOTAO_PAD_X,
-                       botao.y + (botao.h - acao.h) * 0.5f, a);
-    ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, cloneOpcoesFocarAlvo,
+    float fp = l < CLONE01_OPCOES_LINHAS_MAX ? cloneOpcoesFocoAnim[l] : 0.0f;
+    float esc = 1.0f + (CLONE01_OPCOES_ESCALA_FOCO - 1.0f) * fp;
+    GfxRect b1, b;
+    int fg = (int)(255.0f + (18.0f - 255.0f) * fp);
+    float bg = 0.141f + (1.0f - 0.141f) * fp;
+    b1 = (GfxRect){ botao.x - botao.w * (esc - 1.0f) * 0.5f,
+                    botao.y - botao.h * (esc - 1.0f) * 0.5f,
+                    botao.w * esc, botao.h * esc };
+    b = clone01OpcoesEscalaRetangulo(b1, cx, cy, s);
+    acao = txt_linha(TXT_CALLOUT, rotulo, fg, fg, fg, 255);
+    gfx_cor(b, 0.5f, bg, bg, bg, 1.0f * da);
+    txt_desenhar_alpha(acao, b.x + CLONE01_OPCOES_BOTAO_PAD_X * s * esc,
+                       b.y + (b.h - acao.h) * 0.5f, da);
+    ponteiro_alvo(b.x, b.y, b.w, b.h, cloneOpcoesFocarAlvo,
                   cloneOpcoesAtivarAlvo, l, 0);
     botao.y += bh + CLONE01_OPCOES_GAP;
   }
 }
+
 #endif
 
 static void perfilAtivar(int slot, int indice) {
@@ -2359,6 +2432,13 @@ static void perfisRetentar(int a, int b) {
 // release (or a long hold whose card lost focus) is the ordinary choice,
 // the official activateFocusedNode(node).  Runs before the legacy
 // KEYDOWN-only gate, which stays untouched for the flag-off build.
+enum { PS_SOLTAR_NADA = 0, PS_SOLTAR_ESCOLHER, PS_SOLTAR_OPCOES };
+static int clone01SoltarDecisao(int bloqueado, int longa, int slot, int foco, int n) {
+  if (bloqueado) return PS_SOLTAR_NADA;
+  if (foco < 0 || foco >= n) return PS_SOLTAR_NADA;
+  if (longa && slot == foco) return PS_SOLTAR_OPCOES;   // consumed
+  return PS_SOLTAR_ESCOLHER;
+}
 static int psSoltarOk(const SDL_Event *e) {
   Uint32 desde, duracao;
   SDL_Keycode k;
@@ -2370,15 +2450,16 @@ static int psSoltarOk(const SDL_Event *e) {
   slot = psOkSlot;
   duracao = SDL_GetTicks() - desde;
   psOkDesde = 0; psOkSlot = -1;  // uma decisao por pressao
-  if (preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto ||
-      foco < 0 || foco >= perfis_n())
-    return 0;
   longa = clone01SoltarVeredito(
       clone01SeguroVenceu(psLeitura ? psLeitura : SDL_GetTicks(), desde),
       duracao);
-  if (!longa || slot != foco) { escolher(foco); return 1; }
-  cloneOpcoesAbrir(foco);
-  return 1;  // consumida: o cartao nao abre nem o Edit do dialogo
+  switch (clone01SoltarDecisao(
+      preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto,
+      longa, slot, foco, perfis_n())) {
+    case PS_SOLTAR_ESCOLHER: escolher(foco); return 1;
+    case PS_SOLTAR_OPCOES: cloneOpcoesAbrir(foco); return 1;
+    default: return 0;
+  }
 }
 #endif
 
@@ -2423,24 +2504,14 @@ void perfilsel_evento(const SDL_Event *e) {
   if (m == 0 && sync_estado() == SYNC_FALHOU &&
       (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { repetir = 1; return; }
 #ifdef NV_TPK_NUVIO_HOME
-  // Pointer hold (Methods-05 startPendingProfileHold /
-  // completePendingProfileHold): the held key's release must not activate
-  // the profile — the hold already opened the Profile Options dialog
-  // (official suppressEnterUntilKeyUp), so this RETURN opens it and never
-  // reaches escolher().
-  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && ponteiro_ok_longo() &&
-      foco >= 0 && foco < m) {
-    // The Add Profile card has no hold menu (official canHoldManageProfile
-    // guards on the card, not the add slot — Methods-05).
-    cloneOpcoesAbrir(foco);
-    return;
-  }
   // 10.11 remote long-Enter (Methods-05 startPendingProfileHold /
   // completePendingProfileHold): the keydown arms via psArmarOk (Methods-07
   // activate-focused-node.js:255 — a pending hold on the same focused card
   // keeps its clock; a newly focused card replaces the pending target) and
-  // the release decides in psSoltarOk.  The legacy escolher() branch below
-  // stays only for the flag-off build.
+  // the release decides in psSoltarOk.  Pointer/touch does NOT come through
+  // here: the official cards activate on click (Methods-03 bindEvents), so
+  // the pointer layer never synthesizes a hold RETURN.  The legacy escolher()
+  // branch below stays only for the flag-off build.
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (m > 0 && foco == m && !e->key.repeat) { cloneEditorCriarAbrir(); return; }
     if (foco >= 0 && foco < m) psArmarOk(e->key.repeat, foco, SDL_GetTicks());
@@ -2479,6 +2550,22 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
         foco >= 0 && foco < perfis_n() && psOkSlot == foco) {
       psOkDesde = 0;
       cloneOpcoesAbrir(foco);
+    }
+  }
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+  // 10.10 dialog enter + focused-button scale.  The official transition is
+  // 150ms for the panel/backdrop and a ~300ms spring for the 1.1 button
+  // scale; a duration ramp keeps both bounded and honors reduced motion.
+  { float adt = dt > 0.0f ? (dt > 0.05f ? 0.05f : dt) : 0.0f;
+    int k;
+    cloneOpcoesAbertura = reduzida ? (cloneOpcoesAberto ? 1.0f : 0.0f)
+        : anim_rampa(cloneOpcoesAbertura, cloneOpcoesAberto ? 1.0f : 0.0f,
+                     adt, CLONE01_OPCOES_ENTRADA_MS);
+    for (k = 0; k < CLONE01_OPCOES_LINHAS_MAX; k++) {
+      float alvo = (cloneOpcoesAberto && k == cloneOpcoesFoco) ? 1.0f : 0.0f;
+      cloneOpcoesFocoAnim[k] = reduzida
+          ? alvo : anim_rampa(cloneOpcoesFocoAnim[k], alvo, adt, CLONE01_OPCOES_FOCO_MS);
     }
   }
 #endif
@@ -3552,14 +3639,10 @@ void perfilsel_desenhar(Uint32 agora) {
       ponteiro_alvo(av.x, av.y, av.w,
                     av.h + PS_NOME_GAP + (float)nome.h + PS_CONT_NOME_GAP + contAltura(),
                     perfilFocar, perfilAtivar, i, p->indice);
-#ifdef NV_TPK_NUVIO_HOME
-    // Official hold entry (Methods-05 canHoldManageProfile /
-    // startPendingProfileHold): holding the card focuses it and, at the
-    // pointer's hold threshold, delivers the hold RETURN that opens the
-    // Profile Options dialog.  The native chooser has no add card, so the
-    // official "add" guard does not apply.
-    if (!preparando && pinDe < 0) ponteiro_alvo_segurar(perfilFocar);
-#endif
+    // Pointer/touch activation is the official card click (Methods-03
+    // bindEvents: click -> activateFocusedNode).  There is deliberately no
+    // ponteiro_alvo_segurar here: 1.4.9 reserves the 650ms hold for remote
+    // Enter (Methods-05 startPendingProfileHold), never for the pointer.
     sombra = txt_linha_corta(d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE, p->nome,
                              0, 0, 0, 220, d + vao * 0.9f);
     txt_desenhar_alpha(sombra, px + (d - sombra.w) * 0.5f + 2.0f,
