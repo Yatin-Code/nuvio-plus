@@ -7,6 +7,8 @@ static char mediaTestJfUser[128] = "Jellyfin user";
 static char mediaTestEmbyUser[128] = "Emby user";
 static int mediaTestJfConnected, mediaTestEmbyConnected;
 static int mediaTestJfPreviousConnected, mediaTestEmbyPreviousConnected;
+static int mediaTestJfAtivo = 1, mediaTestEmbyAtivo = 1;
+static int mediaTestJfToggleCalls, mediaTestEmbyToggleCalls;
 static int mediaTestJfSetCalls, mediaTestEmbySetCalls;
 static int mediaTestJfReloads, mediaTestEmbyReloads;
 static int mediaTestJfLoginCalls, mediaTestEmbyLoginCalls;
@@ -18,6 +20,10 @@ static JfEstado mediaTestJfState, mediaTestEmbyState;
 static JfEstado mediaTestJfPreviousState, mediaTestEmbyPreviousState;
 static int mediaTestJfDefinir(const char *url);
 static int mediaTestEmbyDefinir(const char *url);
+static int mediaTestJfGetAtivo(void);
+static int mediaTestEmbyGetAtivo(void);
+static int mediaTestJfSetAtivo(int ativo);
+static int mediaTestEmbySetAtivo(int ativo);
 static int mediaTestJfCancelarMedia(void);
 static int mediaTestEmbyCancelarMedia(void);
 static void mediaTestJfCancelarEntrada(void);
@@ -41,6 +47,10 @@ static int mediaTestJfEntrar(const char *usuario, char *senha);
 static int mediaTestEmbyEntrar(const char *usuario, char *senha);
 #define jellyfin_media_definir_servidor mediaTestJfDefinir
 #define emby_media_definir_servidor mediaTestEmbyDefinir
+#define jellyfin_media_ativo mediaTestJfGetAtivo
+#define emby_media_ativo mediaTestEmbyGetAtivo
+#define jellyfin_media_definir_ativo mediaTestJfSetAtivo
+#define emby_media_definir_ativo mediaTestEmbySetAtivo
 #define jellyfin_media_cancelar_conexao mediaTestJfCancelarMedia
 #define emby_media_cancelar_conexao mediaTestEmbyCancelarMedia
 #define jellyfin_cancelar_entrada mediaTestJfCancelarEntrada
@@ -91,6 +101,20 @@ static int mediaTestEmbyDefinir(const char *url) {
   mediaTestEmbySetCalls++;
   snprintf(mediaTestEmbyAddress, sizeof mediaTestEmbyAddress, "%s", url);
   mediaTestEmbyState = JF_EST_VERIFICANDO;
+  return 1;
+}
+static int mediaTestJfGetAtivo(void) { return mediaTestJfAtivo; }
+static int mediaTestEmbyGetAtivo(void) { return mediaTestEmbyAtivo; }
+static int mediaTestJfSetAtivo(int ativo) {
+  assert(mediaTestJfConnected);
+  mediaTestJfToggleCalls++;
+  mediaTestJfAtivo = !!ativo;
+  return 1;
+}
+static int mediaTestEmbySetAtivo(int ativo) {
+  assert(mediaTestEmbyConnected);
+  mediaTestEmbyToggleCalls++;
+  mediaTestEmbyAtivo = !!ativo;
   return 1;
 }
 static int mediaTestJfCancelarMedia(void) {
@@ -173,16 +197,15 @@ static void app_key(SDL_Keycode k) {
   e.key.keysym.sym = k;
   ajustes_evento(&e);
 }
+// The address alphabet lays the grid out as character rows plus the last
+// action row (Backspace, Clear, OK). Aim straight at OK: walking the grid
+// with remote keys depends on the layer count, which the headless host
+// measures differently from the TV and made this route test flaky.
 static void finishKeyboard(const char *text) {
-  SDL_Event e = {0}; int i;
+  SDL_Event e = {0};
   assert(teclado_aberto());
-  teclado_teste_texto(text); teclado_teste_foco(0, 0);
-  e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
-  for (i = 0; i < 20; i++) teclado_evento(&e);
-  e.key.keysym.sym = SDLK_RIGHT;
-  // The password keyboard has an extra Show/Hide key before Done.
-  for (i = 0; i < 3; i++) teclado_evento(&e);
-  e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e);
+  teclado_teste_texto(text); teclado_teste_foco(7, 2);
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e);
   ajustes_atualizar(.016f, SDL_GetTicks());
   assert(!teclado_aberto());
 }
@@ -217,6 +240,8 @@ static void resetMediaBackend(void) {
   mediaTestJfPreviousAddress[0] = mediaTestEmbyPreviousAddress[0] = 0;
   mediaTestJfConnected = mediaTestEmbyConnected = 0;
   mediaTestJfPreviousConnected = mediaTestEmbyPreviousConnected = 0;
+  mediaTestJfAtivo = mediaTestEmbyAtivo = 1;
+  mediaTestJfToggleCalls = mediaTestEmbyToggleCalls = 0;
   mediaTestJfSetCalls = mediaTestEmbySetCalls = 0;
   mediaTestJfReloads = mediaTestEmbyReloads = 0;
   mediaTestJfLoginCalls = mediaTestEmbyLoginCalls = 0;
@@ -327,19 +352,21 @@ int main(void) {
   assert(mediaTestJfReloads == 0 && mediaTestJfSetCalls == 0 &&
          mediaTestJfLoginCalls == 0);
   // A connected provider gets the management rows: real backend actions only.
-  assert(clone02MediaLinhas() == 4);
+  assert(clone02MediaLinhas() == 5);
   assert(!strcmp(clone02MediaLinhaTitulo(0), "Back"));
-  assert(!strcmp(clone02MediaLinhaTitulo(1), "Refresh libraries"));
-  assert(!strcmp(clone02MediaLinhaTitulo(2), "Sign in again"));
-  assert(!strcmp(clone02MediaLinhaTitulo(3), "Remove server"));
+  assert(!strcmp(clone02MediaLinhaTitulo(1), "Enabled"));
+  assert(!strcmp(clone02MediaLinhaTitulo(2), "Refresh libraries"));
+  assert(!strcmp(clone02MediaLinhaTitulo(3), "Sign in again"));
+  assert(!strcmp(clone02MediaLinhaTitulo(4), "Remove server"));
+  assert(!strcmp(clone02MediaLinhaValor(1), "On"));
   assert(!clone02MediaLinhaValor(2)[0]);
   { char serverName[64];
     assert(!strcmp(clone02MediaNomeServidor(CLONE02_MEDIA_JELLYFIN,
                                             serverName, sizeof serverName),
                    "Jellyfin Test")); }
-  assert(clone02MediaLinhaChevron(1) && clone02MediaLinhaChevron(2) &&
-         clone02MediaLinhaChevron(3));
-  clone02MediaFocus = 2; clone02MediaConectar();
+  assert(!clone02MediaLinhaChevron(1) && clone02MediaLinhaChevron(2) &&
+         clone02MediaLinhaChevron(3) && clone02MediaLinhaChevron(4));
+  clone02MediaFocus = 3; clone02MediaConectar();
   assert(clone02MediaView == CLONE02_MEDIA_ADD);
   assert(mediaTestJfReloads == 0 && mediaTestJfSetCalls == 0);
 
@@ -351,7 +378,7 @@ int main(void) {
   mediaTestEmbyConnected = 1; mediaTestEmbyState = JF_EST_CONECTADO;
   clone02MediaProvider = CLONE02_MEDIA_EMBY;
   clone02MediaView = CLONE02_MEDIA_PROVEDOR;
-  clone02MediaFocus = 2;
+  clone02MediaFocus = 3;
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_ADD && clone02MediaReauthentication);
   assert(!strcmp(clone02MediaEnderecoRascunho, "http://emby.test:8096"));
@@ -450,8 +477,9 @@ int main(void) {
   assert(clone02MediaProvider == CLONE02_MEDIA_EMBY &&
          !strcmp(clone02MediaEnderecoRascunho, "http://candidate-jf.test:8096"));
 
-  // The connected management screen drives the real backend actions: Refresh
-  // libraries targets the selected provider only and Back returns to the list.
+  // The connected management screen drives the real backend actions: Enabled
+  // only gates eligibility and keeps the account, Refresh still targets the
+  // selected provider while disabled, and Back returns to the list.
   resetMediaBackend(); clone02Reiniciar();
   snprintf(mediaTestJfAddress, sizeof mediaTestJfAddress, "%s", "http://jf.test:8096");
   mediaTestJfConnected = 1; mediaTestJfState = JF_EST_CONECTADO;
@@ -460,7 +488,19 @@ int main(void) {
   clone02MediaFocus = 1;
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR);
+  assert(mediaTestJfToggleCalls == 1 && !mediaTestJfAtivo);
+  assert(mediaTestJfConnected && !strcmp(mediaTestJfAddress, "http://jf.test:8096"));
+  assert(mediaTestJfReloads == 0 && mediaTestJfSetCalls == 0 &&
+         mediaTestJfLoginCalls == 0 && mediaTestJfCancelCalls == 0 &&
+         mediaTestJfEsquecerCalls == 0);
+  assert(!strcmp(clone02MediaLinhaValor(1), "Off"));
+  clone02MediaFocus = 2;
+  media_key(SDLK_RETURN);
   assert(mediaTestJfReloads == 1 && mediaTestEmbyReloads == 0);
+  clone02MediaFocus = 1;
+  media_key(SDLK_RETURN);
+  assert(mediaTestJfToggleCalls == 2 && mediaTestJfAtivo);
+  assert(!strcmp(clone02MediaLinhaValor(1), "On"));
   media_key(SDLK_ESCAPE);
   assert(clone02MediaView == CLONE02_MEDIA_LISTA &&
          clone02MediaFocus == clone02MediaIndiceProvedor(CLONE02_MEDIA_JELLYFIN));
@@ -471,10 +511,11 @@ int main(void) {
   // all keep the account and return to the provider screen.
   media_key(SDLK_DOWN);
   media_key(SDLK_DOWN);
-  assert(clone02MediaFocus == 3);
+  media_key(SDLK_DOWN);
+  assert(clone02MediaFocus == 4);
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_CONFIRMA && clone02MediaFocus == 1);
-  assert(clone02MediaConfirmFocusUnderlay == 3);
+  assert(clone02MediaConfirmFocusUnderlay == 4);
   assert(clone02MediaLinhas() == 2);
   assert(!strcmp(clone02MediaLinhaTitulo(0), "Remove server"));
   assert(!strcmp(clone02MediaLinhaTitulo(1), "Cancel"));
@@ -482,30 +523,30 @@ int main(void) {
   media_key(SDLK_UP);
   assert(clone02MediaFocus == 0);
   media_key(SDLK_ESCAPE);
-  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 3);
+  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 4);
   assert(mediaTestJfEsquecerCalls == 0 && mediaTestJfConnected &&
          !strcmp(mediaTestJfAddress, "http://jf.test:8096"));
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_CONFIRMA && clone02MediaFocus == 1);
   media_key(SDLK_LEFT);
-  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 3);
+  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 4);
   assert(mediaTestJfEsquecerCalls == 0 && mediaTestJfConnected);
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_CONFIRMA && clone02MediaFocus == 1);
   clone02MediaNative = 1;
   assert(clone02MediaBackEvent());
-  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 3);
+  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 4);
   assert(mediaTestJfEsquecerCalls == 0 && mediaTestJfConnected);
-  clone02MediaFocus = 3;
+  clone02MediaFocus = 4;
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_CONFIRMA && clone02MediaFocus == 1);
   media_key(SDLK_RETURN);
-  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 3);
+  assert(clone02MediaView == CLONE02_MEDIA_PROVEDOR && clone02MediaFocus == 4);
   assert(mediaTestJfEsquecerCalls == 0 && mediaTestJfConnected);
 
   // Confirming removal signs out through the provider action and lands on the
   // list with the Add-server row focused, with the account really gone.
-  clone02MediaFocus = 3;
+  clone02MediaFocus = 4;
   media_key(SDLK_RETURN);
   media_key(SDLK_UP);
   assert(clone02MediaFocus == 0);
@@ -524,7 +565,7 @@ int main(void) {
   snprintf(mediaTestJfUser, sizeof mediaTestJfUser, "%s", "Ada");
   mediaTestJfConnected = 1; mediaTestJfState = JF_EST_CONECTADO;
   clone02MediaProvider = CLONE02_MEDIA_JELLYFIN;
-  clone02MediaView = CLONE02_MEDIA_PROVEDOR; clone02MediaFocus = 3;
+  clone02MediaView = CLONE02_MEDIA_PROVEDOR; clone02MediaFocus = 4;
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_CONFIRMA &&
          clone02MediaConfirmProvider == CLONE02_MEDIA_JELLYFIN);
@@ -545,7 +586,7 @@ int main(void) {
   snprintf(mediaTestJfUser, sizeof mediaTestJfUser, "%s", "Ada");
   mediaTestJfConnected = 1; mediaTestJfState = JF_EST_CONECTADO;
   clone02MediaProvider = CLONE02_MEDIA_JELLYFIN;
-  clone02MediaView = CLONE02_MEDIA_PROVEDOR; clone02MediaFocus = 3;
+  clone02MediaView = CLONE02_MEDIA_PROVEDOR; clone02MediaFocus = 4;
   media_key(SDLK_RETURN);
   snprintf(mediaTestJfUser, sizeof mediaTestJfUser, "%s", "Grace");
   clone02MediaFocus = 0;
@@ -561,7 +602,7 @@ int main(void) {
   mediaTestJfConnected = mediaTestEmbyConnected = 1;
   mediaTestJfState = mediaTestEmbyState = JF_EST_CONECTADO;
   clone02MediaProvider = CLONE02_MEDIA_JELLYFIN;
-  clone02MediaView = CLONE02_MEDIA_PROVEDOR; clone02MediaFocus = 3;
+  clone02MediaView = CLONE02_MEDIA_PROVEDOR; clone02MediaFocus = 4;
   media_key(SDLK_RETURN);
   clone02MediaProvider = CLONE02_MEDIA_EMBY;
   clone02MediaFocus = 0;
@@ -577,7 +618,7 @@ int main(void) {
   mediaTestJfConnected = 1; mediaTestJfState = JF_EST_CONECTADO;
   clone02MediaProvider = CLONE02_MEDIA_JELLYFIN;
   clone02MediaView = CLONE02_MEDIA_PROVEDOR;
-  clone02MediaFocus = 2;
+  clone02MediaFocus = 3;
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_ADD && clone02MediaReauthentication);
   snprintf(clone02MediaSenha, sizeof clone02MediaSenha, "%s", "test-only");
@@ -596,12 +637,12 @@ int main(void) {
   mediaTestEmbyConnected = 1; mediaTestEmbyState = JF_EST_CONECTADO;
   clone02MediaProvider = CLONE02_MEDIA_EMBY;
   clone02MediaView = CLONE02_MEDIA_PROVEDOR;
-  clone02MediaFocus = 1;
+  clone02MediaFocus = 2;
   media_key(SDLK_RETURN);
   assert(mediaTestEmbyReloads == 1 && mediaTestJfReloads == 0);
   media_key(SDLK_DOWN);
   media_key(SDLK_DOWN);
-  assert(clone02MediaFocus == 3);
+  assert(clone02MediaFocus == 4);
   media_key(SDLK_RETURN);
   assert(clone02MediaView == CLONE02_MEDIA_CONFIRMA && clone02MediaFocus == 1);
   media_key(SDLK_UP);

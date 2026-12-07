@@ -200,6 +200,14 @@ int  jellyfin_media_definir_servidor(const char *url);
 int  emby_media_definir_servidor(const char *url);
 int  jellyfin_media_cancelar_conexao(void);
 int  emby_media_cancelar_conexao(void);
+// Per-provider Enabled switch, persisted beside the profile's account. Missing
+// in an older record means enabled. Disabled hides Home rows, title metadata
+// and sources for that provider while keeping the account connected and
+// manageable (refresh/re-authenticate/remove).
+int  jellyfin_media_ativo(void);
+int  emby_media_ativo(void);
+int  jellyfin_media_definir_ativo(int ativo);
+int  emby_media_definir_ativo(int ativo);
 #endif
 
 // Home rows. Copies the current snapshot without network; rows have empty

@@ -302,6 +302,40 @@ static void integracao(void) {
     assert(nr == 2 && tot == 3 && f[1].ini == 2 && servidores_conectado());
     assert(servidores_chave_fileira("emby_11") && servidores_chave_fileira("plex_1") && !servidores_chave_fileira("cw"));
     free(x); }
+
+#ifdef NV_TPK_NUVIO_HOME
+  // PER-PROVIDER ENABLED: the persisted Emby toggle removes Emby from the
+  // catalog/meta/source fan-out and refresh while keeping the account.
+  assert(emby_media_ativo());
+  assert(emby_media_definir_ativo(0));
+  assert(!emby_media_ativo() && emby_conectado());
+  assert(emby_fileiras_copiar(itens, JF_FIL_MAX * JF_POR_FILEIRA, fils, JF_FIL_MAX, &nItens) == 0);
+  assert(servidores_fileiras_copiar(itens, JF_FIL_MAX * JF_POR_FILEIRA, fils, JF_FIL_MAX, &nItens) == 0);
+  assert(!servidores_conectado());
+  { CatItem x; CatEp eps[8];
+    memset(&x, 0, sizeof x); memset(eps, 0, sizeof eps);
+    snprintf(x.imdb, sizeof x.imdb, "em:9f8e7d6c.1001");
+    snprintf(x.tipo, sizeof x.tipo, "movie");
+    assert(servidores_ficha(&x, eps, 8) == -1); }
+  assert(!servidores_fontes_pedir("em:9f8e7d6c.1001"));
+  assert(servidores_fontes_colher("em:9f8e7d6c.1001", &lista, &n) == JF_FONTES_FALHOU && !lista);
+  { char *conteudo = dados_ler("emby-p1.txt");
+    assert(conteudo && strstr(conteudo, "ativo=0"));
+    free(conteudo); }
+  emby_carregar();
+  assert(!emby_media_ativo() && emby_conectado());
+  assert(emby_fileiras_copiar(itens, JF_FIL_MAX * JF_POR_FILEIRA, fils, JF_FIL_MAX, &nItens) == 0);
+  assert(emby_media_definir_ativo(1));
+  fim = ms() + 8000;
+  nf = 0;
+  while (ms() < fim) {
+    nf = emby_fileiras_copiar(itens, JF_FIL_MAX * JF_POR_FILEIRA, fils, JF_FIL_MAX, &nItens);
+    if (nf == 2) break;
+    dormir(30);
+  }
+  assert(nf == 2 && nItens == 3 && servidores_conectado());
+#endif
+
   assert(!jellyfin_fontes_pedir("em:9f8e7d6c.1001"));                              // not a jf: id
   assert(!plex_fontes_pedir("em:9f8e7d6c.1001"));
 

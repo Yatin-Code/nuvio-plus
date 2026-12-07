@@ -11258,7 +11258,7 @@ static void clone02MediaAtualizar(void) {
     clone02MediaErro[0] = 0;
     clone02MediaLimparRascunho();
     clone02MediaView = CLONE02_MEDIA_PROVEDOR;
-    clone02MediaFocus = 2;
+    clone02MediaFocus = 3;
   } else if (clone02MediaLoginIniciada && estado == JF_EST_ERRO) {
     const char *erro = provider == CLONE02_MEDIA_JELLYFIN ?
                        jfTexto(AJ_JF_ENTRAR) : emTexto(AJ_EM_ENTRAR);
@@ -11272,6 +11272,21 @@ static int clone03SidebarPedido;
 static int clone02MediaConectado(int provider) {
   return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_conectado() :
          provider == CLONE02_MEDIA_EMBY ? emby_conectado() : plex_conectado();
+}
+static int clone02MediaAtivo(int provider) {
+  return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_media_ativo() :
+         provider == CLONE02_MEDIA_EMBY ? emby_media_ativo() : 0;
+}
+// Official servers_enabled toggle: catalog, metadata and sources only. It does
+// not sign out; the provider remains connected for refresh/re-auth/removal.
+static void clone02MediaAlternarAtivo(void) {
+  int provider = clone02MediaProvider;
+  int novo;
+  if (!clone02MediaConectado(provider)) return;
+  novo = !clone02MediaAtivo(provider);
+  if (!(provider == CLONE02_MEDIA_JELLYFIN ?
+        jellyfin_media_definir_ativo(novo) : emby_media_definir_ativo(novo)))
+    uxNotificar("The server setting could not be saved.");
 }
 static const char *clone02MediaEndereco(int provider) {
   return provider == CLONE02_MEDIA_JELLYFIN ? jellyfin_servidor_curto() :
@@ -11370,7 +11385,9 @@ static void clone02MediaCancelarConfirmacao(void) {
   focus = clone02MediaConfirmFocusUnderlay;
   clone02MediaLimparConfirmacao();
   clone02MediaView = CLONE02_MEDIA_PROVEDOR;
-  clone02MediaFocus = focus >= 0 && focus < 4 ? focus : 3;
+  focus = focus >= 0 && focus < 5 ? focus : 4;
+  if (!clone02MediaConectado(clone02MediaProvider)) focus = 1;
+  clone02MediaFocus = focus;
 }
 static const char *clone02MediaEstado(int provider) {
   switch (provider) {
@@ -11456,7 +11473,7 @@ static int clone02MediaLinhas(void) {
          clone02MediaView == CLONE02_MEDIA_ADD ? 6 :
          clone02MediaView == CLONE02_MEDIA_PICKER ? 2 :
          clone02MediaView == CLONE02_MEDIA_PROVEDOR ?
-           (clone02MediaConectado(clone02MediaProvider) ? 4 : 3) :
+           (clone02MediaConectado(clone02MediaProvider) ? 5 : 3) :
          clone02MediaView == CLONE02_MEDIA_CONFIRMA ? 2 : 0;
 }
 static float clone02MediaRowHeight(void) {
@@ -11524,7 +11541,7 @@ static void clone02MediaConectar(void) {
     clone02MediaLimparRascunho();
     clone02MediaErro[0] = 0;
     clone02MediaView = CLONE02_MEDIA_PROVEDOR;
-    clone02MediaFocus = 2;
+    clone02MediaFocus = 3;
     uxNotificar("This provider is already connected. One server per provider is supported.");
     return;
   }
@@ -11734,14 +11751,14 @@ static void clone02MediaEvento(const SDL_Event *e) {
     return;
   }
   if (clone02MediaView == CLONE02_MEDIA_PROVEDOR) {
+    int conectado = clone02MediaConectado(clone02MediaProvider);
     if (clone02MediaFocus == 0) { clone02MediaVoltarLista(); return; }
-    if (clone02MediaFocus == 1 &&
-        clone02MediaConectado(clone02MediaProvider))
-      clone02MediaRecarregar();
-    if (clone02MediaFocus == 2) clone02MediaConectar();
-    if (clone02MediaFocus == 3 &&
-        clone02MediaConectado(clone02MediaProvider))
-      clone02MediaAbrirConfirmar();
+    if (conectado) {
+      if (clone02MediaFocus == 1) clone02MediaAlternarAtivo();
+      else if (clone02MediaFocus == 2) clone02MediaRecarregar();
+      else if (clone02MediaFocus == 3) clone02MediaConectar();
+      else if (clone02MediaFocus == 4) clone02MediaAbrirConfirmar();
+    } else if (clone02MediaFocus == 2) clone02MediaConectar();
   }
 }
 static const char *clone02MediaLinhaTitulo(int row) {
@@ -11763,9 +11780,10 @@ static const char *clone02MediaLinhaTitulo(int row) {
     if (row == 5) return "Connect";
   } else if (clone02MediaView == CLONE02_MEDIA_PROVEDOR &&
              clone02MediaConectado(clone02MediaProvider)) {
-    if (row == 1) return "Refresh libraries";
-    if (row == 2) return "Sign in again";
-    if (row == 3) return "Remove server";
+    if (row == 1) return "Enabled";
+    if (row == 2) return "Refresh libraries";
+    if (row == 3) return "Sign in again";
+    if (row == 4) return "Remove server";
   } else {
     if (row == 1) return "Server address";
     if (row == 2) return clone02MediaConectado(clone02MediaProvider) ?
@@ -11784,6 +11802,9 @@ static const char *clone02MediaLinhaValor(int row) {
     return clone02MediaNome(clone02MediaProvider);
   if (clone02MediaView == CLONE02_MEDIA_ADD && row == 2)
     return clone02MediaEnderecoRascunho;
+  if (clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 1 &&
+      clone02MediaConectado(clone02MediaProvider))
+    return clone02MediaAtivo(clone02MediaProvider) ? "On" : "Off";
   if (clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 1 &&
       !clone02MediaConectado(clone02MediaProvider)) {
     const char *address = clone02MediaEndereco(clone02MediaProvider);
@@ -11812,8 +11833,7 @@ static const char *clone02MediaLinhaIcone(int row) {
 }
 static int clone02MediaLinhaChevron(int row) {
   return row > 0 && clone02MediaView != CLONE02_MEDIA_CONFIRMA &&
-         !(clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 1 &&
-           !clone02MediaConectado(clone02MediaProvider));
+         !(clone02MediaView == CLONE02_MEDIA_PROVEDOR && row == 1);
 }
 enum { CLONE02_RELEASE_NONE, CLONE02_RELEASE_SUPPORTERS, CLONE02_RELEASE_LICENSES, CLONE02_RELEASE_TRACKING };
 enum {

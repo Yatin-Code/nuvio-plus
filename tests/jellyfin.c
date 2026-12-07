@@ -203,6 +203,9 @@ static void testarIntegracao(void) {
   CatEp eps[16];
   Stream *lista;
   unsigned v0;
+#ifdef NV_TPK_NUVIO_HOME
+  unsigned v1;
+#endif
   int n, ni, r;
   unsigned long long t0, fim;
   char alvo[64], *ev;
@@ -265,6 +268,60 @@ static void testarIntegracao(void) {
   assert(strstr(ev, jellyfin_backend_nome(jellyfin_backend())));
   free(ev);
   free(lista);
+
+#ifdef NV_TPK_NUVIO_HOME
+  // PER-PROVIDER ENABLED: turning this provider off hides its Home rows, title
+  // metadata and sources, and refreshes Home, while the account stays connected
+  // and manageable. The choice is persisted next to the profile's account and
+  // an older record without the line stays enabled.
+  assert(jellyfin_media_ativo());
+  v1 = jellyfin_fileiras_versao();
+  assert(jellyfin_media_definir_ativo(0));
+  assert(!jellyfin_media_ativo() && jellyfin_conectado());
+  assert(jellyfin_fileiras_versao() != v1);
+  assert(jellyfin_fileiras_copiar(itens, JF_ITENS_MAX, fils, JF_FIL_MAX, &ni) == 0 && ni == 0);
+  det = itens[1];
+  assert(jellyfin_ficha(&det, eps, 16) == -1);
+  assert(!jellyfin_fontes_pedir(alvo));
+  assert(jellyfin_fontes_colher(alvo, &lista, &n) == JF_FONTES_FALHOU && !lista);
+  arq = dados_ler("jellyfin-p1.txt");
+  assert(arq && strstr(arq, "ativo=0"));
+  free(arq);
+
+  // Reload is the normal relaunch path: disabled survives, account survives.
+  jellyfin_carregar();
+  assert(!jellyfin_media_ativo() && jellyfin_conectado());
+  assert(jellyfin_fileiras_copiar(itens, JF_ITENS_MAX, fils, JF_FIL_MAX, &ni) == 0 && ni == 0);
+
+  // Enabling refreshes the snapshot again and drops the disabled marker.
+  v1 = jellyfin_fileiras_versao();
+  assert(jellyfin_media_definir_ativo(1));
+  assert(jellyfin_media_ativo() && jellyfin_conectado());
+  assert(jellyfin_fileiras_versao() != v1);
+  arq = dados_ler("jellyfin-p1.txt");
+  assert(arq && !strstr(arq, "ativo=0"));
+  free(arq);
+  fim = ms() + 5000;
+  while (jellyfin_fileiras_copiar(itens, JF_ITENS_MAX, fils, JF_FIL_MAX, &ni) != 2 &&
+         ms() < fim)
+    dormir(20);
+  assert(ni == jf_por_fileira(11) + 1);
+
+  // A disable while sources are in flight fences the late answer too.
+  free(controle("slow?s=1"));
+  assert(jellyfin_fontes_pedir(alvo));
+  dormir(100);
+  assert(jellyfin_media_definir_ativo(0));
+  assert(jellyfin_fontes_colher(alvo, &lista, &n) == JF_FONTES_FALHOU && !lista);
+  dormir(1200);
+  assert(jellyfin_fontes_colher(alvo, &lista, &n) == JF_FONTES_FALHOU && !lista);
+  assert(jellyfin_media_definir_ativo(1));
+  fim = ms() + 5000;
+  while (jellyfin_fileiras_copiar(itens, JF_ITENS_MAX, fils, JF_FIL_MAX, &ni) != 2 &&
+         ms() < fim)
+    dormir(20);
+  assert(ni == jf_por_fileira(11) + 1);
+#endif
 
   // CANCELLATION ON PROFILE SWITCH: a hung PlaybackInfo (server sleeps 4 s)
   // must be cut, its late answer dropped, and the new profile isolated.
@@ -397,6 +454,7 @@ static void mediaJfTeste(const char *exe, const char *servidor) {
   snprintf(caminho, sizeof caminho, "%s/jellyfin-p1.txt", dados);
   jellyfin_carregar();
   assert(jellyfin_estado(NULL, 0) == JF_EST_CONECTADO);
+  assert(jellyfin_media_ativo());   // old record with no marker defaults on
 
   // The previous account stays durable through verification; login atomically
   // commits the new identity only after the real local authentication succeeds.

@@ -925,9 +925,13 @@ typedef struct JfInst {
   int mediaCommitIniciado;
   JfConta mediaContaAnterior;
   int mediaTransacao, mediaPerfilAnterior;
+  int mediaAtivoAnterior;
   JfEstado mediaEstadoAnterior;
   char mediaDetalheAnterior[160];
   int mediaQcAnterior, mediaErroAnterior;
+  // Persisted per-provider Media Servers toggle. It only gates Home rows,
+  // metadata and sources; the account stays connected and manageable.
+  int ativo;
 #endif
   int perfilLido;
   JfEstado estado;
@@ -949,10 +953,16 @@ typedef struct JfInst {
 static JfInst instJf = { .tipo = JF_TIPO_JELLYFIN, .arqFmt = "jellyfin-p%d.txt", .log = "jellyfin",
   .prefixoFila = "jellyfin_", .prefixoId = JFID_PREFIXO, .trava = PTHREAD_MUTEX_INITIALIZER,
   .sinalCtl = PTHREAD_COND_INITIALIZER, .sinalRel = PTHREAD_COND_INITIALIZER, .geracao = 1,
+#ifdef NV_TPK_NUVIO_HOME
+  .ativo = 1,
+#endif
   .perfilLido = -1, .estado = JF_EST_SEM_SERVIDOR, .qcPermitido = -1, .fontesEstado = JF_FONTES_NADA };
 static JfInst instEm = { .tipo = JF_TIPO_EMBY, .arqFmt = "emby-p%d.txt", .log = "emby",
   .prefixoFila = "emby_", .prefixoId = JFID_PREFIXO_EMBY, .trava = PTHREAD_MUTEX_INITIALIZER,
   .sinalCtl = PTHREAD_COND_INITIALIZER, .sinalRel = PTHREAD_COND_INITIALIZER, .geracao = 1,
+#ifdef NV_TPK_NUVIO_HOME
+  .ativo = 1,
+#endif
   .perfilLido = -1, .estado = JF_EST_SEM_SERVIDOR, .qcPermitido = -1, .fontesEstado = JF_FONTES_NADA };
 static pthread_mutex_t travaInicio = PTHREAD_MUTEX_INITIALIZER;
 
@@ -979,6 +989,8 @@ static int jfi_entrar_senha(JfInst *I, const char *usuario, char *senha);
 static void jfi_cancelar_entrada(JfInst *I);
 #ifdef NV_TPK_NUVIO_HOME
 static int jfi_mediaCancelarConexao(JfInst *I);
+static int jfi_media_ativo(JfInst *I);
+static int jfi_media_definir_ativo(JfInst *I, int ativo);
 #endif
 static void jfi_recarregar_bibliotecas(JfInst *I);
 static unsigned jfi_fileiras_versao(JfInst *I);
@@ -1043,6 +1055,9 @@ static int gravarConta(JfInst *I, const JfConta *c, int perfil) {
   linha(txt, sizeof txt, &k, "unome", c->usuarioNome);
   linha(txt, sizeof txt, &k, "dev", c->dispositivoId);
   linha(txt, sizeof txt, &k, "token", c->token);
+#ifdef NV_TPK_NUVIO_HOME
+  if (!I->ativo) linha(txt, sizeof txt, &k, "ativo", "0");
+#endif
   if (k >= sizeof txt) { apagarSegredo(txt, sizeof txt); return 0; }
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
   dados_fs_travar();
@@ -1076,6 +1091,9 @@ static int gravarContaDuravel(JfInst *I, const JfConta *c, int perfil) {
   linha(txt, sizeof txt, &k, "unome", c->usuarioNome);
   linha(txt, sizeof txt, &k, "dev", c->dispositivoId);
   linha(txt, sizeof txt, &k, "token", c->token);
+#ifdef NV_TPK_NUVIO_HOME
+  if (!I->ativo) linha(txt, sizeof txt, &k, "ativo", "0");
+#endif
   if (k >= sizeof txt) { apagarSegredo(txt, sizeof txt); return 0; }
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
   copiar(dir, sizeof dir, caminho);
@@ -1122,6 +1140,7 @@ static void jfi_mediaBackupLimparLocked(JfInst *I) {
   I->mediaTransacao = 0;
   I->mediaCommitIniciado = 0;
   I->mediaPerfilAnterior = -1;
+  I->mediaAtivoAnterior = 1;
   I->mediaDetalheAnterior[0] = 0;
   I->mediaQcAnterior = -1;
   I->mediaErroAnterior = 0;
@@ -1133,6 +1152,9 @@ static void jfi_mediaBackupLimparLocked(JfInst *I) {
 static int jfi_mediaBackupRestaurarLocked(JfInst *I, int restaurarAtivo) {
   int ok = 1;
   if (!I->mediaTransacao) return 1;
+  // The outgoing profile's own toggle must reach the durable record before the
+  // old account is written back; a rollback never adopts the staged choice.
+  I->ativo = I->mediaAtivoAnterior;
   // Before commit, the old durable record was never touched. Only rewrite it
   // if an authenticated commit started and may have reached the rename step.
   if (I->mediaCommitIniciado)
@@ -1189,6 +1211,9 @@ static void carregarLocked(JfInst *I) {
   memset(&I->conta, 0, sizeof I->conta);
   I->conta.tipo = I->tipo;
   I->qcPermitido = -1;
+#ifdef NV_TPK_NUVIO_HOME
+  I->ativo = 1;   // records written before the toggle existed stay enabled
+#endif
   arquivo(I, nome, sizeof nome, p);
   txt = dados_ler(nome);
   if (txt) {
@@ -1200,6 +1225,11 @@ static void carregarLocked(JfInst *I) {
     lerCampo(txt, "unome", I->conta.usuarioNome, sizeof I->conta.usuarioNome);
     lerCampo(txt, "dev", I->conta.dispositivoId, sizeof I->conta.dispositivoId);
     lerCampo(txt, "token", I->conta.token, sizeof I->conta.token);
+#ifdef NV_TPK_NUVIO_HOME
+    { char ativo[8];
+      lerCampo(txt, "ativo", ativo, sizeof ativo);
+      if (!strcmp(ativo, "0")) I->ativo = 0; }
+#endif
     apagarSegredo(txt, strlen(txt));
     free(txt);
   }
@@ -1263,7 +1293,11 @@ static void jfi_carregar(JfInst *I) {
 #endif
   carregarLocked(I);
   pthread_mutex_unlock(&I->trava);
+#ifdef NV_TPK_NUVIO_HOME
+  if (jfi_conectado(I) && jfi_media_ativo(I)) jfi_recarregar_bibliotecas(I);
+#else
   if (jfi_conectado(I)) jfi_recarregar_bibliotecas(I);
+#endif
 }
 
 static void jfi_perfil_trocou(JfInst *I) {
@@ -1277,6 +1311,9 @@ static void jfi_perfil_trocou(JfInst *I) {
   avancarLocked(I);
   carregarLocked(I);
   recarregar = I->estado == JF_EST_CONECTADO;
+#ifdef NV_TPK_NUVIO_HOME
+  recarregar = recarregar && I->ativo;
+#endif
   pthread_mutex_unlock(&I->trava);
   printf("[%s] profile changed: in-flight requests dropped\n", I->log);
   if (recarregar) jfi_recarregar_bibliotecas(I);
@@ -1452,6 +1489,7 @@ JFI_DEF_DECL {
   if (mediaTransacao) {
     I->mediaContaAnterior = I->conta;
     I->mediaPerfilAnterior = I->perfilLido;
+    I->mediaAtivoAnterior = I->ativo;
     I->mediaEstadoAnterior = I->estado;
     copiar(I->mediaDetalheAnterior, sizeof I->mediaDetalheAnterior, I->detalhe);
     I->mediaQcAnterior = I->qcPermitido;
@@ -1469,6 +1507,9 @@ JFI_DEF_DECL {
     I->conta.tipo = I->tipo;
     copiar(I->conta.dispositivoId, sizeof I->conta.dispositivoId, dev);
     copiar(I->conta.dispositivoNome, sizeof I->conta.dispositivoNome, jellyfin_backend_nome(jellyfin_backend()));
+#ifdef NV_TPK_NUVIO_HOME
+    I->ativo = 1;   // a new server starts enabled; re-auth keeps the choice
+#endif
   }
   definirEstadoLocked(I, JF_EST_VERIFICANDO, "");
   ok = enfileirarLocked(I, T_VERIFICAR, norm, "");
@@ -1551,9 +1592,57 @@ static void jfi_recarregar_bibliotecas(JfInst *I) {
   garantir(I);
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
+  // An explicit refresh stays available while the provider is disabled: it
+  // updates the snapshot without exposing rows, so re-enabling is instant.
   if (I->estado == JF_EST_CONECTADO) enfileirarLocked(I, T_BIBLIOTECAS, "", "");
   pthread_mutex_unlock(&I->trava);
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+// The per-provider Enabled switch is local and per profile, stored beside the
+// account record. It never touches the token or the sign-in state: a disabled
+// server remains connected and can be refreshed, re-authenticated or removed.
+static int jfi_media_ativo(JfInst *I) {
+  int ativo;
+  garantir(I);
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  ativo = I->ativo;
+  pthread_mutex_unlock(&I->trava);
+  return ativo;
+}
+
+static int jfi_media_definir_ativo(JfInst *I, int ativo) {
+  int ok;
+  garantir(I);
+  ativo = ativo ? 1 : 0;
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  if (!I->conta.base[0] || I->mediaTransacao) {
+    pthread_mutex_unlock(&I->trava);
+    return 0;
+  }
+  if (I->ativo == ativo) {
+    pthread_mutex_unlock(&I->trava);
+    return 1;
+  }
+  I->ativo = ativo;
+  // Fence any catalog/title/source answer already in flight and drop the
+  // current snapshot; the next servidores_passo() rebuilds Home either way.
+  avancarLocked(I);
+  ok = gravarContaDuravel(I, &I->conta, I->perfilLido);
+  if (!ok) {
+    I->ativo = !ativo;
+    if (I->estado == JF_EST_CONECTADO)
+      (void)enfileirarLocked(I, T_BIBLIOTECAS, "", "");
+  } else if (ativo && I->estado == JF_EST_CONECTADO) {
+    if (!enfileirarLocked(I, T_BIBLIOTECAS, "", ""))
+      printf("[%s] could not queue the library reload\n", I->log);
+  }
+  pthread_mutex_unlock(&I->trava);
+  return ok;
+}
+#endif
 
 static unsigned jfi_fileiras_versao(JfInst *I) {
   unsigned v;
@@ -1571,6 +1660,12 @@ static int jfi_fileiras_copiar(JfInst *I, CatItem *itens, int maxItens, CatFilei
   if (nItens) *nItens = 0;
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
+#ifdef NV_TPK_NUVIO_HOME
+  if (!I->ativo) {
+    pthread_mutex_unlock(&I->trava);
+    return 0;
+  }
+#endif
   for (r = 0; r < I->nSnapFils && nf < maxFils; r++) {
     const CatFileira *f = &I->snapFils[r];
     if (ni + f->n > maxItens) break;
@@ -1819,7 +1914,11 @@ static void tarefaFontes(JfInst *I, const Tarefa *t) {
   else if (strncmp(c.servidorId, tag, JFID_TAG)) e = JF_ERR_OUTRO_SERVIDOR;
   else e = jf_playbackinfo(&c, j, item, jellyfin_backend(), pb);
   pthread_mutex_lock(&I->trava);
-  if (aindaVale(I, t, j) && !strcmp(I->fontesAlvo, t->a)) {
+  if (aindaVale(I, t, j) && !strcmp(I->fontesAlvo, t->a)
+#ifdef NV_TPK_NUVIO_HOME
+      && I->ativo
+#endif
+     ) {
     if (e == JF_ERR_AUTH) { expirouLocked(I); }
     else if (e != JF_OK) I->fontesEstado = JF_FONTES_FALHOU;
     else {
@@ -2037,6 +2136,12 @@ static int jfi_fontes_pedir(JfInst *I, const char *alvo) {
   conferirPerfilLocked(I);
   free(I->fontesLista); I->fontesLista = NULL; I->nFontes = 0;
   copiar(I->fontesAlvo, sizeof I->fontesAlvo, alvo);
+#ifdef NV_TPK_NUVIO_HOME
+  if (!I->ativo) {
+    I->fontesAlvo[0] = 0;
+    I->fontesEstado = JF_FONTES_FALHOU;
+  } else
+#endif
   if (I->estado != JF_EST_CONECTADO || strncmp(I->conta.servidorId, tag, JFID_TAG)) {
     I->fontesEstado = JF_FONTES_FALHOU;
   } else {
@@ -2054,6 +2159,9 @@ static int jfi_fontes_colher(JfInst *I, const char *alvo, Stream **lista, int *n
   if (n) *n = 0;
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
+#ifdef NV_TPK_NUVIO_HOME
+  if (!I->ativo) { pthread_mutex_unlock(&I->trava); return JF_FONTES_FALHOU; }
+#endif
   if (!alvo || strcmp(alvo, I->fontesAlvo)) { pthread_mutex_unlock(&I->trava); return JF_FONTES_FALHOU; }
   e = I->fontesEstado;
   if (e == JF_FONTES_PRONTO) {
@@ -2079,6 +2187,13 @@ static int jfi_ficha(JfInst *I, CatItem *item, CatEp *eps, int maxEps) {
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
   g = I->geracao;
+#ifdef NV_TPK_NUVIO_HOME
+  if (!I->ativo) {
+    pthread_mutex_unlock(&I->trava);
+    apagarSegredo(&c, sizeof c);
+    return -1;
+  }
+#endif
   if (I->estado == JF_EST_CONECTADO && !strncmp(I->conta.servidorId, tag, JFID_TAG) && I->grupo) {
     c = I->conta;
     j = rede_job_criar(I->grupo);
@@ -2164,5 +2279,17 @@ int jellyfin_media_cancelar_conexao(void) {
 }
 int emby_media_cancelar_conexao(void) {
   return jfi_mediaCancelarConexao(&instEm);
+}
+int jellyfin_media_ativo(void) {
+  return jfi_media_ativo(&instJf);
+}
+int emby_media_ativo(void) {
+  return jfi_media_ativo(&instEm);
+}
+int jellyfin_media_definir_ativo(int ativo) {
+  return jfi_media_definir_ativo(&instJf, ativo);
+}
+int emby_media_definir_ativo(int ativo) {
+  return jfi_media_definir_ativo(&instEm, ativo);
 }
 #endif
