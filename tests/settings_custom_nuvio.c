@@ -14,9 +14,12 @@ static void key(SDL_Keycode k) {
   ajustes_evento(&e);
 }
 static void openCustom(void) {
-  clone02Reiniciar(); clone02Zona = 1; clone02Acao = 0; clone02TemaFoco = 1;
-  clone02Indice = clone02IndiceAparencia();
+  ajustes_iniciar();
+  key(SDLK_RIGHT);
+  while (clone02TemaFoco > 1) key(SDLK_LEFT);
   key(SDLK_RETURN);
+  assert(teclado_aberto() && stCampo == CLONE02_CAMPO_CUSTOM && clone02Native);
+  key(SDLK_LEFT);
   assert(teclado_aberto() && stCampo == CLONE02_CAMPO_CUSTOM && clone02Native);
 }
 static void finishKeyboard(const char *text) {

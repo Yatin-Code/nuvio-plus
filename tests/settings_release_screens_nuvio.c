@@ -47,6 +47,11 @@ static void key(SDL_Keycode k) {
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
 #ifdef NV_TPK_NUVIO_HOME
+  const char *data = getenv("NUVIO_TRACKING_TEST_DATA");
+  assert(data && *data);
+  assert(setenv("NUVIO_DADOS", data, 1) == 0);
+  dados_iniciar(data);
+  ajustes_dir(data);
   int i;
   clone02Reiniciar();
   for (i = 0; i < clone02SecoesN(); i++) key(SDLK_DOWN);
@@ -156,9 +161,6 @@ int main(void) {
   assert(clone02TraktDialog < 0 && clone02TraktFoco == TRACK_LIBRARY);
   key(SDLK_DOWN); key(SDLK_RETURN);
   assert(clone02TraktDialog == TRACK_PROGRESS);
-  const char *data = getenv("NUVIO_TRACKING_TEST_DATA");
-  assert(data && *data);
-  snprintf(dirAjustes, sizeof dirAjustes, "%s", data);
   if (clone02TraktDialogFoco == 0) key(SDLK_DOWN);
   key(SDLK_RETURN);
   assert(clone02TraktDialog < 0 && ajustes_cw_fonte() == AJ_CWF_CONTA);

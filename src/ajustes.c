@@ -3573,6 +3573,9 @@ int ajustes_home_layout(void) {
     case EXP_ESCOLHA_CLASSICO: return HOME_LAYOUT_PADRAO;
     default: break;
   }
+  // A Dinamica antiga nao tem equivalente na lista oficial. A Home e o
+  // seletor devem mostrar o mesmo padrao sem sobrescrever o ajuste salvo.
+  if (valor[AJ_HOME_LAYOUT] == HOME_LAYOUT_DINAMICA) return HOME_LAYOUT_MODERNA;
 #endif
   int v = valor[AJ_HOME_LAYOUT];
   return v >= 0 && v < HOME_LAYOUT_N ? v : HOME_LAYOUT_MODERNA;
@@ -9810,13 +9813,13 @@ static char clone02MediaEnderecoRascunho[512];
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
 #ifdef NV_TPK_NUVIO_HOME
-  if (!clone02UsaNativo()) { clone02Evento(e); return; }
+  if (!clone02UsaNativo() && !guiaAberto) { clone02Evento(e); return; }
   if (clone02MediaNative && e->type == SDL_KEYDOWN &&
       (e->key.keysym.sym == SDLK_AC_BACK || e->key.keysym.sym == SDLK_ESCAPE ||
        e->key.keysym.sym == SDLK_BACKSPACE) && !teclado_aberto()) {
     if (clone02MediaBackEvent()) return;
   }
-  if (e->type == SDL_KEYDOWN && focoIndice &&
+  if (e->type == SDL_KEYDOWN && focoIndice && !guiaAberto && !teclado_aberto() &&
       (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_AC_BACK ||
        e->key.keysym.sym == SDLK_ESCAPE || e->key.keysym.sym == SDLK_BACKSPACE)) {
     clone02VoltarShell(); return;
@@ -12196,6 +12199,7 @@ static void clone02Evento(const SDL_Event *e) {
         int theme = clone02TemaAlvo(clone02TemaFoco);
         if (theme == AJ_TEMA_CUSTOM) {
           stCampo = CLONE02_CAMPO_CUSTOM;
+          uxTopo = -1; uxVeioBusca = 0; uxCabLayout = 0; focoIndice = 0;
           teclado_abrir_com("Hex color", "Enter a six-character hex color (0–9, A–F). Use Save to apply it.",
                             7, "0123456789ABCDEFabcdef#", temaCustomHex + 1);
           teclado_aceitar_utf8(0);
@@ -12923,7 +12927,7 @@ static void ajDesenharTudo(Uint32 agora) {
   montarTela();
 #ifdef NV_TPK_NUVIO_HOME
   // CLONE-02: the opt-in clone renders the official Settings shell (photo 09).
-  if (!clone02Native) { clone02Desenhar(); return; }
+  if (!clone02Native && !guiaAberto) { clone02Desenhar(); return; }
 #endif
   if (guiaAberto) { ponteiro_camada(); guiaDesenhar(); return; }
   ajDesenharTela();

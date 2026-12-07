@@ -180,7 +180,8 @@ static void finishKeyboard(const char *text) {
   e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
   for (i = 0; i < 20; i++) teclado_evento(&e);
   e.key.keysym.sym = SDLK_RIGHT;
-  teclado_evento(&e); teclado_evento(&e);
+  // The password keyboard has an extra Show/Hide key before Done.
+  for (i = 0; i < 3; i++) teclado_evento(&e);
   e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e);
   ajustes_atualizar(.016f, SDL_GetTicks());
   assert(!teclado_aberto());

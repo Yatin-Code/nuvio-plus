@@ -54,6 +54,12 @@ int main(void) {
   assert(ajustes_quer_sair() && ajustes_clone03_quer_sidebar() == 1);
   assert(ajustes_clone03_quer_sidebar() == 0);
 
+  ajustes_abrir_no_guia(0);
+  ajustes_iniciar();
+  assert(guiaAberto);
+  app_key(SDLK_ESCAPE);
+  assert(!guiaAberto && !ajustes_quer_sair());
+
   // Font and language actions open the existing native preference editors.
   clone02Reiniciar(); app_key(SDLK_RIGHT); app_key(SDLK_DOWN); app_key(SDLK_RETURN);
   assert(clone02Native && uxEditor && uxOp == AJ_FONTE_UI);
@@ -95,6 +101,11 @@ int main(void) {
   // Layout section opens the existing Home layout editor and persists through
   // the profile-backed official layout API without changing Experience state.
   experiencia_perfil_carregar(1);
+  valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_DINAMICA;
+  assert(experiencia_layout_oficial() == EXP_ESCOLHA_NENHUMA);
+  assert(ajustes_home_layout() == HOME_LAYOUT_MODERNA && uxValorAtual(AJ_HOME_LAYOUT) == 0);
+  assert(valor[AJ_HOME_LAYOUT] == HOME_LAYOUT_DINAMICA);
+  valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_MODERNA; // restore the persisted baseline
   experiencia_conta_aplicar(EXP_MODO_ESSENCIAL, 1, 1, 1,
                            EXP_ESCOLHA_CLASSICO, 1, 1, 1);
   assert(experiencia_layout_oficial() == EXP_ESCOLHA_CLASSICO);
