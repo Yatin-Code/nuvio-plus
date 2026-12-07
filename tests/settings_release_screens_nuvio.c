@@ -20,6 +20,9 @@
 #include <stdio.h>
 
 #ifdef NV_TPK_NUVIO_HOME
+void registro_teste_texto(const char *texto);
+int registro_teste_achar(const char *trecho, int ultima);
+
 static int tracking_connected, tracking_connect, tracking_disconnect;
 int tracking_trakt_fixture(void) { return tracking_connected; }
 void tracking_connect_fixture(void) { tracking_connect++; }
