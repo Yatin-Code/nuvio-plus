@@ -98,6 +98,7 @@ static float buX(void)   { return ANC(ajustes_rail_largura_fixa()) + buMargem();
 static float buDir(void) { return NV_TELA_W - (buRetratoTelefone() ? buX() : buMargem()); }
 static float buColW(void) { return buUmaColuna() ? buDir() - buX() : fminf(520.0f, ANC(520.0f)); }
 static float buResY(void);
+static int buscaEstadoVazio(char *t1, size_t n1, char *t2, size_t n2);
 // A coluna da esquerda desce quando a pilula da Dinamica ocupa o canto. A
 // pilula vem em px REAIS e esta tela mede pela virtual (real / escala de
 // texto): sem a conversao o campo colava na pilula com texto menor que 100%.
@@ -1000,6 +1001,9 @@ void busca_teste_layout_recentes(void) {
     recLin[i] = 0;
   }
 }
+int busca_teste_estado_vazio(char *t1, size_t n1, char *t2, size_t n2) {
+  return buscaEstadoVazio(t1, n1, t2, n2);
+}
 #endif
 int  busca_quer_sair(void) { return sair; }
 int busca_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
@@ -1771,11 +1775,49 @@ static void desenhaTeclado(void) {
     txt_desenhar_alpha(a2, BU_KB_X + 12.0f, y + a1.h + 6.0f, 0.42f); }
 }
 
+// ESTADO VAZIO: "nada encontrado" so depois de a busca ASSENTAR. Antes disso a
+// coluna diz que esta buscando. A versao anterior escrevia "Nenhum titulo
+// recebido" na segunda letra digitada, antes de qualquer addon responder, e o
+// vazio parecia falha de rede; agora o texto espera o pedido sair do debounce e
+// os fios de busca recolherem, como o "No Results" do app oficial.
+#define BU_VAZIO_INICIO       0
+#define BU_VAZIO_BUSCANDO     1
+#define BU_VAZIO_SEM_RESULTADO 2
+static int buscaAguardando(void) {
+  if (sugestao || nConsulta < 2) return 0;
+  if (redePend) return 1;                      // termo ainda na espera do debounce
+  if (!desc_busca_chegou(consulta))
+    return desc_busca_n_alvos() > 0 || desc_buscando();
+  return desc_buscando();                      // 1a resposta veio; faltam alvos
+}
+static int buscaEstadoVazio(char *t1, size_t n1, char *t2, size_t n2) {
+  if (nConsulta < 2) {
+    snprintf(t1, n1, "%s", i18n("O que vamos assistir?"));
+    snprintf(t2, n2, "%s", i18n("Digite ao menos 2 letras de um filme ou série."));
+    return BU_VAZIO_INICIO;
+  }
+  if (buscaAguardando()) {
+    snprintf(t1, n1, "%s", i18n("Buscando nos seus addons…"));
+    snprintf(t2, n2, "%s", i18n("Os resultados dos addons aparecem aqui."));
+    return BU_VAZIO_BUSCANDO;
+  }
+  // Official 1.4.9 copy (searchScreenMethods-02-load-discover-rows.js:243):
+  // the English UI uses the release strings verbatim; other languages keep
+  // the native translation table.
+  if (ajustes_idioma_ingles()) {
+    snprintf(t1, n1, "No Results");
+    snprintf(t2, n2, "Try searching with different keywords");
+  } else {
+    snprintf(t1, n1, i18n("Nada encontrado para “%s”."), consulta);
+    snprintf(t2, n2, "%s", i18n("Se não aparecerem, confira a conexão ou tente outro nome."));
+  }
+  return BU_VAZIO_SEM_RESULTADO;
+}
+
 static void desenhaVazio(void) {
-  const char *t1 = nConsulta >= 2 ? "Nenhum título recebido" : "O que vamos assistir?";
-  const char *t2 = nConsulta >= 2 ? "Os resultados dos addons aparecem aqui."
-                             : "Digite ao menos 2 letras de um filme ou série.";
+  char t1[BU_MAX_CONSULTA * 2 + 96], t2[512];
   float larg = fmaxf(1.0f, BU_DIR - BU_RES_X);
+  buscaEstadoVazio(t1, sizeof t1, t2, sizeof t2);
   TxtLinha l1 = buTelefone() ? txt_linha_corta(TXT_ILHA_TITULO, t1, BU_TX, larg)
                             : txt_linha(TXT_ILHA_TITULO, t1, BU_TX);
   TxtLinha l2 = buTelefone() ? txt_linha_corta(TXT_ILHA_CORPO, t2, BU_TX, larg)
@@ -1784,13 +1826,6 @@ static void desenhaVazio(void) {
   float y = BU_RES_Y + 220.0f;
   txt_desenhar(l1, cx - l1.w * 0.5f, y);
   txt_desenhar_alpha(l2, cx - l2.w * 0.5f, y + l1.h + 14.0f, 0.55f);
-  if (nConsulta >= 2) {
-    TxtLinha ajuda = buTelefone() ? txt_linha_corta(TXT_ILHA_GENERO,
-        "Se não aparecerem, confira a conexão ou tente outro nome.", BU_TX, larg)
-        : txt_linha(TXT_ILHA_GENERO,
-        "Se não aparecerem, confira a conexão ou tente outro nome.", BU_TX);
-    txt_desenhar_alpha(ajuda, cx - ajuda.w * 0.5f, y + l1.h + l2.h + 36.0f, 0.42f);
-  }
 }
 
 // Buscas recentes: chips de 56 (o .chip do mockup), em linhas que quebram na

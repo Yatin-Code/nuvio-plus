@@ -54,6 +54,9 @@ const char *busca_consulta(void);
 int  busca_foco_campo(void);
 #ifdef NV_TESTE
 void busca_teste_layout_recentes(void);
+// 0 = campo vazio/1 letra, 1 = busca em andamento, 2 = assentou sem resultados.
+// Copia os dois textos que desenhaVazio mostraria.
+int  busca_teste_estado_vazio(char *t1, size_t n1, char *t2, size_t n2);
 #endif
 
 #endif
