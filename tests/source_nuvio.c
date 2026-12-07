@@ -27,8 +27,17 @@ static void direta(Stream *s, const char *prov, int k, int altura, long mb) {
   s->fileIdx = -1;
 }
 static void tecla(SDL_Keycode k) {
-  SDL_Event e = {0};
+  SDL_Event e;
+  memset(&e, 0, sizeof e);   // a union {0} leaves key.repeat unspecified
   e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = k;
+  stream_folha_evento(&e);
+}
+static void teclaRepetida(SDL_Keycode k) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN;
+  e.key.repeat = 1;
   e.key.keysym.sym = k;
   stream_folha_evento(&e);
 }
@@ -166,19 +175,70 @@ int main(void) {
 #endif
 
 #ifdef NV_TPK_NUVIO_HOME
-  // 04.7: Back restores the state the sheet opened on: tab and focused row.
+  // 04.7: a reopen over playback restores the SAME target's last tab/row; a
+  // fresh open and another title start from the default. The old globals
+  // restored on every open and leaked the row index across titles.
+  nuvioTesteVoltaDoPlayer = 0;
   stream_folha_abrir();
-  assert(filtro == 0 && foco == 0);
-  { int filtro0 = filtro, foco0 = foco;
+  { int baseFoco = foco;
     tecla(SDLK_RIGHT);
     assert(filtro == 1);
-    tecla(SDLK_DOWN); quadros(5);
-    assert(foco != foco0);
+    { int focoAntes = foco;
+      if (foco < nOrdem - 1) { tecla(SDLK_DOWN); assert(foco == focoAntes + 1); } }
+    quadros(5);                         // the live snapshot follows the sheet
+    int saidaFiltro = filtro, saidaFoco = foco;
     tecla(SDLK_AC_BACK);
     assert(!stream_folha_aberta());
+    nuvioTesteVoltaDoPlayer = 1;
     stream_folha_abrir();
-    assert(filtro == filtro0 && foco == foco0);
-    puts("Back restores opening tab and row: ok");
+    assert(filtro == saidaFiltro && foco == saidaFoco);
+    tecla(SDLK_AC_BACK);
+    assert(!stream_folha_aberta());
+    nuvioTesteVoltaDoPlayer = 0;
+    stream_folha_abrir();               // fresh open of the same title
+    assert(filtro == 0 && foco == baseFoco);
+    // Same target, but the tab left behind no longer exists in the new answer:
+    // fall back to a fresh opening instead of restoring a row of another tab.
+    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+    assert(filtro == 2);                // Torrentio
+    quadros(5);
+    tecla(SDLK_AC_BACK);
+    { Stream soAio[2];
+      direta(&soAio[0], "AIOStreams", 30, 2160, 18842);
+      direta(&soAio[1], "AIOStreams", 31, 1080, 8397);
+      stream_definir_lista(soAio, 2);   // same alvo, no Torrentio pill
+      nuvioTesteVoltaDoPlayer = 1;
+      stream_folha_abrir();
+      assert(filtro == 0);
+      tecla(SDLK_AC_BACK);
+    }
+    // Leave this title on another tab, then open a different target over
+    // playback: that tab/row belong to the previous list, not to this one.
+    stream_definir_lista(fontesTeste, N);   // fixture list back, same target
+    nuvioTesteVoltaDoPlayer = 0;
+    stream_folha_abrir();                   // fresh open
+    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+    assert(filtro == 2);
+    quadros(5);
+    tecla(SDLK_AC_BACK);
+    { Stream outra[3];
+      direta(&outra[0], "AIOStreams", 20, 2160, 18842);
+      direta(&outra[1], "Torrentio", 21, 1080, 4710);
+      direta(&outra[2], "MediaFusion", 22, 720, 1843);
+      stream_definir_alvo("outro-titulo");
+      stream_definir_lista(outra, 3);
+      nuvioTesteVoltaDoPlayer = 1;
+      stream_folha_abrir();
+      assert(filtro == 0);              // not the other title's tab 2
+      tecla(SDLK_AC_BACK);
+    }
+    // Put the fixture back for the checks that follow and leave the sheet open.
+    stream_definir_alvo("home-test-source");
+    stream_definir_lista(fontesTeste, N);
+    nuvioTesteVoltaDoPlayer = -1;
+    stream_folha_abrir();
+    assert(filtro == 0);
+    puts("Back from playback restores only the same target: ok");
   }
 
   // 04.6: empty tab. Select MediaFusion, then publish an answer with no
@@ -243,6 +303,8 @@ int main(void) {
   assert(grupo == 1 && foco == 0);
   assert(filtro == 0 && nFiltrados() == 0);
   assert(stream_folha_erro_ativo() == 1);
+  teclaRepetida(SDLK_RETURN);
+  assert(stream_folha_recarregar() == 0);   // held OK does not re-arm Retry
   tecla(SDLK_RETURN);
   assert(stream_folha_recarregar() == 1);
   assert(stream_folha_recarregar() == 0);

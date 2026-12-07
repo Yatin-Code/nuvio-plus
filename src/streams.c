@@ -544,9 +544,26 @@ int stream_folha_recarregar(void) { int r = recarregar; recarregar = 0; return r
 
 static int aberta = 0, foco = 0, escolha = -1;
 #ifdef NV_TPK_NUVIO_HOME
-// 04.7: the tab/row the sheet settled on when it opened. Back only closes;
-// the next open restores this state instead of jumping to All / row 0.
-static int nuvioAberturaFiltro = -1, nuvioAberturaFoco = -1;
+// 04.7 — streamScreenMethods-03-mount.js:103-124 restores the selected tab and
+// row ONLY on a back navigation from the player, and only from that screen's
+// own snapshot. A fresh open starts on All / on the source that matters. The
+// snapshot below is keyed by the list target: the old globals were unscoped,
+// so a row index from one title pinned the initial focus of the next one, and
+// the state was restored on every open instead of only over playback.
+static int nuvioAberturaFoco = -1;
+static char nuvioAberturaAlvo[64];
+static char nuvioAberturaChave[FONTEFALHA_CHAVE], nuvioAberturaProv[96];
+#if defined(NV_SHOT_HOOKS)
+static int nuvioTesteVoltaDoPlayer = -1;   // -1 = ask the real player
+#endif
+// The native counterpart of previousRoute === "player": the sheet is opened
+// over the player (source recovery, or coming back from playback).
+static int nuvioFolhaVoltaDoPlayer(void) {
+#if defined(NV_SHOT_HOOKS)
+  if (nuvioTesteVoltaDoPlayer >= 0) return nuvioTesteVoltaDoPlayer;
+#endif
+  return player_aberto();
+}
 #endif
 static unsigned escolhaGeracao;
 static float anim = 0.0f, rolagem = 0.0f;
@@ -4546,6 +4563,34 @@ static void desenharAudioBars(float x, float y, float alt, float alfa, Uint32 ag
   }
 }
 
+// 04.7 — streamScreenMethods-03-mount.js:103-124 restores the selected tab and
+// row ONLY on a back navigation from the player. The web compares to a snapshot
+// of that same screen (previousRoute === "player"); here the sheet is opened
+// over the player (source recovery or coming back from playback) and the
+// snapshot is keyed by the list target, so a row index from one title can never
+// pin the first focus of the next. The provider tab is keyed by id, like the
+// official addonFilter, so reordering/removing add-ons cannot point it at
+// another tab.
+#ifdef NV_TPK_NUVIO_HOME
+static void nuvioAberturaAnotar(void) {
+  snprintf(nuvioAberturaAlvo, sizeof nuvioAberturaAlvo, "%s", alvoLista);
+  if (filtro > 0 && filtro < nProvedores) {
+    snprintf(nuvioAberturaChave, sizeof nuvioAberturaChave, "%s", provChaves[filtro]);
+    snprintf(nuvioAberturaProv, sizeof nuvioAberturaProv, "%s", provedores[filtro]);
+  } else {
+    nuvioAberturaChave[0] = nuvioAberturaProv[0] = 0;
+  }
+}
+// Index of a saved provider tab in the table atualizarProvedores just built.
+static int nuvioProvedorDe(const char *chave, const char *nome) {
+  if (!chave[0] && !nome[0]) return 0;   // "All"
+  for (int j = 1; j < nProvedores; j++)
+    if (chave[0] ? (provChaves[j][0] && !strcmp(provChaves[j], chave))
+                 : (!provChaves[j][0] && !strcmp(provedores[j], nome))) return j;
+  return -1;
+}
+#endif
+
 void stream_folha_abrir(void) {
   // A busca nova pode estar na fila enquanto a lista ainda e do episodio
   // anterior. A folha fica vazia ate chegarem fontes do alvo pedido (#513).
@@ -4555,6 +4600,9 @@ void stream_folha_abrir(void) {
   toquerol_limpar(&toqueFontes); toquerol_limpar(&toqueFontesAbas); toqueFontesAbasOffset = 0;
 #endif
   int excl, aut, alvo;
+#ifdef NV_TPK_NUVIO_HOME
+  int voltaPlayer;
+#endif
   fitAbrir();
   aberta=1; escolha=-1; grupo=1; filtro=0; filtroVisto=-2; pillW=-1.0f; trocaDesde=0; soMp4=0; soCache=0; soDub=0; recarregar=0;
   { float ix, iy, iw, ih;
@@ -4573,9 +4621,17 @@ void stream_folha_abrir(void) {
   folhaGeometria();
   atualizarProvedores();
 #ifdef NV_TPK_NUVIO_HOME
-  // 04.7: reopen on the tab this sheet opened on, not always on "All".
-  if (nuvioAberturaFiltro >= 0 && nuvioAberturaFiltro < nProvedores)
-    filtro = nuvioAberturaFiltro;
+  // 04.7: restore only a reopen over playback of the SAME list. `alvoLista`
+  // is the identity the row index belongs to; a fresh open (or another
+  // title/episode) must keep the default tab and focus below.
+  voltaPlayer = !canalFolha && nuvioFolhaVoltaDoPlayer() &&
+                nuvioAberturaAlvo[0] && alvoLista[0] &&
+                !strcmp(nuvioAberturaAlvo, alvoLista);
+  if (voltaPlayer) {
+    int p = nuvioProvedorDe(nuvioAberturaChave, nuvioAberturaProv);
+    if (p < 0) voltaPlayer = 0;   // that provider tab is gone: fresh opening
+    else filtro = p;
+  }
 #endif
   ondever_apps_atualizar();
   // A FOLHA ABRE NA FONTE QUE IMPORTA: a que esta tocando, senao a que o
@@ -4590,18 +4646,19 @@ void stream_folha_abrir(void) {
   foco = linhaDe(alvo);
   if (foco < 0) foco = 0;
 #ifdef NV_TPK_NUVIO_HOME
-  // 04.7: reopen on the row this sheet opened on. A re-fetch may change which
-  // title a row holds, so restoring the ROW INDEX (not the stream id) is the
-  // contract here.
-  if (nuvioAberturaFoco >= 0 && nuvioAberturaFoco < nOrdem)
+  // 04.7: restore the row this same-target snapshot was left on. A re-fetch
+  // may change which title a row holds, so the ROW INDEX (not the stream id)
+  // is the contract, and only for the list the snapshot was taken on.
+  if (voltaPlayer && nuvioAberturaFoco >= 0 && nuvioAberturaFoco < nOrdem)
     foco = nuvioAberturaFoco;
 #endif
   focoVisto = foco;
   montar(aut);
 #ifdef NV_TPK_NUVIO_HOME
-  // Remember the state this opening settled on for the next Back/reopen cycle.
-  nuvioAberturaFiltro = filtro;
+  // Start the live snapshot on the state this opening settled on; while the
+  // sheet stays open, stream_folha_atualizar keeps it on the last tab/row.
   nuvioAberturaFoco = foco;
+  nuvioAberturaAnotar();
 #endif
   rolagem = alvoRolagem(); velRol = 0;
   // A CONTAGEM DA FOLHA NO LOG (#132). O log tinha "[addons] X: N fontes" e
@@ -5027,7 +5084,14 @@ void stream_folha_evento(const SDL_Event *e) {
   if(k==SDLK_RETURN || k==SDLK_KP_ENTER) {
     if(grupo==-1) {
       switch(botaoDe(foco)) {
-        case BT_RECARREGAR: recarregar=1; break;
+        case BT_RECARREGAR:
+#ifdef NV_TPK_NUVIO_HOME
+          // 04.7: a held OK reloads once; Legacy keeps its per-event latch.
+          if (!e->key.repeat) recarregar=1;
+#else
+          recarregar=1;
+#endif
+          break;
         case BT_RECARREGAR_FONTE:
           if (!e->key.repeat && !recarregarFonteConfirmacao && recarregarFontePode())
             recarregarFonteConfirmacao = k;
@@ -5047,7 +5111,8 @@ void stream_folha_evento(const SDL_Event *e) {
     // 04.6: with the failed-request panel up, the list group IS the Retry
     // button (official data-stream-row="0", streamScreenMethods-09-render.js:124):
     // OK re-asks the addons, the same refreshStreams action the web button has.
-    else if (stream_folha_erro_ativo()) recarregar=1;
+    // A held OK must arm the search once, not once per key repeat.
+    else if (stream_folha_erro_ativo()) { if (!e->key.repeat) recarregar=1; }
 #endif
     else okNaLinha();
   }
@@ -5145,6 +5210,16 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
     }
     focoFixo = -1;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // 04.7: the snapshot follows the live sheet, so a reopen from playback
+  // returns to the tab/row the person left on rather than to the state of the
+  // first frame. Only row-group focus is a row; a header/tab index must not
+  // overwrite the last real row.
+  if (aberta && alvoLista[0]) {
+    nuvioAberturaAnotar();
+    if (grupo == 1) nuvioAberturaFoco = foco;
+  }
+#endif
 #ifdef NV_TOUCH_UI
   if (toquerol_livre(&toqueFontes)) { rolagem = toquerol_clamp(rolagem, 0, fmaxf(0, alturaTotal - areaLista() + 40)); velRol = 0; }
   else

@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' EXIT
 cflags=(-O1 -g -Isrc -DNV_SHOT_HOOKS "${sdlFlags[@]}" -Wno-deprecated-declarations -Wno-macro-redefined)
 objects=()
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/streams.c|src/ajustes.c|src/addons.c|src/addonsui.c|src/experiencia.c) continue;; esac
+  case "$source" in src/main.c|src/streams.c|src/ajustes.c|src/addons.c|src/addonsui.c|src/experiencia.c|src/jellyfin.c|src/registro.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${cflags[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -26,8 +26,10 @@ for modo in off on; do
   flag=()
   [ "$modo" = on ] && flag=(-DNV_TPK_NUVIO_HOME)
   modoObjects=()
-  # These dependencies expose flag-specific settings and source status.
-  for unit in ajustes addons addonsui experiencia; do
+  # These dependencies expose flag-specific settings, source status and the
+  # 1.4.9-only route into the diagnostics console; compiling them in the mode
+  # they are linked in is what keeps the flag=on link resolvable.
+  for unit in ajustes addons addonsui experiencia jellyfin registro; do
     cc "${cflags[@]}" "${flag[@]}" -c "src/$unit.c" -o "$dir/$unit.o"
     modoObjects+=("$dir/$unit.o")
   done
