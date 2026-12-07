@@ -2034,11 +2034,6 @@ static int cwExcluidoDaFileira(const CatItem *it) {
   return it && (cw_retido_exclui(it->imdb) || cwRemovido(it->imdb));
 }
 static void desenhaMenuCW(Uint32 agora);
-#else
-static int cwTemExclusoes(void) { return 0; }
-static int cwExcluidoDaFileira(const CatItem *it) {
-  return it && cw_retido_exclui(it->imdb);
-}
 #endif
 
 static void abrirMenuCartaz(void) {
@@ -3898,14 +3893,23 @@ static void sincronizarFileiras(void) {
     // MESMO QUADRO por esta mesma porta: cwRemovido() guarda a obra ate a
     // refacao da descoberta, e o efeito persistente e o carimbo de remocao
     // (ou o oculto de "a seguir"). So o desenho muda; o catalogo fica inteiro.
+#ifdef NV_TPK_NUVIO_HOME
     if (!strcmp(cf->chave, "continue_watching") &&
         (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0] || cwTemExclusoes())) {
+#else
+    if (!strcmp(cf->chave, "continue_watching") &&
+        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0])) {
+#endif
       Fileira *cw = &fileiras[destino];
       int c, nm = 0, tirou = 0, teto = cw->n;
       for (c = 0; c < cf->n && nm < teto && nm < MAX_CARDS; c++) {
         int idx = cf->ini + c;
         const CatItem *it = cat_item(idx);
+#ifdef NV_TPK_NUVIO_HOME
         if (cwExcluidoDaFileira(it)) { tirou = 1; continue; }
+#else
+        if (it && cw_retido_exclui(it->imdb)) { tirou = 1; continue; }
+#endif
         if (it && ajustes_cw_ordem() == CWO_SEPARAR && cwo_e_futuro(it->imdb)) {
           if (nProxHome < MAX_CARDS) proxHome[nProxHome++] = idx;
           continue;
@@ -3913,6 +3917,7 @@ static void sincronizarFileiras(void) {
         cw->itens[nm++] = idx;
       }
       if (nProxHome || tirou) { cw->usaItens = 1; cw->n = nm; }
+#ifdef NV_TPK_NUVIO_HOME
     } else if (!strcmp(cf->chave, "upcoming_section") && cwTemExclusoes()) {
       Fileira *up = &fileiras[destino];
       int c, nm = 0, tirou = 0, teto = up->n;
@@ -3923,6 +3928,7 @@ static void sincronizarFileiras(void) {
         up->itens[nm++] = idx;
       }
       if (tirou) { up->usaItens = 1; up->n = nm; }
+#endif
     }
     snprintf(fileiras[destino].chave, sizeof fileiras[destino].chave,
              "%s", cf->chave);

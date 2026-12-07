@@ -17,16 +17,16 @@ void servidores_esquecer_todos(void) {
   emby_esquecer_todos();
   plex_esquecer_todos();
 }
-int servidores_conectado(void) {
 #ifdef NV_TPK_NUVIO_HOME
+int servidores_conectado(void) {
   // A disabled provider keeps its account but contributes no row, metadata or
   // source, so it must not reserve Home capacity either.
   return (jellyfin_conectado() && jellyfin_media_ativo()) ||
          (emby_conectado() && emby_media_ativo()) || plex_conectado();
-#else
-  return jellyfin_conectado() || emby_conectado() || plex_conectado();
-#endif
 }
+#else
+int servidores_conectado(void) { return jellyfin_conectado() || emby_conectado() || plex_conectado(); }
+#endif
 
 unsigned servidores_fileiras_versao(void) {
   return jellyfin_fileiras_versao() * 3u + emby_fileiras_versao() * 7u + plex_fileiras_versao() * 13u;

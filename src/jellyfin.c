@@ -1914,11 +1914,11 @@ static void tarefaFontes(JfInst *I, const Tarefa *t) {
   else if (strncmp(c.servidorId, tag, JFID_TAG)) e = JF_ERR_OUTRO_SERVIDOR;
   else e = jf_playbackinfo(&c, j, item, jellyfin_backend(), pb);
   pthread_mutex_lock(&I->trava);
-  if (aindaVale(I, t, j) && !strcmp(I->fontesAlvo, t->a)
 #ifdef NV_TPK_NUVIO_HOME
-      && I->ativo
+  if (aindaVale(I, t, j) && !strcmp(I->fontesAlvo, t->a) && I->ativo) {
+#else
+  if (aindaVale(I, t, j) && !strcmp(I->fontesAlvo, t->a)) {
 #endif
-     ) {
     if (e == JF_ERR_AUTH) { expirouLocked(I); }
     else if (e != JF_OK) I->fontesEstado = JF_FONTES_FALHOU;
     else {

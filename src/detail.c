@@ -2226,12 +2226,14 @@ const char *detail_transicao(void) {
   if (!aberto || (fabsf(pg - pgAlvo) <= 0.02f && fabsf(velY) < 5.0f)) return "-";
   return pgAlvo < pg || velY < 0.0f ? "sobe" : "desce";
 }
-int detail_relogio_oculto(void) {
 #ifdef NV_TPK_NUVIO_HOME
+int detail_relogio_oculto(void) {
   if (entidadeSob) return 1;   // a grade da entidade tem o proprio estado
-#endif
   return aberto && carro && !carCheia && nivel == 0;
 }
+#else
+int detail_relogio_oculto(void) { return aberto && carro && !carCheia && nivel == 0; }
+#endif
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
 // um #ifdef a mais por causa de um atalho que nao existe mais.

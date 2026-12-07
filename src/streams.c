@@ -5084,14 +5084,14 @@ void stream_folha_evento(const SDL_Event *e) {
   if(k==SDLK_RETURN || k==SDLK_KP_ENTER) {
     if(grupo==-1) {
       switch(botaoDe(foco)) {
-        case BT_RECARREGAR:
 #ifdef NV_TPK_NUVIO_HOME
+        case BT_RECARREGAR:
           // 04.7: a held OK reloads once; Legacy keeps its per-event latch.
           if (!e->key.repeat) recarregar=1;
-#else
-          recarregar=1;
-#endif
           break;
+#else
+        case BT_RECARREGAR: recarregar=1; break;
+#endif
         case BT_RECARREGAR_FONTE:
           if (!e->key.repeat && !recarregarFonteConfirmacao && recarregarFontePode())
             recarregarFonteConfirmacao = k;
