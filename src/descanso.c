@@ -32,6 +32,72 @@ void descanso_rota(float s, float *px, float *py) {
   *py = 0.5f + 0.5f * sinf(s / 53.0f + 1.3f);
 }
 
+// --- MODO AMBIENTE (checkpoint 31) ------------------------------------------
+// Tudo que o teste puro consegue ver sem GL. A VITRINE e a unica superficie
+// do modo ambiente; RELOGIO/ESCURECER seguem sendo o descanso do Legacy e nao
+// passam por esta fase.
+//
+// E uma superficie do app Nuvio (paridade 1.4.9). No Legacy puro (fora do TPK)
+// a Vitrine continua exatamente como era: sem amostra local, sem portao de
+// rota e sem engolir KEYUP. Assim o que o Legacy desenha nao muda.
+#ifdef NV_TPK_NUVIO_HOME
+#define DESC_AMBIENTE 1
+#else
+#define DESC_AMBIENTE 0
+#endif
+
+static char arteAmostra[512];
+static char origens[DESC_AMBIENTE_ORIGENS_MAX][DESC_AMBIENTE_ORIGEM_MAX];
+static int nOrigens;
+static int engolirKeyup;
+static int faseAtual = DESC_AMBIENTE_FORA;
+
+int descanso_ambiente_fase(int ativo, int permitido, int estilo,
+                           int temTitulo, int temAmostra) {
+  if (!ativo || !permitido || estilo != ESM_ESTILO_VITRINE)
+    return DESC_AMBIENTE_FORA;
+  if (temTitulo) return DESC_AMBIENTE_TITULO;
+  if (temAmostra) return DESC_AMBIENTE_AMOSTRA;
+  return DESC_AMBIENTE_CARREGANDO;
+}
+int descanso_ambiente_fase_atual(void) { return faseAtual; }
+
+void descanso_ambiente_dir(const char *dir) {
+  arteAmostra[0] = 0;
+  if (!DESC_AMBIENTE || !dir || !dir[0]) return;
+  // A primeira arte do pacote e local e existe em qualquer tema: e o fundo
+  // imediato do modo ambiente enquanto a arte do titulo nao chega. Sem ela o
+  // desenho ainda tem o fundo gerado, entao nunca fica preto.
+  snprintf(arteAmostra, sizeof arteAmostra, "%s/00.jpg", dir);
+}
+void descanso_ambiente_selecionar_origens(const char *const *lista, int n) {
+  int i, total = n < 0 ? 0 : n;
+  if (total > DESC_AMBIENTE_ORIGENS_MAX) total = DESC_AMBIENTE_ORIGENS_MAX;
+  nOrigens = 0;
+  for (i = 0; i < total; i++) {
+    if (!lista || !lista[i] || !lista[i][0]) continue;
+    snprintf(origens[nOrigens], DESC_AMBIENTE_ORIGEM_MAX, "%s", lista[i]);
+    nOrigens++;
+  }
+}
+void descanso_ambiente_marcar_acordou(void) { engolirKeyup = 1; }
+void descanso_engolir_keyup_cancelar(void) { engolirKeyup = 0; }
+#ifndef DESCANSO_SEM_GFX
+static int ambienteKeyupOrfao(void);
+#else
+static int ambienteKeyupOrfao(void) { return 0; }
+#endif
+int descanso_engolir_keyup(void) {
+  int v = engolirKeyup;
+  engolirKeyup = 0;
+  if (v) return 1;
+  // Sem o aviso explicito: o KEYUP pode chegar no MESMO lote SDL do KEYDOWN
+  // que acordou, antes do proximo quadro marcar a saida. A vitrine ainda esta
+  // viva daquele quadro e o veu ja voltou a zero — e esse soltar que nao pode
+  // agir. Fecha a vitrine aqui mesmo; o proximo descanso_quadro ja veio fora.
+  return ambienteKeyupOrfao();
+}
+
 #ifndef DESCANSO_SEM_GFX
 
 #define DESC_ARTE_LARG   1920.0f
@@ -45,6 +111,7 @@ void descanso_rota(float s, float *px, float *py) {
 #define DESC_ROTA_Y         80.0f
 #define DESC_CICLO_MS      60000u  // o relogio fica num lugar por um minuto
 #define DESC_TROCA_MS       1500u  // e leva 1,5 s para apagar e 1,5 s para acender
+#define DESC_AMBIENTE_GAP_MS 1500u // pulo de relogio = volta de suspensao
 
 static int   ativoAnt;
 static int   estiloAt = ESM_ESTILO_VITRINE;
@@ -57,15 +124,28 @@ static float itemT;                // segundos dentro do item atual
 static float esperaT;              // preto esperando a arte seguinte
 static int   atual = -1;           // indice de catalogo na tela (ou -1)
 static GLuint texArte, texLogo, texProx;
+static GLuint texAmostra;          // fundo local do modo ambiente
+static int   arteVista;            // a arte do primeiro titulo ja apareceu
+static unsigned ultimoQuadroMs;    // detecta volta de suspensao no modo ambiente
 static int   pedidoAbrir = -1;
 static char  proxLinha[256];       // "Proxima estreia" do relogio, montada ao entrar
 
 static unsigned sorteio(unsigned *e) { *e = *e * 1664525u + 1013904223u; return *e >> 8; }
 
+static int origemAceita(const CatItem *c) {
+  int i;
+  if (!nOrigens) return 1;
+  if (!c) return 0;
+  for (i = 0; i < nOrigens; i++)
+    if (!strcmp(c->origem, origens[i])) return 1;
+  return 0;
+}
+
 static int itemServe(int i, int fonte) {
   const CatItem *c = cat_item(i);
-  return c && descanso_item_serve(c->backdrop[0] != 0, c->titulo[0] != 0, c->naLista,
-                                  c->progresso, fonte);
+  return c && origemAceita(c) &&
+         descanso_item_serve(c->backdrop[0] != 0, c->titulo[0] != 0, c->naLista,
+                             c->progresso, fonte);
 }
 
 // Sorteia a ordem da sessao. "Minha lista e Continuar" com menos de tres
@@ -120,7 +200,8 @@ static void montarProxima(void) {
 static void entrar(unsigned agora) {
   tempoAtivo = 0.0f;
   itemT = 0.0f; esperaT = 0.0f;
-  atual = -1; texArte = texLogo = texProx = 0;
+  atual = -1; texArte = texLogo = texProx = texAmostra = 0;
+  arteVista = 0;
   montarFila(agora ^ 0x9e3779b9u);
   atual = itemDaFila(0);
   if (app_na_home() && agenda_n() == 0) agenda_montar();
@@ -132,21 +213,57 @@ int descanso_indice_em_tela(void) {
   if (itemT < 0.6f || itemT > DESC_ITEM_S - DESC_SAI_S) return -1;
   return atual;
 }
-void descanso_pedir_abrir(void) { pedidoAbrir = descanso_indice_em_tela(); }
+void descanso_pedir_abrir(void) {
+  // No modo ambiente a tecla so acorda (como no app oficial: o OK nao abre o
+  // titulo). O Legacy mantem "OK para abrir" na Home.
+  if (DESC_AMBIENTE) return;
+  pedidoAbrir = descanso_indice_em_tela();
+}
 int  descanso_pedido_abrir(void) { int v = pedidoAbrir; pedidoAbrir = -1; return v; }
 
 void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte) {
   const CatItem *c;
+  int ambiente = DESC_AMBIENTE && estilo == ESM_ESTILO_VITRINE;
+  int permitido = 1;
   if (dt < 0.0f) dt = 0.0f;
   if (dt > 0.1f) dt = 0.1f;
   estiloAt = estilo; fonteAt = fonte;
+  if (ambiente) {
+    // MODO AMBIENTE: so a VITRINE e a superficie do Nuvio oficial. Player,
+    // login, escolha de perfil, setup e modal nunca recebem descanso; neles o
+    // relogio de ociosidade e zerado para o veu nao comecar por baixo.
+    int salto = ultimoQuadroMs && agora > ultimoQuadroMs + DESC_AMBIENTE_GAP_MS;
+    int retomou = salto && (ativoAnt || esmaecer_estagio() != ESM_ACESO);
+    permitido = app_ambiente_pode();
+    if (retomou || !permitido) {
+      if (ativoAnt) {
+        printf("[descanso] ambiente sai t=%u motivo=%s dur=%.1fs item=%d\n",
+               agora, retomou ? "retomada" : "rota", tempoAtivo, atual);
+        fflush(stdout);
+      }
+      ativoAnt = 0; atual = -1; texArte = texLogo = texProx = texAmostra = 0;
+      faseAtual = DESC_AMBIENTE_FORA;
+      // Congela o relogio de ociosidade enquanto a rota nao e elegivel (o
+      // oficial faz lastInteraction = agora a cada tick bloqueado), sem apagar
+      // a marca da tecla que acabou de acordar: a repeticao dela nao age.
+      (void)esmaecer_entrada(agora, 0);
+      ultimoQuadroMs = agora;
+      return;
+    }
+  }
+  ultimoQuadroMs = agora;
   if (!ativo) {
     if (ativoAnt) {
       printf("[descanso] sair t=%u dur=%.1fs estilo=%d item=%d tex=%u/%u/%u pedido=%d\n",
              agora, tempoAtivo, estilo, atual, texArte, texLogo, texProx, pedidoAbrir);
       fflush(stdout);
+      // A tecla que acordou tambem tem o KEYUP engolido (app_evento); no
+      // Legacy (Relogio/so escurecer) nada muda.
+      if (ambiente) descanso_ambiente_marcar_acordou();
     }
-    ativoAnt = 0; atual = -1; texArte = texLogo = texProx = 0; return;
+    ativoAnt = 0; atual = -1; texArte = texLogo = texProx = texAmostra = 0;
+    faseAtual = DESC_AMBIENTE_FORA;
+    return;
   }
   if (!ativoAnt) {
     printf("[descanso] entrar t=%u estilo=%d fonte=%d catalogo=%d rev=%u\n",
@@ -158,13 +275,28 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
   }
   ativoAnt = 1;
   tempoAtivo += dt;
-  if (estilo != ESM_ESTILO_VITRINE) return;
+  if (estilo != ESM_ESTILO_VITRINE) { faseAtual = DESC_AMBIENTE_FORA; return; }
   // Catalogo trocado no meio (sync, perfil): sorteia de novo, sem cortar o atual.
   if (filaRev != cat_revisao()) { montarFila(agora); filaPos = 0; }
   if (atual < 0) { atual = itemDaFila(filaPos); itemT = 0.0f; }
   c = atual >= 0 ? cat_item(atual) : NULL;
   texArte = c ? tex_obter_larg(c->backdrop, DESC_ARTE_LARG) : 0;
   texLogo = c && c->logo[0] ? tex_obter_logo_larg(c->logo, DESC_LOGO_W) : 0;
+  // A arte chegou DEPOIS da amostra local: pula o fade de entrada do preto e
+  // entra ja visivel, senao o primeiro segundo da vitrine piscava escuro no
+  // meio do fundo local que ja estava na tela.
+  if (ambiente && texArte && !arteVista) { arteVista = 1; itemT = DESC_ENTRA_S; }
+  // Fundo local imediato enquanto a arte do titulo nao chega. Nao entra na
+  // fila nem no "OK abre": e so o que o modo ambiente mostra no primeiro
+  // segundo, mesmo sem rede ou sem catalogo. No Legacy nada pede amostra.
+  if (ambiente) {
+    if (!texArte && arteAmostra[0])
+      texAmostra = tex_obter_larg(arteAmostra, DESC_ARTE_LARG);
+    else if (texArte) texAmostra = 0;
+  }
+  faseAtual = ambiente
+      ? descanso_ambiente_fase(1, 1, estilo, texArte != 0, texAmostra != 0)
+      : DESC_AMBIENTE_FORA;
   // O relogio do item so anda com a arte na tela: sem isto o fade de entrada
   // gastaria o tempo baixando.
   if (texArte || !c) itemT += dt;
@@ -183,6 +315,19 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
       }
     }
   }
+}
+
+// Ver descanso_engolir_keyup: o KEYUP que chega antes do quadro de saida.
+static int ambienteKeyupOrfao(void) {
+  if (!DESC_AMBIENTE) return 0;   // Legacy: o soltar nunca era engolido
+  if (!ativoAnt || estiloAt != ESM_ESTILO_VITRINE) return 0;
+  if (esmaecer_estagio() != ESM_ACESO) return 0;
+  printf("[descanso] ambiente keyup t=%u (mesmo lote do acordar)\n",
+         ultimoQuadroMs);
+  fflush(stdout);
+  ativoAnt = 0; atual = -1; texArte = texLogo = texProx = texAmostra = 0;
+  faseAtual = DESC_AMBIENTE_FORA;
+  return 1;
 }
 
 static float suave(float t) {
@@ -290,23 +435,63 @@ static void primeiraFrase(const char *s, char *dst, size_t n) {
   memcpy(dst, s, k); dst[k] = 0;
 }
 
+// Fundo local do modo ambiente: a amostra do pacote (00.jpg) quando ela ja
+// chegou; antes disso, um gradiente escuro com a cor de destaque. Nunca preto
+// absoluto — e o "carregando" do descanso.
+static void desenharFundoAmostra(float a) {
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float ar, ag, ab;
+  if (a <= 0.0f) return;
+  ajustes_acento(&ar, &ag, &ab);
+  gfx_cor(tela, 0.0f, 0.012f, 0.016f, 0.024f, a);
+  gfx_rect((GfxRect){ -240.0f, -140.0f, NV_TELA_W + 480.0f, NV_TELA_H + 280.0f },
+           0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, 0.16f * a);
+  if (texAmostra) {
+    gfx_tex_aspect_atual = tex_aspecto(arteAmostra);
+    gfx_card_forcar_cover_atual = 1.0f;
+    gfx_rect(tela, texAmostra, GFX_CARD, 0, 0, 0, 0.0f, 1, 1, 1, 0.92f * a);
+    gfx_card_forcar_cover_atual = 0.0f;
+    gfx_tex_aspect_atual = 0.0f;
+  }
+  // Pulso discreto da cor de destaque: diz "carregando" sem texto novo e sem
+  // ficar no mesmo pixel (OLED).
+  { float p = 0.45f + 0.35f * (0.5f + 0.5f * sinf(tempoAtivo * 1.7f));
+    gfx_cor((GfxRect){ DESC_X, NV_TELA_H - 52.0f, 190.0f * p, 3.0f },
+            0, ar, ag, ab, 0.85f * a); }
+}
+
 static void desenharVitrine(unsigned agora, float a) {
   const CatItem *c = atual >= 0 ? cat_item(atual) : NULL;
   float t = itemT, ent, sai, vis, u;
+  int semArte;
   char hora[8];
   (void)agora;
-  if (!c || !texArte) {
-    if (filaN <= 0) desenharRelogio(agora, a);   // catalogo sem fundo nenhum
+  if (!c) {
+    if (filaN <= 0) {
+      // Legacy: catalogo sem fundo nenhum cai no relogio. Modo ambiente: o
+      // oficial nao tem relogio; mostra so o fundo local, sem numero parado.
+      if (DESC_AMBIENTE) desenharFundoAmostra(a);
+      else desenharRelogio(agora, a);
+    }
     return;
   }
+  semArte = !texArte;
+  if (semArte && !DESC_AMBIENTE) return;   // Legacy: sem arte, nada na tela
+  if (semArte) {
+    // A amostra local entra na hora; a arte do titulo troca por cima quando o
+    // decoder entrega. O texto tambem entra desde o primeiro quadro.
+    if (DESC_AMBIENTE) desenharFundoAmostra(a);
+    t = tempoAtivo;
+  }
   ent = suave(t / DESC_ENTRA_S);
-  sai = t > DESC_ITEM_S - DESC_SAI_S ? suave((t - (DESC_ITEM_S - DESC_SAI_S)) / DESC_SAI_S) : 0.0f;
+  sai = !semArte && t > DESC_ITEM_S - DESC_SAI_S
+      ? suave((t - (DESC_ITEM_S - DESC_SAI_S)) / DESC_SAI_S) : 0.0f;
   vis = ent * (1.0f - sai) * a;
   u = 0.0f;
   // A arte PARADA, so com o cruzamento na troca. O Ken Burns (aproximacao
   // lenta e um passo para a esquerda) tremia na TV: a capa reamostrada em
   // posicao fracionaria a cada quadro. Pedido do dono, 05/10.
-  { GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  if (texArte) { GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
     (void)u;
     gfx_tex_aspect_atual = tex_aspecto(c->backdrop);
     gfx_card_forcar_cover_atual = 1.0f;
@@ -339,7 +524,8 @@ static void desenharVitrine(unsigned agora, float a) {
     lMeta = txt_linha_corta(TXT_HERO_META, meta, 226, 228, 234, 255, DESC_TEXTO_W);
     lSin = sin[0] ? txt_linha_corta(sinopse_estilo(TXT_HERO_SIN), sin, 200, 204, 212, 255, DESC_TEXTO_W)
                   : (TxtLinha){ 0 };
-    if (okHome) lOk = txt_linha(TXT_CAPTION2, i18n("OK para abrir"), 240, 242, 246, 255);
+    if (okHome && !DESC_AMBIENTE)
+      lOk = txt_linha(TXT_CAPTION2, i18n("OK para abrir"), 240, 242, 246, 255);
     // De baixo para cima: dica, sinopse, meta, titulo, origem.
     if (lOk.tex) {
       float pw = (float)lOk.w + 44.0f, ph = 46.0f;
@@ -379,6 +565,7 @@ static void desenharVitrine(unsigned agora, float a) {
   // Sem hora na Vitrine (05/10, dono): numero parado no mesmo canto por
   // horas e o que marca painel OLED. So o quanto falta para o proximo.
   (void)hora;
+  if (semArte) return;   // sem arte ainda nao ha "proximo slide" para medir
   { float w = 150.0f, x = NV_TELA_W - 110.0f - w, y = NV_TELA_H - 92.0f;
     float p = t / DESC_ITEM_S;
     if (p > 1.0f) p = 1.0f;

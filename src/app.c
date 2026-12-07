@@ -894,6 +894,11 @@ static Tela tela = TELA_HOME;
 static int uiPreview;
 #endif
 static int sair = 0;
+#ifdef NV_TPK_NUVIO_HOME
+// MODO AMBIENTE: a TV saiu para segundo plano. O descanso nao entra ate um
+// gesto de volta; o primeiro KEYDOWN depois da volta so acorda (nao age).
+static int ambienteSuspenso;
+#endif
 
 // Nome curto da tela em cena, para o log de campo ("[gpu-modos] lento: ...
 // tela=episodios"). O que fica POR CIMA vence: painel de Fontes, Episodios e
@@ -3786,6 +3791,12 @@ static void montarFontesTeste(void) {
 #endif
 
 int app_iniciar(const char *dirArte) {
+#ifdef NV_TPK_NUVIO_HOME
+  // MODO AMBIENTE (checkpoint 31): guarda a raiz do pacote para o fundo local
+  // (00.jpg) aparecer no primeiro segundo do descanso, antes de qualquer arte
+  // de titulo. So uma copia de caminho; nenhum arquivo e aberto aqui.
+  descanso_ambiente_dir(dirArte);
+#endif
   // #415: MemAvailable abaixo do piso -> despeja texturas, mkvass, texto,
   // libass e heap; sem isto o aviso so rodava malloc_trim.
   memlog_quando_aviso(aliviarMemoria);
@@ -4374,6 +4385,36 @@ static int playerPainelAtalho(const SDL_Event *e) {
 void app_evento(const SDL_Event *e) {
   static int backRetido;
   static Uint32 backUltimo;
+#ifdef NV_TPK_NUVIO_HOME
+  // MODO AMBIENTE (descanso.h): a volta do segundo plano nao pode herdar um
+  // descanso vencido nem deixar a primeira tecla agir na tela que reapareceu.
+  if (e->type == SDL_WINDOWEVENT) {
+    switch (e->window.event) {
+      case SDL_WINDOWEVENT_HIDDEN:
+      case SDL_WINDOWEVENT_MINIMIZED:
+      case SDL_WINDOWEVENT_FOCUS_LOST: ambienteSuspenso = 1; break;
+      case SDL_WINDOWEVENT_SHOWN:
+      case SDL_WINDOWEVENT_RESTORED:
+      case SDL_WINDOWEVENT_FOCUS_GAINED: ambienteSuspenso = 0; break;
+      default: break;
+    }
+  }
+  if (ambienteSuspenso && e->type == SDL_KEYDOWN && !e->key.repeat) {
+    ambienteSuspenso = 0;
+    descanso_ambiente_marcar_acordou();
+    return;
+  }
+  if (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_FINGERDOWN)
+    ambienteSuspenso = 0;
+  // MODO AMBIENTE (descanso.h): o KEYUP da tecla que acordou a VITRINE e
+  // engolido, como no app oficial (a tecla so acorda; soltar nao age de novo).
+  // O KEYDOWN ja foi consumido pelo esmaecer_entrada em main.c. O pendente so
+  // vale para o SOLTAR daquela tecla: um KEYDOWN que chegue ao app antes dele
+  // (tecla perdida, troca de camada) cancela, para nao comer o soltar de uma
+  // acao de verdade.
+  if (e->type == SDL_KEYUP && descanso_engolir_keyup()) return;
+  if (e->type == SDL_KEYDOWN) descanso_engolir_keyup_cancelar();
+#endif
   // Guard before any sheet/panel consumes Back. Flagged repeats are always held;
   // only a non-repeat after 1.5 s of silence recovers from a lost keyup.
   if ((e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && nv_tecla_voltar(e)) {
@@ -8004,6 +8045,38 @@ int app_central_pode(void) {
          perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !dicascontrole_ocupado();
+}
+
+// MODO AMBIENTE (checkpoint 31): a superficie de descanso do Nuvio oficial so
+// entra numa rota elegivel. O player e todo fluxo de entrada/setup ficam de
+// fora, e qualquer modal/camada/teclado tambem: o descanso nunca cobre uma
+// pergunta, um campo de texto ou uma reproducao. Chamada uma vez por quadro
+// pelo descanso.c, somente quando o estilo e a Vitrine (Legacy nao passa aqui).
+int app_ambiente_pode(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (ambienteSuspenso) return 0;
+#endif
+  if (tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL || tela == TELA_PLAYER)
+    return 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (tela == TELA_ESCOLHA_EXPERIENCIA || tela == TELA_ESSENCIAL_SETUP)
+    return 0;
+#endif
+  if (player_aberto() || player_retido() || player_mini_ativo()) return 0;
+  // Modais, folhas, paineis e o teclado de texto: nada disso pode ficar por
+  // baixo de uma tela cheia que engole a primeira tecla. A lista e a mesma das
+  // camadas que ja disputam o D-pad no resto do app; `relogioCamadaAberta`
+  // cobre os cartoes de novidades/primeira vez.
+  if (menu_aberto() || ctx_aberto() || spainel_aberto() || vertudo_aberta() ||
+      central_aberta() || ilha_modal_aberto() || celb_aberto() || spot_aberto() ||
+      registro_aberto() || registro_envio_aberto() || estatvivo_aberto() ||
+      avisos_aberto() || avisos_cartao_aberto() || glem_cartao_aberto() ||
+      recenviar_aberto() || pessoas_aberto() || recomenda_aberta() ||
+      teclado_aberto() || texto_sistema_aberto() ||
+      faixas_aberta() || episodios_aberto() || stream_folha_aberta() ||
+      guia_overlay_aberta() || dicascontrole_ocupado() || relogioCamadaAberta())
+    return 0;
+  return 1;
 }
 
 void app_encerrar(void) {

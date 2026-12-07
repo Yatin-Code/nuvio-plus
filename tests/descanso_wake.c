@@ -47,6 +47,7 @@ int main(void) {
   glViewport(0, 0, 64, 64); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1) && tex_iniciar(8));
   dados_iniciar(NULL); ajustes_dir(dir);
+  descanso_ambiente_dir("deploy/app/art");
   snprintf(arte, sizeof arte, "%s/arte.bmp", dir);
   SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 32, 18, 32, SDL_PIXELFORMAT_RGBA32);
   assert(s); SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 90, 120, 160, 255));
@@ -68,8 +69,13 @@ int main(void) {
         quadro(estilo, 0);
       }
       assert(esmaecer_descanso());
-      if (estilo == ESM_ESTILO_VITRINE) assert(descanso_indice_em_tela() >= 0);
-      int item = descanso_indice_em_tela();
+      if (estilo == ESM_ESTILO_VITRINE) {
+        assert(descanso_indice_em_tela() >= 0);
+        assert(descanso_ambiente_fase_atual() == DESC_AMBIENTE_TITULO);
+      } else {
+        // Relogio continua sendo o descanso Legacy, fora do modo ambiente.
+        assert(descanso_ambiente_fase_atual() == DESC_AMBIENTE_FORA);
+      }
       GLuint tex = tex_obter_larg(arte, 1920);
       // Clock mode never requests artwork. Wait for the real async decoder.
       for (int i = 0; !tex && i < 100; i++) {
@@ -79,16 +85,48 @@ int main(void) {
       if (input == 1) descanso_pedir_abrir(); // OK, before input resets the stage
       assert(esmaecer_entrada(agora + 1, input != 2) == (input != 2));
       assert(!esmaecer_descanso() && esmaecer_veu() == 0);
-      assert(descanso_pedido_abrir() == (input == 1 ? item : -1));
+      // KEYUP no MESMO lote SDL do KEYDOWN que acordou (antes do quadro): a
+      // vitrine ainda esta viva daquele quadro e o soltar nao pode agir.
+      if (estilo == ESM_ESTILO_VITRINE) {
+        assert(descanso_engolir_keyup() == 1);
+        assert(descanso_engolir_keyup() == 0);
+      } else assert(descanso_engolir_keyup() == 0);
+      assert(descanso_pedido_abrir() == -1);   // modo ambiente: OK so acorda
       assert(descanso_pedido_abrir() == -1);
       quadro(estilo, 0);
       assert(descanso_indice_em_tela() == -1 && glIsTexture(tex));
+      assert(descanso_ambiente_fase_atual() == DESC_AMBIENTE_FORA);
+      // O KEYUP ja foi consumido acima (mesmo lote): nada fica pendente.
+      assert(descanso_engolir_keyup() == 0);
       assert(esmaecer_entrada(agora + 1, 1) == 1); // held remote cannot act twice
       assert(esmaecer_entrada(agora + 401, 1) == 0);
       quadro(estilo, 1); assert(esmaecer_estagio() == ESM_ACESO);
     }
   }
+  // MODO AMBIENTE sem catalogo: o fundo local do pacote (00.jpg) e o que
+  // aparece, nao o preto. A amostra nunca vira "OK abre titulo".
+  cat_definir_tudo(NULL, 0, NULL, 0);
+  esmaecer_reiniciar(); esmaecer_escolha(1); esmaecer_estilo(ESM_ESTILO_VITRINE);
+  quadro(ESM_ESTILO_VITRINE, 0);
+  agora += 60000;
+  for (int i = 0; i < 350; i++) quadro(ESM_ESTILO_VITRINE, 0);
+  assert(esmaecer_descanso());
+  assert(descanso_ambiente_fase_atual() == DESC_AMBIENTE_CARREGANDO ||
+         descanso_ambiente_fase_atual() == DESC_AMBIENTE_AMOSTRA);
+  GLuint amostra = 0;
+  for (int i = 0; i < 600 && !amostra; i++) {
+    SDL_Delay(2); quadro(ESM_ESTILO_VITRINE, 0);
+    amostra = tex_obter_larg("deploy/app/art/00.jpg", 1920);
+  }
+  assert(amostra && glIsTexture(amostra));
+  assert(descanso_ambiente_fase_atual() == DESC_AMBIENTE_AMOSTRA);
+  assert(descanso_indice_em_tela() == -1);
+  assert(esmaecer_entrada(agora + 1, 1) == 1);
+  quadro(ESM_ESTILO_VITRINE, 0);
+  assert(descanso_ambiente_fase_atual() == DESC_AMBIENTE_FORA);
+  assert(descanso_engolir_keyup() == 1 && descanso_engolir_keyup() == 0);
   puts("descanso wake: remote/OK/mouse, rotation, eviction and catalog replacement ok");
+  puts("descanso ambiente: amostra local e wake key-up ok");
   tex_encerrar(); txt_encerrar();
   SDL_GL_DeleteContext(gl); SDL_DestroyWindow(win); IMG_Quit(); SDL_Quit();
   return 0;

@@ -23,6 +23,42 @@
 #define DESC_FONTE_CATALOGO 0
 #define DESC_FONTE_LISTA    1    // na lista + em andamento ("Continuar")
 
+// MODO AMBIENTE (checkpoint 31): a VITRINE e a superficie de descanso do
+// Nuvio oficial. Diferente do Relogio/esmaecer do Legacy, ela so entra quando
+// a rota corrente permite (Home, Explorar, Ajustes, detalhe sem modal...),
+// nunca no player, login, escolha de perfil, setup ou com uma modal aberta.
+// A primeira tecla acorda e e consumida; o KEYUP dela tambem (app_evento).
+#define DESC_AMBIENTE_FORA       0  // nao esta desenhando descanso
+#define DESC_AMBIENTE_CARREGANDO 1  // fundo local gerado, sem arte ainda
+#define DESC_AMBIENTE_AMOSTRA    2  // fundo local da amostra do pacote
+#define DESC_AMBIENTE_TITULO     3  // arte do titulo da vez
+
+// Quantas origens de catalogo (CatItem.origem) a selecao guarda. API para o
+// coordenador ligar a Ajustes sem este modulo depender de ajustes.c.
+#define DESC_AMBIENTE_ORIGENS_MAX 8
+#define DESC_AMBIENTE_ORIGEM_MAX  96
+
+// PURA (teste): fase do fundo/local antes da arte do titulo chegar. `estilo`
+// so a VITRINE e ambiente; RELOGIO e ESCURECER continuam iguais ao Legacy.
+int descanso_ambiente_fase(int ativo, int permitido, int estilo,
+                           int temTitulo, int temAmostra);
+int descanso_ambiente_fase_atual(void);
+
+// Raiz do pacote (onde vive 00.jpg). app_iniciar chama uma vez. Guarda uma
+// copia; NULL/vazio desliga a amostra local e deixa so o fundo gerado.
+void descanso_ambiente_dir(const char *dirArte);
+// Selecao guardada dos catalogos do descanso. `origens` = CatItem.origem;
+// n <= 0 volta a aceitar todos. Copia ate DESC_AMBIENTE_ORIGENS_MAX nomes.
+void descanso_ambiente_selecionar_origens(const char *const *origens, int n);
+
+// Chamado quando o modo ambiente sai por uma tecla (nao por troca de rota).
+// O proximo KEYUP tem de ser engolido: app_evento consulta a cada evento.
+// Qualquer KEYDOWN que chegue ao app depois disso cancela o pendente (a press
+// seguinte e uma acao de verdade, e soltar ela nao pode ser comido).
+void descanso_ambiente_marcar_acordou(void);
+void descanso_engolir_keyup_cancelar(void);
+int  descanso_engolir_keyup(void);   // 1 uma vez; CONSOME
+
 // Uma vez por quadro, depois de esmaecer_quadro. `ativo` = esmaecer_descanso().
 void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte);
 // Por cima do veu preto. Chamado por esmaecer_desenhar.

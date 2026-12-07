@@ -8,7 +8,7 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   [ "$source" = src/main.c ] || sources+=("$source")
 done
-cc "${sources[@]}" tests/descanso_wake.c -Isrc -o "$work/test" \
+cc "${sources[@]}" tests/descanso_wake.c -Isrc -DNV_TPK_NUVIO_HOME -o "$work/test" \
   -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
