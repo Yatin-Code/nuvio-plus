@@ -2469,6 +2469,23 @@ void extras_shot_relacionados_ids(const char *const *titulo, const char *const *
 }
 #endif
 
+#ifdef NV_SHOT_HOOKS
+// Capturas/testes: produtoras e redes fixas, sem rede.
+void extras_shot_estudios(const char *const *nome, const long *tmdb,
+                          const int *rede, const char *const *logo, int n) {
+  int i;
+  nEstudio = n < EX_EST_MAX ? n : EX_EST_MAX;
+  for (i = 0; i < nEstudio; i++) {
+    snprintf(estudio[i].nome, sizeof estudio[i].nome, "%s",
+             nome && nome[i] ? nome[i] : "");
+    estudio[i].tmdb = tmdb ? tmdb[i] : 0;
+    estudio[i].rede = rede ? rede[i] : 0;
+    snprintf(estudio[i].logo, sizeof estudio[i].logo, "%s",
+             logo && logo[i] ? logo[i] : "");
+  }
+}
+#endif
+
 // --- RESUMO PARA O MENU DO CARTAZ ---------------------------------------------
 //
 // A extensao de informacoes do menu (ctxinfo.c) quer as notas de um titulo QUE

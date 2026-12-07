@@ -56,6 +56,7 @@ static TituloTempo detalheTempo;
 #include "gfx.h"
 #include "botoes.h"
 #include "vertudo.h"
+#include "tmdbent.h"
 #include "text.h"
 #include "sinopse.h"
 #include "tex_cache.h"
@@ -536,6 +537,44 @@ static Uint32 okDesceEm = 0;
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float pgAlvo = 0.0f;          // para onde pg vai (detail_transicao, vidro)
 static Foco foco;
+#ifdef NV_TPK_NUVIO_HOME
+// 21 — BROWSE DA ENTIDADE POR CIMA DESTA PAGINA.
+//
+// O OK num logo de produtora/rede abre a grade do vertudo. A pilha de telas do
+// app.c so entrega as teclas a UM dono e o detalhe vem antes do vertudo, entao
+// "fechar" esta pagina (saindo = 1) fazia o Voltar da grade cair na Home. A
+// entidade e um nivel ACIMA do titulo, nao um irmao dele: aqui a pagina
+// permanece montada (aberto = 1) e cede teclado e desenho enquanto a grade
+// estiver aberta. Ao voltar, esta MESMA pagina reaparece com foco e rolagem
+// intactos. Se da grade se abriu outro titulo, a pagina original e reaberta
+// com o estado que tinha (ver entidadeSairGrade).
+static int entidadeSob;      // 1 = a grade da entidade esta por cima nesta pagina
+static int entidadePilha;    // 1 = ha um titulo de origem para reabrir no fim
+static int entidadeOrigemValida;
+static HomeItem entidadeOrigemItem;
+static int entidadeOrigemNivel, entidadeOrigemBotao, entidadeOrigemTemp;
+static int entidadeOrigemAba;
+static float entidadeOrigemScroll;
+static Foco entidadeOrigemFoco;
+static char entidadeOrigemImdb[sizeof(((CatItem *)0)->imdb)];
+#ifdef NV_TEST_ENTITY_HOOK
+// Somente testes: a grade real e do vertudo, e o teste de unidade nao abre
+// tela. Sem gancho instalado o codigo usa as funcoes de verdade.
+static int (*entidadeShotAberta)(void);
+static void (*entidadeShotEvento)(const SDL_Event *);
+void detail_test_entidade_hooks(int (*aberta)(void),
+                                void (*evento)(const SDL_Event *)) {
+  entidadeShotAberta = aberta;
+  entidadeShotEvento = evento;
+}
+#endif
+static int entidadeGradeAberta(void) {
+#ifdef NV_TEST_ENTITY_HOOK
+  if (entidadeShotAberta) return entidadeShotAberta();
+#endif
+  return vertudo_aberta();
+}
+#endif
 static float animFoco[N_SECOES][N_ITENS];
 static float scrollSec[N_SECOES];    // rolagem HORIZONTAL de cada fileira
 static float scrollY = 0.0f;         // rolagem VERTICAL do documento
@@ -1894,6 +1933,11 @@ void detail_fechar(void) {
   pessoaBuscaCancelar();
   pediuRelogio = 0;
   sinopse_fechar();
+#ifdef NV_TPK_NUVIO_HOME
+  // Fechamento pelo roteador (colecao, catalogo, player) descarta a pilha da
+  // entidade: nao ha para onde "voltar" depois.
+  entidadeSob = 0; entidadePilha = 0; entidadeOrigemValida = 0;
+#endif
   if (!aberto || saindo) return;
   pessoaAberta = 0;
   nivel = 0;
@@ -1906,6 +1950,9 @@ void detail_fechar_seco(void) {
   pessoaBuscaCancelar();
   pediuRelogio = 0;
   sinopse_fechar();
+#ifdef NV_TPK_NUVIO_HOME
+  entidadeSob = 0; entidadePilha = 0; entidadeOrigemValida = 0;
+#endif
   if (!aberto) return;
   pessoaAberta = 0;
   nivel = 0;
@@ -1991,6 +2038,11 @@ static void pessoaBuscar(const CatItem *ci, int coluna) {
 
 void detail_abrir(const HomeItem *it) {
   pediuRelogio = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  // Um titulo aberto A PARTIR da grade da entidade vira a pagina da frente;
+  // a origem continua guardada para quando a grade fechar (entidadeSairGrade).
+  entidadeSob = 0;
+#endif
   int replacing = aberto && !saindo;
   if (!replacing) { nVolta = 0; voltando = 0; }
   maisAcoes = 0;
@@ -2021,6 +2073,65 @@ void detail_abrir(const HomeItem *it) {
 #endif
   if (replacing) t = pg = 1.0f; // Switch titles directly without exposing Home.
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+// Guarda o estado desta pagina antes de ceder a tela para a grade da entidade.
+static void entidadeGuardarOrigem(void) {
+  entidadeOrigemValida = 1;
+  entidadeOrigemItem = item;
+  entidadeOrigemNivel = nivel;
+  entidadeOrigemBotao = botao;
+  entidadeOrigemTemp = temporada;
+  entidadeOrigemAba = abaInfo;
+  entidadeOrigemScroll = scrollY;
+  entidadeOrigemFoco = foco;
+  snprintf(entidadeOrigemImdb, sizeof entidadeOrigemImdb, "%s", idxImdb);
+  entidadePilha = 1;
+  entidadeSob = 1;
+}
+// A grade fechou. Se esta pagina nunca saiu do lugar, so volta a desenhar. Se
+// um titulo foi aberto a partir da grade, esta pagina ja nao existe (aberto=0)
+// e e reaberta com o mesmo titulo, foco e rolagem — o Voltar termina onde a
+// pessoa estava, e nao na Home.
+static void entidadeSairGrade(void) {
+  int reabrir = entidadePilha && entidadeOrigemValida && !aberto;
+  entidadeSob = 0;
+  entidadePilha = 0;
+  if (!reabrir) { entidadeOrigemValida = 0; return; }
+  { HomeItem it = entidadeOrigemItem;
+    Foco f = entidadeOrigemFoco;
+    int nv = entidadeOrigemNivel, bt = entidadeOrigemBotao;
+    int tp = entidadeOrigemTemp, ab = entidadeOrigemAba;
+    float sy = entidadeOrigemScroll;
+    // O catalogo pode ter sido remontado enquanto a grade estava aberta. A
+    // identidade (imdb) acha o mesmo titulo na posicao nova; os textos do
+    // HomeItem guardado podem ter virado ponteiro morto, entao eles saem do
+    // catalogo vivo.
+    if (entidadeOrigemImdb[0]) {
+      int achado = cat_indice_por_imdb(entidadeOrigemImdb);
+      if (achado >= 0) it.indice = achado;
+    }
+    if (it.indice >= 0) {
+      const CatItem *ci = cat_item(it.indice);
+      if (ci) {
+        it.arte = ci->poster[0] ? ci->poster : ci->backdrop;
+        it.titulo = ci->titulo;
+        it.genero = ci->genero;
+        it.meta = ci->meta;
+      }
+    }
+    entidadeOrigemValida = 0;
+    detail_abrir(&it);
+    // Reentrada nao e abertura: a pagina ja estava assentada antes da grade.
+    // O carrossel da Home nao se aplica a uma restauracao.
+    carro = 0;
+    nivel = nv; botao = bt; temporada = tp; abaInfo = ab;
+    foco = f; scrollY = sy; velY = 0.0f;
+    t = pg = 1.0f; pgAlvo = pg;
+    entidadeSob = 0;
+  }
+}
+#endif
 
 // Monta a pagina do titulo que a tira deixou em cena. Adiada ate a tira
 // quase assentar (ver detail_atualizar): segurar a seta atravessa a fileira
@@ -2115,13 +2226,23 @@ const char *detail_transicao(void) {
   if (!aberto || (fabsf(pg - pgAlvo) <= 0.02f && fabsf(velY) < 5.0f)) return "-";
   return pgAlvo < pg || velY < 0.0f ? "sobe" : "desce";
 }
-int detail_relogio_oculto(void) { return aberto && carro && !carCheia && nivel == 0; }
+int detail_relogio_oculto(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (entidadeSob) return 1;   // a grade da entidade tem o proprio estado
+#endif
+  return aberto && carro && !carCheia && nivel == 0;
+}
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
 // um #ifdef a mais por causa de um atalho que nao existe mais.
 int detail_pediu_social(void) { return 0; }
 int detail_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
 int detail_relogio_navegavel(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  // A grade da entidade responde pelo CIMA; o relogio desta pagina usaria o
+  // titulo de baixo como contexto. Sem relogio aqui e melhor que o errado.
+  if (entidadeSob) return 0;
+#endif
   return aberto && !saindo && !sinopse_aberta() && !corpoSobArte() &&
          !trailer_cheia() && !trocaarte_aberto() && !reacao_aberta() &&
          !amtui_aberta() && !detmais_aberto() && !episodios_menu_aberto() &&
@@ -2313,6 +2434,12 @@ int detail_cobre_tela(void) {
   // busca), a conta responde `nao` e a home continua desenhada: e por isso que
   // isto e uma medida de cobertura e nao um limiar novo em `t`.
   if (!aberto) return 0;
+#ifdef NV_TPK_NUVIO_HOME
+  // A grade da entidade cobre esta pagina: quem desenha e ela, e a home por
+  // baixo precisa existir (a grade nao e full-bleed opaca desde o primeiro
+  // quadro).
+  if (entidadeSob) return 0;
+#endif
   // Carrossel: a folha opaca cobre a tela inteira (ver carFolha). Na SAIDA a
   // home e desenhada sob a folha so nos primeiros quadros: e o desenho dela que
   // diz onde o cartaz do titulo em cena ficou (home_item_focado), e o cartao
@@ -3103,6 +3230,26 @@ static void executarMais(int dm) {
 
 static void detail_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (entidadeSob) {
+    // A grade da entidade tem o teclado. O que ela pedir de ilha/menu e
+    // repassado pelos mesmos canais que o app.c ja le desta pagina.
+#ifdef NV_TEST_ENTITY_HOOK
+    if (entidadeShotEvento) {
+      entidadeShotEvento(e);
+    } else
+#endif
+    {
+      vertudo_evento(e);
+      if (vertudo_pediu_relogio()) pediuRelogio = 1;
+      if (vertudo_pediu_menu()) pediuMenu = 1;
+    }
+    // Voltar na grade devolve ESTA pagina (ou reabre o titulo de origem, se
+    // um titulo foi aberto a partir dela). Nada de cair na Home.
+    if (!entidadeGradeAberta()) entidadeSairGrade();
+    return;
+  }
+#endif
   if (sinopse_aberta()) {
     if (!episodios_menu_aberto() && sinopse_comentario_aberto() && e->type == SDL_KEYDOWN &&
         (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT))
@@ -3541,6 +3688,28 @@ static void detail_evento_(const SDL_Event *e) {
       // vertudo_colecao guarda o PONTEIRO da pasta, nao uma copia — por isso a
       // struct e estatica e nao local.
       static ColFolder pasta;
+#ifdef NV_TPK_NUVIO_HOME
+      // 21: a tela oficial da entidade tem as tres fileiras do TMDB para cada
+      // tipo (popular, mais bem avaliados, recentes), com a ordem do tipo da
+      // obra de origem; rede so tem serie. tmdbent_montar monta essa pasta
+      // sem tocar no contrato do vertudo, que continua sendo o dono da grade,
+      // das abas, da paginacao e do Voltar.
+      static ColSource pastaFontes[NV_TMDBENT_MAX];
+      long tmdbId = extras_estudio_tmdb(foco.coluna);
+      if (tmdbId > 0 &&
+          tmdbent_montar(extras_estudio_nome(foco.coluna), tmdbId,
+                         extras_estudio_rede(foco.coluna),
+                         ehSerie() ? "TV" : "MOVIE",
+                         extras_estudio_logo(foco.coluna),
+                         &pasta, pastaFontes) > 0) {
+        // A pagina NAO sai: ela cede a tela e o teclado para a grade e volta
+        // intacta no Voltar. Ver o bloco de entidadeSob no topo do arquivo.
+        // O trailer do heroi nao continua tocando por baixo da grade.
+        trailer_fechar();
+        entidadeGuardarOrigem();
+        vertudo_colecao(&pasta);
+      }
+#else
       static ColSource pastaFontes[COL_SOURCE_MAX];   // a pasta so aponta (#255)
       long tmdbId = extras_estudio_tmdb(foco.coluna);
       if (tmdbId > 0) {
@@ -3563,6 +3732,7 @@ static void detail_evento_(const SDL_Event *e) {
         // aparecia quando a pessoa desistia e voltava para a home.
         saindo = 1;
       }
+#endif
     } else if (foco.fileira == SEC_EPISODIOS) {
       // PRESSAO LONGA ABRE O MENU DE VISTO; o toque curto respeita a escolha
       // de fonte em Ajustes.
@@ -4005,6 +4175,19 @@ static void toquePessoaFocar(int i, int b) { (void)b; pessoaFoco = i; }
 static float blocoAnt[3] = { -1.0f, -1.0f, -1.0f };   // Notas / Numeros / Progresso no quadro anterior
 
 static void detail_atualizar_(float dt, Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  // 21: enquanto a grade da entidade esta por cima, esta pagina nao anima nem
+  // pede nada. Fechada a grade, ou a pagina volta a ser a mesma, ou (se um
+  // titulo foi aberto a partir dela) o titulo de origem e reaberto com o
+  // estado guardado. Ver entidadeGuardarOrigem/entidadeSairGrade.
+  if (entidadeSob) {
+    if (entidadeGradeAberta()) return;
+    entidadeSairGrade();
+  } else if (entidadePilha && !entidadeGradeAberta()) {
+    if (!aberto) entidadeSairGrade();
+    else if (!saindo) { entidadePilha = 0; entidadeOrigemValida = 0; }
+  }
+#endif
   if (aberto) revalidarIdx();
   pessoaBuscaAtualizar();
 #ifdef NV_TOUCH_UI
@@ -8824,6 +9007,11 @@ static void detail_desenhar_(Uint32 agora) {
   toqueDetalheSincronizarModo();
 #endif
   if (!aberto) return;
+#ifdef NV_TPK_NUVIO_HOME
+  // A grade da entidade foi desenhada antes desta pagina (app.c) e e ela quem
+  // ocupa a tela. Desenhar por cima apagaria a grade.
+  if (entidadeSob) return;
+#endif
   amigostitulo_atualizar();   // barato: so remonta quando o feed social mudou
   // COR VIVA: a pagina do titulo manda na cor, acima da home que pode estar
   // desenhada por baixo (a prioridade resolve o mesmo quadro). A chave e a

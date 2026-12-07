@@ -1,12 +1,47 @@
 // Opt-in Nuvio 1.4.9 movie detail checks. Reuse detail_layout.c's offline
 // stubs and fixtures, but drive only the preview actions. Compiled with
 // -DNV_TPK_NUVIO_HOME by tests/detail_nuvio.sh.
+// 21: capture the synthetic entity folder instead of opening the real browse,
+// and fake the vertudo layer (open/closed + keys) so the Detail<->entity stack
+// can be exercised without a screen.
+#define NV_TEST_ENTITY_HOOK
+#define vertudo_colecao capturarVertudo
 #define main detail_layout_base_main
 #include "detail_layout.c"
 #undef main
+#undef vertudo_colecao
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+void extras_shot_estudios(const char *const *nome, const long *tmdb,
+                          const int *rede, const char *const *logo, int n);
+void extras_shot_relacionados_ids(const char *const *titulo, const char *const *ano,
+                                  const char *const *poster, const char *const *imdb,
+                                  int n);
+
+static ColFolder capturadaPasta;
+static ColSource capturadas[8];
+static int capturadaN;
+// A grade de mentira: aberta pelo detalhe e fechada pelo Voltar.
+static int falsoEntidadeAberta, falsoEntidadeTeclas, falsoEntidadeVoltar;
+void capturarVertudo(const ColFolder *f) {
+  capturadaN = 0;
+  memset(&capturadaPasta, 0, sizeof capturadaPasta);
+  memset(capturadas, 0, sizeof capturadas);
+  if (!f) return;
+  capturadaPasta = *f;
+  capturadaN = f->nSources < 8 ? f->nSources : 8;
+  for (int i = 0; i < capturadaN; i++) capturadas[i] = f->sources[i];
+  capturadaPasta.sources = capturadas;
+  falsoEntidadeAberta = 1;
+}
+
+static int falsoGradeAberta(void) { return falsoEntidadeAberta; }
+static void falsoGradeEvento(const SDL_Event *e) {
+  falsoEntidadeTeclas++;
+  if (e && e->type == SDL_KEYDOWN && falsoEntidadeVoltar) falsoEntidadeAberta = 0;
+}
 
 static void ok(void) {
   SDL_Event e = {0};
@@ -371,6 +406,103 @@ int main(void) {
   }
   fixturePessoaFalhou = fixturePessoaCarregando = fixtureRetries = 0;
   puts("20 actor error dispatch, Retry and Back: ok");
+
+  // 21: OK num logo de produtora/rede monta a pasta completa do TMDB e a
+  // pagina do titulo FICA (cede teclado/tela). O Voltar da grade devolve esta
+  // mesma pagina com foco e rolagem; se um titulo foi aberto a partir da
+  // grade, o Voltar final reabre o titulo de origem. A grade real e do
+  // vertudo; aqui ela e simulada pelos ganchos.
+  {
+    const char *nomes[] = {"Sample Studios", "Sample Network"};
+    const long ids[] = {42, 99};
+    const int redes[] = {0, 1};
+    const char *logos[] = {"https://image.tmdb.org/t/p/w185/studio.png", ""};
+    CatItem dois[2] = {c, c};
+    HomeItem it2;
+    extras_shot_estudios(nomes, ids, redes, logos, 2);
+    snprintf(dois[1].titulo, sizeof dois[1].titulo, "Second title");
+    cat_definir_tudo(dois, 2, NULL, 0);
+    memset(&it2, 0, sizeof it2);
+    it2.indice = 1;
+    it2.rect = (GfxRect){96, 720, 212, 318};
+    detail_test_entidade_hooks(falsoGradeAberta, falsoGradeEvento);
+    falsoEntidadeAberta = falsoEntidadeTeclas = falsoEntidadeVoltar = 0;
+
+    idx = 0; aberto = 1; saindo = 0; pessoaAberta = 0; colListaAberta = 0;
+    nivel = 1; botao = 1; foco.fileira = SEC_ESTUDIOS; foco.coluna = 0;
+    scrollY = 321.0f; temporada = 0; abaInfo = 0;
+    assert(secaoN(SEC_ESTUDIOS) == 2);
+
+    SDL_Delay(5);
+    ok();
+    assert(aberto && !saindo);              // o detalhe NAO sai de cena
+    assert(entidadeSob && entidadePilha);   // a grade esta por cima
+    assert(capturadaN == 6);
+    assert(!strcmp(capturadaPasta.title, "Sample Studios"));
+    assert(!strcmp(capturadaPasta.id, "tmdb-company-42"));
+    assert(!strcmp(capturadaPasta.logo,
+                   "https://image.tmdb.org/t/p/w185/studio.png"));
+    assert(!strcmp(capturadaPasta.sources[0].midia, "MOVIE"));
+    assert(!strcmp(capturadaPasta.sources[3].midia, "TV"));
+
+    // As teclas vao para a grade, nao para a pagina de baixo.
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_LEFT;
+      detail_evento(&e);
+      assert(falsoEntidadeTeclas == 1 && foco.coluna == 0 && scrollY == 321.0f); }
+
+    // Voltar na grade: a mesma pagina, mesmo foco, mesma rolagem.
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_AC_BACK;
+      falsoEntidadeVoltar = 1; detail_evento(&e); }
+    assert(aberto && !saindo && !entidadeSob && !entidadePilha);
+    assert(idx == 0 && nivel == 1 && botao == 1 && scrollY == 321.0f);
+    assert(foco.fileira == SEC_ESTUDIOS && foco.coluna == 0);
+
+    // Rede: so as tres fileiras de serie; a pagina tambem fica por baixo.
+    falsoEntidadeVoltar = 0;
+    foco.coluna = 1;
+    ok();
+    assert(aberto && !saindo && entidadeSob && capturadaN == 3);
+    assert(!strcmp(capturadaPasta.id, "tmdb-network-99"));
+    assert(!strcmp(capturadaPasta.sources[0].tmdbTipo, "NETWORK"));
+    assert(!strcmp(capturadaPasta.sources[0].midia, "TV"));
+
+    // Titulo aberto A PARTIR da grade (o app.c chama detail_abrir): a pagina
+    // de origem some para tras, mas a pilha continua guardada.
+    detail_abrir(&it2);
+    assert(aberto && !saindo && !entidadeSob && entidadePilha && idx == 1);
+    // Voltar do titulo novo: a grade ainda esta aberta, sem reabrir nada.
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_AC_BACK;
+      detail_evento(&e); }
+    assert(saindo && aberto);
+    { Uint32 lim = SDL_GetTicks() + 3000;
+      while (aberto && SDL_GetTicks() < lim) {
+        detail_atualizar(0.05f, SDL_GetTicks());
+        SDL_Delay(1);
+      } }
+    assert(!aberto && entidadePilha);
+    // Voltar na grade reabre o titulo de origem com o estado guardado.
+    falsoEntidadeAberta = 0;
+    detail_atualizar(0.0f, SDL_GetTicks());
+    assert(aberto && !saindo && !entidadeSob && !entidadePilha && !entidadeOrigemValida);
+    assert(idx == 0 && t > 0.9f && fabsf(scrollY - 321.0f) < 0.5f && nivel == 1);
+    assert(foco.fileira == SEC_ESTUDIOS);
+
+    // Sem id numerico o OK e um no-op seguro: a pagina continua como esta e
+    // nenhuma grade e inventada pelo nome.
+    { const char *n2[] = {"No id"};
+      const long i2[] = {0};
+      const int r2[] = {0};
+      const char *l2[] = {""};
+      extras_shot_estudios(n2, i2, r2, l2, 1); }
+    aberto = 1; saindo = 0; nivel = 1; foco.coluna = 0;
+    { int antes = capturadaN;
+      ok();
+      assert(!saindo && !entidadeSob && capturadaN == antes); }
+    detail_test_entidade_hooks(NULL, NULL);
+    falsoEntidadeAberta = 0;
+    extras_shot_estudios(NULL, NULL, NULL, NULL, 0);
+  }
+  puts("21 studio/network entity browse path and Detail/Back stack: ok");
 
   puts("PASS nuvio movie detail: Play/Resume labels, action order, Play/Save, Back");
 #else

@@ -275,6 +275,8 @@ void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
 void extras_shot_relacionados_ids(const char *const *titulo, const char *const *ano,
                                   const char *const *poster, const char *const *imdb,
                                   int n);
+void extras_shot_estudios(const char *const *nome, const long *tmdb,
+                          const int *rede, const char *const *logo, int n);
 #endif
 
 
