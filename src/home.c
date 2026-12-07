@@ -32,6 +32,12 @@
 #include "ctxmenu.h"
 #include "marco.h"
 #include "titulotempo.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "progresso.h"
+#include "visto.h"
+#include "streams.h"
+#include "fontepref.h"
+#endif
 static TituloTempo heroTempo;
 static void heroTempoInicio(int indice) {
   const CatItem *c = cat_item(indice);
@@ -82,6 +88,10 @@ static void heroTempoInicio(int indice) {
 float detail_progresso(void);
 int detail_aberto(void);
 int player_aberto(void);
+#ifdef NV_TPK_NUVIO_HOME
+int  player_indice(void);
+void player_do_inicio(void);
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <dirent.h>
@@ -1679,6 +1689,358 @@ static void heroPasso(int d) {
 // fileira". Continuar assistindo, o Top 10 (pilha ou numeral) e o destaque
 // ficam com o visual proprio — nao passam chave, e o menu nao oferece forma.
 // Pasta de colecao nao tem titulo: abre o menu so da fileira.
+#ifdef NV_TPK_NUVIO_HOME
+// --- MENU DO CARTAO DE CONTINUAR ASSISTINDO / A SEGUIR (plano 02.12) --------
+//
+// O web tem DOIS menus de pressao longa. O do cartaz de catalogo
+// (getPosterHoldMenuOptions) ja existe em ctxmenu.c. O do Continuar Assistindo
+// e outro (getContinueWatchingMenuOptions, Methods-06): detalhes, reproducao
+// manual quando o automatico escolheria a fonte, comecar do inicio (so quando
+// o cartao NAO e "a seguir"), marcar como assistido (so quando o episodio ja
+// foi ao ar) e, por ultimo, remover.
+//
+// Aqui ele e uma ilha propria da home — nao e o menu do catalogo e nao muda o
+// menu do catalogo. As acoes usam os mesmos caminhos nativos do resto do app:
+// pedir a pagina do titulo, tocar pelo detalhe, abrir a folha de fontes,
+// escrever o historico local e tirar o card pela remocao de sempre.
+enum { CW_OP_DETALHES = 1, CW_OP_MANUAL, CW_OP_INICIO, CW_OP_ASSISTIDO, CW_OP_REMOVER };
+static int cwMenuAberto, cwMenuN, cwMenuFoco;
+static int cwMenuFileira = -1;
+static int cwMenuItem = -1, cwMenuNextUp, cwMenuT, cwMenuE;
+static char cwMenuImdb[64];
+static char cwMenuChave[192];
+static struct { int acao; const char *rot; } cwMenuOps[5];
+// Cartoes tirados NESTA sessao pelo "Remover". A fileira desenhada os exclui
+// no mesmo quadro (sincronizarFileiras), sem tocar no catalogo; o efeito que
+// sobrevive ao reinicio e o carimbo de remocao/oculto que a acao grava.
+#define CW_REMOVIDOS_MAX 16
+static char cwRemovidos[CW_REMOVIDOS_MAX][64];
+static int nCwRemovidos;
+
+static int cwMesmaObra(const char *a, const char *b) {
+  size_t na = a ? strcspn(a, ":") : 0, nb = b ? strcspn(b, ":") : 0;
+  return na > 0 && na == nb && !strncmp(a, b, na);
+}
+static int cwRemovido(const char *imdb) {
+  int i;
+  for (i = 0; i < nCwRemovidos; i++)
+    if (cwMesmaObra(cwRemovidos[i], imdb)) return 1;
+  return 0;
+}
+static void cwEsquecerRemovidos(void) {
+  nCwRemovidos = 0;
+  memset(cwRemovidos, 0, sizeof cwRemovidos);
+}
+static void cwAnotarRemovido(const char *imdb) {
+  if (!imdb || !imdb[0] || cwRemovido(imdb)) return;
+  if (nCwRemovidos >= CW_REMOVIDOS_MAX) {
+    memmove(cwRemovidos[0], cwRemovidos[1],
+            sizeof cwRemovidos[0] * (CW_REMOVIDOS_MAX - 1));
+    nCwRemovidos = CW_REMOVIDOS_MAX - 1;
+  }
+  snprintf(cwRemovidos[nCwRemovidos++], sizeof cwRemovidos[0], "%s", imdb);
+}
+
+// O mesmo cartao "a seguir" que o resto do app reconhece: progresso zero e a
+// obra marcada como proximo episodio (Trakt, Simkl ou os vistos da conta).
+static int cwItemASeguir(const CatItem *ci) {
+  if (!ci || ci->progresso != 0 || !ci->imdb[0]) return 0;
+  return trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) ||
+         cwo_conta_a_seguir(ci->imdb);
+}
+
+static int cwFileiraMenu(const Fileira *f) {
+  if (!f) return 0;
+  return f->tipo == FILEIRA_CONTINUE ||
+         !strcmp(f->chave, "continue_watching") ||
+         !strcmp(f->chave, "upcoming_section");
+}
+
+// "Marcar como assistido" so existe para filme/serie com id e, quando o cartao
+// e o PROXIMO episodio, somente depois de ele ter ido ao ar. O web usa
+// `hasAired !== false`; aqui a mesma pergunta e cwo_e_futuro.
+static int cwPodeMarcarAssistido(const CatItem *ci, int nextUp) {
+  if (!ci || !ci->imdb[0]) return 0;
+  if (strcmp(ci->tipo, "movie") && strcmp(ci->tipo, "series")) return 0;
+  if (nextUp && cwo_e_futuro(ci->imdb)) return 0;
+  return 1;
+}
+
+static const char *cwRotuloDetalhes(void) {
+  // A chave oficial do 1.4.9 e "Go to details"; a tabela de i18n antiga traduz
+  // "Ver detalhes" como "View details", entao o ingles leva o literal.
+  return ajustes_idioma() == IDIOMA_EN ? "Go to details" : i18n("Ver detalhes");
+}
+static const char *cwRotuloManual(void) {
+  return ajustes_idioma() == IDIOMA_EN ? "Play manually" : i18n("Reproduzir manualmente");
+}
+static const char *cwRotuloInicio(void) {
+  return ajustes_idioma() == IDIOMA_EN ? "Start from beginning" : i18n("Assistir do começo");
+}
+
+static void cwMenuJuntar(int acao, const char *rot) {
+  if (cwMenuN >= 5) return;
+  cwMenuOps[cwMenuN].acao = acao;
+  cwMenuOps[cwMenuN].rot = rot;
+  cwMenuN++;
+}
+
+static void cwMenuMontar(const CatItem *ci, int nextUp) {
+  cwMenuN = 0;
+  cwMenuFoco = 0;
+  // Continua Watching do web nao tem nuvem; o C tambem nao tem, entao detalhes
+  // existe sempre.
+  cwMenuJuntar(CW_OP_DETALHES, cwRotuloDetalhes());
+  // "Reproduzir manualmente" so faz sentido quando o automatico escolheria a
+  // fonte. Com "Escolher a fonte ao reproduzir" ligado a folha ja abre sozinha
+  // no OK normal, e a linha seria uma segunda porta para a mesma coisa.
+  if (!ajustes_fonte_manual()) cwMenuJuntar(CW_OP_MANUAL, cwRotuloManual());
+  if (!nextUp) cwMenuJuntar(CW_OP_INICIO, cwRotuloInicio());
+  if (cwPodeMarcarAssistido(ci, nextUp))
+    cwMenuJuntar(CW_OP_ASSISTIDO, i18n("Marcar como assistido"));
+  cwMenuJuntar(CW_OP_REMOVER, i18n("Remover"));
+}
+
+static int cwMenuAbrir(void) {
+  const Fileira *f;
+  const CatItem *ci;
+  if (focoHero || foco.fileira < 0 || foco.fileira >= nFileiras) return 0;
+  f = &fileiras[foco.fileira];
+  if (!cwFileiraMenu(f)) return 0;
+  if (foco.coluna < 0 || foco.coluna >= f->n) return 0;
+  cwMenuItem = fileiraItemIndice(f, foco.coluna);
+  ci = cat_item(cwMenuItem);
+  if (!ci || !ci->imdb[0]) return 0;
+  cwMenuFileira = foco.fileira;
+  snprintf(cwMenuChave, sizeof cwMenuChave, "%s", f->chave);
+  snprintf(cwMenuImdb, sizeof cwMenuImdb, "%s", ci->imdb);
+  cwMenuT = ci->temporada;
+  cwMenuE = ci->episodio;
+  cwMenuNextUp = !strcmp(f->chave, "upcoming_section") || cwItemASeguir(ci);
+  cwMenuMontar(ci, cwMenuNextUp);
+  if (cwMenuN < 1) return 0;
+  cwMenuAberto = 1;
+  return 1;
+}
+
+// Fecha devolvendo o foco ao MESMO cartao. A remontagem da home casa a fileira
+// pela chave e o item pelo id; se a fileira sumiu (ultimo card removido), o
+// foco cai na primeira navegavel — nunca num indice solto.
+static void cwMenuFechar(int restaurar) {
+  int r;
+  cwMenuAberto = 0;
+  cwMenuN = 0;
+  if (!restaurar) return;
+  r = cwMenuFileira;
+  if (r < 0 || r >= nFileiras || strcmp(fileiras[r].chave, cwMenuChave)) return;
+  focoHero = 0;
+  foco.fileira = r;
+  if (foco.coluna < 0) foco.coluna = 0;
+  if (foco.coluna >= fileiras[r].n) foco.coluna = fileiras[r].n - 1;
+  if (foco.coluna < 0) foco.coluna = 0;
+  if (r < FOCUS_MAX_FILEIRAS) foco.colunaLembrada[r] = foco.coluna;
+}
+
+// Acha de novo o item do menu depois de uma republicacao. O id sozinho nao
+// basta: a mesma serie pode ter dois cartoes (episodios diferentes).
+static int cwMenuIndiceAtual(void) {
+  int i, n = cat_n();
+  if (cwMenuItem >= 0 && cwMenuItem < n) {
+    const CatItem *ci = cat_item(cwMenuItem);
+    if (ci && !strcmp(ci->imdb, cwMenuImdb) && ci->temporada == cwMenuT &&
+        ci->episodio == cwMenuE) return cwMenuItem;
+  }
+  for (i = 0; i < n; i++) {
+    const CatItem *ci = cat_item(i);
+    if (ci && !strcmp(ci->imdb, cwMenuImdb) && ci->temporada == cwMenuT &&
+        ci->episodio == cwMenuE) return i;
+  }
+  return -1;
+}
+
+// MARCA COMO VISTO pelo caminho nativo: episodio no historico (Trakt/Simkl/
+// conta) quando o cartao e um episodio, titulo inteiro quando e filme. Nos dois
+// casos a posicao de retomada sai, o card sai da fileira e a remocao fica
+// carimbada para o remoto velho nao o trazer de volta.
+static void cwMarcarAssistido(int indice, const CatItem *ci) {
+  char imdb[sizeof ci->imdb];
+  int serie = !strcmp(ci->tipo, "series") && ci->episodio > 0;
+  snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+  if (serie) {
+    char chave[48];
+    VistoPar par;
+    par.temporada = (short)ci->temporada;
+    par.episodio = (short)ci->episodio;
+    vistoep_definir(imdb, ci->temporada, ci->episodio, 1);
+    visto_episodios(imdb, "series", &par, 1, 1, visto_destinos());
+    prog_chave(chave, sizeof chave, imdb, ci->temporada, ci->episodio);
+    prog_remover(chave);
+  } else {
+    visto_titulo(imdb, ci->tipo, ci->temporadas, ci->nTemporadas, 1, visto_destinos());
+    cat_historico_definir_id(imdb, ci->tipo, 1);
+    prog_remover(imdb);
+  }
+  prog_marcar_removido(imdb);
+  cwAnotarRemovido(imdb);
+  cat_zerar_progresso(indice);
+  cat_tirar_continuar(imdb);
+  desc_remontar_fileiras();
+}
+
+// REMOVER usa a remocao de sempre. "A seguir" nao tem ponto de retomada para
+// apagar: ele precisa do oculto persistente (prog_ocultar_continuar), senao a
+// proxima refacao o readmite. O card em andamento sai por desc_tirar_continuar,
+// que apaga a chave, carimba a remocao e tira a obra da fileira.
+static void cwRemover(int indice, const CatItem *ci, int nextUp) {
+  char imdb[sizeof ci->imdb];
+  int t = ci->temporada, e = ci->episodio;
+  snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+  if (nextUp) prog_ocultar_continuar(imdb);
+  cwAnotarRemovido(imdb);
+  cat_zerar_progresso(indice);
+  desc_tirar_continuar(imdb, t, e);
+  desc_remontar_fileiras();
+}
+
+// Comecar do inicio: o toque normal (pagina + reproducao) e, no primeiro
+// quadro em que o player abrir, player_do_inicio() — a mesma trava que o botao
+// "Assistir do começo" do detalhe arma. O progresso gravado NAO e apagado.
+static int cwPendInicio, cwPendInicioIndice;
+static char cwPendInicioImdb[64];
+static Uint32 cwPendInicioEm;
+
+// Reproducao manual: o detalhe ja busca as fontes ao abrir. Quando a lista do
+// alvo chega, a home abre a folha nativa — a mesma que "Fontes deste episodio"
+// abre — e a escolha da pessoa toca pelo caminho do app.
+static int cwPendManual, cwPendManualIndice, cwPendManualT, cwPendManualE;
+static char cwPendManualImdb[64];
+static Uint32 cwPendManualEm;
+
+static void cwMenuAtivar(void) {
+  int acao, indice;
+  const CatItem *ci;
+  if (!cwMenuAberto || cwMenuFoco < 0 || cwMenuFoco >= cwMenuN) return;
+  acao = cwMenuOps[cwMenuFoco].acao;
+  indice = cwMenuIndiceAtual();
+  ci = indice >= 0 ? cat_item(indice) : NULL;
+  if (!ci) { cwMenuFechar(1); return; }
+  if (acao == CW_OP_DETALHES) {
+    cwMenuFechar(1);
+    pedidoAbrir = 1;
+    return;
+  }
+  if (acao == CW_OP_MANUAL) {
+    cwMenuFechar(1);
+    cwPendManual = 1;
+    cwPendManualIndice = indice;
+    cwPendManualT = ci->temporada;
+    cwPendManualE = ci->episodio;
+    snprintf(cwPendManualImdb, sizeof cwPendManualImdb, "%s", ci->imdb);
+    cwPendManualEm = SDL_GetTicks();
+    pedidoAbrir = 1;
+    return;
+  }
+  if (acao == CW_OP_INICIO) {
+    cwMenuFechar(1);
+    cwPendInicio = 1;
+    cwPendInicioIndice = indice;
+    snprintf(cwPendInicioImdb, sizeof cwPendInicioImdb, "%s", ci->imdb);
+    cwPendInicioEm = SDL_GetTicks();
+    pedidoTocar = 1;
+    return;
+  }
+  if (acao == CW_OP_ASSISTIDO) {
+    cwMenuFechar(1);
+    cwMarcarAssistido(indice, ci);
+    return;
+  }
+  if (acao == CW_OP_REMOVER) {
+    int nextUp = cwMenuNextUp;
+    cwMenuFechar(1);
+    cwRemover(indice, ci, nextUp);
+  }
+}
+
+static int cwMenuTecla(const SDL_Event *e) {
+  SDL_Keycode k;
+  if (!cwMenuAberto) return 0;
+  if (e->type == SDL_QUIT) return 0;
+  if (e->type == SDL_KEYUP) return 1;   // a soltura do OK que abriu nao escolhe
+  if (e->type != SDL_KEYDOWN) return 1;
+  k = e->key.keysym.sym;
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    cwMenuFechar(1);
+    return 1;
+  }
+  if (k == SDLK_UP) {
+    if (cwMenuFoco > 0) cwMenuFoco--;
+    return 1;
+  }
+  if (k == SDLK_DOWN) {
+    if (cwMenuFoco + 1 < cwMenuN) cwMenuFoco++;
+    return 1;
+  }
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat) {
+    cwMenuAtivar();
+    return 1;
+  }
+  return 1;
+}
+
+// Fecha o menu se outra camada tomou a tela (detalhe, player, menu do catalogo)
+// e aplica os pedidos que dependem do player/detalhe ja estarem no ar.
+static void cwPassoPendentes(Uint32 agora) {
+  if (cwMenuAberto && (player_aberto() || detail_aberto() || ctx_aberto()))
+    cwMenuFechar(1);
+  if (cwPendInicio) {
+    if (agora - cwPendInicioEm > 10000u) {
+      cwPendInicio = 0;
+    } else if (player_aberto()) {
+      const CatItem *ci = cat_item(player_indice());
+      if (ci && !strcmp(ci->imdb, cwPendInicioImdb)) player_do_inicio();
+      cwPendInicio = 0;
+    }
+  }
+  if (cwPendManual) {
+    const CatItem *ci;
+    if (agora - cwPendManualEm > 10000u || player_aberto() || stream_folha_aberta()) {
+      cwPendManual = 0;
+      return;
+    }
+    if (!detail_aberto()) return;
+    ci = cat_item(detail_indice());
+    if (!ci || strcmp(ci->imdb, cwPendManualImdb)) { cwPendManual = 0; return; }
+    {
+      char alvo[96], base[48];
+      if (!cat_id_stream(detail_indice(), cwPendManualT, cwPendManualE,
+                         alvo, sizeof alvo))
+        snprintf(alvo, sizeof alvo, "%s", cwPendManualImdb);
+      prog_content_id(base, sizeof base, cwPendManualImdb, NULL, NULL);
+      if (stream_lista_do_alvo(alvo) && stream_n() > 0) {
+        stream_folha_contexto("");
+        stream_folha_nome(ci->titulo);
+        stream_folha_canal(0);
+        stream_folha_item(detail_indice());
+        stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
+        stream_folha_abrir();
+        cwPendManual = 0;
+      }
+    }
+  }
+}
+
+static int cwTemExclusoes(void) { return nCwRemovidos > 0; }
+static int cwExcluidoDaFileira(const CatItem *it) {
+  return it && (cw_retido_exclui(it->imdb) || cwRemovido(it->imdb));
+}
+static void desenhaMenuCW(Uint32 agora);
+#else
+static int cwTemExclusoes(void) { return 0; }
+static int cwExcluidoDaFileira(const CatItem *it) {
+  return it && cw_retido_exclui(it->imdb);
+}
+#endif
+
 static void abrirMenuCartaz(void) {
   const Fileira *s;
   if (focoHero || foco.fileira < 0 || foco.fileira >= nFileiras) {
@@ -1688,6 +2050,11 @@ static void abrirMenuCartaz(void) {
     return;
   }
   s = &fileiras[foco.fileira];
+#ifdef NV_TPK_NUVIO_HOME
+  // Continuar assistindo e "Proximos episodios" tem o menu de acoes do web
+  // (Methods-06), proprio e separado do menu do catalogo.
+  if (cwFileiraMenu(s) && cwMenuAbrir()) return;
+#endif
   if (s->tipo == FILEIRA_CATALOGOS) { ctx_abrir_fileira(s->chave, s->titulo); return; }
   // A PILHA FECHADA nao e um titulo (sao ate seis num card so): como a pasta
   // de colecao, abre direto no estilo da fileira.
@@ -2882,6 +3249,9 @@ static int focoVertical(int dy) {
 static void home_evento_(const SDL_Event *e) {
   pedidoRelogio = 0;
   if (e->type == SDL_QUIT) { sair = 1; return; }
+#ifdef NV_TPK_NUVIO_HOME
+  if (cwMenuAberto && cwMenuTecla(e)) return;
+#endif
   if (homevazio_ativo(nFileiras)) {
     if (homevazio_evento(e)) return;
     if (e->type == SDL_KEYDOWN) {
@@ -3325,6 +3695,13 @@ static void sincronizarFileiras(void) {
   // cat_trocar_continuar E cat_republicar_fileiras, cobrindo todo caminho
   // que troca fils[].
   static unsigned ultCatRev, ultFilRev, ultColRev, ultFilLim, ultCwoRev, ultOrdemRev, ultRetRev, ultItensRev, ultCurRev;
+#ifdef NV_TPK_NUVIO_HOME
+  // O "Remover" do menu de Continuar Assistindo (02.12) tira o cartao pela
+  // lista da sessao; sem este termo, um "a seguir" que nao tem ponto de
+  // retomada nao bumpa cat_revisao e a fileira ficaria com o cartao removido.
+  static int ultCwRemovidos;
+  int cwRemovidosN = nCwRemovidos;
+#endif
   unsigned catRev = cat_revisao(), filRev = fil_revisao();
   unsigned itensRev = ajustes_ocultar_filmes_vistos() || ajustes_bib_home() ? cat_revisao_itens() : 0;
   int filLim = fil_limite();
@@ -3342,6 +3719,9 @@ static void sincronizarFileiras(void) {
       colRev == ultColRev && ordemRev == ultOrdemRev &&
       filLim == ultFilLim && cwoRev == ultCwoRev &&
       retomarAplicada == retomarRev && cw_retido_rev() == ultRetRev &&
+#ifdef NV_TPK_NUVIO_HOME
+      cwRemovidosN == ultCwRemovidos &&
+#endif
       curRev == ultCurRev &&
       ultCatRev) {   // ultCatRev=0: primeira chamada, cai no hash
     ultFilRev = filRev; ultColRev = colRev; ultFilLim = (unsigned)filLim;
@@ -3358,6 +3738,9 @@ static void sincronizarFileiras(void) {
   ultCwoRev = cwoRev;
   ultOrdemRev = ordemRev;
   ultRetRev = cw_retido_rev();
+#ifdef NV_TPK_NUVIO_HOME
+  ultCwRemovidos = cwRemovidosN;
+#endif
   ultCurRev = curRev;
   unsigned revisao = 2166136261u;
   revisao = (revisao ^ itensRev) * 16777619u;
@@ -3386,6 +3769,9 @@ static void sincronizarFileiras(void) {
   revisao = (revisao ^ cwo_revisao()) * 16777619u;
   // O titulo retido pelo cartao/faixa (cwretido.h) muda a fileira desenhada.
   revisao = (revisao ^ cw_retido_rev()) * 16777619u;
+#ifdef NV_TPK_NUVIO_HOME
+  revisao = (revisao ^ (unsigned)cwRemovidosN) * 16777619u;
+#endif
   // A curadoria também pesa no hash: ela muda sem o catálogo mudar.
   revisao = (revisao ^ curRev) * 16777619u;
   for (r = 0; r < nCat; r++) {
@@ -3507,14 +3893,19 @@ static void sincronizarFileiras(void) {
     // "Retomar agora" segura nao entra aqui. So a lista desenhada muda; o
     // catalogo continua com o item. Passa pela janela INTEIRA (cf->n), nao so
     // pelo teto ja cortado, para a fileira nao encolher um card a toa.
+    //
+    // O "Remove" do menu de Continuar Assistindo (02.12) tira o cartao NO
+    // MESMO QUADRO por esta mesma porta: cwRemovido() guarda a obra ate a
+    // refacao da descoberta, e o efeito persistente e o carimbo de remocao
+    // (ou o oculto de "a seguir"). So o desenho muda; o catalogo fica inteiro.
     if (!strcmp(cf->chave, "continue_watching") &&
-        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0])) {
+        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0] || cwTemExclusoes())) {
       Fileira *cw = &fileiras[destino];
       int c, nm = 0, tirou = 0, teto = cw->n;
       for (c = 0; c < cf->n && nm < teto && nm < MAX_CARDS; c++) {
         int idx = cf->ini + c;
         const CatItem *it = cat_item(idx);
-        if (it && cw_retido_exclui(it->imdb)) { tirou = 1; continue; }
+        if (cwExcluidoDaFileira(it)) { tirou = 1; continue; }
         if (it && ajustes_cw_ordem() == CWO_SEPARAR && cwo_e_futuro(it->imdb)) {
           if (nProxHome < MAX_CARDS) proxHome[nProxHome++] = idx;
           continue;
@@ -3522,6 +3913,16 @@ static void sincronizarFileiras(void) {
         cw->itens[nm++] = idx;
       }
       if (nProxHome || tirou) { cw->usaItens = 1; cw->n = nm; }
+    } else if (!strcmp(cf->chave, "upcoming_section") && cwTemExclusoes()) {
+      Fileira *up = &fileiras[destino];
+      int c, nm = 0, tirou = 0, teto = up->n;
+      for (c = 0; c < cf->n && nm < teto && nm < MAX_CARDS; c++) {
+        int idx = cf->ini + c;
+        const CatItem *it = cat_item(idx);
+        if (cwExcluidoDaFileira(it)) { tirou = 1; continue; }
+        up->itens[nm++] = idx;
+      }
+      if (tirou) { up->usaItens = 1; up->n = nm; }
     }
     snprintf(fileiras[destino].chave, sizeof fileiras[destino].chave,
              "%s", cf->chave);
@@ -3982,6 +4383,11 @@ int home_tem_fileiras(void) { return nFileiras > 0; }
 // reaplicaria por chave (Continuar assistindo, Em alta...) no perfil novo.
 void home_ir_topo(void) {
   int r;
+#ifdef NV_TPK_NUVIO_HOME
+  cwMenuAberto = cwMenuN = 0;
+  cwPendInicio = cwPendManual = 0;
+  cwEsquecerRemovidos();
+#endif
 #ifdef NV_TOUCH_UI
   toqueHomeLimpar();
   toqueHeroCancelar();
@@ -4069,6 +4475,9 @@ static void heroAquecerVizinhos(Uint32 agora) {
 }
 
 static void home_atualizar_(float dt, Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  cwPassoPendentes(agora);
+#endif
   curadoria_passo();   // a curadoria da fileira Herói, no seu tempo (curadoria.h)
 #ifdef NV_TOUCH_UI
   if (!telefoneui_ativo()) { toqueHomeLimpar(); toqueHeroCancelar(); }
@@ -7718,6 +8127,60 @@ typedef struct {
   float trailer;   // 0..1: o trailer do modo No card entra por baixo da arte
 } CartaoFoco;
 static CartaoFoco cartaoFoco; static float cartaoFocoRaio; static int temCartaoFoco;
+#ifdef NV_TPK_NUVIO_HOME
+// A ILHA DO MENU DE CONTINUAR ASSISTINDO. Mesma linguagem do menu do cartaz
+// (veu, ilha ao lado do cartao, linha em pilula), desenhada aqui para o menu
+// nascer e morrer com a home e nao depender do ctxmenu do catalogo.
+static void desenhaMenuCW(Uint32 agora) {
+  const CatItem *ci;
+  float w = 420.0f, linha = 56.0f, gap = 4.0f, cab = 74.0f, dica = 30.0f;
+  float h, x, y, raio;
+  GfxRect p;
+  int i;
+  (void)agora;
+  if (!cwMenuAberto || cwMenuN < 1) return;
+  ci = cat_item(cwMenuItem);
+  h = cab + cwMenuN * (linha + gap) - gap + dica;
+  if (temCartaoFoco && cartaoFoco.w > 8.0f && cartaoFoco.h > 8.0f) {
+    GfxRect c = { cartaoFoco.px, cartaoFoco.py, cartaoFoco.w, cartaoFoco.h };
+    x = c.x + c.w + 30.0f;
+    if (x + w > NV_TELA_W - 48.0f) x = c.x - 30.0f - w;
+    y = c.y + (c.h - h) * 0.5f;
+  } else {
+    x = (NV_TELA_W - w) * 0.5f;
+    y = (NV_TELA_H - h) * 0.5f;
+  }
+  if (x < 48.0f) x = 48.0f;
+  if (x + w > NV_TELA_W - 48.0f) x = NV_TELA_W - 48.0f - w;
+  if (y < 48.0f) y = 48.0f;
+  if (y + h > NV_TELA_H - 48.0f) y = NV_TELA_H - 48.0f - h;
+  p = (GfxRect){ x, y, w, h };
+  raio = (26.0f / h) * 1.0f;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.0f, 0.0f, 0.0f, 0.54f);
+  gfx_cor(p, raio, 0.085f, 0.09f, 0.105f, 0.98f);
+  gfx_rect(p, 0, GFX_ANEL, 0, 0.004f, 0, 0.22f, 0.86f, 0.88f, 0.92f, 0.16f);
+  {
+    TxtLinha t = txt_linha_corta(TXT_CALLOUT, ci ? ci->titulo : "", 238, 239, 243, 255,
+                                 w - 56.0f);
+    txt_desenhar_alpha(t, x + 28.0f, y + 18.0f, 1.0f);
+  }
+  for (i = 0; i < cwMenuN; i++) {
+    GfxRect l = { x + 12.0f, y + cab + i * (linha + gap), w - 24.0f, linha };
+    TxtLinha t;
+    if (i == cwMenuFoco) {
+      gfx_cor(l, 0.5f, 0.94f, 0.945f, 0.965f, 0.98f);
+      t = txt_linha(TXT_CAPTION, cwMenuOps[i].rot, 18, 19, 23, 255);
+    } else {
+      t = txt_linha(TXT_CAPTION, cwMenuOps[i].rot, 226, 228, 234, 255);
+    }
+    txt_desenhar_alpha(t, l.x + 18.0f, l.y + (l.h - t.h) * 0.5f, 1.0f);
+  }
+  {
+    TxtLinha d = txt_linha(TXT_MINI, "OK Selecionar  ·  Voltar Fechar", 168, 171, 180, 255);
+    txt_desenhar_alpha(d, x + 28.0f, y + h - dica + 6.0f, 0.92f);
+  }
+}
+#endif
 // O caminho da arte mora num buffer que o proximo cartao sobrescreve: copia propria.
 static char cartaoFocoArte[NV_TEX_URL_MAX];
 // CHIP DE AMIGOS no canto de cima A ESQUERDA do cartaz (amigostitulo.h): ate 2
@@ -8961,6 +9424,12 @@ static void home_desenhar_(Uint32 agora) {
     txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f);
   }
 
+#ifdef NV_TPK_NUVIO_HOME
+  // O menu de Continuar Assistindo e a ultima camada da home: cobre fileiras,
+  // hero e o aviso de saida.
+  desenhaMenuCW(agora);
+#endif
+
   gfx_opacidade_grupo=1;
   // The top mask belongs to the row viewport and follows its transitions.
   if (!fileirasOcultas && !vazioQr && corte < 96.0f &&
@@ -9214,6 +9683,11 @@ void home_abrir_sessao(void) {
   itemFocoSessao = 0; itemFocoCatalogo = 0;
   sair = pedidoAbrir = pedidoTocar = pedidoMenu = pedidoRelogio = 0;
   pedidoSocial = pedidoPessoaSocial = pedidoGuia = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  cwMenuAberto = cwMenuN = 0;
+  cwPendInicio = cwPendManual = 0;
+  cwEsquecerRemovidos();
+#endif
   memset(&pessoaSocial, 0, sizeof pessoaSocial); guiaId[0] = 0;
   okDesde = 0; okPressionando = okLongDisparado = okConsumirSoltura = 0;
   okHold = 0.0f;

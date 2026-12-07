@@ -53,6 +53,27 @@ void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, s
 int gpun_efeito_ativo(int passo) { (void)passo; return 0; }
 void desc_sinopse_hero(const int *idx, int n) { (void)idx; (void)n; }
 void desc_ocultar_vistos_atualizar(void) {}
+// 02.12: o menu de Continuar Assistindo escreve historico e tira o cartao. A
+// fixture nao tem conta nem rede: as tres portas ficam inertes, como o resto
+// do que este binario de navegacao nao exercita.
+int  visto_destinos(void) { return 0; }
+int  visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
+                     int n, int visto, int destinos) {
+  (void)imdb; (void)tipo; (void)pares; (void)n; (void)visto; (void)destinos; return 1;
+}
+int  visto_titulo(const char *imdb, const char *tipo, const int *temp, int nt,
+                  int visto, int destinos) {
+  (void)imdb; (void)tipo; (void)temp; (void)nt; (void)visto; (void)destinos; return 1;
+}
+void vistoep_definir(const char *imdb, int t, int e, int visto) {
+  (void)imdb; (void)t; (void)e; (void)visto;
+}
+int  desc_tirar_continuar(const char *imdb, int temporada, int episodio) {
+  (void)imdb; (void)temporada; (void)episodio; return 0;
+}
+void desc_remontar_fileiras(void) {}
+int  trakt_e_a_seguir(const char *id) { (void)id; return 0; }
+int  simkl_e_a_seguir(const char *id) { (void)id; return 0; }
 // Reachable only from the Left-to-sidebar focus round-trip check below; the
 // rest of these paths stays unexercised by this fixture.
 // 02.12: record which title the hold menu opens; default state is unchanged
