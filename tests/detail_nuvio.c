@@ -289,6 +289,57 @@ int main(void) {
     assert(card.w == 300.0f); }
   puts("06.4 credits card geometry: ok");
 
+  // Row 3 (shared-checks pass 8): the series hero under the flag. Official
+  // renderHeroSection is shared by movie and series
+  // (metaDetailsScreenMethods-07:217-267); series differs only in the play
+  // label (getSeriesHeroPlayLabel :111-128: Resume S#E# / Next S#E# / Play)
+  // and showWatchedButton=false (:108). The resume line carries the episode
+  // (renderResumeIndicator :279-304) — draw-only here, checked by capture.
+  {
+    CatItem ser = {0};
+    CatEp eps[2] = {0};
+    char rot[48];
+    int t = 0, e = 0, de = 0;
+    snprintf(ser.titulo, sizeof ser.titulo, "Series Hero");
+    snprintf(ser.tipo, sizeof ser.tipo, "series");
+    snprintf(ser.imdb, sizeof ser.imdb, "tt0000005");
+    ser.nTemporadas = 1; ser.temporadas[0] = 1;
+    ser.progresso = 58; ser.temporada = 1; ser.episodio = 3; ser.restanteMin = 24;
+    eps[0].temporada = 1; eps[0].episodio = 1;
+    snprintf(eps[0].nome, sizeof eps[0].nome, "Pilot");
+    eps[1].temporada = 1; eps[1].episodio = 3;
+    snprintf(eps[1].nome, sizeof eps[1].nome, "The Trap");
+    cat_definir_tudo(&ser, 1, NULL, 0);
+    cat_definir_episodios(0, eps, 2);
+    idx = 0; aberto = 1; saindo = 0; nivel = 0; botao = 0;
+    foco.fileira = SEC_TEMPORADAS; foco.coluna = 0;
+    assert(nuvioSeries() && nuvioHero() && !nuvioMovie());
+    assert(temInicio());                    // resume target, origem 2
+    assert(episodioAlvo(&t, &e, &de) && de == 2 && t == 1 && e == 3);
+    nuvioRotuloSerie(rot, sizeof rot, de, t, e, 1, 1, 3);
+    assert(!strcmp(rot, "Resume S1E3"));
+    nuvioRotuloSerie(rot, sizeof rot, 3, 1, 4, 0, 0, 0);
+    assert(!strcmp(rot, "Next S1E4"));
+    nuvioRotuloSerie(rot, sizeof rot, 0, 0, 0, 0, 0, 0);
+    assert(!strcmp(rot, "Play"));
+    // Focus on another episode: the progress object still wins (official).
+    nuvioRotuloSerie(rot, sizeof rot, 1, 1, 1, 1, 1, 3);
+    assert(!strcmp(rot, "Resume S1E3"));
+    // Action row: primary, Play from Beginning, library, "..." — no watched
+    // circle and no sources circle, matching the official series hero.
+    assert(!nuvioTemTrailer());
+    assert(nBotoes() == 4);
+    assert(acaoEm(0) == ACAO_PRIMARIO);
+    assert(acaoEm(1) == ACAO_INICIO);
+    assert(acaoEm(2) == ACAO_LISTA);
+    assert(acaoEm(3) == ACAO_MAIS);
+    for (int n = 0; n < nBotoes(); n++)
+      assert(acaoEm(n) != ACAO_ASSISTIDO && acaoEm(n) != ACAO_FONTES);
+    puts("Row3 series hero flag draw: labels + action map: ok");
+    cat_definir_tudo(&c, 1, NULL, 0);
+    idx = 0;
+  }
+
   // Check actor browse tabs, filtered focus-to-TMDB mapping, and Back to the
   // parent detail. The three fixture records deliberately interleave media.
   fixturePersonCount = 3;

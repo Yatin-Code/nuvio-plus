@@ -299,6 +299,16 @@ static int nuvioMovie(void) {
   return ci && !strcmp(ci->tipo, "movie") && !detalheRetrato() &&
          ajustes_home_layout() == HOME_LAYOUT_MODERNA;
 }
+// Official detail renders ONE hero for movie and series (renderHeroSection,
+// metaDetailsScreenMethods-07:217-267); only the play label, the credit line
+// and showWatchedButton differ (renderSeriesHeroMarkup :93-110). So the flag
+// hero draw/skin applies to series too, with its own label/action map below.
+static int nuvioSeries(void) {
+  const CatItem *ci = cat_item(idx);
+  return ci && !strcmp(ci->tipo, "series") && !detalheRetrato() &&
+         ajustes_home_layout() == HOME_LAYOUT_MODERNA;
+}
+static int nuvioHero(void) { return nuvioMovie() || nuvioSeries(); }
 // The bundled Home catalog marks its items so the detail page never issues a
 // live lookup for synthetic metadata.
 static int nuvioFixture(void) {
@@ -309,6 +319,28 @@ static const char *nuvioPrimaryRotulo(int progresso) {
   int retomar = progresso > 0 && progresso < ajustes_cw_concluido();
   if (ajustes_idioma() == IDIOMA_EN) return retomar ? "Resume" : "Play";
   return i18n(retomar ? "Retomar" : "Reproduzir");
+}
+// Series primary label: official getSeriesHeroPlayLabel
+// (metaDetailsScreenMethods-07:111-128) — in-progress resume wins as
+// "Resume S#E#", else the next unwatched episode as "Next S#E#", else "Play".
+// `origem`/`temp`/`epis` come from episodioAlvo (2 = resume target, 3 = next
+// unwatched); `progTemp`/`progEpis`/`retomando` are the Continue-Watching
+// progress fields, used when the episode row has focus on some other episode
+// (official reads them from the progress object, not from focus). EN uses the
+// official S#E# form; PT keeps the established Legacy T#E# form (heroWeb).
+static void nuvioRotuloSerie(char *buf, size_t tam, int origem, int temp,
+                             int epis, int retomando, int progTemp,
+                             int progEpis) {
+  const int en = ajustes_idioma() == IDIOMA_EN;
+  if (origem == 2 && epis > 0)
+    snprintf(buf, tam, en ? "Resume S%dE%d" : i18n("Retomar T%dE%d"), temp, epis);
+  else if (retomando && progEpis > 0)
+    snprintf(buf, tam, en ? "Resume S%dE%d" : i18n("Retomar T%dE%d"),
+             progTemp, progEpis);
+  else if (origem == 3 && epis > 0)
+    snprintf(buf, tam, en ? "Next S%dE%d" : i18n("Próximo T%dE%d"), temp, epis);
+  else
+    snprintf(buf, tam, "%s", en ? "Play" : i18n("Reproduzir"));
 }
 #endif
 // 06.1: the same accessors on Legacy return the established Glass values, so
@@ -1702,7 +1734,7 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
     float veu = (1.0f - pg) * ajustes_detalhe_veu();
     float horizontal = 0.0f;
 #ifdef NV_TPK_NUVIO_HOME
-    horizontal = nuvioMovie() ? 1.0f : 0.0f;
+    horizontal = nuvioHero() ? 1.0f : 0.0f;
 #endif
     // TRAILER TOCANDO ATRAS DO CANVAS: abre o furo, a arte se apaga por cima
     // dele (trailerFade) e a vinheta fica como veu com alpha, para o texto
@@ -2937,7 +2969,7 @@ static void maisDisponiveis(int d[DMAIS_N]) {
 static int temMais(void) {
   int d[DMAIS_N], i;
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie() && nuvioFixture()) return 0;
+  if (nuvioHero() && nuvioFixture()) return 0;
 #endif
   maisDisponiveis(d);
   for (i = 0; i < DMAIS_N; i++) if (d[i]) return 1;
@@ -2951,7 +2983,7 @@ static int nBotoesTodos(void) {
 static int acoesAgrupadas(void) {
   if (detalheRetrato()) return 0;
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) return 0;
+  if (nuvioHero()) return 0;
 #endif
   return carro || ajustes_home_layout() == HOME_LAYOUT_DINAMICA ||
          ajustes_home_layout() == HOME_LAYOUT_MODERNA;
@@ -2965,7 +2997,9 @@ static int nuvioTemTrailer(void) {
 
 static int nBotoes(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) return 3 + temInicio() + nuvioTemTrailer() + temMais();
+  // Series hero base is primary + library only: the official series hero has
+  // no watched circle (showWatchedButton=false, methods-07:108).
+  if (nuvioHero()) return (nuvioSeries() ? 2 : 3) + temInicio() + nuvioTemTrailer() + temMais();
 #endif
   return acoesAgrupadas() && !maisAcoes ? 2 + (temInicio() ? 1 : 0) : nBotoesTodos();
 }
@@ -2992,18 +3026,24 @@ static int nuvioAcaoEm(int n) {
     n--;
   }
   if (n == 1) return ACAO_LISTA;
-  if (n == 2) return ACAO_ASSISTIDO;
-  if (nuvioTemTrailer()) {
-    if (n == 3) return ACAO_TRAILER;
+  n--;
+  // Series skip the watched circle (official showWatchedButton=false for
+  // series, methods-07:108; watched state lives on the episode cards).
+  if (!nuvioSeries()) {
+    if (n == 1) return ACAO_ASSISTIDO;
     n--;
   }
-  if (n == 3 && temMais()) return ACAO_MAIS;
+  if (nuvioTemTrailer()) {
+    if (n == 1) return ACAO_TRAILER;
+    n--;
+  }
+  if (n == 1 && temMais()) return ACAO_MAIS;
   return ACAO_PRIMARIO;
 }
 #endif
 static int acaoEm(int n) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) return nuvioAcaoEm(n);
+  if (nuvioHero()) return nuvioAcaoEm(n);
 #endif
   if (n == 0) return ACAO_PRIMARIO;
   if (temInicio()) {
@@ -4230,7 +4270,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   }
   if (!aberto) { blocoAnt[0] = blocoAnt[1] = blocoAnt[2] = -1.0f; return; }
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) {
+  if (nuvioHero()) {
     int total = nBotoes();
     if (botao >= total) botao = total - 1;
   }
@@ -4802,7 +4842,7 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
   int circular = (rot == NULL);
 #ifdef NV_TPK_NUVIO_HOME
   // Keep the TV action row at its measured width as focus moves.
-  if (nuvioMovie() && !circular) {
+  if (nuvioHero() && !circular) {
     gfx_cor(r, NV_RAIO_PILL, 1.0f, 1.0f, 1.0f, a);
     TxtLinha l = txt_linha(TXT_CW_TITULO, rot, 0, 0, 0, 255);
     float x = r.x + NV_NUVIO_DET_PADX;
@@ -4813,7 +4853,7 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
                        r.y + (r.h - l.h) * 0.5f, a);
     return;
   }
-  if (nuvioMovie() && circular) {
+  if (nuvioHero() && circular) {
     float g = 44.0f;
     float ic = 1.0f;
     GfxRect ig = { r.x + (r.w - g) * 0.5f, r.y + (r.h - g) * 0.5f, g, g };
@@ -4959,7 +4999,7 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
 // primario.
 static void desenhaSecundario(GfxRect r, const char *rot, int focado, float a) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) {
+  if (nuvioHero()) {
     const float fundo = focado ? 1.0f : 34.0f / 255.0f;
     const int c = focado ? 0 : 255;
     TxtLinha l = txt_linha(TXT_G28B, rot, c, c, c, 255);
@@ -4988,7 +5028,7 @@ static void desenhaSecundario(GfxRect r, const char *rot, int focado, float a) {
 // estourar por baixo do texto.
 static float larguraPrimario(const char *rot) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) {
+  if (nuvioHero()) {
     TxtLinha l = txt_linha(TXT_CW_TITULO, rot, 0, 0, 0, 255);
     return NV_NUVIO_DET_PADX * 2 + NV_NUVIO_DET_ICON + NV_NUVIO_DET_ICON_GAP + (float)l.w;
   }
@@ -5000,7 +5040,7 @@ static float larguraPrimario(const char *rot) {
 }
 static float larguraSecundario(const char *rot) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) {
+  if (nuvioHero()) {
     TxtLinha l = txt_linha(TXT_G28B, rot, 255, 255, 255, 255);
     return 34.0f * 2 + (float)l.w;
   }
@@ -5259,7 +5299,19 @@ static void desenhaHeroNuvio(float a, float desloc) {
   const CatItem *ci = cat_item(idx);
   if (!ci || a <= 0.005f) return;
   const int resumindo = temInicio();
-  const char *rot = nuvioPrimaryRotulo(ci->progresso);
+  // Series primary label follows the official getSeriesHeroPlayLabel state
+  // (resume S#E# / next S#E# / play), keyed on episodioAlvo's origem plus the
+  // Continue-Watching progress fields — the same inputs the Legacy hero uses.
+  char rotSerie[48];
+  const char *rot;
+  if (nuvioSeries()) {
+    int t = 0, e = 0, de = 0;
+    episodioAlvo(&t, &e, &de);
+    nuvioRotuloSerie(rotSerie, sizeof rotSerie, de, t, e,
+                     ci->progresso > 0 && ci->progresso < ajustes_cw_concluido(),
+                     ci->temporada, ci->episodio);
+    rot = rotSerie;
+  } else rot = nuvioPrimaryRotulo(ci->progresso);
   const char *sin = sinopseDe(idx);
   if (!sin) sin = i18n("Sem sinopse.");
   // Match the 1080p reference at the native default text setting while
@@ -5353,10 +5405,31 @@ static void desenhaHeroNuvio(float a, float desloc) {
 
   float y = yb + NV_NUVIO_DET_BTN_H + 30.0f;
   if (resumindo) {
-    char linha[128], tempo[48];
+    char linha[256], tempo[48];
     const int en = ajustes_idioma() == IDIOMA_EN;
     snprintf(linha, sizeof linha, "%s · %d%%",
              en ? "Resume available" : i18n("Retomada disponível"), ci->progresso);
+    // Official resume indicator carries the episode (renderResumeIndicator,
+    // methods-07:285-302): "Episode S#E# - <title>" between the percent and
+    // the remaining time. Title lookup is the loaded episode list, broken on
+    // first match; absent title keeps just the S#E# code.
+    if (nuvioSeries() && ci->episodio > 0) {
+      char epTxt[160];
+      const char *epTitulo = NULL;
+      for (int i = 0; i < cat_n_episodios(idx); i++) {
+        const CatEp *ep = cat_episodio(idx, i);
+        if (ep && ep->temporada == ci->temporada && ep->episodio == ci->episodio &&
+            ep->nome[0]) { epTitulo = ep->nome; break; }
+      }
+      if (en)
+        snprintf(epTxt, sizeof epTxt, "Episode S%dE%d%s%s", ci->temporada,
+                 ci->episodio, epTitulo ? " - " : "", epTitulo ? epTitulo : "");
+      else
+        snprintf(epTxt, sizeof epTxt, "%s T%dE%d%s%s", i18n("Episódio"),
+                 ci->temporada, ci->episodio, epTitulo ? " - " : "",
+                 epTitulo ? epTitulo : "");
+      nuvioMetaParte(linha, sizeof linha, epTxt);
+    }
     if (ci->restanteMin > 0) {
       snprintf(tempo, sizeof tempo, en ? "%dm left" : "%d min", ci->restanteMin);
       nuvioMetaParte(linha, sizeof linha, tempo);
@@ -5437,7 +5510,7 @@ static void heroWeb(float a, float desloc) {
   if (a <= 0.005f) return;
   const CatItem *ci = cat_item(idx);
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie()) { desenhaHeroNuvio(a, desloc); return; }
+  if (nuvioHero()) { desenhaHeroNuvio(a, desloc); return; }
 #endif
 
   char ano[32], dur[64];
@@ -8962,7 +9035,7 @@ static void detalheFundo(float s) {
   int artePoster = arteDetalheEhPoster(idx);
   int modo = fundo_modo();
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioMovie() && !artePoster) modo = FUNDO_ARTE;
+  if (nuvioHero() && !artePoster) modo = FUNDO_ARTE;
 #endif
   // Com o trailer de fundo tocando, o video e o hero: o caminho de sempre.
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
