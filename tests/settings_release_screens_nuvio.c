@@ -78,6 +78,22 @@ int main(void) {
   assert(clone02SupportTab == 2 && clone02SupportEmTab);
   key(SDLK_LEFT); assert(clone02SupportTab == 1);
   key(SDLK_RIGHT); assert(clone02SupportTab == 2);
+  /* Retry zone (official focus key retry:<tab>): DOWN from the tabs enters
+     it, OK re-attempts the current tab only, UP returns to the tabs. With
+     no API client compiled in, the error state stays on screen. */
+  assert(!clone02SupportTentativas[0] && !clone02SupportTentativas[1] &&
+         !clone02SupportTentativas[2]);
+  key(SDLK_DOWN); assert(clone02SupportEmTab == 2 && clone02SupportTab == 2);
+  key(SDLK_RETURN); assert(clone02SupportTentativas[2] == 1);
+  assert(clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS && clone02SupportEmTab == 2);
+  key(SDLK_RETURN); assert(clone02SupportTentativas[2] == 2);
+  assert(!clone02SupportTentativas[0] && !clone02SupportTentativas[1]);
+  key(SDLK_UP); assert(clone02SupportEmTab == 1 && clone02SupportTab == 2);
+  key(SDLK_LEFT); assert(clone02SupportTab == 1);
+  key(SDLK_DOWN); assert(clone02SupportEmTab == 2);
+  key(SDLK_RETURN); assert(clone02SupportTentativas[1] == 1 && clone02SupportTentativas[2] == 2);
+  key(SDLK_UP); assert(clone02SupportEmTab == 1 && clone02SupportTab == 1);
+  key(SDLK_RIGHT); assert(clone02SupportTab == 2);
   key(SDLK_LEFT); key(SDLK_LEFT); key(SDLK_LEFT);
   assert(!clone02SupportEmTab);
   key(SDLK_RETURN); assert(apoioAberto);
