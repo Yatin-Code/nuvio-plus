@@ -26,10 +26,20 @@ if [ "${1:-}" = --capturas ] || [ "${1:-}" = --capturas-b ] ||
   [ "${1:-}" = --capturas-compacto ] && efeitos=compacto
   fontes=()
   for f in src/*.c src/dts/*.c; do [ "$f" != src/main.c ] && fontes+=("$f"); done
-  cc "${fontes[@]}" tests/perfilsel_visual.c -DNV_PERFILSEL_TEST -Isrc -o ${TMPDIR:-/tmp}/nuvio-perfilsel-shot \
-    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-    -Wno-deprecated-declarations -Wno-macro-redefined
+  extra=()
+  [ -n "${NUVIO_FLAG:-}" ] && extra+=(-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME)
+  if [ "$(uname -s)" = Darwin ]; then
+    cc "${fontes[@]}" tests/perfilsel_visual.c -DNV_PERFILSEL_TEST "${extra[@]}" -Isrc -o ${TMPDIR:-/tmp}/nuvio-perfilsel-shot \
+      -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+      -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+      -Wno-deprecated-declarations -Wno-macro-redefined
+  else
+    read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+    read -r -a sdlLibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+    cc "${fontes[@]}" tests/perfilsel_visual.c -DNV_PERFILSEL_TEST -DNV_LINUX_DESKTOP "${extra[@]}" -Isrc -o ${TMPDIR:-/tmp}/nuvio-perfilsel-shot \
+      -O1 -g "${sdlCflags[@]}" -lm -lz -lGLESv2 "${sdlLibs[@]}" -pthread -ldl \
+      -Wno-deprecated-declarations -Wno-macro-redefined
+  fi
   D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
   # NUVIO_DADOS, e NAO uma variavel inventada: e a unica que dados_iniciar()
   # respeita. O argumento de dados_iniciar e a pasta de ARTE, ultimo candidato

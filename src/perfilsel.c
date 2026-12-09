@@ -3081,6 +3081,14 @@ static void desenhaPin(void) {
         { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
           gfx_anel_fora(r, PS_TECLA_RAIO, 0.0f, NV_ANEL_FOCO, ar, ag, ab, a); }
       } else gfx_cor(r, PS_TECLA_RAIO, 1.0f, 1.0f, 1.0f, 0.09f * a);
+      if (k == PS_PIN_APAGAR) {
+        // Official delete key is the backspace glyph, not a left arrow.
+        float ig = 30.0f;
+        gfx_icone((GfxRect){ r.x + (r.w - ig) * .5f, r.y + (r.h - ig) * .5f, ig, ig },
+                  "aj_delete", f ? 1.0f : 214.0f / 255.0f,
+                  f ? 1.0f : 216.0f / 255.0f, f ? 1.0f : 224.0f / 255.0f, a);
+        continue;
+      }
       l = txt_linha(PS_TECLA_TXT, ROT[k], f ? 255 : 214, f ? 255 : 216,
                     f ? 255 : 224, 255);
       txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f,
