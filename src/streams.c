@@ -6038,7 +6038,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       const char *rot = i==0 ? (ajustes_idioma() == IDIOMA_EN ? "All" : i18n("Todos")) : provedores[i];
       int c = sel ? 17 : 179;
       (void)foc;
-      nome[qidx]=txt_linha_corta(TXT_CALLOUT,rot,c,c,c,255,260);
+      // Official chips never truncate the label (buildSourceChipMarkup puts
+      // the full provider name in; the track scrolls instead). The old
+      // 260px cut showed "AIOStreams |..." for long addon names.
+      nome[qidx]=txt_linha(TXT_CALLOUT,rot,c,c,c,255);
       // Measured 1.4.9 pills are 7% wider than the same label in the embedded
       // face (official "All" 116px, "AIOStreams" 243px). Keep the 40px inner
       // padding and widen the label's share, then centre the text.
@@ -6556,9 +6559,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       s = "Nenhuma fonte passa pelos filtros";
     if (addons_estado()!=ADD_BUSCANDO && fraseVazioChips()) s = fraseVazioChips();
 #ifdef NV_TPK_NUVIO_HOME
-    int vazio = 0, erro = stream_folha_erro_ativo();
+    int vazio = 0, erro = stream_folha_erro_ativo(), buscando = 0;
     if (!canalFolha) {
-      int buscando = addons_estado() == ADD_BUSCANDO;
+      buscando = addons_estado() == ADD_BUSCANDO;
       int bloqueou = stream_filtro_bloqueou();
       const char *chips = fraseVazioChips();
       vazio = !buscando && !bloqueou && !chips && !erro;
@@ -6625,6 +6628,24 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       TxtLinha subtitulo = txt_linha_corta(TXT_CAPTION, dica, 196, 199, 204, 255, rw - 64);
       txt_desenhar_alpha(titulo, centro - titulo.w * 0.5f, FOLHA_TOPO + 80.0f, anim);
       txt_desenhar_alpha(subtitulo, centro - subtitulo.w * 0.5f, FOLHA_TOPO + 110.0f, anim);
+    } else if (buscando) {
+      // 1.4.9 loading skeleton (renderLoadingCards, components-51.css:215):
+      // three placeholder cards in the real card geometry (alturaLinhaNuvio
+      // with two description lines), shimmer bars instead of the text line.
+      float pulso = .5f + .5f * sinf((float)agora * .00285f);  // ~2.2s cycle
+      float cinza = 76.0f / 255.0f, aBar = anim * (.45f + .35f * pulso);
+      float chSK = 32.0f + 38.0f + 8.0f + 2.0f * 34.0f + 12.0f + 40.0f + 32.0f;
+      float by = FOLHA_TOPO + 8.0f;
+      for (int k = 0; k < 3; k++) {
+        GfxRect rsk = { lx, by, rw, chSK };
+        float bx = lx + 32.0f, bw = rw - 64.0f, yy = by + 32.0f;
+        folhaCartaoNuvio(rsk, 0, 0, anim);
+        gfx_cor((GfxRect){ bx, yy, bw * .34f, 22.0f }, .5f, cinza, cinza, cinza, aBar); yy += 22.0f + 14.0f;
+        gfx_cor((GfxRect){ bx, yy, bw * .12f, 18.0f }, .5f, cinza, cinza, cinza, aBar); yy += 18.0f + 12.0f;
+        gfx_cor((GfxRect){ bx, yy, bw, 16.0f }, .5f, cinza, cinza, cinza, aBar);       yy += 16.0f + 12.0f;
+        gfx_cor((GfxRect){ bx, yy, bw * .56f, 16.0f }, .5f, cinza, cinza, cinza, aBar);
+        by += chSK + FOLHA_LINHA_GAP;
+      }
     } else
 #endif
     // Com servicos de streaming na lista, a frase vem DEPOIS deles.

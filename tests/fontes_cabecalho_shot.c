@@ -23,6 +23,7 @@
 #include "plrilha.h"
 #include "video.h"
 #include "badges.h"
+#include "addons.h"
 #include "idioma.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -35,17 +36,24 @@
 static GLuint fbo, fboTex;
 enum { LW = 1920, LH = 1080 };
 static const char *saida;
-static unsigned char quadro[LW * LH * 3];
+static unsigned char quadro[LW * LH * 4];
 static int noPlayer;
 static Uint32 relogio = 100000;
 
 static void salvar(const char *id) {
-  SDL_Surface *s = SDL_CreateRGBSurface(0, LW, LH, 24, 0xff, 0xff00, 0xff0000, 0);
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, LW, LH, 32, SDL_PIXELFORMAT_RGBA32);
   char nome[700];
-  glFinish(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(0, 0, LW, LH, GL_RGB, GL_UNSIGNED_BYTE, quadro);
+  glFinish();
+#ifdef NV_LINUX_DESKTOP
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);  // window target, as in ajustes_shot.c
+#else
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+#endif
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  // GL_RGBA: GL_RGB readback is GL_INVALID_ENUM in an ES2 context.
+  glReadPixels(0, 0, LW, LH, GL_RGBA, GL_UNSIGNED_BYTE, quadro);
   for (int y = 0; y < LH; y++)
-    memcpy((unsigned char *)s->pixels + y * s->pitch, quadro + (size_t)(LH - 1 - y) * LW * 3, (size_t)LW * 3);
+    memcpy((unsigned char *)s->pixels + y * s->pitch, quadro + (size_t)(LH - 1 - y) * LW * 4, (size_t)LW * 4);
   snprintf(nome, sizeof nome, "%s-%s.png", saida, id);
   assert(IMG_SavePNG(s, nome) == 0);
   SDL_FreeSurface(s);
@@ -58,7 +66,12 @@ static void quadros(int n) {
     SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(8);
     if (noPlayer) player_atualizar(1.f / 60, relogio);
     stream_folha_atualizar(1.f / 60, relogio);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, LW, LH);
+#ifdef NV_LINUX_DESKTOP
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);  // window target, as in ajustes_shot.c
+#else
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+#endif
+    glViewport(0, 0, LW, LH);
     glClearColor(0.025f, 0.025f, 0.03f, 1); glClear(GL_COLOR_BUFFER_BIT);
     gfx_novo_quadro();
     if (noPlayer) player_desenhar(relogio);
@@ -97,8 +110,16 @@ int main(int argc, char **argv) {
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  // GLES2 dialect like the TV; desktop 2.1 compat segfaults llvmpipe here.
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_Window *w = SDL_CreateWindow("Nuvio: cabecalho das fontes", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, LW, LH, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
   SDL_Window *w = SDL_CreateWindow("Nuvio: cabecalho das fontes", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+#endif
   assert(w);
   SDL_GLContext gl = SDL_GL_CreateContext(w); assert(gl); SDL_GL_SetSwapInterval(0);
   glGenTextures(1, &fboTex); glBindTexture(GL_TEXTURE_2D, fboTex);
@@ -170,5 +191,16 @@ int main(int argc, char **argv) {
   tecla(SDLK_DOWN);     // lista da aba
   quadros(30);
   salvar("4-lista-aba");
+
+  // Sem lista: vazio, erro de requisicao e buscando (esqueleto), via os
+  // ganchos de captura dos addons (sem rede).
+  stream_definir_lista(NULL, 0);
+  addons_shot_buscando(0); addons_shot_fontes_falharam(0, 0);
+  stream_folha_abrir(); quadros(30); salvar("5-vazio");
+  addons_shot_fontes_falharam(2, 0);
+  stream_folha_abrir(); quadros(30); salvar("6-erro");
+  addons_shot_buscando(1);
+  stream_folha_abrir(); quadros(30); salvar("7-buscando");
+  addons_shot_buscando(0); addons_shot_fontes_falharam(0, 0);
   return 0;
 }

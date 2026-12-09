@@ -272,6 +272,9 @@ void addons_shot_legendas(const Legenda *v, int n);
 // answer as if the addons had failed, and the stream sheet shows its
 // failed-request panel.
 void addons_shot_fontes_falharam(int semResposta, int extraIncompleta);
+// Forces the search state for host captures of the stream sheet's
+// loading/empty states (no network): 1 = still searching, 0 = finished empty.
+void addons_shot_buscando(int ligado);
 #endif
 
 

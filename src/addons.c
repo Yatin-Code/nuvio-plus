@@ -3414,6 +3414,10 @@ void addons_shot_fontes_falharam(int semResposta, int extraIncompleta) {
   snprintf(resumo.vazio, sizeof resumo.vazio, "%s", "Torrentio");
   snprintf(resumo.mudo, sizeof resumo.mudo, "%s", "AIOStreams");
 }
+// tests/fontes_cabecalho_shot.c: sheet loading/empty states without network.
+void addons_shot_buscando(int ligado) {
+  atomic_store(&estado, ligado ? ADD_BUSCANDO : ADD_VAZIO);
+}
 #endif
 
 typedef struct {

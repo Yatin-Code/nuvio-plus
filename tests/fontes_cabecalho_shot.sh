@@ -8,10 +8,20 @@ cd "$(dirname "$0")/.."
 sources=()
 for source in src/*.c src/dts/*.c; do [ "$source" != src/main.c ] && sources+=("$source"); done
 bin="${TMPDIR:-/tmp}/nuvio-fontes-cabecalho-shot"
-cc -DNV_SHOT_HOOKS "${sources[@]}" tests/fontes_cabecalho_shot.c -Isrc -o "$bin" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+extra=()
+[ -n "${NUVIO_FLAG:-}" ] && extra+=(-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME)
+if [ "$(uname -s)" = Darwin ]; then
+  cc -DNV_SHOT_HOOKS "${extra[@]}" "${sources[@]}" tests/fontes_cabecalho_shot.c -Isrc -o "$bin" \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a sdlLibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  cc -DNV_SHOT_HOOKS -DNV_LINUX_DESKTOP "${extra[@]}" "${sources[@]}" tests/fontes_cabecalho_shot.c -Isrc -o "$bin" \
+    -O1 -g "${sdlCflags[@]}" -lm -lz -lGLESv2 "${sdlLibs[@]}" -pthread -ldl \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+fi
 D=$(mktemp -d); trap 'rm -rf "$D" "$bin"' EXIT
 mkdir -p "$1"
 for idioma in pt:0 de:6; do
