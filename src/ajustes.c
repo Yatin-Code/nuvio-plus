@@ -12046,7 +12046,12 @@ static unsigned clone02UpdateTick;
 // The official screen initially selects Contributors. 0 = membership action,
 // 1 = tabs.
 static int clone02SupportTab = 2;
+/* Focus zone on the Supporters screen: 0 = membership actions, 1 = tabs,
+   2 = error-state Retry (official focus key retry:<tab>, methods-01/03). */
 static int clone02SupportEmTab = 1;
+/* Per-tab Retry activations. With no API client compiled in, a retry
+   re-attempts the load and lands back on the same honest error state. */
+static int clone02SupportTentativas[3];
 static int clone02LicencaFoco;
 static float clone02LicencaScroll;
 #define CLONE02_LICENCA_TOPO 264.0f
@@ -12154,6 +12159,8 @@ static void clone02Reiniciar(void) {
   clone02AmbientFoco = 0; clone02AmbientDialog = 0; clone02AmbientPick = 0;
   clone02SupportTab = 2;
   clone02SupportEmTab = 1;
+  clone02SupportTentativas[0] = clone02SupportTentativas[1] =
+      clone02SupportTentativas[2] = 0;
   clone02LicencaFoco = 0;
   clone02LicencaScroll = 0.0f;
   if (restoreAddons) {
@@ -12358,10 +12365,14 @@ static void clone02Evento(const SDL_Event *e) {
     if (apoioAberto) { apoioEvento(e); return; }
     if (back) { clone02ReleaseTela = CLONE02_RELEASE_NONE; return; }
     if (clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS) {
-      if (clone02SupportEmTab) {
+      if (clone02SupportEmTab == 1) {
         if (k == SDLK_LEFT && clone02SupportTab > 0) clone02SupportTab--;
         else if (k == SDLK_RIGHT && clone02SupportTab < 2) clone02SupportTab++;
         else if (k == SDLK_LEFT) clone02SupportEmTab = 0;
+        else if (k == SDLK_DOWN) clone02SupportEmTab = 2;
+      } else if (clone02SupportEmTab == 2) {
+        if (k == SDLK_UP) clone02SupportEmTab = 1;
+        else if (ok) clone02SupportTentativas[clone02SupportTab]++;
       } else if (k == SDLK_RIGHT) clone02SupportEmTab = 1;
       else if (ok) apoioAbrir();
     } else {
@@ -12499,6 +12510,8 @@ static void clone02Evento(const SDL_Event *e) {
           clone02ReleaseTela = CLONE02_RELEASE_SUPPORTERS;
           clone02SupportTab = 2;
           clone02SupportEmTab = 1;
+          clone02SupportTentativas[0] = clone02SupportTentativas[1] =
+              clone02SupportTentativas[2] = 0;
           break;
         case CLONE02_ABOUT_LICENSES:
           clone02ReleaseTela = CLONE02_RELEASE_LICENSES;
@@ -12571,13 +12584,17 @@ static void clone02DesenharSupporters(void) {
   static const char *const errors[] = {
     "Não foi possível carregar os apoiadores", "Não foi possível carregar patrocinadores", "Não foi possível carregar os colaboradores"
   };
+  /* Official error messages (supportersContributorsScreen.js loaders):
+     supporters/sponsors fail with "Unable to load ... ." when no service is
+     configured; contributors with the API-not-configured line. PT-BR sources
+     via i18n (idioma_tab.h), as in the official values-pt-br strings. */
   static const char *const messages[] = {
-    "Supporters API is not configured.", "Sponsors API is not configured.",
-    "Contributors API is not configured."
+    "Não foi possível carregar apoiadores.", "Não foi possível carregar patrocinadores.",
+    "API de contribuidores não configurada."
   };
   GfxRect left = {72, 56, 726, 968}, right = {846, 56, 1002, 968};
   GfxRect links = {128, 884, 614, 76}, panel = {894, 248, 906, 728};
-  TxtLinha title = txt_linha(TXT_V2_INSP, "Nuvio Supporter Membership", 246, 247, 249, 255);
+  TxtLinha title = txt_linha(TXT_V2_INSP, "Assinatura de Apoio do Nuvio", 246, 247, 249, 255);
   TxtLinha error = txt_linha(TXT_V2_INSP, errors[clone02SupportTab], 255, 255, 255, 255);
   TxtLinha message = txt_linha(TXT_CALLOUT, messages[clone02SupportTab], 178, 178, 178, 255);
   int i;
@@ -12586,7 +12603,7 @@ static void clone02DesenharSupporters(void) {
   gfx_cor(right, 56.0f / right.h, .10f, .10f, .10f, 1);
   gfx_anel(right, 56.0f / right.h, 1, .20f, .20f, .20f, 1);
   txt_desenhar_alpha(title, 128, 376, 1);
-  txt_bloco_corta(TXT_CALLOUT, "Unable to load membership status. Please try again.",
+  txt_bloco_corta(TXT_CALLOUT, "Não foi possível carregar o status da assinatura. Tente novamente.",
                  178, 178, 178, 128, 466, 614, 40, 1, 3);
   gfx_cor(links, .5f, .94f, .94f, .94f, 1);
   if (!clone02SupportEmTab) gfx_anel_fora(links, .5f, 2, 2, 1, 1, 1, 1);
@@ -12599,13 +12616,23 @@ static void clone02DesenharSupporters(void) {
     TxtLinha label = txt_linha(TXT_V2_28, tabs[i], selected ? 255 : 190,
                               selected ? 255 : 190, selected ? 255 : 190, 255);
     gfx_cor(tab, .5f, fill, fill, fill, 1);
-    if (selected) gfx_anel(tab, .5f, clone02SupportEmTab ? 3 : 1, .96f, .96f, .96f, 1);
+    if (selected) gfx_anel(tab, .5f, clone02SupportEmTab == 1 ? 3 : 1, .96f, .96f, .96f, 1);
     txt_desenhar_alpha(label, tab.x + (tab.w - label.w) * .5f,
                       tab.y + (tab.h - label.h) * .5f, 1);
   }
   gfx_cor(panel, 48.0f / panel.h, 0, 0, 0, 1);
   txt_desenhar_alpha(error, panel.x + (panel.w - error.w) * .5f, 546, 1);
   txt_desenhar_alpha(message, panel.x + (panel.w - message.w) * .5f, 626, 1);
+  /* Official error-state Retry pill (components-19.css:420-450,
+     methods-01 renderTabBody): light pill, dark label, 36px side padding;
+     the focus ring appears only in the Retry zone (EmTab == 2). */
+  { TxtLinha retry = txt_linha(TXT_V2_28, "Tentar novamente", 21, 21, 21, 255);
+    GfxRect botao = {panel.x + (panel.w - retry.w - 72.0f) * .5f, 694,
+                     retry.w + 72.0f, 64};
+    gfx_cor(botao, .5f, .94f, .94f, .94f, 1);
+    if (clone02SupportEmTab == 2) gfx_anel_fora(botao, .5f, 2, 2, 1, 1, 1, 1);
+    txt_desenhar_alpha(retry, botao.x + (botao.w - retry.w) * .5f,
+                       botao.y + (botao.h - retry.h) * .5f, 1); }
   if (apoioAberto) apoioDesenhar();
 }
 
