@@ -870,6 +870,26 @@ int main(int argc, char **argv) {
     salvar("guia-parental");
     player_shot_video(0); parental_shot(NULL, NULL, 0);
   }
+  // 05.5: official overlay hold phase (05-parental captures). The guia-
+  // parental shot above lands at ~1.6s, before the 4th official item enters
+  // (780ms + 3*280ms); 280 frames puts tg in the 5000ms hold, all rows in.
+  if (quer(argc, argv, "guia-parental-overlay")) {
+    static const char *rot[4] = { "Viol\xc3\xaancia", "Linguagem Impr\xc3\xb3pria", "Conte\xc3\xba" "do Assustador", "Drogas/\xc3\x81lcool" };
+    static const char *gr[4] = { "Moderado", "Leve", "Severo", "Leve" };
+    CatItem f = filme;
+    snprintf(f.classificacao, sizeof f.classificacao, "12");
+    abrir(&f); simular(3840, 1606, "", 1, 1);
+    { VideoSimulacao v; memset(&v, 0, sizeof v);
+      v.largura = 3840; v.altura = 1606; v.pronto = 1; v.duracao = 9420; v.pos = 30;
+      video_simular(&v); }
+    player_shot_video(1);
+    parental_shot(rot, gr, 4);
+    quadros(280);
+    player_shot_esconder();
+    quadros(10);
+    salvar("guia-parental-overlay");
+    player_shot_video(0); parental_shot(NULL, NULL, 0);
+  }
   // A guia dentro da ilha: meio da mola (growing), assentada com o OSD, e ja
   // fechada de volta na hora (depois da janela de 12 s).
   if (quer(argc, argv, "guia-ilha")) {

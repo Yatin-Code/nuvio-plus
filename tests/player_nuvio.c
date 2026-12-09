@@ -77,6 +77,32 @@ int main(void) {
   { GfxRect p = nuvioPauseRect(200.0f, 60.0f);
     assert(p.x == NV_TELA_W - 40.0f - 200.0f);
     assert(p.y == NV_TELA_H - 40.0f - 60.0f); }
+  // 05.5: parental guide is the official overlay, not the island card
+  // (components-33.css:402-492, helpers-02:441-478, methods-65 schedule).
+  assert(NV_NUVIO_PG_LEFT == 64.0f && NV_NUVIO_PG_TOP == 48.0f);
+  assert(NV_NUVIO_PG_LINE_W == 6.0f && NV_NUVIO_PG_LINE_R == 2.0f);
+  assert(NV_NUVIO_PG_PAD_L == 20.0f && NV_NUVIO_PG_ROW_H == 36.0f &&
+         NV_NUVIO_PG_ROW_GAP == 4.0f);
+  assert(nuvioPgLineH(0) == 0.0f && nuvioPgLineH(1) == 36.0f);
+  assert(nuvioPgLineH(4) == 156.0f && nuvioPgLineH(5) == 196.0f);
+  assert(nuvioPgEnterMs(4) == 1820.0f && nuvioPgHideMs(4) == 6820.0f);
+  assert(nuvioPgLineExitDelayMs(4) == 940.0f && nuvioPgTotalMs(4) == 8460.0f);
+  assert(fabsf(nuvioPgEase(0.0f)) < 0.001f && fabsf(nuvioPgEase(1.0f) - 1.0f) < 0.001f);
+  assert(nuvioPgEase(0.5f) > 0.77f && nuvioPgEase(0.5f) < 0.78f);
+  assert(nuvioPgItemAlpha(779.0f, 0, 4) == 0.0f);
+  assert(nuvioPgItemAlpha(880.0f, 0, 4) > 0.77f && nuvioPgItemAlpha(880.0f, 0, 4) < 0.78f);
+  assert(nuvioPgItemAlpha(980.0f, 0, 4) > 0.999f);
+  assert(nuvioPgItemAlpha(1619.0f, 3, 4) == 0.0f);
+  assert(nuvioPgItemAlpha(6820.0f + 60.0f + 75.0f, 3, 4) > 0.22f &&
+         nuvioPgItemAlpha(6820.0f + 60.0f + 75.0f, 3, 4) < 0.23f);
+  assert(nuvioPgItemAlpha(6820.0f + 60.0f + 75.0f, 0, 4) == 1.0f);
+  assert(nuvioPgLineAt(299.0f, 4) == 0.0f && nuvioPgLineAt(700.0f, 4) == 156.0f);
+  assert(nuvioPgLineAt(500.0f, 4) > 120.0f && nuvioPgLineAt(500.0f, 4) < 122.0f);
+  assert(nuvioPgLineAt(7760.0f + 150.0f, 4) > 34.0f && nuvioPgLineAt(7760.0f + 150.0f, 4) < 36.0f);
+  assert(nuvioPgLineAt(8060.0f, 4) == 0.0f);
+  assert(fabsf(nuvioPgContainerAlpha(150.0f, 4) - nuvioPgEase(0.5f)) < 0.001f);
+  assert(nuvioPgContainerAlpha(4000.0f, 4) == 1.0f);
+  assert(nuvioPgContainerAlpha(8460.0f, 4) == 0.0f);
   // 05.3: control overlay hide timeout (resetControlsAutoHide -> 4200ms) and
   // the 200ms opacity fade. Paused/dialog/seek suppression is the legacy path.
   assert(nuvioEscondeMs() == 4200u);

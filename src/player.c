@@ -1063,6 +1063,95 @@ static GfxRect nuvioPauseRect(float w, float h) {
   return (GfxRect){ NV_TELA_W - NV_NUVIO_PAUSE_INSET - w,
                     NV_TELA_H - NV_NUVIO_PAUSE_INSET - h, w, h };
 }
+// 05.5 — official parental guide overlay (components-33.css:402-492,
+// components-34.css:1-53 keyframes, playerScreenMethods-65 +
+// playerScreenHelpers-02:441-478 constants): absolute left 64 / top 48, a
+// 6px accent line (radius 2) at the list height, list padding-left 20 with
+// 4px gap, 36px rows, label 22/600 rgba(255,255,255,.85), separator
+// " · " 22/400 rgba(255,255,255,.4), severity 22/400 rgba(255,255,255,.5).
+// Enter: container fade 300ms, line grows 400ms after 300ms, items fade in
+// 200ms each starting at 780ms step 280ms; hold 5000ms; exit in reverse.
+// Pure helpers (t in ms) so the host suite can assert the schedule.
+#define NV_NUVIO_PG_LEFT               64.0f
+#define NV_NUVIO_PG_TOP                48.0f
+#define NV_NUVIO_PG_LINE_W              6.0f
+#define NV_NUVIO_PG_LINE_R              2.0f
+#define NV_NUVIO_PG_PAD_L              20.0f
+#define NV_NUVIO_PG_ROW_H              36.0f
+#define NV_NUVIO_PG_ROW_GAP             4.0f
+#define NV_NUVIO_PG_CONTAINER_IN_MS   300.0f
+#define NV_NUVIO_PG_LINE_IN_MS        400.0f
+#define NV_NUVIO_PG_ITEM_STAGGER_MS    80.0f
+#define NV_NUVIO_PG_ITEM_IN_MS        200.0f
+#define NV_NUVIO_PG_HOLD_MS          5000.0f
+#define NV_NUVIO_PG_ITEM_EXIT_STAGGER_MS 60.0f
+#define NV_NUVIO_PG_ITEM_EXIT_MS      150.0f
+#define NV_NUVIO_PG_LINE_OUT_DELAY_MS 100.0f
+#define NV_NUVIO_PG_LINE_OUT_MS       300.0f
+#define NV_NUVIO_PG_CONTAINER_OUT_DELAY_MS 200.0f
+#define NV_NUVIO_PG_CONTAINER_OUT_MS  200.0f
+static float nuvioPgEase(float v) {  // cubic-bezier(0.4, 0, 0.2, 1), JS65:7-18
+  float lo = 0.0f, hi = 1.0f, t, x;
+  int k;
+  if (v <= 0.0f) return 0.0f;
+  if (v >= 1.0f) return 1.0f;
+  for (k = 0; k < 20; k++) {
+    t = (lo + hi) * 0.5f;
+    x = 3.0f * (1.0f - t) * (1.0f - t) * t * 0.4f +
+        3.0f * (1.0f - t) * t * t * 0.2f + t * t * t;
+    if (x < v) lo = t; else hi = t;
+  }
+  t = (lo + hi) * 0.5f;
+  return 3.0f * (1.0f - t) * t * t + t * t * t;
+}
+static float nuvioPg01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+static float nuvioPgLineH(int n) {
+  return n > 0 ? NV_NUVIO_PG_ROW_H * n + NV_NUVIO_PG_ROW_GAP * (n - 1) : 0.0f;
+}
+static float nuvioPgEnterMs(int n) {
+  return NV_NUVIO_PG_CONTAINER_IN_MS + NV_NUVIO_PG_LINE_IN_MS +
+         (n > 0 ? n : 0) * (NV_NUVIO_PG_ITEM_STAGGER_MS + NV_NUVIO_PG_ITEM_IN_MS);
+}
+static float nuvioPgHideMs(int n) { return nuvioPgEnterMs(n) + NV_NUVIO_PG_HOLD_MS; }
+static float nuvioPgLineExitDelayMs(int n) {
+  return (n > 0 ? n : 0) * (NV_NUVIO_PG_ITEM_EXIT_STAGGER_MS + NV_NUVIO_PG_ITEM_EXIT_MS) +
+         NV_NUVIO_PG_LINE_OUT_DELAY_MS;
+}
+static float nuvioPgTotalMs(int n) {
+  return nuvioPgHideMs(n) + nuvioPgLineExitDelayMs(n) + NV_NUVIO_PG_LINE_OUT_MS +
+         NV_NUVIO_PG_CONTAINER_OUT_DELAY_MS + NV_NUVIO_PG_CONTAINER_OUT_MS;
+}
+static float nuvioPgItemAlpha(float tMs, int i, int n) {
+  float hide, delay;
+  if (i < 0 || i >= n) return 0.0f;
+  hide = nuvioPgHideMs(n);
+  if (tMs < hide) {
+    delay = NV_NUVIO_PG_CONTAINER_IN_MS + NV_NUVIO_PG_LINE_IN_MS +
+            NV_NUVIO_PG_ITEM_STAGGER_MS +
+            i * (NV_NUVIO_PG_ITEM_STAGGER_MS + NV_NUVIO_PG_ITEM_IN_MS);
+    return nuvioPgEase(nuvioPg01((tMs - delay) / NV_NUVIO_PG_ITEM_IN_MS));
+  }
+  delay = NV_NUVIO_PG_ITEM_EXIT_STAGGER_MS +
+          (n - 1 - i) * (NV_NUVIO_PG_ITEM_EXIT_STAGGER_MS + NV_NUVIO_PG_ITEM_EXIT_MS);
+  return 1.0f - nuvioPgEase(nuvioPg01((tMs - hide - delay) / NV_NUVIO_PG_ITEM_EXIT_MS));
+}
+static float nuvioPgLineAt(float tMs, int n) {
+  float h = nuvioPgLineH(n), hide = nuvioPgHideMs(n),
+        outAt = hide + nuvioPgLineExitDelayMs(n);
+  if (h <= 0.0f) return 0.0f;
+  if (tMs < NV_NUVIO_PG_CONTAINER_IN_MS) return 0.0f;
+  if (tMs < outAt)
+    return h * nuvioPgEase(nuvioPg01((tMs - NV_NUVIO_PG_CONTAINER_IN_MS) / NV_NUVIO_PG_LINE_IN_MS));
+  return h * (1.0f - nuvioPgEase(nuvioPg01((tMs - outAt) / NV_NUVIO_PG_LINE_OUT_MS)));
+}
+static float nuvioPgContainerAlpha(float tMs, int n) {
+  float outAt = nuvioPgHideMs(n) + nuvioPgLineExitDelayMs(n) +
+                NV_NUVIO_PG_LINE_OUT_MS + NV_NUVIO_PG_CONTAINER_OUT_DELAY_MS;
+  if (tMs < NV_NUVIO_PG_CONTAINER_IN_MS)
+    return nuvioPgEase(nuvioPg01(tMs / NV_NUVIO_PG_CONTAINER_IN_MS));
+  if (tMs < outAt) return 1.0f;
+  return 1.0f - nuvioPgEase(nuvioPg01((tMs - outAt) / NV_NUVIO_PG_CONTAINER_OUT_MS));
+}
 // 05.3: official resetControlsAutoHide() uses 4200ms; the shared player uses
 // 4000. Paused/dialog/seek suppression already matches the JS conditions.
 #define NV_NUVIO_ESCONDE_MS 4200u
@@ -6870,6 +6959,53 @@ static void nuvioSpeedDialogDesenhar(void) {
   gfx_sem_recorte();
   ESCALA_FIM();
 }
+
+// 05.5: official parental guide overlay (components-33/34.css), flag-only.
+// No island, no header row, no clock, no veil and no amber "Severo": rows
+// are "Label · Severity" at left 64/top 48 after the 6px accent line.
+// Line fill is --player-accent-gradient (themeManager.js:215, fallback
+// --secondary-color #f5f5f5); the native player accent (corFocoPlayer) is
+// the same single-accent source the seek fill already uses.
+static void nuvioPgDesenhar(float tg) {
+  int n = parental_n(), i;
+  float tMs, s, x, y, cont, lineH, lx, ar, ag, ab;
+  if (n < 1) return;
+  tMs = tg * 1000.0f;
+  if (tMs < 0.0f || tMs >= nuvioPgTotalMs(n)) return;
+  cont = nuvioPgContainerAlpha(tMs, n);
+  if (cont <= 0.004f) return;
+  ESCALA_INI();
+  s = fminf(NV_VTELA_W / 1920.0f, NV_VTELA_H / 1080.0f);
+  if (s <= 0.0f) s = 1.0f;
+  x = NV_NUVIO_PG_LEFT * s;
+  y = NV_NUVIO_PG_TOP * s;
+  lineH = nuvioPgLineAt(tMs, n) * s;
+  corFocoPlayer(&ar, &ag, &ab);
+  if (lineH > 0.5f) {
+    float rr = 2.0f * NV_NUVIO_PG_LINE_R * s / lineH;
+    if (rr > 0.5f) rr = 0.5f;
+    gfx_cor((GfxRect){ x, y, NV_NUVIO_PG_LINE_W * s, lineH }, rr,
+            ar, ag, ab, cont);
+  }
+  lx = x + (NV_NUVIO_PG_LINE_W + NV_NUVIO_PG_PAD_L) * s;
+  for (i = 0; i < n; i++) {
+    float a = cont * nuvioPgItemAlpha(tMs, i, n);
+    float rowY, ty, maxW;
+    TxtLinha lab, sep, sev;
+    if (a <= 0.004f) continue;
+    sev = txt_linha(TXT_V2_24, parental_gravidade(i), 255, 255, 255, 128);
+    sep = txt_linha(TXT_V2_24, " \xc2\xb7 ", 255, 255, 255, 102);
+    maxW = NV_VTELA_W - lx - (float)sep.w - (float)sev.w - 32.0f * s;
+    if (maxW < 40.0f) maxW = 40.0f;
+    lab = txt_linha_corta(TXT_V2_CHIP, parental_rotulo(i), 255, 255, 255, 217, maxW);
+    rowY = y + i * (NV_NUVIO_PG_ROW_H + NV_NUVIO_PG_ROW_GAP) * s;
+    ty = rowY + (NV_NUVIO_PG_ROW_H * s - (float)lab.h) * 0.5f;
+    if (lab.tex) txt_desenhar_alpha(lab, lx, ty, a);
+    if (sep.tex) txt_desenhar_alpha(sep, lx + (float)lab.w, ty, a);
+    if (sev.tex) txt_desenhar_alpha(sev, lx + (float)lab.w + (float)sep.w, ty, a);
+  }
+  ESCALA_FIM();
+}
 #endif
 
 void player_desenhar(Uint32 agora) {
@@ -7323,6 +7459,15 @@ void player_desenhar(Uint32 agora) {
       fflush(stdout);
     }
     if (np < 1) pgDesde = 0;
+#ifdef NV_TPK_NUVIO_HOME
+    // 05.5: official overlay runs on its own schedule (enter + 5000ms hold +
+    // staggered exit, JS65) instead of the island's PG_SEG_TOTAL window.
+    if (np > 0 && pgDesde &&
+        (float)(agora - pgDesde) / 1000.0f < nuvioPgTotalMs(np) / 1000.0f) {
+      tg = (float)(agora - pgDesde) / 1000.0f;
+      nuvioPgDesenhar(tg);
+    }
+#else
     if (np > 0 && pgDesde &&
         (float)(agora - pgDesde) / 1000.0f < PG_SEG_TOTAL) {
       tg = (float)(agora - pgDesde) / 1000.0f;
@@ -7331,6 +7476,7 @@ void player_desenhar(Uint32 agora) {
       { const CatItem *ci = item();
         plrguia_pedir(tg, anim, ci ? ci->classificacao : ""); }
     }
+#endif
   }
 
   // O "termina as" da pilula vale tambem sem o OSD (a ilha crescida das
