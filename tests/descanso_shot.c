@@ -75,6 +75,10 @@ static void rodar(int estilo, float segundos, const char *nome) {
     descanso_quadro(t0 + (unsigned)(i * 1000 / 60), 1.0f / 60.0f, 1, estilo, DESC_FONTE_CATALOGO);
     glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
     descanso_desenhar(t0 + (unsigned)(i * 1000 / 60));
+    if (i == n / 2) {   // meio da rodada: mesmo slide, outro instante (movimento)
+      char *ponto = strstr(nome, ".bmp");
+      if (ponto) { char meio[700]; snprintf(meio, sizeof meio, "%.*s-meio.bmp", (int)(ponto - nome), nome); salvarTela(meio); }
+    }
     if (i == n - 1) salvarTela(nome);
     SDL_GL_SwapWindow(win);
   }

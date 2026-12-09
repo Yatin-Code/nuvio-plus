@@ -32,6 +32,80 @@ void descanso_rota(float s, float *px, float *py) {
   *py = 0.5f + 0.5f * sinf(s / 53.0f + 1.3f);
 }
 
+// --- MOVIMENTO AMBIENTE (checkpoint 31): funcoes puras ----------------------
+// Portadas dos valores oficiais (ambientMode.js:11-19 AMBIENT_MOTIONS e
+// components-61.css:73-80 @keyframes ambient-motion), como na implementacao
+// de referencia do ramo tizen6-home. So a vitrine do modo ambiente aplica o
+// transform ao desenho (ver desenharVitrine); aqui nao ha GL nem estado.
+#define NV_AMB_ANIM_MS 12950u   // duracao do @keyframes ambient-motion
+
+// cubic-bezier(0.4, 0, 0.2, 1) (components-61.css:29, a curva das animacoes
+// do slide). Newton sobre o parametro, 8 voltas chegam a ~1e-5.
+static float ambBezierY(float x) {
+  const float x1 = 0.4f, x2 = 0.2f, y1 = 0.0f, y2 = 1.0f;
+  float u = x;
+  int i;
+  if (x <= 0.0f) return 0.0f;
+  if (x >= 1.0f) return 1.0f;
+  for (i = 0; i < 8; i++) {
+    float xu = 3.0f * u * (1.0f - u) * (1.0f - u) * x1 + 3.0f * u * u * (1.0f - u) * x2 + u * u * u;
+    float du = 3.0f * (1.0f - u) * (1.0f - u) * x1 + 6.0f * u * (1.0f - u) * (x2 - x1) + 3.0f * u * u * (1.0f - x2);
+    if (du < 1e-6f) break;
+    u -= (xu - x) / du;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+  }
+  return 3.0f * u * (1.0f - u) * (1.0f - u) * y1 + 3.0f * u * u * (1.0f - u) * y2 + u * u * u;
+}
+
+float descanso_ambient_ease(float t) { return ambBezierY(t); }
+
+// @keyframes ambient-motion: 12950 ms LINEAR, de translate(m[2],m[4])
+// scale(m[0]) a translate(m[3],m[5]) scale(m[1]); escala em torno do centro.
+void descanso_ambient_transform(float ms, const float m[6],
+                                float *escala, float *dx, float *dy) {
+  float p;
+  if (!m) return;
+  p = ms / (float)NV_AMB_ANIM_MS;
+  if (p < 0.0f) p = 0.0f;
+  if (p > 1.0f) p = 1.0f;
+  if (escala) *escala = m[0] + (m[1] - m[0]) * p;
+  if (dx) *dx = m[2] + (m[3] - m[2]) * p;
+  if (dy) *dy = m[4] + (m[5] - m[4]) * p;
+}
+
+// AMBIENT_MOTIONS (ambientMode.js:11-19), a tabela inteira, na ordem:
+// [escala inicial, escala final, x inicial, x final, y inicial, y final].
+static const float AMB_MOTIONS[7][6] = {
+  { 1.00f, 1.06f,  0.000f,  0.000f,  0.000f,  0.000f },
+  { 1.07f, 1.01f,  0.000f,  0.000f,  0.000f,  0.000f },
+  { 1.06f, 1.06f, -0.025f,  0.025f,  0.000f,  0.000f },
+  { 1.06f, 1.06f,  0.025f, -0.025f,  0.000f,  0.000f },
+  { 1.06f, 1.06f,  0.000f,  0.000f,  0.020f, -0.020f },
+  { 1.02f, 1.08f,  0.000f, -0.025f,  0.000f, -0.020f },
+  { 1.02f, 1.08f,  0.000f,  0.025f,  0.000f,  0.020f }
+};
+
+int descanso_ambient_movimentos(void) { return 7; }
+
+void descanso_ambient_movimento(int i, float m[6]) {
+  int k;
+  if (i < 0 || i >= 7 || !m) return;
+  for (k = 0; k < 6; k++) m[k] = AMB_MOTIONS[i][k];
+}
+
+// ambientMode.js:387-388: filtra o movimento atual e sorteia entre os 6
+// restantes (reindexando). LCG local identico ao sorteio() da fila.
+int descanso_ambient_movimento_sortear(int atual, unsigned semente) {
+  unsigned e = semente ? semente : 1u;
+  int n = descanso_ambient_movimentos(), j;
+  e = e * 1664525u + 1013904223u;
+  if (atual < 0 || atual >= n) atual = -1;
+  j = (int)((e >> 8) % (unsigned)(atual < 0 ? n : n - 1));
+  if (atual >= 0 && j >= atual) j++;
+  return j;
+}
+
 // --- MODO AMBIENTE (checkpoint 31) ------------------------------------------
 // Tudo que o teste puro consegue ver sem GL. A VITRINE e a unica superficie
 // do modo ambiente; RELOGIO/ESCURECER seguem sendo o descanso do Legacy e nao
@@ -129,6 +203,18 @@ static int   arteVista;            // a arte do primeiro titulo ja apareceu
 static unsigned ultimoQuadroMs;    // detecta volta de suspensao no modo ambiente
 static int   pedidoAbrir = -1;
 static char  proxLinha[256];       // "Proxima estreia" do relogio, montada ao entrar
+// Movimento ambiente do slide corrente (checkpoint 31): so o modo ambiente
+// (flag) sorteia e aplica; no Legacy a arte continua parada (05/10).
+static float ambMov[6] = { 1.00f, 1.06f, 0.0f, 0.0f, 0.0f, 0.0f };
+static int   ambMovIdx = -1;
+static int   ambMovTem;
+
+static void avancarMovAmbiente(unsigned agora) {
+  if (!DESC_AMBIENTE) { ambMovTem = 0; return; }
+  ambMovIdx = descanso_ambient_movimento_sortear(ambMovIdx, agora);
+  descanso_ambient_movimento(ambMovIdx, ambMov);
+  ambMovTem = 1;
+}
 
 static unsigned sorteio(unsigned *e) { *e = *e * 1664525u + 1013904223u; return *e >> 8; }
 
@@ -204,6 +290,7 @@ static void entrar(unsigned agora) {
   arteVista = 0;
   montarFila(agora ^ 0x9e3779b9u);
   atual = itemDaFila(0);
+  avancarMovAmbiente(agora);   // primeiro slide da sessao ja nasce com movimento
   if (app_na_home() && agenda_n() == 0) agenda_montar();
   montarProxima();
 }
@@ -278,7 +365,7 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
   if (estilo != ESM_ESTILO_VITRINE) { faseAtual = DESC_AMBIENTE_FORA; return; }
   // Catalogo trocado no meio (sync, perfil): sorteia de novo, sem cortar o atual.
   if (filaRev != cat_revisao()) { montarFila(agora); filaPos = 0; }
-  if (atual < 0) { atual = itemDaFila(filaPos); itemT = 0.0f; }
+  if (atual < 0) { atual = itemDaFila(filaPos); itemT = 0.0f; avancarMovAmbiente(agora); }
   c = atual >= 0 ? cat_item(atual) : NULL;
   texArte = c ? tex_obter_larg(c->backdrop, DESC_ARTE_LARG) : 0;
   texLogo = c && c->logo[0] ? tex_obter_logo_larg(c->logo, DESC_LOGO_W) : 0;
@@ -312,6 +399,7 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
         filaPos += (texProx || !p) ? 1 : 2;
         atual = itemDaFila(filaPos);
         itemT = 0.0f; esperaT = 0.0f;
+        avancarMovAmbiente(agora);
       }
     }
   }
@@ -488,14 +576,26 @@ static void desenharVitrine(unsigned agora, float a) {
       ? suave((t - (DESC_ITEM_S - DESC_SAI_S)) / DESC_SAI_S) : 0.0f;
   vis = ent * (1.0f - sai) * a;
   u = 0.0f;
-  // A arte PARADA, so com o cruzamento na troca. O Ken Burns (aproximacao
-  // lenta e um passo para a esquerda) tremia na TV: a capa reamostrada em
-  // posicao fracionaria a cada quadro. Pedido do dono, 05/10.
+  // A arte PARADA no Legacy, so com o cruzamento na troca. O Ken Burns
+  // tremia na TV: a capa reamostrada em posicao fracionaria a cada quadro.
+  // Pedido do dono, 05/10. No modo ambiente (flag) vale o movimento oficial
+  // (ambient-motion, 12950 ms LINEAR): a caixa expande pela escala e anda
+  // pelo translate, sempre cobrindo a tela (em todos os 7 movimentos a
+  // margem da escala supera o deslocamento).
   if (texArte) { GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+    int modo = GFX_CARD;
     (void)u;
+    if (DESC_AMBIENTE && ambMovTem) {
+      float esc, dx, dy;
+      descanso_ambient_transform(t * 1000.0f, ambMov, &esc, &dx, &dy);
+      r.w = NV_TELA_W * esc; r.h = NV_TELA_H * esc;
+      r.x = (NV_TELA_W - r.w) * 0.5f + dx * NV_TELA_W;
+      r.y = (NV_TELA_H - r.h) * 0.5f + dy * NV_TELA_H;
+      modo = GFX_SNAP;   // arte oficial sem o escurecer de capa nao focada
+    }
     gfx_tex_aspect_atual = tex_aspecto(c->backdrop);
     gfx_card_forcar_cover_atual = 1.0f;
-    gfx_rect(r, texArte, GFX_CARD, 0, 0, 0, 0.0f, 1, 1, 1, vis);
+    gfx_rect(r, texArte, modo, 0, 0, 0, 0.0f, 1, 1, 1, vis);
     gfx_card_forcar_cover_atual = 0.0f;
     gfx_tex_aspect_atual = 0.0f; }
   // Veus: base forte (texto), topo leve (hora), e a sombra no canto do texto.

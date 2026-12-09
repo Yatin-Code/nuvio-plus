@@ -80,4 +80,18 @@ int  descanso_item_serve(int temFundo, int temTitulo, int naLista, int progresso
 // Posicao na rota do relogio (0..1 nos dois eixos) para o instante `s`.
 void descanso_rota(float s, float *px, float *py);
 
+// PURAS (teste): movimento ambiente oficial (checkpoint 31, ambientMode.js +
+// components-61.css). O @keyframes ambient-motion dura 12950 ms LINEAR:
+// translate(m[2],m[4]) scale(m[0]) -> translate(m[3],m[5]) scale(m[1]), com
+// as porcentagens de translate da propria caixa (a tela) e escala no centro.
+// So a VITRINE do modo ambiente (flag) aplica isto ao desenho; o Legacy
+// continua com a arte parada (pedido do dono, 05/10).
+float descanso_ambient_ease(float t);   // cubic-bezier(0.4, 0, 0.2, 1)
+void descanso_ambient_transform(float ms, const float m[6],
+                                float *escala, float *dx, float *dy);
+int  descanso_ambient_movimentos(void);              // 7 (AMBIENT_MOTIONS)
+void descanso_ambient_movimento(int i, float m[6]);  // [escA, escB, x, y, u, v]
+// Proximo movimento: sorteia entre todos MENOS o atual (ambientMode.js:387).
+int  descanso_ambient_movimento_sortear(int atual, unsigned semente);
+
 #endif
