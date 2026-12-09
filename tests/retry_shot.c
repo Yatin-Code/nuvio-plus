@@ -77,7 +77,7 @@ static void capturaTmdb(const char *saida) {
     SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
     tmdb_browse_atualizar(1.0f / 60.0f, SDL_GetTicks());
     gfx_novo_quadro(); fundo();
-    if(i==0) tmdb_browse_desenhar(SDL_GetTicks()); if(i==0) SDL_GL_SwapWindow(janela);
+    tmdb_browse_desenhar(SDL_GetTicks()); SDL_GL_SwapWindow(janela);
   }
   snprintf(nome, sizeof nome, "%s/tmdb-browse-erro.png", saida);
   salvar(nome);
