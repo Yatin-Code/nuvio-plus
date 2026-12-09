@@ -2239,6 +2239,22 @@ int detail_relogio_oculto(void) { return aberto && carro && !carCheia && nivel =
 // um #ifdef a mais por causa de um atalho que nao existe mais.
 int detail_pediu_social(void) { return 0; }
 int detail_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
+#ifdef NV_TPK_NUVIO_HOME
+// Pendencia do OK no logo da produtora/rede (SEC_ESTUDIOS): o roteador consome
+// e abre a camada tmdb_browse por cima da pagina, que continua viva.
+static int     pediuEntidade;
+static char    entTipo[16], entId[24], entFonte[16], entNome[96];
+int detail_pediu_entidade(char *tipoEntidade, size_t nt, char *idEntidade, size_t ni,
+                          char *fonte, size_t nf, char *nome, size_t nn) {
+  if (!pediuEntidade) return 0;
+  pediuEntidade = 0;
+  if (tipoEntidade) snprintf(tipoEntidade, nt, "%s", entTipo);
+  if (idEntidade)   snprintf(idEntidade, ni, "%s", entId);
+  if (fonte)        snprintf(fonte, nf, "%s", entFonte);
+  if (nome)         snprintf(nome, nn, "%s", entNome);
+  return 1;
+}
+#endif
 int detail_relogio_navegavel(void) {
 #ifdef NV_TPK_NUVIO_HOME
   // A grade da entidade responde pelo CIMA; o relogio desta pagina usaria o
@@ -3682,6 +3698,23 @@ static void detail_evento_(const SDL_Event *e) {
       // antes da Apple (so video) em Automatico — trailerFonte(..., 1), #178.
       tocarTrailerCheio(foco.coluna);
     } else if (foco.fileira == SEC_ESTUDIOS) {
+#ifdef NV_TPK_NUVIO_HOME
+      long tmdbId = extras_estudio_tmdb(foco.coluna);
+      // OK num logo abre o browse TMDB da entidade (checkpoint 21): a mesma
+      // rota tmdbEntityBrowse do web (router.js:316-327 navega com
+      // entityKind/entityId/entityName/sourceType do cartao
+      // detail-company-card). Sem id numerico nao ha endpoint para chamar: o
+      // OK nao faz nada em vez de adivinhar pelo nome. A pagina do titulo
+      // fica viva embaixo da camada; o foco dela nao sai do lugar.
+      if (tmdbId > 0) {
+        pediuEntidade = 1;
+        snprintf(entTipo, sizeof entTipo, "%s",
+                 extras_estudio_rede(foco.coluna) ? "network" : "company");
+        snprintf(entId, sizeof entId, "%ld", tmdbId);
+        snprintf(entFonte, sizeof entFonte, "%s", ehSerie() ? "tv" : "movie");
+        snprintf(entNome, sizeof entNome, "%s", extras_estudio_nome(foco.coluna));
+      }
+#else
       // OK num logo abre o browse daquela produtora/rede no vertudo — e a
       // mesma pasta sintetica TMDB que as colecoes usam (issue #44), montada
       // na hora. Sem id numerico nao ha endpoint para chamar: o OK nao faz
@@ -3690,28 +3723,6 @@ static void detail_evento_(const SDL_Event *e) {
       // vertudo_colecao guarda o PONTEIRO da pasta, nao uma copia — por isso a
       // struct e estatica e nao local.
       static ColFolder pasta;
-#ifdef NV_TPK_NUVIO_HOME
-      // 21: a tela oficial da entidade tem as tres fileiras do TMDB para cada
-      // tipo (popular, mais bem avaliados, recentes), com a ordem do tipo da
-      // obra de origem; rede so tem serie. tmdbent_montar monta essa pasta
-      // sem tocar no contrato do vertudo, que continua sendo o dono da grade,
-      // das abas, da paginacao e do Voltar.
-      static ColSource pastaFontes[NV_TMDBENT_MAX];
-      long tmdbId = extras_estudio_tmdb(foco.coluna);
-      if (tmdbId > 0 &&
-          tmdbent_montar(extras_estudio_nome(foco.coluna), tmdbId,
-                         extras_estudio_rede(foco.coluna),
-                         ehSerie() ? "TV" : "MOVIE",
-                         extras_estudio_logo(foco.coluna),
-                         &pasta, pastaFontes) > 0) {
-        // A pagina NAO sai: ela cede a tela e o teclado para a grade e volta
-        // intacta no Voltar. Ver o bloco de entidadeSob no topo do arquivo.
-        // O trailer do heroi nao continua tocando por baixo da grade.
-        trailer_fechar();
-        entidadeGuardarOrigem();
-        vertudo_colecao(&pasta);
-      }
-#else
       static ColSource pastaFontes[COL_SOURCE_MAX];   // a pasta so aponta (#255)
       long tmdbId = extras_estudio_tmdb(foco.coluna);
       if (tmdbId > 0) {

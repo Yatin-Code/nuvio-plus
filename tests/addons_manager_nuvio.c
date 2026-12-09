@@ -93,7 +93,7 @@ int main(void) {
   assert(!strcmp(addonsui_linha_titulo(2), "Add-on order"));
   assert(!strcmp(addonsui_linha_sub(2), "Controls which add-on is asked for sources first."));
   assert(!strcmp(addonsui_linha_titulo(3), "Collections"));
-  assert(!strcmp(addonsui_linha_sub(3), "Create and manage your custom collections"));
+  assert(!strcmp(addonsui_linha_sub(3), "Create custom collections and arrange your folders"));
   assert(!strcmp(addonsui_linha_titulo(4), "Refresh Addons"));
   assert(!strcmp(addonsui_linha_sub(4), "Pull latest addon changes for current profile"));
   assert(!strcmp(addonsui_qr_instrucao(),

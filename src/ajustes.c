@@ -708,6 +708,10 @@ typedef enum {
   // fileiraFormato): o estilo. LOCAL (o web nao tem). No fim:
   // valor[]/CHAVE[] posicionais.
   AJ_PLR_FORMATO,
+#ifdef NV_TPK_NUVIO_HOME
+  // Appearance palette preferences are device-local and TPK-only.
+  AJ_AMOLED_MODE, AJ_AMOLED_SURFACES,
+#endif
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1877,6 +1881,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Dolby Vision P7 para P8.1 (experimental)", V_LIGA, 2),
   ESC("Registro na rede local", V_LIGA, 2),                   // local: logRedeLocal
   ESC("Formato no player", V_PLR_FORMATO, 6),          // local: plrFormatoLocal
+#ifdef NV_TPK_NUVIO_HOME
+  ESC("AMOLED Mode", V_LIGA, 2),
+  ESC("Pure Black Surfaces", V_LIGA, 2),
+#endif
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2201,6 +2209,9 @@ static const char *CHAVE[] = {
   "dv7ConversionLocal",
   "logRedeLocal",
   "plrFormatoLocal",
+#ifdef NV_TPK_NUVIO_HOME
+  "amoledModeLocal", "amoledSurfacesLocal",
+#endif
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2784,6 +2795,10 @@ static int lig(int op) {
   if (op == AJ_FALHA_PROVEDORES || op == AJ_FALHA_ADDONS) return ajFalhaValor(op) == 0;
   return valor[op] == 0 && (op != AJ_SEEKR_LIGADO || seekrChave[0]);
 }
+#ifdef NV_TPK_NUVIO_HOME
+int ajustes_amoled_mode(void) { return lig(AJ_AMOLED_MODE); }
+int ajustes_amoled_surfaces_mode(void) { return lig(AJ_AMOLED_SURFACES); }
+#endif
 // #311: "Buscar no Cinemeta" so governa a BUSCA (o add-on Cinemeta e a reserva
 // do catalogo do Nuvio). Sem o add-on instalado e com o ajuste no padrao ele nao
 // tem o que mostrar, e a pessoa o lia como "esconder o Cinemeta da Home": some da
@@ -11076,6 +11091,11 @@ static int clone02TemaAlvo(int focus) {
 static int clone02TemaItemFocado(int item) {
   return item >= 0 && item < CLONE02_TEMA_ITEMS && item + 1 == clone02TemaFoco;
 }
+/* Check ink on a theme swatch: dark on light ('c') fills, white else. */
+static float clone02TemaTinta(int theme) {
+  return theme >= 0 && theme < AJ_N_TEMAS && TEMA_ACENTO[theme].fam == 'c'
+             ? AJ_TINTA_ESCURA : 1.0f;
+}
 static const char *clone02Entrada(int i) {
   int n = clone02SecoesN(), source;
   if (i < 0 || i >= n) return "";
@@ -12208,7 +12228,9 @@ static void clone02Evento(const SDL_Event *e) {
       if (clone02Acao > 0) clone02Acao--;
       else clone02Zona = 0;
     } else if (k == SDLK_DOWN) {
-      if (clone02Acao < 2) clone02Acao++;
+      int fontAction = ajustes_amoled_mode() ? 3 : 2;
+      int last = fontAction + 1;
+      if (clone02Acao < last) clone02Acao++;
     } else if (clone02Acao == 0 && k == SDLK_LEFT) {
       if (clone02TemaFoco > 1) clone02TemaFoco--;
       else clone02Zona = 0;
@@ -12225,8 +12247,18 @@ static void clone02Evento(const SDL_Event *e) {
           teclado_aceitar_utf8(0);
           clone02Native = 1;
         } else if (theme >= 0) definirValorDireto(AJ_TEMA, theme);
+      } else if (clone02Acao == 1) {
+        int enable = !ajustes_amoled_mode();
+        /* Clear the dependent option first so a failed mode write cannot leave
+           it armed for the next time AMOLED is enabled. */
+        if (!enable) definirValorDireto(AJ_AMOLED_SURFACES, 1);
+        definirValorDireto(AJ_AMOLED_MODE, enable ? 0 : 1);
+      } else if (ajustes_amoled_mode() && clone02Acao == 2) {
+        definirValorDireto(AJ_AMOLED_SURFACES,
+                           ajustes_amoled_surfaces_mode() ? 1 : 0);
       } else {
-        int op = clone02Acao == 1 ? AJ_FONTE_UI : AJ_IDIOMA;
+        int fontAction = ajustes_amoled_mode() ? 3 : 2;
+        int op = clone02Acao == fontAction ? AJ_FONTE_UI : AJ_IDIOMA;
         clone02Native = 1;
         uxTopo = -1; uxVeioBusca = 0; uxCabLayout = 0;
         focarOpcao(op); focoIndice = 0; uxAbrirEditor(op);
@@ -12629,8 +12661,20 @@ static void clone02Desenhar(void) {
   int mediaAdd;
   int first = clone02Indice < 4 ? 0 : clone02Indice - 3;
   float contentW = NV_TELA_W - 694.0f;
+  int fontAction = ajustes_amoled_mode() ? 3 : 2;
+  int amoled = ajustes_amoled_mode();
+  float surface = amoled && ajustes_amoled_surfaces_mode() ? 0.0f : 0.11f;
+  /* Official palette vars (themeManager.js:194-198): AMOLED makes --bg-color
+     #000; with surfaces on, cards/panels (--card-bg/--bg-elevated) join it.
+     The native accent accessor stands in for --secondary-color (toggle pill,
+     components-21.css:462) and --focus-color (focus ring, :366-372). */
+  float accR, accG, accB;
+  float rowBgR = amoled ? 0.0f : NV_COR_FUNDO_R;
+  float rowBgG = amoled ? 0.0f : NV_COR_FUNDO_G;
+  float rowBgB = amoled ? 0.0f : NV_COR_FUNDO_B;
+  ajustes_acento(&accR, &accG, &accB);
   float sy = clone02Indice == clone02IndiceAparencia() && clone02Zona == 1 &&
-             clone02Acao > 0 ? -500.0f : 0.0f;
+             clone02Acao >= fontAction ? -500.0f : 0.0f;
   GfxRect workspace = {64.0f, 68.0f, NV_TELA_W - 128.0f, NV_TELA_H - 92.0f};
   mediaAdd = clone02Indice == clone02IndiceConteudo() &&
              clone02MediaView == CLONE02_MEDIA_ADD;
@@ -12638,13 +12682,13 @@ static void clone02Desenhar(void) {
   if (clone02ReleaseTela == CLONE02_RELEASE_TRACKING) { clone02TrackingDesenhar(); return; }
   if (clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS) { clone02DesenharSupporters(); return; }
   if (clone02ReleaseTela == CLONE02_RELEASE_LICENSES) { clone02DesenharLicencas(); return; }
-  gfx_cor(workspace, 0.11f, 0.11f, 0.11f, 0.11f, 1.0f);
+  gfx_cor(workspace, 0.11f, surface, surface, surface, 1.0f);
   gfx_anel(workspace, 0.056f, 1.0f, .18f, .18f, .18f, 1.0f);
   GfxRect rail = {104, 108, 440, 900};
-  gfx_cor(rail, .10f, .11f, .11f, .11f, 1.0f);
+  gfx_cor(rail, .10f, surface, surface, surface, 1.0f);
   gfx_cor((GfxRect){572, 108, contentW + (mediaAdd ? 14.0f : 0.0f),
                     900.0f + (mediaAdd ? 3.0f : 0.0f)},
-          .11f, .11f, .11f, .11f, 1.0f);
+          .11f, surface, surface, surface, 1.0f);
   if (first > n - 7) first = n - 7;
   if (first < 0) first = 0;
   for (i = 0; i < n; i++) {
@@ -12653,8 +12697,11 @@ static void clone02Desenhar(void) {
     int source = clone02SecaoFonte(i);
     GfxRect r = {104.0f, 72.0f + (i - first) * 140.0f, 440.0f, 112.0f};
     if (selected) {
-      gfx_cor(r, .5f, .12f, .12f, .12f, 1.0f);
-      gfx_anel(r, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+      float selFill = surface == 0.0f ? 0.0f : .12f; /* pure-black surfaces: no grey fill */
+      gfx_cor(r, .5f, selFill, selFill, selFill, 1.0f);
+      /* Rail item ring (components-18.css:224-233): selected = 1px
+         --focus-color, focused (rail zone) = 2px. */
+      gfx_anel(r, .5f, clone02Zona == 0 ? 2.0f : 1.0f, accR, accG, accB, 1.0f);
     } else gfx_cor(r, .5f, 0, 0, 0, 1.0f);
     { const char *icons[] = {"aj_user-round", "aj_users", "aj_users", "aj_palette", "aj_settings-2", "aj_layout-dashboard", "aj_compass", "aj_link", "aj_arrow-up-down", "aj_play", "aj_activity", "aj_settings-2", "aj_info"};
       float c = selected ? 1.0f : .78f;
@@ -12668,7 +12715,7 @@ static void clone02Desenhar(void) {
   if (first > 0) gfx_icone((GfxRect){304, 106, 40, 32}, "aj_arrow-up", 190, 190, 190, .6f);
   if (first + 7 < n) gfx_icone((GfxRect){304, 972, 40, 32}, "aj_arrow-down", 190, 190, 190, .6f);
   /* Floating title pill overlays the clipped first rail item, as on TV. */
-  gfx_cor((GfxRect){48, 20, 268, 88}, .5f, .12f, .12f, .12f, 1.0f);
+  gfx_cor((GfxRect){48, 20, 268, 88}, .5f, surface == 0.0f ? 0.0f : .12f, surface == 0.0f ? 0.0f : .12f, surface == 0.0f ? 0.0f : .12f, 1.0f);
   gfx_anel((GfxRect){48, 20, 268, 88}, .5f, 1.0f, .22f, .22f, .22f, 1.0f);
   gfx_icone((GfxRect){28, 42, 20, 34}, "pl_chevron-left", 255, 255, 255, 1.0f);
   gfx_cor((GfxRect){62, 30, 68, 68}, .5f, 1.0f, 1.0f, 1.0f, 1.0f);
@@ -12694,12 +12741,14 @@ static void clone02Desenhar(void) {
     GfxRect card = {572, 241 + sy, contentW, 630};
     int paletteStart = clone02TemaFoco > 5 ? clone02TemaFoco - 5 : 0;
     int currentTheme = valor[AJ_TEMA];
-    gfx_cor(card, .11f, .11f, .11f, .11f, 1.0f);
+    gfx_cor(card, .11f, surface, surface, surface, 1.0f);
     gfx_anel(card, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
     { TxtLinha h = txt_linha(TXT_V3_LN_B, "Color Theme", 255, 255, 255, 255);
       TxtLinha sub = txt_linha(TXT_V2_26, "Pick the accent color used across the app", 178, 178, 178, 255);
       txt_desenhar_alpha(h, 602, 270 + sy, 1.0f); txt_desenhar_alpha(sub, 602, 312 + sy, 1.0f); }
-    /* Official order is Custom followed by the standard themes. */
+    /* Display order follows official THEME_OPTIONS filtered to the exposed
+       themes (the supporter-gated Gold..Graphite precede Custom officially
+       and are not exposed here, so Custom is first in this subset). */
     if (paletteStart > 7) paletteStart = 7;
     for (i = paletteStart; i < paletteStart + 6 && i < CLONE02_TEMA_ITEMS; i++) {
       int theme = i == 0 ? AJ_TEMA_CUSTOM : i - 1;
@@ -12709,43 +12758,75 @@ static void clone02Desenhar(void) {
       float r, g, b;
       if (theme == AJ_TEMA_CUSTOM) corDeHex(temaCustomRgb(), &r, &g, &b);
       else corDeHex(TEMA_ACENTO[theme].fill, &r, &g, &b);
-      gfx_cor(swatch, .1875f, 0.025f, 0.025f, 0.025f, 1.0f);
+      gfx_cor(swatch, 36.0f / 172.0f, rowBgR, rowBgG, rowBgB, 1.0f);
       gfx_cor((GfxRect){swatch.x + 56, swatch.y + 24, 80, 80}, .5f, r, g, b, 1.0f);
+      if (theme == 0) gfx_anel((GfxRect){swatch.x + 56, swatch.y + 24, 80, 80}, .5f, 2.0f, 1.0f, 1.0f, 1.0f, .18f);
       { const char *name = theme == AJ_TEMA_CUSTOM ? "Custom" : CLONE02_TEMAS[theme];
-        TxtLinha l = txt_linha_corta(TXT_V2_26, name, 220, 220, 220, 255, 160);
+        int ink = selected || focused ? 255 : 220;
+        TxtLinha l = txt_linha_corta(TXT_V2_26, name, ink, ink, ink, 255, 160);
         txt_desenhar_alpha(l, swatch.x + (swatch.w - (float)l.w) * .5f, swatch.y + 124, 1.0f); }
       if (selected) {
         GfxRect check = {swatch.x + 76, swatch.y + 44, 40, 40};
-        /* The bundled check glyph is white, so give it a dark disk on White. */
-        if (theme == 0) gfx_cor(check, .5f, .035f, .035f, .035f, 1.0f);
-        gfx_icone(check, "aj_check", 255, 255, 255, 1.0f);
+        float onC = theme == AJ_TEMA_CUSTOM ? 1.0f : clone02TemaTinta(theme);
+        gfx_icone(check, "aj_check", onC, onC, onC, 1.0f);
       }
-      if (focused) gfx_anel(swatch, .1875f, 2.0f, 1, 1, 1, 1.0f);
+      if (focused) gfx_anel(swatch, 36.0f / 172.0f, 2.0f, accR, accG, accB, 1.0f);
     }
     /* Clip the sixth theme card at the pane edge and show the scroll cue. */
-    gfx_cor((GfxRect){572 + contentW, 376 + sy, NV_TELA_W - 64.0f - (572 + contentW), 172}, .11f, .11f, .11f, .11f, 1.0f);
+    gfx_cor((GfxRect){572 + contentW, 376 + sy, NV_TELA_W - 64.0f - (572 + contentW), 172}, .11f, surface, surface, surface, 1.0f);
     if (paletteStart > 0) gfx_icone((GfxRect){584, 440 + sy, 36, 36}, "aj_chevron-left", 220, 220, 220, .85f);
     if (paletteStart + 6 < CLONE02_TEMA_ITEMS) gfx_icone((GfxRect){1716, 440 + sy, 36, 36}, "aj_chevron-right", 220, 220, 220, .85f);
-    { GfxRect fonts = {572, 897 + sy, contentW, clone02Acao > 0 ? 420.0f : 112.0f};
-      gfx_cor(fonts, .11f, .11f, .11f, .11f, 1.0f);
+    { int row, count = ajustes_amoled_mode() ? 2 : 1;
+      for (row = 0; row < count; row++) {
+        int action = row + 1;
+        int focused = clone02Zona == 1 && clone02Acao == action;
+        /* Official action row (components-21.css:350-364): min-height 124px,
+           padding 24x36px, radius 999px (pill: .5 of the short side), inside
+           the group card's 28px padding (:36-42); appearance group gap 20px
+           (components-22.css:18-22), so rows step 124+20. Focused: 2px
+           var(--focus-color) border (:366-372), from ajustes_acento. */
+        float y = 584.0f + row * 144.0f;
+        const char *title = row == 0 ? "AMOLED Mode" : "Pure Black Surfaces";
+        const char *hint = row == 0 ? "Use pure black for app backgrounds" : "Also make cards, panels, and containers pure black";
+        int enabled = row == 0 ? amoled : ajustes_amoled_surfaces_mode();
+        GfxRect r = {600.0f, y, contentW - 56.0f, 124.0f};
+        gfx_cor(r, .5f, rowBgR, rowBgG, rowBgB, 1.0f);
+        if (focused) gfx_anel(r, .5f, 2.0f, accR, accG, accB, 1.0f);
+        { TxtLinha h = txt_linha(TXT_V2_26, title, 255, 255, 255, 255);
+          TxtLinha sub = txt_linha(TXT_V2_24, hint, 178, 178, 178, 255);
+          txt_desenhar_alpha(h, r.x + 36, y + 29, 1.0f);
+          txt_desenhar_alpha(sub, r.x + 36, y + 72, 1.0f); }
+        /* Toggle pill (components-21.css:447-463 and components-22.css:1-6):
+           92x48px, 4px padding, 40px white thumb; unchecked --border-color
+           (#333 = .20, base.css:29), checked the accent at 35% alpha,
+           right-aligned. */
+        { GfxRect toggle = {r.x + r.w - 36.0f - 92.0f, y + 38.0f, 92, 48};
+          if (enabled) gfx_cor(toggle, .5f, accR, accG, accB, .35f);
+          else gfx_cor(toggle, .5f, .20f, .20f, .20f, 1.0f);
+          gfx_cor((GfxRect){toggle.x + (enabled ? 48.0f : 4.0f), toggle.y + 4.0f, 40.0f, 40.0f},
+                  .5f, 1.0f, 1.0f, 1.0f, 1.0f); }
+      }
+    }
+    { GfxRect fonts = {572, 897 + sy, contentW, clone02Acao >= fontAction ? 420.0f : 112.0f};
+      gfx_cor(fonts, .11f, surface, surface, surface, 1.0f);
       gfx_anel(fonts, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
       { TxtLinha h = txt_linha(TXT_V3_LN_B, "Font and Language", 255, 255, 255, 255);
         TxtLinha sub = txt_linha(TXT_V2_26, "Choose the typeface and locale used throughout the app", 178, 178, 178, 255);
         txt_desenhar_alpha(h, 602, 924 + sy, 1.0f); txt_desenhar_alpha(sub, 602, 971 + sy, 1.0f); }
-      if (clone02Acao > 0) {
+      if (clone02Acao >= fontAction) {
         int row;
         for (row = 1; row <= 2; row++) {
           int op = row == 1 ? AJ_FONTE_UI : AJ_IDIOMA;
-          int focused = clone02Acao == row;
+          int focused = clone02Acao == fontAction + row - 1;
           float y = (row == 1 ? 1025.0f : 1169.0f) + sy;
-          GfxRect r = {602, y, contentW - 60, 124};
-          gfx_cor(r, .5f, focused ? .12f : 0.0f, focused ? .12f : 0.0f, focused ? .12f : 0.0f, 1.0f);
-          if (focused) gfx_anel(r, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+          GfxRect r = {600, y, contentW - 56, 124};
+          gfx_cor(r, .5f, rowBgR, rowBgG, rowBgB, 1.0f);
+          if (focused) gfx_anel(r, .5f, 2.0f, accR, accG, accB, 1.0f);
           { TxtLinha title = txt_linha(TXT_V2_28, row == 1 ? "App Font" : "App Language", 255, 255, 255, 255);
             TxtLinha hint = txt_linha(TXT_V2_24, row == 1 ? "Choose your preferred font" : "Override system language", 178, 178, 178, 255);
-            TxtLinha valueLine = txt_linha_corta(TXT_V2_24, rotuloOpcao(op), 190, 198, 210, 255, 220);
-            txt_desenhar_alpha(title, r.x + 38, y + 28, 1.0f);
-            txt_desenhar_alpha(hint, r.x + 38, y + 70, 1.0f);
+            TxtLinha valueLine = txt_linha_corta(TXT_V2_24, textoValor(op), 190, 198, 210, 255, 220);
+            txt_desenhar_alpha(title, r.x + 36, y + 28, 1.0f);
+            txt_desenhar_alpha(hint, r.x + 36, y + 70, 1.0f);
             txt_desenhar_alpha(valueLine, r.x + r.w - 300.0f - (float)valueLine.w, y + 48, 1.0f); }
           gfx_icone((GfxRect){r.x + r.w - 48, y + 46, 32, 32}, "aj_chevron-right", 200, 200, 200, .95f);
         }

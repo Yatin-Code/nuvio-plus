@@ -82,6 +82,9 @@
 #include "home.h"
 #include "trailer.h"
 #include "detail.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "tmdb_browse_router.h"   /* checkpoint 21: camada do browse TMDB */
+#endif
 #include "menu.h"
 #include "busca.h"
 #include "spotlight.h"
@@ -4808,6 +4811,12 @@ void app_evento(const SDL_Event *e) {
   // Recomendacoes, na filmografia ou na lista da saga): modal, por cima dela.
   if (detail_aberto() && ctx_aberto()) { ctx_evento(e); return; }
   if (detail_aberto() && menu_aberto()) { menu_evento(e); return; }
+#ifdef NV_TPK_NUVIO_HOME
+  // O BROWSE TMDB POR CIMA DA PAGINA DO TITULO (checkpoint 21): tela cheia e
+  // modal, como o tmdbEntityBrowse do web — a tecla e dele inteira enquanto
+  // vive, e a pagina embaixo nem percebe (o foco dela nao sai do lugar).
+  if (tmdb_browse_router_no_topo()) { tmdb_browse_evento(e); return; }
+#endif
   if (detail_aberto()) {
     detail_evento(e);
     // CIMA no alto da pagina (controle sem tecla colorida): o mesmo painel.
@@ -4825,6 +4834,22 @@ void app_evento(const SDL_Event *e) {
     { char im[24];
       if (detail_aberto() && detail_pediu_amigos(im, sizeof im)) abrirSocialNoTitulo(im); }
     if (detail_aberto() && detail_pediu_explorar()) abrirExplorarNoTitulo();
+#ifdef NV_TPK_NUVIO_HOME
+    // OK num logo de produtora/rede (checkpoint 21): abre a camada do browse
+    // TMDB por cima da pagina, sem fecha-la — o Router.navigate oficial
+    // empilha a rota tmdbEntityBrowse sobre a do titulo (router.js:316-327).
+    { char tipoE[16], idE[24], fonteE[16], nomeE[96];
+      if (detail_aberto() && detail_pediu_entidade(tipoE, sizeof tipoE, idE, sizeof idE,
+                                                   fonteE, sizeof fonteE, nomeE, sizeof nomeE)) {
+        TmdbBrowseParams p;
+        memset(&p, 0, sizeof p);
+        snprintf(p.tipoEntidade, sizeof p.tipoEntidade, "%s", tipoE);
+        snprintf(p.idEntidade, sizeof p.idEntidade, "%s", idE);
+        snprintf(p.fonte, sizeof p.fonte, "%s", fonteE);
+        snprintf(p.nome, sizeof p.nome, "%s", nomeE);
+        tmdb_browse_router_abrir(&p);
+      } }
+#endif
     return;
   }
   // O MENU DO CARTAZ ABERTO PELO PAINEL (segurar OK numa linha de Salvos)
@@ -7282,6 +7307,11 @@ void app_atualizar(float dt, Uint32 agora) {
     } }
 
   vertudo_atualizar(dt, agora);
+#ifdef NV_TPK_NUVIO_HOME
+  // Checkpoint 21: publica o retrato TMDB que chegou e consome os pedidos do
+  // browse (sair, detalhe, pagina) — o equivalente do ciclo de rota oficial.
+  tmdb_browse_router_atualizar(dt, agora);
+#endif
   // O guia publica o fio de carga e bombeia o EPG mesmo fechado — barato, e e
   // o que deixa o zap por CH+/- responder na segunda tecla em vez de na
   // vigesima. Com o player num canal, epg_passo alimenta o banner "agora".
@@ -7782,6 +7812,16 @@ void app_desenhar(Uint32 agora) {
     novidades180_desenhar(agora);
     return;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // O BROWSE TMDB (checkpoint 21) e tela inteira e opaca: ele mesmo pinta o
+  // fundo (tmdb_browse_desenhar), entao nada do app por baixo precisa existir
+  // neste quadro — uma camada de tela cheia a menos na Mali.
+  if (tmdb_browse_router_no_topo() && !player_aberto()) {
+    gfx_sem_recorte();
+    tmdb_browse_desenhar(agora);
+    return;
+  }
+#endif
   // COM O PAINEL DE LOG ABERTO A INTERFACE NAO E PINTADA.
   //
   // O painel e um cartao de tela quase cheia e opaco (alpha 0.94): pintar a

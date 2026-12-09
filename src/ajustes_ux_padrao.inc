@@ -365,3 +365,6 @@
   1, /* experimental P7 conversion: Off until explicitly enabled */
   1, /* log page on the local network (logrede.h): Desligado */
   4, /* player format style: Original (V_PLR_FORMATO 4) */
+#ifdef NV_TPK_NUVIO_HOME
+  1, 1, /* AMOLED and pure black surfaces: Off (V_LIGA 1 = Desligado) */
+#endif

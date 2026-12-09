@@ -3,6 +3,9 @@
 // medidas.
 #include "corviva.h"
 #include "dados.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "ajustes.h"
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -708,6 +711,9 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
     lchParaSrgb(L + (1.0f - L) * 0.65f, C * 0.45f, h, novo[0]);
   }
   memcpy(novo[1], FUNDO, sizeof novo[1]);   // o estilizado (base tingida) saiu
+#ifdef NV_TPK_NUVIO_HOME
+  if (ajustes_amoled_mode()) novo[1][0] = novo[1][1] = novo[1][2] = 0.0f;
+#endif
   for (k = 0; k < 3; k++) memcpy(novo[2 + k], fonteOk ? fonte->grad[k] : BRANCO, sizeof novo[0]);
   for (k = 0; k < 4; k++) memcpy(novo[5 + k], temCena ? cena.regiao[k] : FUNDO, sizeof novo[0]);
   // "Cor da logo" tambem vale para a LUZ da Imersiva (dono, 05/10: "o imersivo

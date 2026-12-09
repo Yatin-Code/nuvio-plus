@@ -40,7 +40,7 @@ assert 'alternarEstiloAbas();' in s
 assert 'tabCursor<na+(nAbas()>0)' in s
 assert 'if(est==VT_AB_TOPO)' in s
 defines = {k: float(re.search(r'#define '+k+r'\s+(\d+\.\d+)f', s).group(1)) for k in ('VT_AB_Y','VT_AB_H')}
-content = float(re.search(r'#define VT_TOPO\s+\(collection \? (\d+\.\d+)f', s).group(1))
+content = float(re.search(r'#define VT_TOPO[^\n]*collection \? (\d+\.\d+)f', s).group(1))
 assert defines['VT_AB_Y'] + defines['VT_AB_H'] < content
 assert 'VT_AB_PAGINAS, VT_AB_TOPO' in s
 assert '"Menu no topo"' in Path('src/ajustes.c').read_text()

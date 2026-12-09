@@ -29,6 +29,7 @@
 #include <time.h>
 #include "ctxmenu.h"
 #include "plrui.h"
+#include "fileiras.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
@@ -60,7 +61,11 @@ static int vtColunas(void);
 static float vtCardLargura(void);
 static float vtCardAltura(void);
 #define VT_COLS      vtColunas()
+#ifdef NV_TPK_NUVIO_HOME
 #define VT_COLS_MAX  8
+#else
+#define VT_COLS_MAX  5
+#endif
 #define VT_CARD_BASE_W (248.0f / gfx_escala_txt())
 #define VT_CARD_W   vtCardLargura()
 #define VT_CARD_H   vtCardAltura()
@@ -716,6 +721,9 @@ void vertudo_colecao(const ColFolder *folder) {
   pedRelogio = 0;
   if(!folder||!folder->nSources)return;
   catalogoSeeAll = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  seeAllAddon[0] = 0;
+#endif
   vitTudo = 0; vitTudoTecla = 0;
   vitCancelar();
   memset(tabAnim, 0, sizeof tabAnim);
@@ -3422,7 +3430,7 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
       char textoAno[8];
       if (ano > 0) {
         snprintf(textoAno, sizeof textoAno, "%d", ano);
-        { TxtLinha meta = txt_linha_corta(TXT_CAPTION2, textoAno, c, c, c, 255, w - 4.0f);
+        { TxtLinha meta = txt_linha_corta(TXT_PG_FIM, textoAno, c, c, c, 255, w - 4.0f);
           txt_desenhar_alpha(meta, cx + 2.0f, cy + h + 44.0f,
                              ac * (sel ? 0.82f : 0.68f)); }
       }
@@ -3894,10 +3902,11 @@ void vertudo_desenhar(Uint32 agora) {
     float emptyH = 0.0f;
     if (!n) {
 #ifdef NV_TPK_NUVIO_HOME
+      // Official .seeall-empty: one copy for empty and failed loads alike
+      // (catalogSeeAllScreenMethods-02:274, strings.xml catalog_see_all_empty_title).
       const char *mensagem = semFonte ? mensagemSemFonte(NULL) :
-                             desc_vertudo_erro() ? i18n("Não foi possível carregar. OK para tentar novamente.") :
                              ajustes_idioma_ingles() ? "No items available" :
-                             i18n("Nenhum título recebido");
+                             i18n("Nada por aqui");
       TxtLinha vazio = txt_linha(TXT_CALLOUT, mensagem, 179, 179, 179, 255);
 #else
       const char *mensagem = semFonte ? mensagemSemFonte(NULL) :

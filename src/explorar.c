@@ -29,6 +29,8 @@
 #include "catalogo.h"
 #ifdef NV_TPK_NUVIO_HOME
 #include "fileiras.h"
+#include "plrui.h"
+#include "anos.h"
 #endif
 #include "descoberta.h"
 #include "tex_cache.h"
@@ -184,7 +186,11 @@ static int vzLinha = -1, vzCol;       // -1 = botao "Abrir titulo"
 // separate mode from the title-launched climate/neighbour explorer above.
 #define EX_DISC_CAT_MAX 256
 #define EX_DISC_GEN_MAX 48
-#define EX_DISC_COLS 6
+#define EX_DISC_COLS_AUTO_GAP 10.0f
+#define EX_DISC_POSTER_W 248.0f
+#define EX_DISC_POSTER_H 372.0f
+#define EX_DISC_TOPO 264.0f
+#define EX_DISC_PICKER_VIS 7
 static int discTipos[2], discNTipos, discTipo;
 static int discCatalogos[EX_DISC_CAT_MAX], discNCatalogos, discCatalogo;
 static char discCatalogoChave[192];
@@ -195,6 +201,36 @@ static char discTipoAtual[16] = "movie", discGeneroAtual[64];
 static int discLinha, discColuna, discFocoFiltro;
 static int discSemSidebar;
 static float discScroll;
+
+// Official Discover shell geometry: .discover-main padding 24/48
+// (components-09.css:377), legacy sidebar rail margin on the root route
+// (components-09.css:380-383). Native rail comes from ajustes.
+static float discContentW(void) {
+  float rail = discSemSidebar ? 0.0f : ajustes_rail_largura_fixa();
+  if (!discSemSidebar && rail < 1.0f && menu_visivel() && !menu_nuvio_sidebar())
+    rail = 144.0f;
+  return NV_TELA_W - (48.0f + rail) - 48.0f;
+}
+
+// .discover-grid repeat(auto-fit, minmax(248px, 1fr)) gap 16px 10px
+// (components-10.css:80-87): column count from the available width.
+static int discCols(void) {
+  int n = (int)((discContentW() + EX_DISC_COLS_AUTO_GAP) /
+                (EX_DISC_POSTER_W + EX_DISC_COLS_AUTO_GAP));
+  return n < 1 ? 1 : n;
+}
+
+// Row step: poster 372 + margin 8 + title 28*1.2 + year margin 4 + 20*1.25
+// + row gap 16 (components-52.css:61-118, components-10.css:85); without
+// poster labels only poster + margin + gap (methods-01:357-363).
+static float discPasso(void) {
+  return ajustes_rotulos_poster() ? 459.0f : 396.0f;
+}
+
+static const char *discTipoRotulo(int serie) {
+  if (ajustes_idioma() == IDIOMA_EN) return serie ? "Series" : "Movie";
+  return serie ? i18n("Série") : i18n("Filme");
+}
 
 static int discCatalogoIndice(void) {
   if (discNCatalogos < 1 || discCatalogo < 0 || discCatalogo >= discNCatalogos) return -1;
@@ -316,7 +352,7 @@ static int discItem(int i, CatItem *it) { return desc_vertudo_item(i, it); }
 
 static void discAbrirItem(void) {
   CatItem it;
-  int i = discLinha * EX_DISC_COLS + discColuna;
+  int i = discLinha * discCols() + discColuna;
   if (!discItem(i, &it)) return;
   if (!strncmp(it.imdb, "tmdb:", 5)) {
     desc_pedir_titulo_tmdb(atol(it.imdb + 5), !strcmp(it.tipo, "series") ? "tv" : "movie");
@@ -330,9 +366,39 @@ static void discAbrirItem(void) {
 static void discPickerMover(int delta) {
   int n = discFiltro == 0 ? discNTipos : discFiltro == 1 ? discCatalogosDoTipo() : discNGeneros + 1;
   if (n < 1) { discOpcao = 0; return; }
-  discOpcao = (discOpcao + delta + n) % n;
+  // Official movePickerIndex clamps at both ends, never wraps
+  // (discoverScreenMethods-03:165-171).
+  discOpcao += delta;
+  if (discOpcao < 0) discOpcao = 0;
+  else if (discOpcao >= n) discOpcao = n - 1;
   if (discOpcao < discOpcaoInicio) discOpcaoInicio = discOpcao;
-  else if (discOpcao >= discOpcaoInicio + 12) discOpcaoInicio = discOpcao - 11;
+  else if (discOpcao >= discOpcaoInicio + EX_DISC_PICKER_VIS)
+    discOpcaoInicio = discOpcao - EX_DISC_PICKER_VIS + 1;
+}
+
+// Index of the currently selected option, where the official picker opens
+// (discoverScreenMethods-03:21-26).
+static int discOpcaoAtual(int filtro) {
+  if (filtro == 0) {
+    int k = 0;
+    for (int t = 0; t < 2; t++)
+      if (discTipos[t]) {
+        if (t == discTipo) return k;
+        k++;
+      }
+    return 0;
+  }
+  if (filtro == 1) {
+    int k = 0;
+    for (int i = 0; i < discNCatalogos; i++) {
+      const CatFileira *f = cat_fileira(discCatalogos[i]);
+      if (!f || strcmp(f->tipo, discTipoAtual)) continue;
+      if (i == discCatalogo) return k;
+      k++;
+    }
+    return 0;
+  }
+  return discGenero;
 }
 
 static void discPickerConfirmar(void) {
@@ -368,40 +434,68 @@ static void discPickerConfirmar(void) {
 
 static void discEvento(SDL_Keycode k) {
   int n = desc_vertudo_n();
-  int nVisiveis = n;
+  int cols = discCols();
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
-    if (discFiltro >= 0) { discFiltro = -1; return; }
+    // Back closes the open picker first (discoverScreenMethods-06:108-112);
+    // otherwise sair returns to the originating route in app.c.
+    if (discFiltro >= 0) { discFiltro = -1; discOpcaoInicio = 0; return; }
     sair = 1; return;
   }
   if (discFiltro >= 0) {
     if (k == SDLK_UP) discPickerMover(-1);
     else if (k == SDLK_DOWN) discPickerMover(1);
-    else if (k == SDLK_LEFT || k == SDLK_RIGHT) discPickerMover(k == SDLK_LEFT ? -1 : 1);
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+      // Left/Right close the picker and move filter focus (methods-06:233-239).
+      discFiltro = -1; discOpcaoInicio = 0;
+      discFocoFiltro += k == SDLK_RIGHT ? 1 : -1;
+      if (discFocoFiltro < 0) discFocoFiltro = 0;
+      else if (discFocoFiltro > 2) discFocoFiltro = 2;
+    }
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) discPickerConfirmar();
     return;
   }
   if (discFocoFiltro >= 0) {
     if (k == SDLK_LEFT && discFocoFiltro > 0) discFocoFiltro--;
     else if (k == SDLK_RIGHT && discFocoFiltro < 2) discFocoFiltro++;
-    else if (k == SDLK_DOWN) { discLinha = discColuna = 0; discFocoFiltro = -1; }
+    else if (k == SDLK_DOWN) {
+      if (n > 0) { discLinha = discColuna = 0; discFocoFiltro = -1; }
+    }
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-      discFiltro = discFocoFiltro; discOpcao = discOpcaoInicio = 0;
+      discFiltro = discFocoFiltro;
+      discOpcao = discOpcaoAtual(discFiltro);
+      discOpcaoInicio = discOpcao >= EX_DISC_PICKER_VIS
+                            ? discOpcao - EX_DISC_PICKER_VIS + 1 : 0;
     }
     return;
   }
-  if (!nVisiveis) return;
-  if (k == SDLK_UP && discLinha == 0) { discFocoFiltro = discColuna < 2 ? discColuna : 2; return; }
-  if (k == SDLK_LEFT && discLinha == 0 && discColuna == 0) { discFocoFiltro = 2; return; }
-  if (k == SDLK_LEFT && discColuna > 0) discColuna--;
-  else if (k == SDLK_RIGHT && discColuna + 1 < EX_DISC_COLS && discLinha * EX_DISC_COLS + discColuna + 1 < nVisiveis) discColuna++;
-  else if (k == SDLK_UP && discLinha > 0) discLinha--;
-  else if (k == SDLK_DOWN) {
-    if ((discLinha + 1) * EX_DISC_COLS + discColuna < nVisiveis) discLinha++;
-    else if (!desc_vertudo_carregando() && !desc_vertudo_fim() && !desc_vertudo_erro()) desc_vertudo_mais();
-  } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+  if (!n) return;
+  if (k == SDLK_UP && discLinha == 0) {
+    // Up from the first row focuses the nearest filter by card center
+    // (discoverScreenMethods-03:260-287).
+    float centro = ((float)discColuna + 0.5f) / (float)cols;
+    discFocoFiltro = centro < 1.0f / 3.0f ? 0 : centro < 2.0f / 3.0f ? 1 : 2;
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (desc_vertudo_erro()) desc_vertudo_mais();
     else discAbrirItem();
+    return;
   }
+  if (k == SDLK_LEFT && discColuna > 0) discColuna--;
+  else if (k == SDLK_RIGHT && discColuna + 1 < cols &&
+           discLinha * cols + discColuna + 1 < n) discColuna++;
+  else if (k == SDLK_UP && discLinha > 0) discLinha--;
+  else if (k == SDLK_DOWN) {
+    if ((discLinha + 1) * cols + discColuna < n) discLinha++;
+    else if (!desc_vertudo_carregando() && !desc_vertudo_fim() &&
+             !desc_vertudo_erro())
+      desc_vertudo_mais();
+  }
+  // Nearing the loaded end requests the next page (methods-02:156-162).
+  if (!desc_vertudo_carregando() && !desc_vertudo_fim() &&
+      !desc_vertudo_erro() &&
+      n - 1 - (discLinha * cols + discColuna) <= 10)
+    desc_vertudo_mais();
 }
 
 static void discTexto(const char *s, float x, float y, int size, int r, int g, int b) {
@@ -409,8 +503,9 @@ static void discTexto(const char *s, float x, float y, int size, int r, int g, i
   txt_desenhar(t, x, y);
 }
 
+static int discEn(void) { return ajustes_idioma() == IDIOMA_EN; }
+
 static void discDesenhar(Uint32 agora) {
-  (void)agora;
   int n = desc_vertudo_n();
   const CatFileira *f = discCatalogoIndice() >= 0 ? cat_fileira(discCatalogoIndice()) : NULL;
   float rail = discSemSidebar ? 0.0f : ajustes_rail_largura_fixa();
@@ -419,72 +514,151 @@ static void discDesenhar(Uint32 agora) {
   float contentW = NV_TELA_W - xMain - 48.0f;
   float filterGap = 24.0f;
   float filterW = fminf(586.0f, (contentW - filterGap * 2.0f) / 3.0f);
-  float cardGap = 10.0f;
+  float acR, acG, acB;
+  ajustes_acento(&acR, &acG, &acB);
   gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, 1);
-  discTexto("Discover", xMain, 24, TXT_TITULO2, 255, 255, 255);
-  char sub[256];
-  snprintf(sub, sizeof sub, "%s · %s", discCatalogoAddon(discCatalogoIndice()), discTipo ? "Series" : "Movie");
-  discTexto(sub, xMain, 88, TXT_CAPTION, 170, 176, 196);
+  // .seeall-title 56px at shell padding 24 (components-52.css:8,24-28);
+  // heading copy from discoverScreenMethods-05:249.
+  discTexto("Discover", xMain, 24, TXT_TITULO2, 242, 243, 247);
+  {
+    // Context label "<addon> • <type>" (methods-01:312-316), or the official
+    // no-catalog fallback. .seeall-subtitle 20px (components-52.css:31-36).
+    char sub[256];
+    if (f)
+      snprintf(sub, sizeof sub, "%s • %s", discCatalogoAddon(discCatalogoIndice()),
+               discTipoRotulo(discTipo));
+    else
+      snprintf(sub, sizeof sub, "%s", "Choose a catalog to start browsing");
+    TxtLinha t = txt_linha_corta(TXT_PG_FIM, sub, 170, 176, 196, 255, contentW);
+    txt_desenhar(t, xMain, 90.0f);
+  }
   for (int i = 0; i < 3; i++) {
     float x = xMain + i * (filterW + filterGap);
-    GfxRect r = { x, 140.0f, filterW, 104.0f };
-    gfx_cor(r, 0.346f, 0.18f, 0.18f, 0.18f, 1.0f);
-    if (discFiltro == i || (discFiltro < 0 && discFocoFiltro == i)) gfx_anel(r, 0.346f, 3.0f, 1, 1, 1, 1);
-    discTexto(i == 0 ? "Type" : i == 1 ? "Catalog" : "Genre", x + 28, 159, TXT_CAPTION2, 151, 156, 168);
-    const char *val = i == 0 ? (discTipo ? "Series" : "Movie") :
-      i == 1 ? (f ? f->titulo : "Select") : (discGeneroAtual[0] ? desc_genero_pt(discGeneroAtual) : "Default");
-    discTexto(val, x + 28, 192, TXT_G30M, 255, 255, 255);
-    discTexto("v", x + filterW - 40.0f, 187, TXT_G20M, 180, 184, 192);
+    // .library-picker-anchor: min-height 100, padding 18/28, radius 36
+    // (components-11.css:10-16); title 19, value 30 (components-11.css:46-64).
+    GfxRect r = { x, 140.0f, filterW, 100.0f };
+    gfx_cor(r, 0.36f, 0.18f, 0.18f, 0.18f, 1.0f);
+    if (discFiltro == i || (discFiltro < 0 && discFocoFiltro == i))
+      gfx_anel(r, 0.36f, 3.0f, acR, acG, acB, 1);
+    discTexto(i == 0 ? (discEn() ? "Type" : i18n("Tipo")) :
+              i == 1 ? (discEn() ? "Catalog" : i18n("Catálogo"))
+                     : (discEn() ? "Genre" : i18n("Gênero")),
+              x + 28, 158, TXT_G19M, 151, 156, 168);
+    const char *val = i == 0 ? discTipoRotulo(discTipo) :
+      i == 1 ? (f ? f->titulo : (discEn() ? "Select" : i18n("Selecionar"))) :
+               (discGeneroAtual[0] ? desc_genero_pt(discGeneroAtual)
+                                   : (discEn() ? "Default" : i18n("Padrão")));
+    TxtLinha tv = txt_linha_corta(TXT_G30M, val, 255, 255, 255, 255, filterW - 96.0f);
+    txt_desenhar(tv, x + 28, 186);
+    discTexto("v", x + filterW - 40.0f, 184, TXT_G20M, 180, 184, 192);
   }
-  int cards = n > 0 ? n : desc_vertudo_carregando() ? EX_DISC_COLS * 3 : 0;
-  int primeiraLinha = (int)(discScroll / 400.0f);
-  int ultimaLinha = (int)((discScroll + NV_TELA_H - 269.0f) / 400.0f) + 1;
+  int cols = discCols();
+  float passo = discPasso();
+  int rotulos = ajustes_rotulos_poster();
+  float trackStep = (contentW + EX_DISC_COLS_AUTO_GAP) / (float)cols;
+  int primeiraLinha = (int)(discScroll / passo);
+  int ultimaLinha = (int)((discScroll + NV_TELA_H - EX_DISC_TOPO) / passo) + 1;
   if (primeiraLinha < 0) primeiraLinha = 0;
-  int maxLinhas = (cards + EX_DISC_COLS - 1) / EX_DISC_COLS;
+  int maxLinhas = n > 0 ? (n + cols - 1) / cols : 0;
   if (ultimaLinha > maxLinhas) ultimaLinha = maxLinhas;
-  gfx_recorte(xMain, 269.0f, contentW, NV_TELA_H - 269.0f);
-  for (int row = primeiraLinha; row < ultimaLinha; row++) for (int col = 0; col < EX_DISC_COLS; col++) {
-    int i = row * EX_DISC_COLS + col;
-    if (i >= cards) break;
-    float x = xMain + col * (248.0f + cardGap), y = 269.0f + row * 400.0f - discScroll;
-    GfxRect r = { x, y, 248.0f, 372.0f };
-    if (desc_vertudo_carregando() && n == 0) gfx_cor(r, 0.018f, 0.13f, 0.13f, 0.13f, 1);
-    else {
+  gfx_recorte(xMain, EX_DISC_TOPO, contentW, NV_TELA_H - EX_DISC_TOPO);
+  for (int row = primeiraLinha; row < ultimaLinha; row++)
+    for (int col = 0; col < cols; col++) {
+      int i = row * cols + col;
+      if (i >= n) break;
       CatItem it;
       if (!discItem(i, &it)) continue;
+      float x = xMain + col * trackStep, y = EX_DISC_TOPO + row * passo - discScroll;
+      GfxRect r = { x, y, EX_DISC_POSTER_W, EX_DISC_POSTER_H };
+      int sel = discFocoFiltro < 0 && discLinha == row && discColuna == col;
+      // .discover-card-poster: 372px high, radius 12, 2px border
+      // (components-10.css:111-122); focused adds the accent ring outside
+      // (components-10.css:124-130).
+      if (sel)
+        gfx_cor((GfxRect){x - 2.0f, y - 2.0f, r.w + 4.0f, r.h + 4.0f},
+                14.0f / (r.h + 4.0f), acR, acG, acB, 1);
+      gfx_cor(r, 12.0f / r.h, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1);
       const char *art = posterprov_card_addon(it.origem, it.imdb, it.tmdb, it.tipo, it.poster);
       GLuint tex = art && art[0] ? tex_obter_larg(art, 248) : 0;
-      if (tex) gfx_rect(r, tex, GFX_ARTE, 0, 0, 0, 0.016f, 1, 1, 1, 1);
-      else gfx_cor(r, 0.018f, 0.13f, 0.13f, 0.13f, 1);
-      if (discLinha == row && discColuna == col) gfx_anel(r, 0.045f, 3, 1, 1, 1, 1);
-      discTexto(it.titulo, x, y + 380, TXT_BODY, 220, 220, 220);
+      if (tex)
+        gfx_rect((GfxRect){x + 2.0f, y + 2.0f, r.w - 4.0f, r.h - 4.0f}, tex,
+                 GFX_ARTE, 0, 0, 0, 10.0f / (r.h - 4.0f), 1, 1, 1, 1);
+      if (sel) gfx_anel(r, 12.0f / r.h, 2.0f, acR, acG, acB, 1);
+      if (rotulos) {
+        // .seeall-card-title 28/500 + .seeall-card-year 20
+        // (components-52.css:97-118; rendered per methods-01:357-360).
+        TxtLinha tt2 = txt_linha_corta(TXT_CALLOUT, it.titulo,
+                                       sel ? 255 : 235, sel ? 255 : 235,
+                                       sel ? 255 : 235, 255, r.w - 4.0f);
+        txt_desenhar(tt2, x + 2.0f, y + r.h + 8.0f);
+        int ano = nv_ano_meta(it.meta);
+        if (ano > 0) {
+          char anoTxt[8];
+          snprintf(anoTxt, sizeof anoTxt, "%d", ano);
+          TxtLinha ty = txt_linha_corta(TXT_PG_FIM, anoTxt, 170, 176, 196, 255, r.w);
+          txt_desenhar(ty, x + 2.0f, y + r.h + 46.0f);
+        }
+      }
     }
-  }
   gfx_sem_recorte();
   if (!n && !desc_vertudo_carregando()) {
-    const char *msg = desc_vertudo_erro() ? "Could not load titles. Press OK to retry." : "No titles found.";
-    discTexto(msg, xMain, 292, TXT_G30M, 190, 190, 190);
+    // .seeall-empty 28px (components-52.css:128-132); empty and failed loads
+    // share the official copy (methods-01:368).
+    discTexto(discEn() ? "No items available" : i18n("Nada por aqui"),
+              xMain, EX_DISC_TOPO + 24.0f, TXT_CALLOUT, 186, 192, 203);
+  }
+  if (desc_vertudo_carregando()) {
+    // .seeall-loading: spinner + label, gap 12 (components-52.css:134-143;
+    // copy from methods-01:390-398).
+    int linhas = maxLinhas;
+    float y = !n ? EX_DISC_TOPO + 24.0f
+                 : EX_DISC_TOPO + linhas * passo - discScroll + 18.0f;
+    if (y < NV_TELA_H - 140.0f) {
+      float centro = xMain + contentW * 0.5f;
+      const char *rot = discEn() ? "Loading..." : i18n("Carregando…");
+      TxtLinha tl = txt_linha(TXT_DET_META2, rot, 186, 192, 203, 255);
+      plrui_anel_nuvio(centro, y + 48.0f, 96.0f, agora, 1.0f);
+      txt_desenhar(tl, centro - tl.w * 0.5f, y + 108.0f);
+    }
   }
   if (discFiltro >= 0) {
     float x = xMain + discFiltro * (filterW + filterGap);
     int options = discFiltro == 0 ? discNTipos : discFiltro == 1 ? discCatalogosDoTipo() : discNGeneros + 1;
-    for (int j = 0; j < 12; j++) {
+    int atual = discOpcaoAtual(discFiltro);
+    // .library-picker-menu below the anchor (top 100% + 8): max-height 640,
+    // options min-height 84 gap 4 (components-11.css:93-138) -> 7 visible.
+    for (int j = 0; j < EX_DISC_PICKER_VIS; j++) {
       int option = discOpcaoInicio + j;
       if (option >= options) break;
       char label[128];
       if (discFiltro == 0) {
         int k = discTipos[0] ? option : 1;
-        snprintf(label, sizeof label, "%s", k ? "Series" : "Movie");
+        snprintf(label, sizeof label, "%s", discTipoRotulo(k));
       } else if (discFiltro == 1) {
         int k = 0; const CatFileira *cf = NULL;
         for (int z = 0; z < discNCatalogos; z++) { const CatFileira *tmp = cat_fileira(discCatalogos[z]);
           if (tmp && !strcmp(tmp->tipo, discTipoAtual) && k++ == option) { cf = tmp; break; } }
-        snprintf(label, sizeof label, "%s", cf ? cf->titulo : "Catalog");
-      } else snprintf(label, sizeof label, "%s", option ? desc_genero_pt(discGeneros[option - 1]) : "Default");
-      GfxRect r = { x, 248.0f + j * 48.0f, filterW, 44.0f };
-      gfx_cor(r, 0.08f, 0.11f, 0.11f, 0.11f, 1);
-      if (discOpcao == option) gfx_anel(r, 0.08f, 2.0f, 1, 1, 1, 1);
-      discTexto(label, x + 18, r.y + 9, TXT_BODY, 245, 245, 245);
+        snprintf(label, sizeof label, "%s", cf ? cf->titulo : (discEn() ? "Catalog" : i18n("Catálogo")));
+      } else snprintf(label, sizeof label, "%s", option ? desc_genero_pt(discGeneros[option - 1]) : (discEn() ? "Default" : i18n("Padrão")));
+      GfxRect r = { x, 248.0f + j * 88.0f, filterW, 84.0f };
+      if (discOpcao == option) {
+        // .library-picker-option.focused: accent fill (components-11.css:149-152).
+        float tR, tG, tB;
+        ajustes_acento_tinta(&tR, &tG, &tB);
+        gfx_cor(r, 24.0f / r.h, acR, acG, acB, 1);
+        TxtLinha tl = txt_linha_corta(TXT_BODY, label, (int)(tR * 255.0f),
+                                      (int)(tG * 255.0f), (int)(tB * 255.0f), 255,
+                                      filterW - 40.0f);
+        txt_desenhar(tl, x + 20, r.y + 27.0f);
+      } else {
+        if (option == atual)
+          gfx_cor(r, 24.0f / r.h, 0.16f, 0.16f, 0.16f, 1); // .selected (11:144-147)
+        else
+          gfx_cor(r, 24.0f / r.h, 0.08f, 0.11f, 0.11f, 1);
+        TxtLinha tl = txt_linha_corta(TXT_BODY, label, 245, 245, 245, 255,
+                                      filterW - 40.0f);
+        txt_desenhar(tl, x + 20, r.y + 27.0f);
+      }
     }
   }
 }
@@ -1813,13 +1987,15 @@ void explorar_atualizar(float dt, Uint32 agora) {
   (void)agora;
 #ifdef NV_TPK_NUVIO_HOME
   if (modo == MODO_DISCOVER) {
+    if (discFocoFiltro >= 0) discScroll = 0.0f; // focusFilter scrolls to top (methods-03:247)
     if (desc_vertudo_n() > 0 && !desc_vertudo_carregando()) {
-      int maxLin = (desc_vertudo_n() - 1) / EX_DISC_COLS;
+      int cols = discCols();
+      int maxLin = (desc_vertudo_n() - 1) / cols;
       if (discLinha > maxLin) discLinha = maxLin;
-      discColuna = anim_clamp(discColuna, 0, EX_DISC_COLS - 1);
-      if (discLinha * EX_DISC_COLS + discColuna >= desc_vertudo_n())
-        discColuna = (desc_vertudo_n() - 1) % EX_DISC_COLS;
-      discScroll = discLinha > 1 ? (float)(discLinha - 1) * 400.0f : 0.0f;
+      discColuna = anim_clamp(discColuna, 0, cols - 1);
+      if (discLinha * cols + discColuna >= desc_vertudo_n())
+        discColuna = (desc_vertudo_n() - 1) % cols;
+      discScroll = discLinha > 1 ? (float)(discLinha - 1) * discPasso() : 0.0f;
     }
     return;
   }

@@ -110,6 +110,10 @@ static int nvLoginQrContando;
 static int nvLoginQrExpirou;
 static int nvLoginQrTemUrl;
 static char nvLoginQrCodigo[64];
+// Defined in sessao.c under the same flag (declared here; sessao.h is not
+// part of this slice): short user code and manual verification URI.
+extern const char *sessao_qr_codigo_curto(void);
+extern const char *sessao_qr_url_manual(void);
 
 static int nvLoginN(void) {
   return modo == LG_EMAIL ? 6 : 4;
@@ -178,8 +182,62 @@ static void nvLoginQrDuracao(unsigned restanteMs, char *dst, size_t tam) {
   unsigned seg = restanteMs / 1000u;
   snprintf(dst, tam, "%02u:%02u", seg / 60u, seg % 60u);
 }
-// Official strings (PT source; text.c translates them). The session error is
-// already user-facing and is passed through.
+// Official toFriendlyQrError (methods-02:292-333): collapse whitespace,
+// match case-insensitively, map known failures to friendly copy, and keep
+// any other reason truncated to 160 chars in the unavailable-with-reason
+// string. PT source strings (values-pt-br/strings.xml); text.c translates
+// the fixed strings, the formatted reason stays PT like other format-built
+// session errors in sessao.c.
+static void nvLoginNormaliza(const char *s, char *dst, size_t tam, int minusculas) {
+  size_t w = 0;
+  int espaco = 0;
+  dst[0] = 0;
+  if (!s) return;
+  for (; *s && w + 1 < tam; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { espaco = 1; continue; }
+    if (espaco && w) {
+      if (w + 1 >= tam) break;
+      dst[w++] = ' ';
+    }
+    espaco = 0;
+    if (minusculas && c >= 'A' && c <= 'Z') c = (unsigned char)(c + ('a' - 'A'));
+    dst[w++] = (char)c;
+  }
+  dst[w] = 0;
+}
+static const char *nvLoginQrErroAmigavel(const char *bruto) {
+  static char msg[256];
+  char original[256], norm[256];
+  nvLoginNormaliza(bruto, original, sizeof original, 0);
+  nvLoginNormaliza(bruto, norm, sizeof norm, 1);
+  if (!norm[0]) return "QR Code indisponível. Tente atualizar.";
+  if (strstr(norm, "qr auth is not configured") ||
+      strstr(norm, "missing redirect_base_url configuration") ||
+      strstr(norm, "apikey") || strstr(norm, "api key") || strstr(norm, "anon key"))
+    return "Selecione as opções do servidor para conectar esta TV antes de gerar um código QR.";
+  if (strstr(norm, "invalid tv login redirect base url"))
+    return "A URL de redirecionamento do backend QR é inválida.";
+  if ((strstr(norm, "start_device_login_session") || strstr(norm, "start_tv_login_session")) &&
+      strstr(norm, "could not find the function"))
+    return "Falta uma função obrigatória no backend QR.";
+  if (strstr(norm, "gen_random_bytes") && strstr(norm, "does not exist"))
+    return "Falta uma extensão obrigatória no backend QR.";
+  if (strstr(norm, "network") || strstr(norm, "failed to fetch"))
+    return "Erro de rede ao gerar o QR.";
+  if (strstr(norm, "unsupported method") || strstr(norm, "error response") ||
+      strstr(norm, "http 5") || strstr(norm, "http 404") || strstr(norm, "http 405"))
+    return "O login por QR está temporariamente indisponível. Tente novamente mais tarde.";
+  {
+    char razao[176];
+    size_t n = strlen(original);
+    if (n > 160) snprintf(razao, sizeof razao, "%.*s...", 157, original);
+    else snprintf(razao, sizeof razao, "%s", original);
+    snprintf(msg, sizeof msg, i18n("QR indisponível: %s"), razao);
+  }
+  return msg;
+}
+// Official strings (PT source; text.c translates them).
 static const char *nvLoginQrStatus(SesEstado st, int expirou) {
   if (expirou && (st == SES_AGUARDANDO || st == SES_ERRO || st == SES_DESLOGADO))
     return "O QR Code expirou. Gere um novo código.";
@@ -192,8 +250,7 @@ static const char *nvLoginQrStatus(SesEstado st, int expirou) {
     case SES_LOGADO: return "Login realizado com sucesso";
     case SES_ERRO:
     case SES_DESLOGADO:
-      return sessao_erro()[0] ? sessao_erro()
-        : "O login por QR está temporariamente indisponível. Tente novamente mais tarde.";
+      return nvLoginQrErroAmigavel(sessao_erro());
     default: return "";
   }
 }
@@ -206,6 +263,12 @@ static int nvLoginQrExpirouDe(SesEstado st, const char *erro) {
 // polling error; only the status copy changes. A new request clears it.
 static int nvLoginQrMostraFrame(int temQr, SesEstado st) {
   return temQr && st != SES_PEDINDO && st != SES_TROCANDO && st != SES_LOGADO;
+}
+// Official renderQr failure branch (methods-02:172-185): the white frame
+// stays and shows the unavailable copy when the QR content is empty or
+// cannot be drawn, instead of hiding the frame.
+static int nvLoginQrMostraIndisponivel(int temQr, SesEstado st, int valido) {
+  return nvLoginQrMostraFrame(temQr, st) && !valido;
 }
 // Official .qr-actions order: QR has Refresh QR + Back; the custom-server
 // email form has only Back (its submit button lives inside the form).
@@ -269,7 +332,12 @@ static void abrirCampo(int c) {
 static void enviar(void) {
   if (sessao_estado() == SES_EMAIL) return;
   if (!email[0] || !senha[0]) {
+#ifdef NV_TPK_NUVIO_HOME
+    // Official auth_email_required (values-pt-br/strings.xml:2837).
+    snprintf(aviso, sizeof aviso, "%s", "Digite seu e-mail e senha.");
+#else
     snprintf(aviso, sizeof aviso, "%s", "Preencha o e-mail e a senha.");
+#endif
     foco = email[0] ? LE_SENHA : LE_EMAIL;
     return;
   }
@@ -413,15 +481,15 @@ void login_evento(const SDL_Event *e) {
   }
 
   if (voltar || (ok && nvLoginTipo() == NV_LOGIN_F_BACK)) {
-    if (modo == LG_EMAIL) {
-      nvLoginVoltarQr();
-      nvLoginFocarTipo(NV_LOGIN_F_REFRESH);
-    } else {
-      // The signed-out native gate has no previous app screen.
-      SDL_Event sair = {0};
-      sair.type = SDL_QUIT;
-      SDL_PushEvent(&sair);
-    }
+    // Official leaveAuthScreen (methods-03:146-158, hardware Back at
+    // :201-203): Back leaves the auth screen in QR and email modes alike;
+    // switching between them is the server menu's login-qr/login-email
+    // item (methods-01:89-97), not Back. The native gate has no router
+    // stack, so the mapped branch is the onboarding one: exit the app.
+    // The non-onboarding Router.back destination has no native equivalent.
+    SDL_Event sair = {0};
+    sair.type = SDL_QUIT;
+    SDL_PushEvent(&sair);
     return;
   }
   if (modo == LG_QR && nvLoginMoverQr(k)) return;
@@ -550,8 +618,8 @@ void login_atualizar(float dt, Uint32 agora) {
     SesEstado st = sessao_estado();
     if (st == SES_AGUARDANDO && sessao_url_login()[0]) {
       nvLoginQrTemUrl = 1;
-      if (sessao_codigo()[0])
-        snprintf(nvLoginQrCodigo, sizeof nvLoginQrCodigo, "%s", sessao_codigo());
+      if (sessao_qr_codigo_curto()[0])
+        snprintf(nvLoginQrCodigo, sizeof nvLoginQrCodigo, "%s", sessao_qr_codigo_curto());
       if (!nvLoginQrContando) { nvLoginQrContando = 1; nvLoginQrInicioMs = agora; }
       if (nvLoginQrRestante(agora) == 0) nvLoginQrExpirou = 1;
     } else if (st == SES_PEDINDO || st == SES_TROCANDO || st == SES_LOGADO) {
@@ -783,8 +851,10 @@ static float nvLoginStatus(float cx, float w, float y, const char *texto, float 
   GfxRect r;
   float h;
   if (!texto || !texto[0]) return 0.0f;
+  // .qr-status (components-01.css:187-202) has no line clamp: it wraps
+  // freely, so long errors stay fully readable instead of truncating.
   h = nvLoginBloco(TXT_CAPTION, texto, 179, 179, 179, cx, 0.0f,
-                   w - 2.0f * NV_LOGIN_STATUS_PAD_H, leading, 0, 2);
+                   w - 2.0f * NV_LOGIN_STATUS_PAD_H, leading, 0, 0);
   if (h <= 0.0f) return 0.0f;
   r = (GfxRect){ cx - w * 0.5f, y, w, h + 2.0f * NV_LOGIN_STATUS_PAD_V };
   // .qr-status: 100% width, 1px rgb(51 51 51 / .35), --card-bg, 24px radius.
@@ -795,7 +865,7 @@ static float nvLoginStatus(float cx, float w, float y, const char *texto, float 
           NV_LOGIN_PANEL_BG, NV_LOGIN_PANEL_BG, NV_LOGIN_PANEL_BG, 1.0f);
   nvLoginBloco(TXT_CAPTION, texto, 179, 179, 179, cx,
                r.y + NV_LOGIN_STATUS_PAD_V, w - 2.0f * NV_LOGIN_STATUS_PAD_H,
-               leading, 1, 2);
+               leading, 1, 0);
   return r.h;
 }
 // .qr-terms: 15px secondary copy with a white underlined Terms link.
@@ -905,7 +975,7 @@ static void loginNuvioDesenhar(Uint32 agora) {
       // available height while the frame's white padding stays 18px.
       float hHeader = hTitle + hSubtitle + NV_LOGIN_GAP;
       float hStatus = nvLoginBloco(TXT_CAPTION, msg, 179, 179, 179, cx, 0.0f,
-                                   w - 2.0f * NV_LOGIN_STATUS_PAD_H, hStatusLine, 0, 2);
+                                   w - 2.0f * NV_LOGIN_STATUS_PAD_H, hStatusLine, 0, 0);
       float flex = hHeader + hInstruction + hQr - 2.0f * NV_LOGIN_QR_PAD +
                    hManual + hCode + hExpiry + hStatus + hTerms + NV_LOGIN_ACTION_H;
       float fixo = 2.0f * (NV_LOGIN_QR_PAD + NV_LOGIN_STATUS_PAD_V) +
@@ -990,7 +1060,8 @@ static void loginNuvioDesenhar(Uint32 agora) {
     if (nvLoginQrTemUrl) gerarTexQr(url);
     int qrValido = nvLoginQrMostraFrame(nvLoginQrTemUrl, st) &&
                    texQr && url[0] && !strcmp(qrDe, url);
-    if (qrValido || st == SES_PEDINDO) {
+    int qrIndisponivel = nvLoginQrMostraIndisponivel(nvLoginQrTemUrl, st, qrValido);
+    if (qrValido || qrIndisponivel || st == SES_PEDINDO) {
       GfxRect frame = { cx - NV_LOGIN_QR_LADO * 0.5f, y, NV_LOGIN_QR_LADO, hQr };
       float cont = hQr - 2.0f * NV_LOGIN_QR_PAD;
       GfxRect r = { cx - cont * 0.5f, frame.y + NV_LOGIN_QR_PAD, cont, cont };
@@ -999,12 +1070,38 @@ static void loginNuvioDesenhar(Uint32 agora) {
       if (qrValido) {
         gfx_tex_aspect_atual = 0.0f;
         gfx_rect(r, texQr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, 1.0f);
+      } else if (qrIndisponivel) {
+        // .qr-code-unavailable (components-02.css:31-36): #333, 18px,
+        // centred inside the white frame (methods-02:172-185).
+        float larg = hQr - 2.0f * NV_LOGIN_QR_PAD;
+        float bloco = nvLoginBloco(TXT_G18R, "QR Code indisponível. Tente atualizar.",
+                                   51, 51, 51, cx, 0.0f, larg, 24.3f, 0, 0);
+        float yTexto = frame.y + (bloco > 0.0f ? (hQr - bloco) * 0.5f : NV_LOGIN_QR_PAD);
+        nvLoginBloco(TXT_G18R, "QR Code indisponível. Tente atualizar.",
+                     51, 51, 51, cx, yTexto, larg, 24.3f, 1, 0);
       }
     }
     if (qrValido) {
       if (nvLoginQrCodigo[0]) {
-        y += nvLoginLinha(TXT_G18R, "Ou acesse nuvio.tv/link e digite",
-                          179, 179, 179, cx, y, w, hManual) + NV_LOGIN_GAP;
+        // Official manualInstruction (methods-02:186-191): the server's
+        // verificationUri with scheme and trailing slashes stripped,
+        // shown only when there is a code to type.
+        char manual[416];
+        snprintf(manual, sizeof manual, "%s", sessao_qr_url_manual());
+        {
+          char *sep = strstr(manual, "://");
+          size_t nm;
+          if (sep && sep - manual <= 5)
+            memmove(manual, sep + 3, strlen(sep + 3) + 1);
+          nm = strlen(manual);
+          while (nm && manual[nm - 1] == '/') manual[--nm] = 0;
+        }
+        if (manual[0]) {
+          char linhaManual[440];
+          snprintf(linhaManual, sizeof linhaManual, i18n("Ou acesse %s e digite"), manual);
+          y += nvLoginLinha(TXT_G18R, linhaManual,
+                            179, 179, 179, cx, y, w, hManual) + NV_LOGIN_GAP;
+        }
         { char linha[96];
           snprintf(linha, sizeof linha, i18n("Código: %s"), nvLoginQrCodigo);
           y += nvLoginLinha(TXT_G22M, linha, 255, 255, 255, cx, y, w, hCode)

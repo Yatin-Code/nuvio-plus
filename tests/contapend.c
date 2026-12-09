@@ -224,6 +224,42 @@ int main(int argc, char **argv) {
   contapend_relogio(relogio);
   contapend_sem_fio(1);
 
+  // Existing provider ids keep the first-colon title rule, including callers
+  // that pass an episode suffix instead of the bare IMDb id.
+  zerar();
+  fora = 1;
+  { VistoPar par = {1, 2};
+    assert(contapend_gesto("tt0903747:1:2", "series", &par, 1, 1,
+                           VISTO_CONTA, NULL, 0));
+    assert(disco && strstr(disco, "\ttt0903747\tseries\t1\t2\t"));
+    assert(contapend_estado("tt0903747", "series", 1, 2, 0, 0) == 1);
+    assert(contapend_estado("tt0903747:1:2", "series", 1, 2, 0, 0) == 1); }
+  OK("existing non-TMDB id and episode suffix still resolve to the bare title id");
+
+#ifdef NV_TPK_NUVIO_HOME
+  // The flagged TMDB watched route persists a namespaced whole-title id. Test
+  // both the on-disk reload and the unset path; this is the same journal API
+  // used by the Browse action.
+  zerar();
+  fora = 1;
+  assert(contapend_gesto("tmdb:119", "movie", NULL, 0, 1,
+                         VISTO_CONTA, NULL, 0));
+  assert(disco && strstr(disco, "\ttmdb:119\tmovie\t0\t0\t"));
+  reabrir();
+  assert(contapend_estado("tmdb:119", "movie", 0, 0, 0, 0) == 1);
+  assert(contapend_estado("tmdb:120", "movie", 0, 0, 0, 0) == 0);
+  assert(contapend_aplicar_local() == 1);
+  assert(!strcmp(histId, "tmdb:119") && histVisto == 1);
+  agora++;
+  assert(contapend_gesto("tmdb:119", "movie", NULL, 0, 0,
+                         VISTO_CONTA, NULL, 0));
+  reabrir();
+  assert(contapend_estado("tmdb:119", "movie", 0, 0, 0, 0) == 0);
+  assert(contapend_aplicar_local() == 1);
+  assert(!strcmp(histId, "tmdb:119") && histVisto == 0);
+  OK("TMDB watched set/unset survives journal reload with the full id");
+#endif
+
   // 1. OFFLINE marca, app fecha, abre online: tudo chega.
   zerar();
   fora = 1;

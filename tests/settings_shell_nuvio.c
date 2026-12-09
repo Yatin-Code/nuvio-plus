@@ -61,7 +61,8 @@ int main(void) {
   assert(!guiaAberto && !ajustes_quer_sair());
 
   // Font and language actions open the existing native preference editors.
-  clone02Reiniciar(); app_key(SDLK_RIGHT); app_key(SDLK_DOWN); app_key(SDLK_RETURN);
+  // Action rows: 0 themes, 1 AMOLED, 2 surfaces (AMOLED on), then Font/Language.
+  clone02Reiniciar(); app_key(SDLK_RIGHT); app_key(SDLK_DOWN); app_key(SDLK_DOWN); app_key(SDLK_RETURN);
   assert(clone02Native && uxEditor && uxOp == AJ_FONTE_UI);
   { int before = valor[AJ_FONTE_UI];
     app_key(SDLK_DOWN); assert(uxPendente != before);
@@ -69,7 +70,7 @@ int main(void) {
     fontSaved = valor[AJ_FONTE_UI];
     app_key(SDLK_ESCAPE); app_key(SDLK_ESCAPE); assert(!clone02Native);
   }
-  app_key(SDLK_RIGHT); app_key(SDLK_DOWN); app_key(SDLK_DOWN); app_key(SDLK_RETURN);
+  app_key(SDLK_RIGHT); app_key(SDLK_DOWN); app_key(SDLK_DOWN); app_key(SDLK_DOWN); app_key(SDLK_RETURN);
   assert(clone02Native && uxEditor && uxOp == AJ_IDIOMA);
   { int before = valor[AJ_IDIOMA];
     app_key(SDLK_DOWN); assert(uxPendente != before);

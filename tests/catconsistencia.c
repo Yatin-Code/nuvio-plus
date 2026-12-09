@@ -77,6 +77,18 @@ int main(void) {
   cat_historico_definir_id("tt7654321", "movie", 1);
   cat_historico_definir_id(filme.imdb, "movie", 0);
   assert(cat_historico_estado_id("tt7654321", "movie") == 1);
+  // IDs already used by the watched path keep the legacy title-prefix rule.
+  cat_historico_definir_id("tt7654321:1:2", "movie", 1);
+  assert(cat_historico_estado_id("tt7654321", "movie") == 1);
+  assert(cat_historico_estado_id("tt7654321:1:2", "movie") == 1);
+#ifdef NV_TPK_NUVIO_HOME
+  // The native TMDB route needs the namespace preserved as part of the key.
+  cat_historico_definir_id("tmdb:119", "movie", 1);
+  assert(cat_historico_estado_id("tmdb:119", "movie") == 1);
+  assert(cat_historico_estado_id("tmdb:120", "movie") == -1);
+  cat_historico_definir_id("tmdb:119", "movie", 0);
+  assert(cat_historico_estado_id("tmdb:119", "movie") == 0);
+#endif
   cat_historico_contexto("conta A", 2);
   assert(cat_historico_estado_id(filme.imdb, "movie") == -1);
   assert(!cat_historico_definir_se_geracao(filme.imdb, "movie", 1, a));

@@ -120,7 +120,7 @@ const char *addonsui_linha_sub(int i) {
     return "Controls catalog and collection row order on Home";
   if (i == 2 && i != refresh)
     return "Controls which add-on is asked for sources first.";
-  if (i == 3 && i != refresh) return "Create and manage your custom collections";
+  if (i == 3 && i != refresh) return "Create custom collections and arrange your folders";
   if (i == refresh) return "Pull latest addon changes for current profile";
   return NULL;
 }
@@ -133,7 +133,8 @@ const char *addonsui_qr_instrucao(void) {
 // OS ICONES de cada linha, no padrao da substituicao registrada do 12.1
 // (ajustes_ux_ilha.inc:2303-2305: a pasta nao tem os glifos do oficial, a
 // troca e registrada, nao equivalente). tune -> aj_sliders-horizontal,
-// swap_vert -> aj_arrow-up-down, e o chevron_right do tail -> aj_chevron-right;
+// swap_vert -> aj_arrow-up-down, folder_open (pluginScreen.js:322) ->
+// aj_folders, e o chevron_right do tail -> aj_chevron-right;
 // o refresh mantem o par do 12.1
 // (aj_rotate-cw, com aj_loader enquanto o puxar corre). O desenho da ilha
 // escolhe por indice (:2434-2449) — quando o passo dele entrar, e estes

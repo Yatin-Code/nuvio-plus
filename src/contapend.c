@@ -79,6 +79,18 @@ static void idVisto(const char *s, char *d, size_t tam) {
   size_t k = 0;
   d[0] = 0;
   if (!s) return;
+#ifdef NV_TPK_NUVIO_HOME
+  // Entity Browse uses a stable `tmdb:<numeric-id>` watched key. Keep that
+  // whole title id; ordinary provider ids still stop at the first colon
+  // (episode suffixes such as `tt1234567:1:2` keep their old behavior).
+  if (!strncmp(s, "tmdb:", 5)) {
+    for (k = 5; s[k] && isdigit((unsigned char)s[k]); k++);
+    if (k == 5 || (s[k] && s[k] != ':') || k >= tam) return;
+    memcpy(d, s, k);
+    d[k] = 0;
+    return;
+  }
+#endif
   while (s[k] && s[k] != ':' && k + 1 < tam) { d[k] = s[k]; k++; }
   d[k] = 0;
 }

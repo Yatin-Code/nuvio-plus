@@ -30,6 +30,15 @@ int  detail_pediu_relogio(void);
 int  detail_relogio_navegavel(void);
 int  detail_pediu_social(void);   // sempre 0 desde #407 (CIMA no topo nao abre Salvos/Avisos; AZUL/CH+ abre)
 int  detail_pediu_menu(void);   // 1 uma vez: ESQUERDA na borda pediu o menu lateral (a pagina NAO fecha; Voltar e quem sai)
+#ifdef NV_TPK_NUVIO_HOME
+// 1 uma vez: OK num logo de produtora/rede pediu o browse TMDB da entidade
+// (data-action "openTmdbEntity" do cartao detail-company-card oficial,
+// metaDetailsScreenMethods-16-render-comments-section.js:458-476; a rota e
+// montada pelo roteador em app.c, como o Router.navigate de router.js:316-327).
+// A pagina do titulo NAO fecha: o browse e uma camada por cima dela.
+int detail_pediu_entidade(char *tipoEntidade, size_t nt, char *idEntidade, size_t ni,
+                          char *fonte, size_t nf, char *nome, size_t nn);
+#endif
 // app.c, a cada quadro: 1 enquanto a barra lateral esta aberta POR CIMA da
 // pagina. O trailer do fundo fica mudo (sem fechar) e recupera o som depois.
 void detail_sob_menu(int sim);

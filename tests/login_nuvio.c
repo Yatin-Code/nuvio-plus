@@ -54,6 +54,43 @@ int main(void) {
   assert(!strcmp(nvLoginQrStatus(SES_LOGADO, 0), "Login realizado com sucesso"));
   assert(!strcmp(nvLoginQrStatus(SES_ERRO, 1),
                  "O QR Code expirou. Gere um novo código."));
+
+  // 07.2 — toFriendlyQrError (methods-02:292-333): empty is unavailable,
+  // known failures map to friendly copy, anything else keeps its reason
+  // (whitespace collapsed, truncated past 160 chars).
+  assert(!sessao_qr_codigo_curto()[0] && !sessao_qr_url_manual()[0]);
+  assert(!strcmp(nvLoginQrStatus(SES_DESLOGADO, 0),
+                 "QR Code indisponível. Tente atualizar."));
+  assert(!strcmp(nvLoginQrErroAmigavel(""),
+                 "QR Code indisponível. Tente atualizar."));
+  assert(!strcmp(nvLoginQrErroAmigavel("QR auth is not configured"),
+                 "Selecione as opções do servidor para conectar esta TV antes de gerar um código QR."));
+  assert(!strcmp(nvLoginQrErroAmigavel("Missing redirect_base_url configuration"),
+                 "Selecione as opções do servidor para conectar esta TV antes de gerar um código QR."));
+  assert(!strcmp(nvLoginQrErroAmigavel("Invalid TV login redirect base URL"),
+                 "A URL de redirecionamento do backend QR é inválida."));
+  assert(!strcmp(nvLoginQrErroAmigavel("Could not find the function public.start_device_login_session(text)"),
+                 "Falta uma função obrigatória no backend QR."));
+  assert(!strcmp(nvLoginQrErroAmigavel("function gen_random_bytes() does not exist"),
+                 "Falta uma extensão obrigatória no backend QR."));
+  assert(!strcmp(nvLoginQrErroAmigavel("Failed to fetch"),
+                 "Erro de rede ao gerar o QR."));
+  assert(!strcmp(nvLoginQrErroAmigavel("HTTP 504 Gateway Timeout"),
+                 "O login por QR está temporariamente indisponível. Tente novamente mais tarde."));
+  assert(!strcmp(nvLoginQrErroAmigavel("HTTP 404 Not Found"),
+                 "O login por QR está temporariamente indisponível. Tente novamente mais tarde."));
+  assert(!strcmp(nvLoginQrErroAmigavel("falha   \n\t grave"),
+                 "QR indisponível: falha grave"));
+  {
+    char longa[220], amigavel[256];
+    int i;
+    for (i = 0; i < 200; i++) longa[i] = 'a';
+    longa[200] = 0;
+    snprintf(amigavel, sizeof amigavel, "%s", nvLoginQrErroAmigavel(longa));
+    assert(strstr(amigavel, "QR indisponível: ") == amigavel);
+    assert(strlen(amigavel) < 190);
+    assert(!strcmp(amigavel + strlen(amigavel) - 3, "..."));
+  }
   assert(nvLoginQrExpirouDe(SES_ERRO, "o código expirou") == 1);
   assert(nvLoginQrExpirouDe(SES_ERRO, "HTTP 500") == 0);
   assert(nvLoginQrExpirouDe(SES_AGUARDANDO, "expired") == 0);
@@ -67,6 +104,13 @@ int main(void) {
   assert(nvLoginQrMostraFrame(1, SES_PEDINDO) == 0);
   assert(nvLoginQrMostraFrame(1, SES_TROCANDO) == 0);
   assert(nvLoginQrMostraFrame(1, SES_LOGADO) == 0);
+  // renderQr failure: frame stays with unavailable copy (methods-02:172-185).
+  assert(nvLoginQrMostraIndisponivel(1, SES_AGUARDANDO, 0) == 1);
+  assert(nvLoginQrMostraIndisponivel(1, SES_ERRO, 0) == 1);
+  assert(nvLoginQrMostraIndisponivel(1, SES_ERRO, 1) == 0);
+  assert(nvLoginQrMostraIndisponivel(0, SES_ERRO, 0) == 0);
+  assert(nvLoginQrMostraIndisponivel(1, SES_PEDINDO, 0) == 0);
+  assert(nvLoginQrMostraIndisponivel(1, SES_TROCANDO, 0) == 0);
   nvLoginQrContando = 1;
   nvLoginQrInicioMs = 1000u;
   assert(nvLoginQrRestante(1000u) == 300000u);
@@ -151,10 +195,11 @@ int main(void) {
   key(SDLK_DOWN); assert(nvLoginTipo() == NV_LOGIN_F_BACK);
   key(SDLK_DOWN); assert(nvLoginTipo() == NV_LOGIN_F_BACK);  // clamp
 
-  // Submit consumes OK and retains the real validation path.
+  // Submit consumes OK and retains the real validation path; the
+  // required-fields copy is the official auth_email_required string.
   nvLoginFocarTipo(NV_LOGIN_F_SUBMIT);
   key(SDLK_RETURN);
-  assert(aviso[0] && foco == LE_EMAIL);
+  assert(!strcmp(aviso, "Digite seu e-mail e senha.") && foco == LE_EMAIL);
   assert(nvLoginTipo() == NV_LOGIN_F_EMAIL);  // official render focus
 
   // 07.2 — only the password is missing: the official render still focuses the
@@ -176,8 +221,33 @@ int main(void) {
   assert(!esperando);
   assert(nvLoginTipo() == NV_LOGIN_F_EMAIL);
 
-  // Back returns to the QR surface and focuses the official Refresh action.
+  // Official invalid-credentials copy (auth_email_invalid_credentials).
+  {
+    char dst[256];
+    sessao_email_erro_de(400,
+      "{\"error_code\":\"invalid_credentials\",\"msg\":\"Invalid login credentials\"}",
+      dst, sizeof dst);
+    assert(!strcmp(dst, i18n("O e-mail ou a senha estão incorretos.")));
+  }
+
+  // Official leaveAuthScreen (methods-03:146-158, 201-203): on-screen Back
+  // and hardware Back leave the auth screen from email mode too; they do
+  // not return to QR (the server-menu toggle above is that switch). The
+  // native gate has no router stack, so Back exits like QR-mode Back.
+  assert(SDL_InitSubSystem(SDL_INIT_EVENTS) == 0);
+  { SDL_Event drena;
+    while (SDL_PeepEvents(&drena, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) == 1) {} }
   nvLoginFocarTipo(NV_LOGIN_F_BACK); key(SDLK_RETURN);
+  assert(modo == LG_EMAIL);
+  { SDL_Event sair;
+    assert(SDL_PeepEvents(&sair, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) == 1); }
+  key(SDLK_ESCAPE);
+  assert(modo == LG_EMAIL);
+  { SDL_Event sair;
+    assert(SDL_PeepEvents(&sair, 1, SDL_GETEVENT, SDL_QUIT, SDL_QUIT) == 1); }
+  SDL_QuitSubSystem(SDL_INIT_EVENTS);
+  // Back to QR through the server-menu toggle, as on the official screen.
+  nvLoginFocarTipo(NV_LOGIN_F_SERVER); key(SDLK_RETURN); key(SDLK_RETURN);
   assert(modo == LG_QR && nvLoginTipo() == NV_LOGIN_F_REFRESH);
 
   // 07.2 — Refresh restarts the flow and clears the local expiry/countdown and
@@ -210,6 +280,13 @@ int main(void) {
 #else
   // The legacy translation unit is still present and its original path is
   // compiled without any clone-only state.
+  {
+    char dst[256];
+    sessao_email_erro_de(400,
+      "{\"error_code\":\"invalid_credentials\",\"msg\":\"Invalid login credentials\"}",
+      dst, sizeof dst);
+    assert(!strcmp(dst, i18n("E-mail ou senha incorretos.")));
+  }
   assert(login_concluido() == 0 || login_concluido() == 1);
   puts("PASS legacy login smoke (flag off)");
 #endif

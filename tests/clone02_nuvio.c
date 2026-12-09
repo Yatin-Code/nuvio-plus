@@ -15,7 +15,7 @@ static void key(SDL_Keycode sym) {
 int main(void) {
   static const char *const expected[] = {
     "Account", "Profiles", "Appearance", "Ambient Mode", "Layout",
-    "Content & Discovery", "Integration", "Streams", "Playback", "Trakt",
+    "Content & Discovery", "Integration", "Streams", "Playback", "Tracking",
     "Advanced", "About"
   };
   int i, index, zone, ok, sidebar;
@@ -57,7 +57,9 @@ int main(void) {
   // zone requests the app sidebar once.
   clone02Reiniciar(); key(SDLK_RIGHT);
   clone02Estado(&index, &zone, NULL, NULL); assert(zone == 1);
-  key(SDLK_LEFT); clone02Estado(&index, &zone, NULL, NULL); assert(zone == 0);
+  /* LEFT walks theme focus back to the first card, then exits to the rail. */
+  for (i = 0; i < CLONE02_TEMA_ITEMS; i++) key(SDLK_LEFT);
+  clone02Estado(&index, &zone, NULL, NULL); assert(zone == 0);
   key(SDLK_ESCAPE);
   assert(ajustes_quer_sair() && ajustes_clone03_quer_sidebar() == 1);
   assert(ajustes_clone03_quer_sidebar() == 0);

@@ -332,6 +332,22 @@ static void id_base(const char *origem, char *destino, size_t tam) {
   size_t n = 0;
   if (!destino || tam == 0) return;
   if (origem) {
+#ifdef NV_TPK_NUVIO_HOME
+    // TMDB Entity Browse keeps a namespaced whole-title key. Preserve it for
+    // the watched-history hash; provider ids with episode suffixes still use
+    // the first-colon rule below.
+    if (!strncmp(origem, "tmdb:", 5)) {
+      while (origem[n + 5] >= '0' && origem[n + 5] <= '9') n++;
+      if (n == 0 || (origem[n + 5] && origem[n + 5] != ':') || n + 5 >= tam) {
+        destino[0] = 0;
+        return;
+      }
+      n += 5;
+      memcpy(destino, origem, n);
+      destino[n] = 0;
+      return;
+    }
+#endif
     while (origem[n] && origem[n] != ':' && n + 1 < tam) n++;
     memcpy(destino, origem, n);
   }

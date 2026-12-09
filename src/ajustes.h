@@ -23,6 +23,10 @@
 int  ajustes_iniciar(void);
 // Per device: 0 = TV (default), 1 = Mobile. Applied before the initial viewport.
 int  ajustes_interface_mobile(void);
+#ifdef NV_TPK_NUVIO_HOME
+int  ajustes_amoled_mode(void);
+int  ajustes_amoled_surfaces_mode(void);
+#endif
 
 // Pasta onde os ajustes sao lidos e gravados. Chamar uma vez, no inicio.
 void ajustes_dir(const char *dir);

@@ -5416,7 +5416,9 @@ static const char *rotuloBotao(int i) {
     case PLR_SPEED: {
       static char rotulo[16];
       vel_rotulo(rotulo, sizeof rotulo, video_velocidade_atual());
-      plrui_decimal(rotulo);
+      // Official playerScreenMethods-62 renders `${speed}x` directly, keeping
+      // the decimal dot in every locale; do not run this label through the
+      // native settings decimal-localizer.
       return rotulo;
     }
 #endif
@@ -7601,6 +7603,10 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   // que devia pausar deu "seek para 149s", o fim da abertura). A posicao ja
   // acompanha `anim` (sobe acima dos controles), era so a chamada que faltava.
   desenharAcoesEpisodio();
+#ifdef NV_TPK_NUVIO_HOME
+  // The picker is the top layer; it owns focus until OK is applied or Back cancels.
+  nuvioSpeedDialogDesenhar();
+#endif
 }
 
 #ifdef NV_SHOT_HOOKS

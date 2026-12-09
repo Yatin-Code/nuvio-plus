@@ -48,6 +48,12 @@ static void identidadePerfilTravar(void) {
 static _Atomic unsigned qrLimiteMs = QR_LIMITE_SEM_DATA_MS;
 static _Atomic int qrPendenciaConfirmada;
 static int qrAtualizacaoPedida;
+// Display code (user_code) and manual verification URI from the start
+// response: qrLoginService.js:374-384, authManager.js legacy mapping.
+static char qrCodigoCurto[64];
+static char qrUrlManual[400];
+static _Atomic unsigned qrUltimoTickMs;
+static _Atomic unsigned long long qrPrazoAtualMs;
 
 unsigned sessao_qr_limite_ms(void) {
   return atomic_load_explicit(&qrLimiteMs, memory_order_relaxed);
@@ -57,7 +63,9 @@ int sessao_qr_confirmou_pendencia(void) {
   return atomic_load_explicit(&qrPendenciaConfirmada, memory_order_relaxed);
 }
 
-static unsigned qrLimiteResposta(const char *json, const char *fim) {
+// Epoch-millis expiry carried by a start/poll response, or 0 when the
+// response has none (qrLoginService.js:102-119, poll row at :447).
+static double qrPrazoResposta(const char *json, const char *fim) {
   double prazo = js_num(json, fim, "expires_at_millis", 0);
   if (!prazo) prazo = js_num(json, fim, "expiresAtMillis", 0);
   if (!prazo) {
@@ -71,6 +79,11 @@ static unsigned qrLimiteResposta(const char *json, const char *fim) {
         js_texto(json, fim, "expiresAt", data, sizeof data))
       prazo = (double)js_ms_iso(data);
   }
+  return prazo > 0 ? prazo : 0;
+}
+
+static unsigned qrLimiteResposta(const char *json, const char *fim) {
+  double prazo = qrPrazoResposta(json, fim);
   if (!(prazo > 0)) return QR_LIMITE_SEM_DATA_MS;
   struct timespec agora;
   if (clock_gettime(CLOCK_REALTIME, &agora) != 0) return QR_LIMITE_SEM_DATA_MS;
@@ -128,6 +141,34 @@ static int fioVivo;
 static int passoPronto;           // o fio terminou; a proxima etapa pode ir
 static unsigned proximoPoll;
 static unsigned loginComecouMs;
+
+#ifdef NV_TPK_NUVIO_HOME
+// Official poll handling (authQrSignInScreenMethods-02:247-250): a poll
+// response carrying a NEW expiresAt restarts the countdown from that
+// instant. Native keeps the deadline as a duration from the QR start tick,
+// so the new limit is elapsed ticks + remaining wall-clock millis. A poll
+// without an expiry never touches the current deadline.
+static void qrEstenderLimite(double prazoEpochMs) {
+  unsigned long long epoch;
+  struct timespec agora;
+  double restante;
+  unsigned tick, decorrido;
+  if (!(prazoEpochMs > 0)) return;
+  epoch = (unsigned long long)prazoEpochMs;
+  if (epoch == atomic_load_explicit(&qrPrazoAtualMs, memory_order_relaxed)) return;
+  atomic_store_explicit(&qrPrazoAtualMs, epoch, memory_order_relaxed);
+  if (clock_gettime(CLOCK_REALTIME, &agora) != 0) return;
+  restante = prazoEpochMs - ((double)agora.tv_sec * 1000.0 + agora.tv_nsec / 1000000.0);
+  tick = atomic_load_explicit(&qrUltimoTickMs, memory_order_relaxed);
+  decorrido = (loginComecouMs && tick >= loginComecouMs) ? tick - loginComecouMs : 0;
+  if (restante <= 0) {
+    atomic_store_explicit(&qrLimiteMs, decorrido, memory_order_relaxed);
+    return;
+  }
+  if (restante > (double)(UINT32_MAX - decorrido)) restante = (double)(UINT32_MAX - decorrido);
+  atomic_store_explicit(&qrLimiteMs, decorrido + (unsigned)restante, memory_order_relaxed);
+}
+#endif
 
 // ---------------------------------------------------------------- JWT
 
@@ -574,6 +615,11 @@ static void *fioPedir(void *u) {
   erro[0] = 0;
   codigo[0] = 0;
   urlLogin[0] = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  qrCodigoCurto[0] = 0;
+  qrUrlManual[0] = 0;
+  atomic_store_explicit(&qrPrazoAtualMs, 0, memory_order_relaxed);
+#endif
 
   pthread_mutex_lock(&tokTrava);
   precisaAnon = !acesso[0] || (anonima && vencido());
@@ -601,6 +647,90 @@ static void *fioPedir(void *u) {
   // unico, o servidor devolve 400 "Invalid device nonce".
   dados_uuid(nonce, sizeof nonce);
 
+#ifdef NV_TPK_NUVIO_HOME
+  // Official start (authManager.js:513-587): start_device_login_session
+  // with p_device_type "tv" and the Tizen label (tizenAdapter.js:110-112).
+  // Only a missing-function answer falls back to start_tv_login_session
+  // (isMissingDeviceLoginFunction, authManager.js:52-58), whose row is then
+  // mapped field-by-field like the official legacy branch. Live-server
+  // correctness of the device RPC is unproven until a real account runs it.
+  {
+    int legado = 0;
+    jsw_iniciar(&w);
+    jsw_obj_ini(&w);
+    jsw_cs(&w, "p_device_nonce", nonce);
+    jsw_cs(&w, "p_redirect_base_url", nuvem_base_login());
+    jsw_cs(&w, "p_device_type", "tv");
+    jsw_cs(&w, "p_device_name", "Tizen TV");
+    jsw_obj_fim(&w);
+    resp = loginRpc("start_device_login_session", jsw_texto_final(&w), tok, &st);
+    jsw_livre(&w);
+    if (resp && !(st >= 200 && st < 300) && nuvem_erro_ausente(resp) &&
+        strstr(resp, "start_device_login_session")) {
+      free(resp);
+      legado = 1;
+      jsw_iniciar(&w);
+      jsw_obj_ini(&w);
+      jsw_cs(&w, "p_device_nonce", nonce);
+      jsw_cs(&w, "p_redirect_base_url", nuvem_base_login());
+      jsw_cs(&w, "p_device_name", "Tizen TV");
+      jsw_obj_fim(&w);
+      resp = loginRpc("start_tv_login_session", jsw_texto_final(&w), tok, &st);
+      jsw_livre(&w);
+      if (resp && nuvem_erro_ausente(resp)) {
+        free(resp);
+        jsw_iniciar(&w);
+        jsw_obj_ini(&w);
+        jsw_cs(&w, "p_device_nonce", nonce);
+        jsw_cs(&w, "p_redirect_base_url", nuvem_base_login());
+        jsw_obj_fim(&w);
+        resp = loginRpc("start_tv_login_session", jsw_texto_final(&w), tok, &st);
+        jsw_livre(&w);
+      }
+    }
+    if (resp && st >= 200 && st < 300) {
+      const char *fim = resp + strlen(resp);
+      double intervalo, prazo;
+      if (legado) {
+        // authManager.js legacy mapping (device_code/user_code/...).
+        js_texto(resp, fim, "device_code", codigo, sizeof codigo);
+        if (!codigo[0]) js_texto(resp, fim, "deviceCode", codigo, sizeof codigo);
+        if (!codigo[0]) js_texto(resp, fim, "code", codigo, sizeof codigo);
+        js_texto(resp, fim, "user_code", qrCodigoCurto, sizeof qrCodigoCurto);
+        if (!qrCodigoCurto[0]) js_texto(resp, fim, "userCode", qrCodigoCurto, sizeof qrCodigoCurto);
+        if (!qrCodigoCurto[0]) js_texto(resp, fim, "code", qrCodigoCurto, sizeof qrCodigoCurto);
+        js_texto(resp, fim, "verification_uri_complete", urlLogin, sizeof urlLogin);
+        if (!urlLogin[0]) js_texto(resp, fim, "verificationUriComplete", urlLogin, sizeof urlLogin);
+        if (!urlLogin[0]) js_texto(resp, fim, "qr_content", urlLogin, sizeof urlLogin);
+        if (!urlLogin[0]) js_texto(resp, fim, "web_url", urlLogin, sizeof urlLogin);
+        // Official legacy verificationUri prefers the redirect base.
+        if (nuvem_base_login()[0])
+          snprintf(qrUrlManual, sizeof qrUrlManual, "%s", nuvem_base_login());
+        else {
+          js_texto(resp, fim, "verification_uri", qrUrlManual, sizeof qrUrlManual);
+          if (!qrUrlManual[0]) js_texto(resp, fim, "verificationUri", qrUrlManual, sizeof qrUrlManual);
+          if (!qrUrlManual[0]) js_texto(resp, fim, "web_url", qrUrlManual, sizeof qrUrlManual);
+        }
+      } else {
+        js_texto(resp, fim, "device_code", codigo, sizeof codigo);
+        if (!codigo[0]) js_texto(resp, fim, "deviceCode", codigo, sizeof codigo);
+        js_texto(resp, fim, "user_code", qrCodigoCurto, sizeof qrCodigoCurto);
+        if (!qrCodigoCurto[0]) js_texto(resp, fim, "userCode", qrCodigoCurto, sizeof qrCodigoCurto);
+        js_texto(resp, fim, "verification_uri_complete", urlLogin, sizeof urlLogin);
+        if (!urlLogin[0]) js_texto(resp, fim, "verificationUriComplete", urlLogin, sizeof urlLogin);
+        js_texto(resp, fim, "verification_uri", qrUrlManual, sizeof qrUrlManual);
+        if (!qrUrlManual[0]) js_texto(resp, fim, "verificationUri", qrUrlManual, sizeof qrUrlManual);
+      }
+      prazo = qrPrazoResposta(resp, fim);
+      if (prazo > 0)
+        atomic_store_explicit(&qrPrazoAtualMs, (unsigned long long)prazo, memory_order_relaxed);
+      atomic_store_explicit(&qrLimiteMs, qrLimiteResposta(resp, fim), memory_order_relaxed);
+      intervalo = js_num(resp, fim, "poll_interval_seconds", 0);
+      if (!intervalo) intervalo = js_num(resp, fim, "pollIntervalSeconds", 0);
+      if (intervalo >= 1.0 && intervalo <= 60.0) pollMs = (unsigned)(intervalo * 1000.0);
+    }
+  }
+#else
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
   jsw_cs(&w, "p_device_nonce", nonce);
@@ -637,6 +767,7 @@ static void *fioPedir(void *u) {
     intervalo = js_num(resp, fim, "poll_interval_seconds", 0);
     if (intervalo >= 1.0 && intervalo <= 60.0) pollMs = (unsigned)(intervalo * 1000.0);
   }
+#endif
   if (!codigo[0]) {
     // Status/class only: a server may echo request data in its error body.
     printf("[login] stage=code-response class=%s http=%d curl=%d utc=%lld\n",
@@ -678,6 +809,22 @@ static void *fioPoll(void *u) {
   status[0] = 0;
   if (resp && st >= 200 && st < 300)
     js_texto(resp, resp + strlen(resp), "status", status, sizeof status);
+#ifdef NV_TPK_NUVIO_HOME
+  // Official poll result (methods-02:242-250): a new poll interval and a
+  // new expiresAt restart the countdown; server-extended codes must not
+  // expire locally at the start deadline.
+  if (resp && st >= 200 && st < 300) {
+    const char *fimPoll = resp + strlen(resp);
+    double prazo = qrPrazoResposta(resp, fimPoll);
+    double intervalo = js_num(resp, fimPoll, "poll_interval_seconds", 0);
+    if (!intervalo) intervalo = js_num(resp, fimPoll, "pollIntervalSeconds", 0);
+    if (prazo > 0) qrEstenderLimite(prazo);
+    if (intervalo > 0 && intervalo <= 3600.0) {
+      double seg = intervalo < 2.0 ? 2.0 : intervalo;
+      pollMs = (unsigned)(seg * 1000.0);
+    }
+  }
+#endif
   free(resp);
 
 #ifdef NV_TPK_NUVIO_HOME
@@ -688,8 +835,13 @@ static void *fioPoll(void *u) {
   // qualquer coisa que NAO seja pendente/expirado tenta a troca. Uma troca
   // recusada nao custa nada; um estado desconhecido tratado como pendente
   // deixaria o usuario preso numa tela que ja podia ter passado.
+#ifdef NV_TPK_NUVIO_HOME
+  if (status[0] && strcmp(status, "pending") && strcmp(status, "expired") &&
+      strcmp(status, "cancelled") && strcmp(status, "used")) {
+#else
   if (status[0] && strcmp(status, "pending") && strcmp(status, "expired") &&
       strcmp(status, "cancelled")) {
+#endif
     estado = SES_TROCANDO;
     jsw_iniciar(&w);
     jsw_obj_ini(&w);
@@ -702,6 +854,10 @@ static void *fioPoll(void *u) {
     if (resp && st >= 200 && st < 300 && guardarTokens(resp, 0)) {
       estado = SES_LOGADO;
       codigo[0] = 0;
+#ifdef NV_TPK_NUVIO_HOME
+      qrCodigoCurto[0] = 0;
+      qrUrlManual[0] = 0;
+#endif
       printf("[sessao] logado como %s\n", sub[0] ? sub : "(sem sub)");
     } else if (falhaServidor(st)) {
       // AUTORIZADO, mas o servidor nao respondeu a troca: o codigo continua
@@ -715,7 +871,12 @@ static void *fioPoll(void *u) {
       estado = SES_ERRO;
     }
     free(resp);
+#ifdef NV_TPK_NUVIO_HOME
+  } else if (!strcmp(status, "expired") || !strcmp(status, "cancelled") ||
+             !strcmp(status, "used")) {
+#else
   } else if (!strcmp(status, "expired") || !strcmp(status, "cancelled")) {
+#endif
     snprintf(erro, sizeof erro, "o código expirou");
     estado = SES_ERRO;
   }
@@ -753,7 +914,12 @@ void sessao_email_erro_de(int st, const char *corpo, char *dst, unsigned tam) {
     snprintf(dst, tam, "%s", i18n("Este e-mail ainda não foi confirmado. Abra o link que a Nuvio mandou e tente de novo."));
   } else if (!strcmp(cod, "invalid_credentials") || !strcmp(cod, "invalid_grant") ||
              strstr(desc, "Invalid login credentials") || st == 400) {
+    // Official auth_email_invalid_credentials (values-pt-br/strings.xml:2838).
+#ifdef NV_TPK_NUVIO_HOME
+    snprintf(dst, tam, "%s", i18n("O e-mail ou a senha estão incorretos."));
+#else
     snprintf(dst, tam, "%s", i18n("E-mail ou senha incorretos."));
+#endif
   } else {
     snprintf(dst, tam, i18n("O servidor da conta Nuvio recusou o login (HTTP %d)."), st);
   }
@@ -874,6 +1040,12 @@ int sessao_logada(void) {
   return r;
 }
 const char *sessao_codigo(void)   { return codigo; }
+#ifdef NV_TPK_NUVIO_HOME
+// Official displayCode || code (methods-02:192-194): the short user code
+// when the server sent one, the long device code otherwise.
+const char *sessao_qr_codigo_curto(void) { return qrCodigoCurto[0] ? qrCodigoCurto : codigo; }
+const char *sessao_qr_url_manual(void)   { return qrUrlManual; }
+#endif
 const char *sessao_url_login(void){ return urlLogin; }
 const char *sessao_erro(void)     { return erro; }
 // Ponteiro sem trava, de proposito (~30 chamadores): `sub` so muda quando a
@@ -934,6 +1106,9 @@ void sessao_login_comecar(void) {
   estado = SES_PEDINDO;
   loginComecouMs = 0;
 #ifdef NV_TPK_NUVIO_HOME
+  qrCodigoCurto[0] = 0;
+  qrUrlManual[0] = 0;
+  atomic_store_explicit(&qrPrazoAtualMs, 0, memory_order_relaxed);
   proximoPoll = 0;
   pollMs = POLL_MS;
   atomic_store_explicit(&qrPendenciaConfirmada, 0, memory_order_relaxed);
@@ -949,6 +1124,9 @@ void sessao_qr_atualizar(void) {
 #endif
 
 void sessao_passo(unsigned agoraMs) {
+#ifdef NV_TPK_NUVIO_HOME
+  atomic_store_explicit(&qrUltimoTickMs, agoraMs, memory_order_relaxed);
+#endif
   if (fioVivo && passoPronto) { fioVivo = 0; passoPronto = 0; }
   if (fioVivo) return;
   if (emailPedido) {
@@ -1009,6 +1187,10 @@ void sessao_cancelar(void) {
   if (estado == SES_PEDINDO || estado == SES_AGUARDANDO ||
       estado == SES_TROCANDO || estado == SES_ERRO) {
     codigo[0] = 0;
+#ifdef NV_TPK_NUVIO_HOME
+    qrCodigoCurto[0] = 0;
+    qrUrlManual[0] = 0;
+#endif
     erro[0] = 0;
     estado = sessao_logada() ? SES_LOGADO : SES_DESLOGADO;
   }
