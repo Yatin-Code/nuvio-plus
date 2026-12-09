@@ -3920,6 +3920,23 @@ static void nuvioChaptersTecla(SDL_Keycode k) {
   }
   acordar();
 }
+
+// skipPlayerChapter (76:287): MediaTrackNext/Previous saltam entre capitulos
+// como no Android do oficial — frente ao proximo inicio; tras ao inicio do
+// capitulo se ja passou dele ha mais de 3 s (regra do nuvioCapituloPulo).
+// Ao vivo nao ha capitulos e PgUp/PgDn ali ja zaparam (player_evento).
+static int nuvioPularCapitulo(int frente) {
+  MkvCap caps[MKV_MAX_CAPS];
+  int n = nuvioCapitulosAtuais(caps, MKV_MAX_CAPS);
+  double alvo;
+  if (n < 2 || ehCanal()) return 0;
+  alvo = nuvioCapituloPulo(caps, n, posSeg, frente);
+  if (alvo < 0.0) return 0;
+  pularTrecho(alvo);
+  video_buscar(posSeg);
+  acordar();
+  return 1;
+}
 #endif
 // Tira os controles da frente (BAIXO na fileira, CIMA no topo, #305). Nao
 // chama acordar(): isso os recolocaria no mesmo evento e o comando pareceria
@@ -4632,6 +4649,20 @@ void player_evento(const SDL_Event *e) {
     avTecla(k);
     return;
   }
+
+#ifdef NV_TPK_NUVIO_HOME
+  // TECLAS DE MIDIA SALTAM CAPITULO (resolveMediaAction no oficial: 176/177 e
+  // MediaTrackNext/Previous viram next/previous -> skipPlayerChapter). A casca
+  // Tizen traduz 176/177 para PgDn/PgUp (tools/tizen-shell.html); SDL de mesa
+  // entrega AUDIONEXT/AUDIOPREV direto. So no VOD: ao vivo, PgUp/PgDn zaparam
+  // no bloco acima e nunca chegam aqui. Repeticao de tecla segurada nao salta
+  // de novo. Sem destino, a tecla segue o caminho comum (nao acontece nada).
+  if (!e->key.repeat && !ehCanal() &&
+      (k == SDLK_AUDIONEXT || k == SDLK_PAGEDOWN ||
+       k == SDLK_AUDIOPREV || k == SDLK_PAGEUP)) {
+    if (nuvioPularCapitulo(k == SDLK_AUDIONEXT || k == SDLK_PAGEDOWN)) return;
+  }
+#endif
 
   if (!visivel) {
     // Tudo que acorda daqui acorda INTEIRO; so a busca abaixo volta a pedir

@@ -178,6 +178,21 @@ int main(void) {
     speed_key(SDLK_DOWN);
     speed_key(SDLK_RETURN);
     assert(!chaptersPanelVisible && posSeg == 90.0f);
+    // Media-key chapter skip (official MediaTrackNext/Previous 176/177,
+    // resolveMediaAction -> skipPlayerChapter): PgDn/PgUp and SDL
+    // AUDIONEXT/AUDIOPREV jump between chapters in VOD; held-key repeat and
+    // end-of-list do not jump.
+    posSeg = 45.0f; assert(nuvioPularCapitulo(1)); assert(posSeg == 90.0f);
+    posSeg = 45.0f; speed_key(SDLK_PAGEDOWN); assert(posSeg == 90.0f);
+    posSeg = 45.0f; speed_key(SDLK_AUDIONEXT); assert(posSeg == 90.0f);
+    posSeg = 45.0f; assert(nuvioPularCapitulo(0)); assert(posSeg == 30.0f);
+    posSeg = 45.0f; speed_key(SDLK_PAGEUP); assert(posSeg == 30.0f);
+    posSeg = 32.0f; speed_key(SDLK_AUDIOPREV); assert(posSeg == 0.0f);
+    posSeg = 90.0f; assert(!nuvioPularCapitulo(1)); assert(posSeg == 90.0f);
+    { SDL_Event rep; SDL_zero(rep);
+      rep.type = SDL_KEYDOWN; rep.key.repeat = 1;
+      rep.key.keysym.sym = SDLK_PAGEDOWN;
+      posSeg = 45.0f; player_evento(&rep); assert(posSeg == 45.0f); }
     capmkv_aplicar(NULL, 0);
     aberto = 0;
   }

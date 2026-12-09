@@ -812,7 +812,13 @@
     19:    { key: "Pause", code: "Pause", keyCode: 19 },  // MediaPause
     413:   { key: "Escape", code: "Escape", keyCode: 27 }, // MediaStop
     412:   { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },  // MediaRewind
-    417:   { key: "ArrowRight", code: "ArrowRight", keyCode: 39 } // MediaFastForward
+    417:   { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // MediaFastForward
+    // MediaTrackNext/Previous: o oficial (resolveMediaAction) os resolve para
+    // next/previous, que saltam de capitulo. 176/177 nao existem na tabela do
+    // SDL e morreriam no navegador, como o 427: viram PgDn/PgUp, que o SDL
+    // conhece. No C, PgDn/PgUp no VOD saltam capitulo (flag); ao vivo zapam.
+    176:  { key: "PageDown", code: "PageDown", keyCode: 34 },  // MediaTrackNext
+    177:  { key: "PageUp", code: "PageUp", keyCode: 33 } // MediaTrackPrevious
   };
   // SO COM O PLAYER NA TELA. player.c escreve window.nvPlayerAberto nas
   // transicoes de abrir/fechar. Sem esta guarda, play/pause na home ou num
