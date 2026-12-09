@@ -74,6 +74,9 @@ extern int ajustes_teste_focar_opcao(int op);
 extern int ajustes_teste_op_por_chave(const char *chave);
 extern void sync_shot_visao(int addons, int plugins, int biblioteca, int progresso,
                             int assistidos, int perfil);
+#ifdef NV_TPK_NUVIO_HOME
+extern void sync_shot_visao_perfis(const char *json);
+#endif
 extern int ajustes_teste_cena_item(int i, int *op, int *sec, const char **chave, const char **rot);
 extern void ajustes_teste_cena_desenhar(int op, float t, float x, float y, float w);
 extern void ajustes_teste_ux_captura(int cenario);
@@ -540,6 +543,17 @@ int main(int argc, char **argv) {
   // com contagens de mentira publicadas pelo gancho de captura do sync.
   if (getenv("NUVIO_AJUSTES_SYNCVISAO")) {
     sync_shot_visao(12, 3, 48, 120, 96, 1);
+#ifdef NV_TPK_NUVIO_HOME
+    // Linhas por perfil do get_sync_overview de mentira: o perfil 1 repete as
+    // contagens do ciclo acima; 2 e 3 so existem aqui (nao ativos nesta TV).
+    sync_shot_visao_perfis(
+      "{\"addons\":{\"1\":12,\"2\":5},\"plugins\":{\"1\":3,\"2\":1},"
+      "\"library_items\":{\"1\":48,\"2\":20,\"3\":7},"
+      "\"watch_progress\":{\"1\":120,\"2\":44,\"3\":9},"
+      "\"watched_items\":{\"1\":96,\"2\":31,\"3\":4},"
+      "\"profiles\":{\"1\":{\"name\":\"Casa\",\"color\":\"#1E88E5\"},"
+      "\"2\":{\"name\":\"Quarto\",\"color\":\"#43A047\"}}}");
+#endif
     ajustes_teste_ux_captura(18);   // secao 8 = Conta e servicos
     assert(ajustes_teste_focar_opcao(ajustes_teste_op_por_chave("-syncOverview")));
     snprintf(nome, sizeof nome, "%s-sync-visao.png", saida);

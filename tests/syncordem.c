@@ -192,6 +192,16 @@ char *sessao_rpc(const char *funcao, const char *corpo, int *st) {
     // A conta guarda uma ordem por perfil: o 2 tem ORDEM_A, o 1 ORDEM_B.
     return strdup(strstr(corpo, "\"p_profile_id\":2") ? ORDEM_A : ORDEM_B);
   }
+  if (!strcmp(funcao, "get_sync_overview")) {
+    // Visao geral de mentira (tests/syncvisao_perfis.c): contagens dos perfis
+    // 1 e 2, para a linha do perfil NAO ativo (1) poder ser conferida contra
+    // o ciclo, que so roda o perfil ativo. So e chamada com NV_TPK_NUVIO_HOME.
+    return strdup("{\"addons\":{\"1\":7,\"2\":12},\"plugins\":{\"2\":3},"
+      "\"library_items\":{\"1\":40,\"2\":48},\"watch_progress\":{\"1\":90,\"2\":120},"
+      "\"watched_items\":{\"1\":80,\"2\":96},"
+      "\"profiles\":{\"1\":{\"name\":\"Casa\",\"color\":\"#1E88E5\"},"
+      "\"2\":{\"name\":\"Quarto\",\"color\":\"#43A047\"}}}");
+  }
   if (!strcmp(funcao, "sync_push_provider_credentials")) {
     // Resposta do servidor de campo (tapmal5, 1.4.3) para trakt e simkl.
     rpcCredencial++;

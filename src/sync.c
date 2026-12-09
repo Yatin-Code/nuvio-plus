@@ -105,6 +105,11 @@ static pthread_mutex_t resumoTrava = PTHREAD_MUTEX_INITIALIZER;
 static void resumoPublicar(const SyncResumo *r) {
   pthread_mutex_lock(&resumoTrava); resumoDados = *r; pthread_mutex_unlock(&resumoTrava);
 }
+#ifdef NV_TPK_NUVIO_HOME
+// Definida junto de sync_visao_perfis_parse, mais abaixo; rodar() a usa.
+static void visaoPerfisPublicar(const SyncVisaoPerfil *linhas, int n,
+                                const SyncVisao *totais);
+#endif
 static void resumoFixo(const char *frase) {
   SyncResumo r;
   memset(&r, 0, sizeof r);
@@ -1463,6 +1468,21 @@ static void *rodar(void *u) {
     r.trakt = temTraktRem;
     r.tipo = RES_CICLO;
     resumoPublicar(&r); }
+#ifdef NV_TPK_NUVIO_HOME
+  // Cartao de conta do oficial: as contagens de TODOS os perfis vem de
+  // get_sync_overview, nao do ciclo acima (que roda so o perfil ativo). Um
+  // pedido a mais num ciclo de ~8; se o servidor nao tiver a RPC, o total e as
+  // linhas por perfil ficam sem publicar e a tela mantem o fallback do ciclo.
+  { int st = 0;
+    char *r = rpcDoCiclo("get_sync_overview", "{}", &st);
+    if (r && st >= 200 && st < 300) {
+      SyncVisaoPerfil linhas[SYNC_VISAO_PERFIS_MAX];
+      SyncVisao tot;
+      int n = sync_visao_perfis_parse(r, linhas, SYNC_VISAO_PERFIS_MAX, &tot);
+      if (n >= 0) visaoPerfisPublicar(linhas, n, &tot);
+    }
+    free(r); }
+#endif
   estado = SYNC_PRONTO;
   PRONTO_PUBLICAR(fioPronto, 1);
   return NULL;
@@ -2023,6 +2043,223 @@ int sync_visao(SyncVisao *out) {
   return 1;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// ------------------------------------------------------------ visao por perfil
+//
+// O oficial monta o cartao de conta de UM pedido so: get_sync_overview {}
+// devolve buckets por superficie (addons, plugins, library_items,
+// watch_progress, watched_items, profiles) chaveados pelo profile_index.
+// fetchAccountSyncOverview (settingsScreenHelpers-08) soma cada bucket para o
+// Total, faz a UNIAO dos ids que aparecem em qualquer bucket, ordena, e le a
+// contagem que faltar como 0. E isso que o parser abaixo espelha — inclusive o
+// Total somar valor de bucket ate de id que nao vira linha (id 0 incluso).
+//
+// Nenhuma contagem por perfil nao-ativo existe hoje no ciclo nativo: o ciclo
+// puxa so o perfil ativo (puxarAddons/progressoPuxar/puxarSoLeitura com
+// perfilDoCiclo) e resumoDados guarda so esse ultimo ciclo. As copias locais
+// (contacache) tambem sao so do perfil sincronizado. Portando o RPC certo e o
+// unico jeito honesto de preencher as linhas dos outros perfis.
+
+static SyncVisaoPerfil visaoPerfisDados[SYNC_VISAO_PERFIS_MAX];
+static SyncVisao visaoTotaisDados;
+static int visaoPerfisN = -1;   // -1 = nenhum overview publicado ainda
+
+static void visaoPerfisGravar(const SyncVisaoPerfil *linhas, int n,
+                              const SyncVisao *totais) {
+  pthread_mutex_lock(&resumoTrava);
+  if (n > 0) memcpy(visaoPerfisDados, linhas, sizeof *linhas * (size_t)n);
+  visaoPerfisN = n;
+  if (totais) visaoTotaisDados = *totais;
+  pthread_mutex_unlock(&resumoTrava);
+}
+// Publicacao do fio do ciclo: uma resposta que volta depois da troca de
+// sessao/perfil nao pode entrar como se fosse da sessao nova.
+static void visaoPerfisPublicar(const SyncVisaoPerfil *linhas, int n,
+                                const SyncVisao *totais) {
+  if (!perfilDoCicloAtual()) return;
+  visaoPerfisGravar(linhas, n, totais);
+}
+
+static const char *visaoPularEspacos(const char *p) {
+  while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+  return p;
+}
+// p na aspa de abertura: devolve logo apos a aspa de fechamento (ou o fim).
+static const char *visaoPularCadeia(const char *p) {
+  if (*p != '"') return p;
+  for (p++; *p && *p != '"'; p++) if (*p == '\\' && p[1]) p++;
+  return *p == '"' ? p + 1 : p;
+}
+static const char *visaoFimValor(const char *p) {
+  const char *f;
+  p = visaoPularEspacos(p);
+  if (*p == '{' || *p == '[') { f = js_fim(p); return f ? f : p; }
+  if (*p == '"') return visaoPularCadeia(p);
+  while (*p && *p != ',' && *p != '}' && *p != ']') p++;
+  return p;
+}
+// Proximo membro do objeto a partir de `p` (logo apos '{' ou apos um valor):
+// a chave vai para `chave`, o inicio do valor e devolvido e *fimValor (se dado)
+// recebe o fim do valor. NULL no fim do objeto ou em membro malformado.
+static const char *visaoMembroProx(const char *p, char *chave, size_t tam,
+                                  const char **fimValor) {
+  for (;;) {
+    p = visaoPularEspacos(p);
+    if (*p == ',') { p++; continue; }
+    if (*p == '}' || !*p) return NULL;
+    if (*p != '"') return NULL;
+    if (!js_cadeia(p, chave, tam)) return NULL;
+    p = visaoPularEspacos(visaoPularCadeia(p));
+    if (*p != ':') return NULL;
+    p = visaoPularEspacos(p + 1);
+    if (fimValor) *fimValor = visaoFimValor(p);
+    return p;
+  }
+}
+// Valor da chave em profundidade 1 do objeto em `obj`; NULL se nao houver.
+static const char *visaoValorRaiz(const char *obj, const char *chave) {
+  char k[64];
+  const char *p, *fimValor;
+  if (!obj || *obj != '{') return NULL;
+  p = obj + 1;
+  while ((p = visaoMembroProx(p, k, sizeof k, &fimValor)) != NULL) {
+    if (!strcmp(k, chave)) return p;
+    p = fimValor;
+  }
+  return NULL;
+}
+// Contagem de um valor do bucket: numero ou string numerica (Number() do
+// oficial aceita as duas); o resto, NaN e negativo contam 0.
+static int visaoContagem(const char *v) {
+  char buf[40], *fim;
+  double d;
+  if (!v) return 0;
+  v = visaoPularEspacos(v);
+  if (*v == '"') {
+    if (!js_cadeia(v, buf, sizeof buf)) return 0;
+    v = buf;
+  }
+  d = strtod(v, &fim);
+  if (fim == v || d != d || d <= 0) return 0;
+  if (d > 1000000000.0) d = 1000000000.0;
+  return (int)d;
+}
+static SyncVisaoPerfil *visaoLinha(SyncVisaoPerfil *linhas, int *n, int id) {
+  int i;
+  for (i = 0; i < *n; i++) if (linhas[i].perfil == id) return &linhas[i];
+  if (*n >= SYNC_VISAO_PERFIS_MAX) return NULL;
+  memset(&linhas[*n], 0, sizeof linhas[*n]);
+  linhas[*n].perfil = id;
+  return &linhas[(*n)++];
+}
+// bucket numerico -> soma em *total e contagem na linha de cada id > 0.
+static void visaoBucketNum(const char *obj, const char *chave, int campo,
+                           SyncVisaoPerfil *linhas, int *n, int *total) {
+  const char *bucket = visaoValorRaiz(obj, chave), *p, *fimValor;
+  char k[64];
+  if (!bucket || *bucket != '{') return;
+  p = bucket + 1;
+  while ((p = visaoMembroProx(p, k, sizeof k, &fimValor)) != NULL) {
+    int id = atoi(k), c = visaoContagem(p);
+    char *fimId;
+    (void)strtol(k, &fimId, 10);
+    *total += c;
+    // Chave nao numerica ("abc") ou id<=0 soma no Total (como o total() do
+    // oficial, que soma Object.values) mas nao vira linha.
+    if (fimId != k && id > 0) {
+      SyncVisaoPerfil *l = visaoLinha(linhas, n, id);
+      if (l) {
+        switch (campo) {
+          case 0: l->addons = c; break;
+          case 1: l->plugins = c; break;
+          case 2: l->biblioteca = c; break;
+          case 3: l->progresso = c; break;
+          default: l->assistidos = c; break;
+        }
+      }
+    }
+    p = fimValor;
+  }
+}
+int sync_visao_perfis_parse(const char *json, SyncVisaoPerfil *out, int max,
+                            SyncVisao *totais) {
+  SyncVisaoPerfil linhas[SYNC_VISAO_PERFIS_MAX];
+  SyncVisao tot;
+  const char *raiz, *bucket, *p, *fimValor;
+  char k[64];
+  int n = 0, i, j, copia;
+  if (!json || !out || max <= 0) return -1;
+  memset(&tot, 0, sizeof tot);
+  memset(linhas, 0, sizeof linhas);
+  json = visaoPularEspacos(json);
+  if (*json == '[') {
+    // PostgREST com SETOF embrulha em array; o oficial de verificacao
+    // (verifyEmptyRemoteAddonSnapshot) desembrulha o [0] sozinho.
+    const char *el = js_raiz_array(json);
+    if (!el || *el != '{') {   // array sem objeto: overview vazio, nao erro
+      if (totais) *totais = tot;
+      memset(out, 0, sizeof *out * (size_t)max);
+      return 0;
+    }
+    raiz = el;
+  } else if (*json == '{') {
+    raiz = json;
+  } else {
+    return -1;
+  }
+  visaoBucketNum(raiz, "addons", 0, linhas, &n, &tot.addons);
+  visaoBucketNum(raiz, "plugins", 1, linhas, &n, &tot.plugins);
+  visaoBucketNum(raiz, "library_items", 2, linhas, &n, &tot.biblioteca);
+  visaoBucketNum(raiz, "watch_progress", 3, linhas, &n, &tot.progresso);
+  visaoBucketNum(raiz, "watched_items", 4, linhas, &n, &tot.assistidos);
+  // profiles: so nome/cor (como remoteProfile.name/.color do oficial). Um id
+  // que so aparece aqui ganha linha zerada — e o que o oficial desenha.
+  bucket = visaoValorRaiz(raiz, "profiles");
+  if (bucket && *bucket == '{') {
+    p = bucket + 1;
+    while ((p = visaoMembroProx(p, k, sizeof k, &fimValor)) != NULL) {
+      char *fimId;
+      int id = (int)strtol(k, &fimId, 10);
+      if (fimId != k && id > 0 && *p == '{') {
+        SyncVisaoPerfil *l = visaoLinha(linhas, &n, id);
+        if (l) {
+          js_texto_raiz_em(p, fimValor, "name", l->nome, sizeof l->nome);
+          js_texto_raiz_em(p, fimValor, "color", l->cor, sizeof l->cor);
+        }
+      }
+      p = fimValor;
+    }
+  }
+  // Ordem crescente de perfil, como o sort numerico do oficial.
+  for (i = 0; i < n; i++) for (j = i + 1; j < n; j++)
+    if (linhas[j].perfil < linhas[i].perfil) {
+      SyncVisaoPerfil t = linhas[i]; linhas[i] = linhas[j]; linhas[j] = t;
+    }
+  copia = n < max ? n : max;
+  memcpy(out, linhas, sizeof *out * (size_t)copia);
+  if (copia < max) memset(out + copia, 0, sizeof *out * (size_t)(max - copia));
+  if (totais) *totais = tot;
+  return n;
+}
+int sync_visao_perfis(SyncVisaoPerfil *out, int max) {
+  int n;
+  if (!out || max <= 0) return -1;
+  pthread_mutex_lock(&resumoTrava);
+  n = visaoPerfisN;
+  if (n > 0) memcpy(out, visaoPerfisDados, sizeof *out * (size_t)(n < max ? n : max));
+  pthread_mutex_unlock(&resumoTrava);
+  return n;
+}
+int sync_visao_total(SyncVisao *out) {
+  if (!out) return 0;
+  pthread_mutex_lock(&resumoTrava);
+  if (visaoPerfisN < 0) { pthread_mutex_unlock(&resumoTrava); return 0; }
+  *out = visaoTotaisDados;
+  pthread_mutex_unlock(&resumoTrava);
+  return 1;
+}
+#endif
+
 #ifdef NV_SHOT_HOOKS
 // Capturas (tests/ajustes_shot.c): publica um ciclo concluido de mentira
 // para o cartao de visao geral da sincronia aparecer preenchido.
@@ -2036,6 +2273,16 @@ void sync_shot_visao(int addons, int plugins, int biblioteca, int progresso,
   r.perfil = perfil;
   resumoPublicar(&r);
 }
+#ifdef NV_TPK_NUVIO_HOME
+// Capturas (tests/ajustes_shot.c): publica as linhas por perfil de um
+// get_sync_overview de mentira, pelo mesmo parser do ciclo de verdade.
+void sync_shot_visao_perfis(const char *json) {
+  SyncVisaoPerfil linhas[SYNC_VISAO_PERFIS_MAX];
+  SyncVisao tot;
+  int n = sync_visao_perfis_parse(json, linhas, SYNC_VISAO_PERFIS_MAX, &tot);
+  if (n >= 0) visaoPerfisGravar(linhas, n, &tot);
+}
+#endif
 #endif
 
 unsigned    sync_ultimo_ok(void)   { return ultimoOk; }
@@ -2355,6 +2602,15 @@ void sync_proteger_ajustes_locais(void) {
 }
 
 void sync_esquecer_usuario(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  // As linhas por perfil sao da conta que saiu: somem com ela, senao a proxima
+  // abertura as mostraria "carregando" sem nunca terem sido dela.
+  pthread_mutex_lock(&resumoTrava);
+  visaoPerfisN = -1;
+  memset(visaoPerfisDados, 0, sizeof visaoPerfisDados);
+  memset(&visaoTotaisDados, 0, sizeof visaoTotaisDados);
+  pthread_mutex_unlock(&resumoTrava);
+#endif
   ajustesTemLocal = 0;
   // Reject old worker publications before any private cache is purged.
   perfis_invalidar_sessao();

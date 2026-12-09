@@ -7466,6 +7466,17 @@ static const char *textoLeitura(int op) {
   if (op == AJ_SYNC_OVERVIEW) {
     SyncVisao v;
     static char visaoBuf[160];
+#ifdef NV_TPK_NUVIO_HOME
+    // Com a flag, a linha e o Total do oficial: soma de TODOS os perfis vinda
+    // do get_sync_overview. Sem essa publicacao (RPC fora/servidor sem ela),
+    // cai para as contagens do ultimo ciclo do perfil ativo, como no legado.
+    if (sync_visao_total(&v)) {
+      snprintf(visaoBuf, sizeof visaoBuf,
+               i18n("%d addons · %d plugins · %d biblioteca · %d progresso · %d assistidos"),
+               v.addons, v.plugins, v.biblioteca, v.progresso, v.assistidos);
+      return visaoBuf;
+    }
+#endif
     if (!sync_visao(&v))
       return sessao_logada() ? i18n("carregando…") : i18n("sem conta");
     // Ordem oficial dos rotulos do cartao: addons, plugins, biblioteca,
@@ -8259,7 +8270,43 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_SYNC: return "Estado da última troca de dados com a sua conta: addons, progresso, coleções e preferências.";
     case AJ_SYNC_OVERVIEW: {
       SyncVisao v;
+#ifdef NV_TPK_NUVIO_HOME
+      static char visaoAjuda[1024];
+      // Linhas por perfil do oficial (renderAccountSyncOverview): uma por
+      // perfil da conta, com as contagens do get_sync_overview. Nome local do
+      // perfil quando ele esta nesta TV; senao o do servidor; senao "Perfil N"
+      // (o fallback que o oficial usa). Sem overview publicado, o texto legado
+      // do perfil ativo logo abaixo continua valendo — nada e inventado.
+      { SyncVisaoPerfil linhas[SYNC_VISAO_PERFIS_MAX];
+        SyncVisao tot;
+        int n = sync_visao_perfis(linhas, SYNC_VISAO_PERFIS_MAX);
+        if (n >= 0 && sync_visao_total(&tot)) {
+          int tam = snprintf(visaoAjuda, sizeof visaoAjuda,
+              "Total de todos os perfis da conta: %d addons · %d plugins · %d biblioteca · %d progresso · %d assistidos.",
+              tot.addons, tot.plugins, tot.biblioteca, tot.progresso, tot.assistidos);
+          int i;
+          for (i = 0; i < n && tam > 0 && (size_t)tam < sizeof visaoAjuda; i++) {
+            const ContaPerfil *lp = NULL;
+            char nomeLocal[64] = "";
+            const char *nome;
+            int j;
+            for (j = 0; j < perfis_n(); j++)
+              if (perfis_item(j) && perfis_item(j)->indice == linhas[i].perfil) { lp = perfis_item(j); break; }
+            if (lp && lp->nome[0]) snprintf(nomeLocal, sizeof nomeLocal, "%s", lp->nome);
+            else if (linhas[i].nome[0]) snprintf(nomeLocal, sizeof nomeLocal, "%s", linhas[i].nome);
+            else snprintf(nomeLocal, sizeof nomeLocal, "Perfil %d", linhas[i].perfil);
+            nome = nomeLocal;
+            tam += snprintf(visaoAjuda + tam, sizeof visaoAjuda - (size_t)tam,
+                " %s: %d addons · %d plugins · %d biblioteca · %d progresso · %d assistidos.",
+                nome, linhas[i].addons, linhas[i].plugins, linhas[i].biblioteca,
+                linhas[i].progresso, linhas[i].assistidos);
+          }
+          return visaoAjuda;
+        }
+      }
+#else
       static char visaoAjuda[320];
+#endif
       const ContaPerfil *p = perfis_item_ativo();
       if (!sync_visao(&v)) return "O que a sua conta guarda do perfil ativo, contado na última sincronização: addons, plugins, biblioteca, progresso e assistidos. Sem nenhum ciclo concluído ainda, fica carregando.";
       snprintf(visaoAjuda, sizeof visaoAjuda,

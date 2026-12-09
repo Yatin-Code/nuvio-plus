@@ -93,6 +93,30 @@ typedef struct {
 } SyncVisao;
 int sync_visao(SyncVisao *out);  // 1 se ha ciclo concluido; senao 0 (out zerado)
 
+#ifdef NV_TPK_NUVIO_HOME
+// Visao geral POR PERFIL (o cartao de conta do oficial, renderAccountSyncOverview):
+// o oficial nao conta do ciclo local — ele pede get_sync_overview UMA vez e o
+// servidor devolve, por superficie, as contagens de TODOS os perfis da conta
+// (fetchAccountSyncOverview somando os buckets e montando uma linha por perfil).
+// So com a flag: o ciclo legado continua publicando so o perfil ativo acima.
+#define SYNC_VISAO_PERFIS_MAX 32
+typedef struct {
+  int perfil;   // profile_index (>0); linhas saem em ordem crescente
+  int addons, plugins, biblioteca, progresso, assistidos;
+  char nome[64];   // do bucket profiles do servidor; "" quando ele nao vem
+  char cor[10];    // idem (avatar_color_hex); "" quando nao vem
+} SyncVisaoPerfil;
+// Copia as linhas publicadas do ultimo get_sync_overview bem-sucedido.
+// -1 quando nada foi publicado ainda; senao o total de linhas (copia min(n,max)).
+int sync_visao_perfis(SyncVisaoPerfil *out, int max);
+// Totais (soma de todos os buckets, como o Total do oficial). 1 se publicado.
+int sync_visao_total(SyncVisao *out);
+// Parser puro da resposta do get_sync_overview (testavel sem rede): devolve o
+// numero de linhas ou -1 para documento que nao e objeto/array de objeto.
+int sync_visao_perfis_parse(const char *json, SyncVisaoPerfil *out, int max,
+                            SyncVisao *totais);
+#endif
+
 // Marca uma superficie como suja: o proximo ciclo empurra. Chamar quando o
 // usuario mexe em algo local.
 void sync_sujar_progresso(void);
