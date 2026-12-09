@@ -26,6 +26,13 @@ int col_forma_local_tem(const char *g){(void)g;return formaTem;}
 int col_forma_local(const char *g){(void)g;return formaTem?formaValor:-1;}
 int col_forma_local_definir(const char *g,int f){formaChamadas++;snprintf(formaChave,sizeof formaChave,"%s",g);formaSalva=f;if(f<0)formaTem=0;else{formaTem=1;formaValor=f;}return 1;}
 int col_grupo_forma_chave(const char *k){(void)k;return COL_FORMA_PAISAGEM;}
+// Escrita local (25): pin e delete chegam ao store com o groupId certo; a
+// persistencia fica em tests/colecoes.c.
+static int pinG2, pinG5, pinChamadas, pinSalva=-1; static char pinChave[64];
+int col_local_pin(const char *g){if(!strcmp(g,"g2"))return pinG2; if(!strcmp(g,"g5"))return pinG5; return 0;}
+int col_local_pin_definir(const char *g,int p){pinChamadas++;snprintf(pinChave,sizeof pinChave,"%s",g);pinSalva=p;if(!strcmp(g,"g2"))pinG2=p; if(!strcmp(g,"g5"))pinG5=p; return 1;}
+static int apagarChamadas; static char apagarEstub[64];
+int col_local_apagar(const char *g){apagarChamadas++;snprintf(apagarEstub,sizeof apagarEstub,"%s",g);return 1;}
 // Teclado compartilhado (teclado.h): o teste fecha a modal na mao e injeta o
 // valor inteiro que ela devolveria.
 static int kbAberto, kbResultado; static char kbTexto[64];
@@ -115,22 +122,46 @@ int main(void){int i;
   snprintf(kbTexto,sizeof kbTexto,"My B");
   kbAberto=0; kbResultado=TECLADO_PRONTO;             // modal Concluir
   colecoesui_desenhar(0);                             // no update hook in app.c
-  event(SDLK_UP);                                     // Save -> Tile Shape
+  event(SDLK_UP);                                     // Save -> Pin to Top
+  event(SDLK_RIGHT);                                  // Off -> On
+  event(SDLK_UP);                                     // Pin to Top -> Tile Shape
   event(SDLK_RIGHT);                                  // Wide -> Square (ordem oficial)
   colecoesui_desenhar(0);
-  event(SDLK_DOWN);                                   // Tile Shape -> Save
+  event(SDLK_DOWN);                                   // Tile Shape -> Pin to Top
+  event(SDLK_DOWN);                                   // Pin to Top -> Save
   event(SDLK_RETURN);                                 // Save
   assert(!colecoesui_editando() && editChamadas==1);
+  assert(pinChamadas==1 && !strcmp(pinChave,"g2") && pinSalva==1 && pinG2==1);
   assert(formaChamadas==1 && !strcmp(formaChave,"g2") && formaSalva==COL_FORMA_QUADRADO);
   assert(!strcmp(editChave,"g2") && !strcmp(editTexto,"My B") && colecoesui_acao()==0);
   event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
   event(SDLK_AC_BACK); assert(!colecoesui_editando() && editChamadas==1);
   nomeTemG2=1;
-  event(SDLK_RIGHT); event(SDLK_RIGHT);
+  event(SDLK_RIGHT);   // acao ja estava em Rename (1): vai para Use original (2)
   assert(colecoesui_acao()==2);
   event(SDLK_RETURN);
   assert(restChamadas==1 && colecoesui_acao()==0);
   colecoesui_desenhar(0);
+  // CARD ACTION DELETE (25): sem nome local as posicoes sao Abrir/Renomear/
+  // Apagar. O primeiro OK arma ("Delete?"), o segundo executa no store; mover
+  // desarma. Apos apagar a acao volta para Abrir.
+  event(SDLK_RIGHT); event(SDLK_RIGHT);
+  assert(colecoesui_acao()==2);
+  event(SDLK_RETURN); assert(apagarChamadas==0);
+  colecoesui_desenhar(0);
+  event(SDLK_LEFT);                                  // desarma ao sair da acao
+  event(SDLK_RIGHT); event(SDLK_RETURN); assert(apagarChamadas==0);
+  event(SDLK_RETURN);                                // segundo OK executa
+  assert(apagarChamadas==1 && !strcmp(apagarEstub,"g2") && colecoesui_acao()==0);
+  colecoesui_desenhar(0);
+  // PIN: colecao pinada sobe para o topo da lista na reconstrucao, e o foco
+  // acompanha a colecao que estava focada (g2, indice 1 -> 2 apos o pin).
+  pinG2=0; pinG5=1; revision++;
+  colecoesui_iniciar();
+  assert(colecoesui_foco()==2);
+  event(SDLK_UP); event(SDLK_UP);
+  assert(colecoesui_foco()==0);
+  event(SDLK_RETURN); assert(opened==5);             // g5 (Collection E) no topo
   assert(clipCalls==unclipCalls&&clipLevel==0);
   printf("collections route: multi-folder choice/Back, detail selection, long-list focus scroll, local-name editor PASS\n");
   return 0;

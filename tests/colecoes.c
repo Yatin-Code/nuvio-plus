@@ -12,24 +12,50 @@ const char *addons_base_por_id(const char *id) { return id && !strcmp(id, "org.x
 // teste provar o isolamento sem tocar em disco.
 static int perfilTeste = 1;
 static char *nomesGravados[3];
+static char *formasGravadas[3], *locaisGravados[3];
 static int perfilDoArquivo(const char *nome) {
   int p = 0;
   if (nome && sscanf(strstr(nome, "-p") ? strstr(nome, "-p") : "", "-p%d", &p) == 1 &&
       p >= 1 && p <= 2) return p;
   return 0;
 }
+// Cada arquivo do store tem a sua tela por perfil, como no disco real:
+// nomes, formas e escrita local nao se atropelam (o slot unico antigo
+// guardava so o ultimo gravado e escondia esse desenho).
+static int tipoDoArquivo(const char *nome) {
+  if (!nome) return -1;
+  if (strstr(nome, "colecoes-formas-")) return 1;
+  if (strstr(nome, "colecoes-local-")) return 2;
+  if (strstr(nome, "colecoes-nomes-")) return 0;
+  return -1;
+}
 char *dados_ler(const char *nome) {
-  int p = perfilDoArquivo(nome);
-  return p && nomesGravados[p] ? strdup(nomesGravados[p]) : NULL;
+  int p = perfilDoArquivo(nome), t = tipoDoArquivo(nome);
+  char *slot = NULL;
+  if (!p || t < 0) return NULL;
+  slot = t == 0 ? nomesGravados[p] : t == 1 ? formasGravadas[p] : locaisGravados[p];
+  return slot ? strdup(slot) : NULL;
 }
 int dados_gravar(const char *nome, const char *conteudo) {
-  int p = perfilDoArquivo(nome);
-  if (!p) return 0;
-  free(nomesGravados[p]);
-  nomesGravados[p] = strdup(conteudo ? conteudo : "");
-  return nomesGravados[p] != NULL;
+  int p = perfilDoArquivo(nome), t = tipoDoArquivo(nome);
+  char *novo;
+  if (!p || t < 0) return 0;
+  novo = strdup(conteudo ? conteudo : "");
+  if (!novo) return 0;
+  if (t == 0) { free(nomesGravados[p]); nomesGravados[p] = novo; }
+  else if (t == 1) { free(formasGravadas[p]); formasGravadas[p] = novo; }
+  else { free(locaisGravados[p]); locaisGravados[p] = novo; }
+  return 1;
 }
 int salvos_perfil_atual(void) { return perfilTeste; }
+static const ColFolder *acharCol(const char *gid, const char *fid) {
+  int i;
+  for (i = 0; i < col_n(); i++) {
+    const ColFolder *f = col_folder(i);
+    if (f && !strcmp(f->groupId, gid) && !strcmp(f->id, fid)) return f;
+  }
+  return NULL;
+}
 int main(void) {
   const char *web =
     "[{\"collections_json\":{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"backdropImageUrl\":\"https://img/bg.jpg\","
@@ -404,6 +430,101 @@ int main(void) {
     assert(col_forma_local_definir("c1", -1));
     assert(col_forma_local("c1") == -1 && col_grupo_forma_chave(chave) == COL_FORMA_QUADRADO);
     puts("ok  forma local: override vence a maioria, isola por perfil, limpa com -1"); }
+
+  // ESCRITA LOCAL (25, resto): cria/renomeia/apaga/restaura colecao, pasta
+  // local entra e sai, pasta da conta sai por lapide, reordena dentro do
+  // grupo e pin local — tudo reaplicado depois do pull, isolado por perfil.
+  { const char *conta2 =
+      "{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"folders\":["
+      "{\"id\":\"f1\",\"title\":\"Netflix\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
+      "{\"id\":\"f2\",\"title\":\"Prime\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+      "{\"id\":\"c2\",\"title\":\"Cinema\",\"folders\":["
+      "{\"id\":\"f3\",\"title\":\"Classicos\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+    ColSource src; ColFolder t;
+    char chave[192]; int idx[8], n;
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(conta2) == 3);
+    // Pin local vale para colecao da conta e e so desta TV/perfil.
+    assert(!col_local_pin("c1"));
+    assert(col_local_pin_definir("c1", 1) && col_local_pin("c1") == 1);
+    assert(!col_local_pin_definir("", 1));
+    // Cria a colecao local e acrescenta uma pasta com fonte copiada.
+    assert(col_local_criar("minha", "Minha Colecao") && col_local_tem("minha"));
+    assert(!col_local_criar("minha", "Outra") && !col_local_criar("", "X") &&
+           !col_local_criar("vazia", "  "));
+    memset(&src, 0, sizeof src);
+    snprintf(src.base, sizeof src.base, "https://addon/loc");
+    snprintf(src.type, sizeof src.type, "movie");
+    snprintf(src.catId, sizeof src.catId, "loc_k");
+    snprintf(src.title, sizeof src.title, "Loc");
+    memset(&t, 0, sizeof t);
+    snprintf(t.groupId, sizeof t.groupId, "minha");
+    snprintf(t.group, sizeof t.group, "Minha Colecao");
+    snprintf(t.id, sizeof t.id, "lf1");
+    snprintf(t.title, sizeof t.title, "Local F1");
+    snprintf(t.cover, sizeof t.cover, "https://img/lf.jpg");
+    t.nSources = 1; t.sources = &src;
+    assert(col_local_pasta_adicionar(&t));
+    assert(acharCol("minha", "lf1") && !strcmp(acharCol("minha", "lf1")->cover, "https://img/lf.jpg") &&
+           !strcmp(acharCol("minha", "lf1")->sources[0].base, "https://addon/loc"));
+    assert(!col_local_pasta_adicionar(&t));   // duplicada nao entra duas vezes
+    { ColFolder sem = t; snprintf(sem.id, sizeof sem.id, "semfonte"); sem.nSources = 0;
+      assert(!col_local_pasta_adicionar(&sem)); }   // sem fonte: regra do snapshot
+    // Renomear: a local muda o registro; a da conta cai no nome local.
+    assert(col_local_renomear("minha", "Renomeada") &&
+           !strcmp(acharCol("minha", "lf1")->group, "Renomeada"));
+    assert(col_local_renomear("c1", "Streaming TV") && col_nome_tem("c1") &&
+           !strcmp(acharCol("c1", "f1")->group, "Streaming TV"));
+    assert(!col_local_renomear("", "X") && !col_local_renomear("c1", "  "));
+    assert(col_local_pin_definir("minha", 1) && col_local_pin("minha") == 1);
+    // Reordena dentro de c1: f2 sobe uma casa e a ordem fica gravada.
+    assert(col_local_mover_pasta("c1", "f2", -1));
+    col_chave_pasta(acharCol("c1", "f1"), chave, sizeof chave);
+    n = col_grupo_chave(chave, idx, 8);
+    assert(n == 2 && !strcmp(col_folder(idx[0])->id, "f2") && !strcmp(col_folder(idx[1])->id, "f1"));
+    assert(!col_local_mover_pasta("c1", "f2", -1) &&   // ja esta primeiro
+           !col_local_mover_pasta("c1", "f2", 0) && !col_local_mover_pasta("c1", "zz", 1));
+    // Pasta da conta sai por lapide e nao volta no proximo pull.
+    assert(col_local_pasta_remover("c1", "f1") && !acharCol("c1", "f1"));
+    assert(!col_local_pasta_remover("c1", "f1"));
+    // Apagar colecao da conta esconde; restaurar traz de volta do snapshot.
+    assert(col_local_apagar("c2") && !acharCol("c2", "f3") && col_local_apagado("c2"));
+    assert(!col_local_apagar("c2") && !col_local_apagar("naoexiste"));
+    assert(col_local_restaurar("c2") && acharCol("c2", "f3") && !col_local_apagado("c2"));
+    assert(!col_local_restaurar("c2"));
+    // Pull novo: a conta manda o mesmo conjunto, o overlay reaplica tudo.
+    assert(col_definir_json(conta2) == 3);
+    assert(col_n() == 3 && acharCol("minha", "lf1") && acharCol("c1", "f2") &&
+           acharCol("c2", "f3") && !acharCol("c1", "f1"));
+    assert(!strcmp(acharCol("minha", "lf1")->group, "Renomeada") &&
+           col_local_pin("minha") && col_local_pin("c1"));
+    assert(locaisGravados[1] && strstr(locaisGravados[1], "pasta\tminha\tlf1") &&
+           strstr(locaisGravados[1], "Renomeada") && strstr(locaisGravados[1], "ord\tc1\t0\tf2"));
+    // "Reinicio": memoria solta, overlay volta do arquivo do perfil.
+    col_esquecer_perfil();
+    assert(col_definir_json(conta2) == 3);
+    assert(col_n() == 3 && acharCol("minha", "lf1") && col_local_pin("c1") &&
+           !strcmp(acharCol("c1", "f2")->group, "Streaming TV"));
+    // Apagar a colecao local esconde sem destruir; restaurar reinjeta.
+    assert(col_local_apagar("minha") && !acharCol("minha", "lf1"));
+    assert(col_local_restaurar("minha") && acharCol("minha", "lf1"));
+    // Remover a pasta local apaga o registro: o pull nao a revive.
+    assert(col_local_pasta_remover("minha", "lf1") && !acharCol("minha", "lf1"));
+    assert(col_definir_json(conta2) == 3 && !acharCol("minha", "lf1") && col_local_tem("minha"));
+    // Perfil 2: nada disto existe la.
+    perfilTeste = 2;
+    col_esquecer_perfil();
+    assert(col_definir_json(conta2) == 3);
+    assert(!col_local_tem("minha") && !col_local_pin("minha") && !col_local_pin("c1") &&
+           acharCol("c1", "f1") && !strcmp(acharCol("c1", "f1")->group, "Streaming"));
+    // Perfil 1 de novo: o overlay continua no arquivo dele.
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(conta2) == 3);
+    assert(col_local_tem("minha") && !acharCol("minha", "lf1") && !acharCol("c1", "f1") &&
+           col_local_pin("c1") && acharCol("c1", "f2"));
+    puts("ok  escrita local: cria/renomeia/apaga/restaura colecao, pasta entra/sai/reordena, pin persiste apos sync e isola por perfil"); }
 
   puts("colecoes: tudo ok");
   return 0;

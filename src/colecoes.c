@@ -119,6 +119,9 @@ static unsigned long long assinatura(void) {
 static char dirPacote[600];
 static int semConta;
 static int contaAplicada;
+// ESCRITA LOCAL (25): a implementacao fica depois de col_arte_conta (precisa
+// de ultimoJson/dirPacote para restaurar), mas toda reconstrucao a reaplica.
+static void aplicarLocal(void);
 static void localiza(char *value,size_t cap,const char *dir) {
   if(!value[0]||strstr(value,"://")||value[0]=='/')return;
   char rel[600];snprintf(rel,sizeof rel,"%s",value);snprintf(value,cap,"%s/%s",dir,rel);
@@ -453,6 +456,7 @@ int col_extra_definir(const ColFolder *v, int n) {
   }
   aplicarExtras();
   aplicarNomes();
+  aplicarLocal();
   free(velho);
   // A home so remonta quando ESTE numero muda. Sem o bump, fixar uma lista na
   // Home so apareceria no proximo ciclo de rede.
@@ -835,7 +839,7 @@ static int carregarPacote(const char *dir) {
       v->local=1;
       if(v->nSources&&v->title[0]){nNovas+=v->nSources;count++;}
     }
-  }free(body);fecharMontagem();aplicarExtras();aplicarNomes();return count;
+  }free(body);fecharMontagem();aplicarExtras();aplicarNomes();aplicarLocal();return count;
 }
 int col_carregar(const char *dir) {
   pthread_mutex_lock(&colTrava);
@@ -1421,6 +1425,7 @@ static int definirJson(const char *json) {
   }
   aplicarExtras();
   aplicarNomes();
+  aplicarLocal();
   for (int i = 0; i < count; i++) resolverBases(&PASTA(i));
   int mudou = count != antesTela || assinatura() != assinaturaAntes;
   if (mudou) revisao++;
@@ -1490,6 +1495,656 @@ void col_arte_conta(int sim) {
   free(j);
 }
 
+// ------------------------------------------------- escrita local (25, resto)
+// Overlay por perfil reaplicado depois de TODA reconstrucao, no desenho dos
+// nomes/formas locais: arquivo proprio (colecoes-local-p<N>.txt) com registro
+// de colecao criada aqui, lapides de colecao/pasta, pin local, ordem das
+// pastas de cada grupo e as pastas locais com suas fontes. Nada vai para a
+// conta (sync_push_collections nao foi portado) nem para outro perfil.
+#define COL_LOCAL_MAX 64
+#define COL_LOCAL_PASTAS_MAX 128
+#define COL_LOCAL_PIN_MAX 64
+#define COL_LOCAL_EXCLUIDAS_MAX 64
+#define COL_LOCAL_ORDEM_MAX 512
+typedef struct { char grupoId[COL_NOME_MAX]; char titulo[COL_NOME_MAX]; } ColLocalColecao;
+typedef struct { char grupoId[COL_NOME_MAX]; char pastaId[96]; } ColLocalRef;
+typedef struct { char grupoId[COL_NOME_MAX]; int pin; } ColLocalPin;
+typedef struct { char grupoId[COL_NOME_MAX]; char pastaId[96]; int pos; } ColLocalOrdemItem;
+// pasta.sources fica NULL no registro: as fontes moram em fonteStore, em
+// [fonteOff, fonteOff+nFontes). A injecao em folders[] copia tudo de novo.
+typedef struct { ColFolder pasta; int fonteOff, nFontes; } ColLocalPasta;
+static ColLocalColecao colsLocais[COL_LOCAL_MAX];
+static int nColsLocais;
+static char colsExcluidas[COL_LOCAL_EXCLUIDAS_MAX][COL_NOME_MAX];
+static int nColsExcluidas;
+static ColLocalRef pastasExcluidas[COL_LOCAL_PASTAS_MAX];
+static int nPastasExcluidas;
+static ColLocalPin pinsLocais[COL_LOCAL_PIN_MAX];
+static int nPinsLocais;
+static ColLocalOrdemItem ordensLocais[COL_LOCAL_ORDEM_MAX];
+static int nOrdensLocais;
+static ColLocalPasta pastasLocais[COL_LOCAL_PASTAS_MAX];
+static int nPastasLocais;
+static ColSource *fonteStoreLocais, *blocoInjetadoLocal;
+static int nFontesStoreLocais, capFontesStoreLocais;
+static ColLocalRef pastasInjetadas[COL_LOCAL_PASTAS_MAX];
+static int nPastasInjetadas;
+static int locaisLidas, locaisPerfil;
+
+static int acharColecaoLocal(const char *gid) {
+  for (int i = 0; i < nColsLocais; i++) if (!strcmp(colsLocais[i].grupoId, gid)) return i;
+  return -1;
+}
+static int acharExcluida(const char *gid) {
+  for (int i = 0; i < nColsExcluidas; i++) if (!strcmp(colsExcluidas[i], gid)) return i;
+  return -1;
+}
+static int acharPastaExcluida(const char *gid, const char *fid) {
+  for (int i = 0; i < nPastasExcluidas; i++)
+    if (!strcmp(pastasExcluidas[i].grupoId, gid) && !strcmp(pastasExcluidas[i].pastaId, fid)) return i;
+  return -1;
+}
+static int acharPastaLocal(const char *gid, const char *fid) {
+  for (int i = 0; i < nPastasLocais; i++)
+    if (!strcmp(pastasLocais[i].pasta.groupId, gid) && !strcmp(pastasLocais[i].pasta.id, fid)) return i;
+  return -1;
+}
+static int acharPinLocal(const char *gid) {
+  for (int i = 0; i < nPinsLocais; i++) if (!strcmp(pinsLocais[i].grupoId, gid)) return i;
+  return -1;
+}
+static int posOrdemLocal(const char *gid, const char *fid) {
+  for (int i = 0; i < nOrdensLocais; i++)
+    if (!strcmp(ordensLocais[i].grupoId, gid) && !strcmp(ordensLocais[i].pastaId, fid))
+      return ordensLocais[i].pos;
+  return 1 << 28;   // sem ordem gravada: fica na ordem em que ja estava (estavel)
+}
+static int foiInjetadaLocal(const ColFolder *f) {
+  int i;
+  if (!f || !f->extra) return 0;
+  for (i = 0; i < nPastasInjetadas; i++)
+    if (!strcmp(pastasInjetadas[i].grupoId, f->groupId) && !strcmp(pastasInjetadas[i].pastaId, f->id)) return 1;
+  return 0;
+}
+static void arquivoLocal(char *dst, size_t n) {
+  snprintf(dst, n, "colecoes-local-p%d.txt", perfilNomes());
+}
+// Campo gravavel: TAB/NL sao separadores do arquivo, viram espaco (nomeLimpo).
+static void limparCampo(char *dst, size_t n, const char *s) { nomeLimpo(dst, n, s); }
+static void limparNoLugar(char *s, size_t n) {
+  char tmp[640];
+  nomeLimpo(tmp, sizeof tmp, s);
+  snprintf(s, n, "%s", tmp);
+}
+static int dividirLinha(char *linha, char **campos, int max) {
+  int n = 0;
+  char *p = linha;
+  if (max <= 0) return 0;
+  campos[n++] = p;
+  for (; *p; p++) if (*p == '\t') { *p = 0; if (n < max) campos[n++] = p + 1; }
+  return n;
+}
+static void lerLocal(void) {
+  int p = perfilNomes();
+  char arq[96];
+  if (locaisLidas && locaisPerfil == p) return;
+  nColsLocais = nColsExcluidas = nPastasExcluidas = nPinsLocais = nOrdensLocais = 0;
+  nPastasLocais = nPastasInjetadas = 0;
+  free(fonteStoreLocais); fonteStoreLocais = NULL;
+  nFontesStoreLocais = capFontesStoreLocais = 0;
+  locaisPerfil = p;
+  locaisLidas = 1;
+  if (!dados_ler) return;
+  arquivoLocal(arq, sizeof arq);
+  { char *b = dados_ler(arq), *linha;
+    if (!b) return;
+    for (linha = b; *linha; ) {
+      char *fim = strchr(linha, '\n'), *campos[20];
+      int nf;
+      if (fim) *fim++ = 0; else fim = linha + strlen(linha);
+      nf = dividirLinha(linha, campos, 20);
+      if (nf >= 3 && !strcmp(campos[0], "col") && chaveValida(campos[1]) &&
+          nColsLocais < COL_LOCAL_MAX && acharColecaoLocal(campos[1]) < 0) {
+        int j = nColsLocais++;
+        memset(&colsLocais[j], 0, sizeof colsLocais[j]);
+        snprintf(colsLocais[j].grupoId, sizeof colsLocais[j].grupoId, "%s", campos[1]);
+        limparCampo(colsLocais[j].titulo, sizeof colsLocais[j].titulo, campos[2]);
+      } else if (nf >= 2 && !strcmp(campos[0], "del") && chaveValida(campos[1]) &&
+                 nColsExcluidas < COL_LOCAL_EXCLUIDAS_MAX && acharExcluida(campos[1]) < 0) {
+        snprintf(colsExcluidas[nColsExcluidas++], COL_NOME_MAX, "%s", campos[1]);
+      } else if (nf >= 3 && !strcmp(campos[0], "delf") && chaveValida(campos[1]) && campos[2][0] &&
+                 nPastasExcluidas < COL_LOCAL_PASTAS_MAX && acharPastaExcluida(campos[1], campos[2]) < 0) {
+        int j = nPastasExcluidas++;
+        snprintf(pastasExcluidas[j].grupoId, sizeof pastasExcluidas[j].grupoId, "%s", campos[1]);
+        snprintf(pastasExcluidas[j].pastaId, sizeof pastasExcluidas[j].pastaId, "%s", campos[2]);
+      } else if (nf >= 3 && !strcmp(campos[0], "pin") && chaveValida(campos[1])) {
+        int j = acharPinLocal(campos[1]);
+        if (j < 0 && nPinsLocais < COL_LOCAL_PIN_MAX) {
+          j = nPinsLocais++;
+          memset(&pinsLocais[j], 0, sizeof pinsLocais[j]);
+          snprintf(pinsLocais[j].grupoId, sizeof pinsLocais[j].grupoId, "%s", campos[1]);
+        }
+        if (j >= 0) pinsLocais[j].pin = atoi(campos[2]) ? 1 : 0;
+      } else if (nf >= 4 && !strcmp(campos[0], "ord") && chaveValida(campos[1]) && campos[3][0] &&
+                 nOrdensLocais < COL_LOCAL_ORDEM_MAX) {
+        int j = nOrdensLocais++;
+        snprintf(ordensLocais[j].grupoId, sizeof ordensLocais[j].grupoId, "%s", campos[1]);
+        ordensLocais[j].pos = atoi(campos[2]);
+        snprintf(ordensLocais[j].pastaId, sizeof ordensLocais[j].pastaId, "%s", campos[3]);
+      } else if (nf >= 13 && !strcmp(campos[0], "pasta") && chaveValida(campos[1]) && campos[2][0] &&
+                 campos[3][0] && nPastasLocais < COL_LOCAL_PASTAS_MAX &&
+                 acharPastaLocal(campos[1], campos[2]) < 0) {
+        ColLocalPasta *e = &pastasLocais[nPastasLocais++];
+        int j = acharColecaoLocal(campos[1]);
+        memset(e, 0, sizeof *e);
+        memset(&e->pasta, 0, sizeof e->pasta);
+        snprintf(e->pasta.groupId, sizeof e->pasta.groupId, "%s", campos[1]);
+        snprintf(e->pasta.group, sizeof e->pasta.group, "%s",
+                 j >= 0 && colsLocais[j].titulo[0] ? colsLocais[j].titulo : campos[1]);
+        snprintf(e->pasta.id, sizeof e->pasta.id, "%s", campos[2]);
+        limparCampo(e->pasta.title, sizeof e->pasta.title, campos[3]);
+        limparCampo(e->pasta.cover, sizeof e->pasta.cover, campos[4]);
+        limparCampo(e->pasta.hero, sizeof e->pasta.hero, campos[5]);
+        limparCampo(e->pasta.logo, sizeof e->pasta.logo, campos[6]);
+        limparCampo(e->pasta.groupBackdrop, sizeof e->pasta.groupBackdrop, campos[7]);
+        limparCampo(e->pasta.focusGif, sizeof e->pasta.focusGif, campos[8]);
+        e->pasta.hideTitle = atoi(campos[9]) ? 1 : 0;
+        e->pasta.forma = atoi(campos[10]);
+        if (e->pasta.forma < 0 || e->pasta.forma >= COL_FORMA_N) e->pasta.forma = COL_FORMA_QUADRADO;
+        e->pasta.frames = atoi(campos[11]);
+        if (e->pasta.frames < 0 || e->pasta.frames > 90) e->pasta.frames = 0;
+        e->pasta.editorial = atoi(campos[12]);
+        e->fonteOff = nFontesStoreLocais;
+      } else if (nf >= 17 && !strcmp(campos[0], "fonte")) {
+        int j = acharPastaLocal(campos[1], campos[2]);
+        if (j >= 0 && pastasLocais[j].nFontes < COL_SOURCE_MAX &&
+            nFontesStoreLocais + 1 <= COL_FONTES_MAX) {
+          ColSource *a;
+          if (nFontesStoreLocais >= capFontesStoreLocais) {
+            int cap = capFontesStoreLocais ? capFontesStoreLocais * 2 : 64;
+            ColSource *nb = realloc(fonteStoreLocais, sizeof(ColSource) * (size_t)cap);
+            if (!nb) { linha = fim; continue; }
+            fonteStoreLocais = nb; capFontesStoreLocais = cap;
+          }
+          a = &fonteStoreLocais[nFontesStoreLocais++];
+          memset(a, 0, sizeof *a);
+          limparCampo(a->title, sizeof a->title, campos[3]);
+          limparCampo(a->base, sizeof a->base, campos[4]);
+          limparCampo(a->type, sizeof a->type, campos[5]);
+          limparCampo(a->catId, sizeof a->catId, campos[6]);
+          limparCampo(a->genre, sizeof a->genre, campos[7]);
+          limparCampo(a->addonId, sizeof a->addonId, campos[8]);
+          limparCampo(a->prov, sizeof a->prov, campos[9]);
+          limparCampo(a->tmdbTipo, sizeof a->tmdbTipo, campos[10]);
+          a->tmdbId = atol(campos[11]);
+          limparCampo(a->midia, sizeof a->midia, campos[12]);
+          limparCampo(a->ordenar, sizeof a->ordenar, campos[13]);
+          limparCampo(a->ordem, sizeof a->ordem, campos[14]);
+          a->traktLista = atol(campos[15]);
+          limparCampo(a->filtros, sizeof a->filtros, campos[16]);
+          pastasLocais[j].nFontes++;
+        }
+      }
+      linha = fim;
+    }
+    free(b); }
+}
+typedef struct { char *p; size_t n, cap; } ColTxtLocal;
+static int txtLocalAdd(ColTxtLocal *t, const char *s) {
+  size_t k = strlen(s);
+  if (t->n + k + 1 > t->cap) {
+    size_t cap = t->cap ? t->cap : 4096;
+    char *np;
+    while (cap < t->n + k + 1) cap *= 2;
+    np = realloc(t->p, cap);
+    if (!np) return 0;
+    t->p = np; t->cap = cap;
+  }
+  memcpy(t->p + t->n, s, k + 1);
+  t->n += k;
+  return 1;
+}
+static int gravarLocal(void) {
+  ColTxtLocal t = {0};
+  char arq[96], linha[4096];
+  int i, s, ok = 1;
+  if (!dados_gravar) return 0;
+  arquivoLocal(arq, sizeof arq);
+  ok &= txtLocalAdd(&t, "# Escrita local de colecoes neste perfil (nao sincroniza com a conta).\n");
+  for (i = 0; i < nColsLocais; i++) {
+    snprintf(linha, sizeof linha, "col\t%.63s\t%.63s\n", colsLocais[i].grupoId, colsLocais[i].titulo);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nColsExcluidas; i++) {
+    snprintf(linha, sizeof linha, "del\t%.63s\n", colsExcluidas[i]);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nPastasExcluidas; i++) {
+    snprintf(linha, sizeof linha, "delf\t%.63s\t%.95s\n",
+             pastasExcluidas[i].grupoId, pastasExcluidas[i].pastaId);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nPinsLocais; i++) {
+    snprintf(linha, sizeof linha, "pin\t%.63s\t%d\n", pinsLocais[i].grupoId, pinsLocais[i].pin);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nOrdensLocais; i++) {
+    snprintf(linha, sizeof linha, "ord\t%.63s\t%d\t%.95s\n",
+             ordensLocais[i].grupoId, ordensLocais[i].pos, ordensLocais[i].pastaId);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nPastasLocais; i++) {
+    ColLocalPasta *e = &pastasLocais[i];
+    snprintf(linha, sizeof linha,
+             "pasta\t%.63s\t%.95s\t%.127s\t%.511s\t%.511s\t%.511s\t%.511s\t%.511s\t%d\t%d\t%d\t%d\n",
+             e->pasta.groupId, e->pasta.id, e->pasta.title, e->pasta.cover, e->pasta.hero,
+             e->pasta.logo, e->pasta.groupBackdrop, e->pasta.focusGif, e->pasta.hideTitle,
+             e->pasta.forma, e->pasta.frames, e->pasta.editorial);
+    ok &= txtLocalAdd(&t, linha);
+    for (s = 0; s < e->nFontes; s++) {
+      const ColSource *a = &fonteStoreLocais[e->fonteOff + s];
+      snprintf(linha, sizeof linha,
+               "fonte\t%.63s\t%.95s\t%.127s\t%.599s\t%.7s\t%.95s\t%.95s\t%.95s\t%.7s\t%.15s\t%ld\t%.7s\t%.47s\t%.7s\t%ld\t%.383s\n",
+               e->pasta.groupId, e->pasta.id, a->title, a->base, a->type, a->catId, a->genre,
+               a->addonId, a->prov, a->tmdbTipo, a->tmdbId, a->midia, a->ordenar, a->ordem,
+               a->traktLista, a->filtros);
+      ok &= txtLocalAdd(&t, linha);
+    }
+  }
+  if (!ok || !t.p) { free(t.p); return 0; }
+  ok = dados_gravar(arq, t.p);
+  free(t.p);
+  return ok;
+}
+static void aplicarOrdemLocal(void) {
+  for (int e = 0; e < nOrdensLocais; e++) {
+    const char *gid = ordensLocais[e].grupoId;
+    int visto = 0, m = 0, a;
+    int *idx;
+    ColFolder *tmp;
+    for (int k = 0; k < e; k++) if (!strcmp(ordensLocais[k].grupoId, gid)) visto = 1;
+    if (visto || !count) continue;
+    idx = malloc(sizeof(int) * (size_t)count);
+    if (!idx) return;
+    for (int i = 0; i < count; i++)
+      if (!strcmp(PASTA(i).groupId, gid)) idx[m++] = i;
+    if (m < 2) { free(idx); continue; }
+    for (a = 1; a < m; a++) {   // insercao estavel pela posicao gravada
+      int v = idx[a], b = a, pv = posOrdemLocal(gid, PASTA(v).id);
+      while (b > 0 && posOrdemLocal(gid, PASTA(idx[b - 1]).id) > pv) { idx[b] = idx[b - 1]; b--; }
+      idx[b] = v;
+    }
+    tmp = malloc(sizeof(ColFolder) * (size_t)m);
+    if (!tmp) { free(idx); continue; }
+    for (a = 0; a < m; a++) tmp[a] = PASTA(idx[a]);
+    for (a = 0; a < m; a++) PASTA(idx[a]) = tmp[a];
+    free(tmp); free(idx);
+  }
+}
+// Chamada com colTrava tomada, depois de aplicarExtras/aplicarNomes em toda
+// reconstrucao. Tira as pastas injetadas da vez anterior e as excluidas
+// (lapide de colecao ou de pasta), injeta as pastas locais vigentes e
+// reaplica a ordem gravada de cada grupo.
+static void aplicarLocal(void) {
+  int w = 0, total = 0, off = 0, i;
+  ColSource *bloco;
+  lerLocal();
+  for (i = 0; i < count; i++) {
+    ColFolder *f = &PASTA(i);
+    if (foiInjetadaLocal(f) || (f->groupId[0] && acharExcluida(f->groupId) >= 0) ||
+        acharPastaExcluida(f->groupId, f->id) >= 0) continue;
+    if (w != i) PASTA(w) = *f;
+    w++;
+  }
+  count = w;
+  nPastasInjetadas = 0;
+  for (i = 0; i < nPastasLocais; i++) {
+    ColLocalPasta *e = &pastasLocais[i];
+    if (!e->nFontes || acharExcluida(e->pasta.groupId) >= 0 ||
+        acharPastaExcluida(e->pasta.groupId, e->pasta.id) >= 0) continue;
+    total += e->nFontes;
+  }
+  bloco = calloc((size_t)(total + COL_SOURCE_MAX), sizeof(ColSource));
+  if (!bloco) { fecharSobras(); return; }
+  for (i = 0; i < nPastasLocais; i++) {
+    ColLocalPasta *e = &pastasLocais[i];
+    int j = acharColecaoLocal(e->pasta.groupId);
+    if (!e->nFontes || acharExcluida(e->pasta.groupId) >= 0 ||
+        acharPastaExcluida(e->pasta.groupId, e->pasta.id) >= 0) continue;
+    if (!vagaPasta(count)) break;
+    PASTA(count) = e->pasta;
+    PASTA(count).extra = 1;    // acrescentada pelo app, como as de listas.c
+    PASTA(count).local = 0;
+    if (j >= 0 && colsLocais[j].titulo[0])
+      snprintf(PASTA(count).group, sizeof PASTA(count).group, "%s", colsLocais[j].titulo);
+    PASTA(count).sources = bloco + off;
+    memcpy(bloco + off, fonteStoreLocais + e->fonteOff,
+           sizeof(ColSource) * (size_t)e->nFontes);
+    PASTA(count).nSources = e->nFontes;
+    off += e->nFontes;
+    if (nPastasInjetadas < COL_LOCAL_PASTAS_MAX) {
+      snprintf(pastasInjetadas[nPastasInjetadas].grupoId,
+               sizeof pastasInjetadas[nPastasInjetadas].grupoId, "%.63s", e->pasta.groupId);
+      snprintf(pastasInjetadas[nPastasInjetadas].pastaId,
+               sizeof pastasInjetadas[nPastasInjetadas].pastaId, "%.95s", e->pasta.id);
+      nPastasInjetadas++;
+    }
+    count++;
+  }
+  free(blocoInjetadoLocal);
+  blocoInjetadoLocal = bloco;
+  fecharSobras();
+  aplicarOrdemLocal();
+}
+int col_local_tem(const char *groupId) {
+  int tem;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  tem = acharColecaoLocal(groupId) >= 0;
+  pthread_mutex_unlock(&colTrava);
+  return tem;
+}
+int col_local_apagado(const char *groupId) {
+  int tem;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  tem = acharExcluida(groupId) >= 0;
+  pthread_mutex_unlock(&colTrava);
+  return tem;
+}
+int col_local_pin(const char *groupId) {
+  int j, pin = 0;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharPinLocal(groupId);
+  if (j >= 0) pin = pinsLocais[j].pin;
+  pthread_mutex_unlock(&colTrava);
+  return pin;
+}
+int col_local_criar(const char *groupId, const char *titulo) {
+  char nome[COL_NOME_MAX];
+  int j;
+  if (!chaveValida(groupId)) return 0;
+  nomeLimpo(nome, sizeof nome, titulo);
+  if (!nome[0]) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  if (acharColecaoLocal(groupId) >= 0 || acharExcluida(groupId) >= 0 ||
+      nColsLocais >= COL_LOCAL_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+  j = nColsLocais++;
+  memset(&colsLocais[j], 0, sizeof colsLocais[j]);
+  snprintf(colsLocais[j].grupoId, sizeof colsLocais[j].grupoId, "%s", groupId);
+  snprintf(colsLocais[j].titulo, sizeof colsLocais[j].titulo, "%s", nome);
+  gravarLocal();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_local_renomear(const char *groupId, const char *titulo) {
+  char nome[COL_NOME_MAX];
+  int j, mudou = 0, i;
+  if (!chaveValida(groupId)) return 0;
+  nomeLimpo(nome, sizeof nome, titulo);
+  if (!nome[0]) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharColecaoLocal(groupId);
+  pthread_mutex_unlock(&colTrava);
+  if (j < 0) return col_nome_editar(groupId, titulo);  // colecao da conta: nome local
+  col_nome_restaurar(groupId);   // o registro local e quem manda daqui em diante
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharColecaoLocal(groupId);
+  if (j < 0) { pthread_mutex_unlock(&colTrava); return 0; }
+  if (strcmp(colsLocais[j].titulo, nome)) {
+    snprintf(colsLocais[j].titulo, sizeof colsLocais[j].titulo, "%s", nome);
+    mudou = 1;
+  }
+  for (i = 0; i < nPastasLocais; i++)
+    if (!strcmp(pastasLocais[i].pasta.groupId, groupId))
+      snprintf(pastasLocais[i].pasta.group, sizeof pastasLocais[i].pasta.group, "%s", nome);
+  for (i = 0; i < count; i++)
+    if (!strcmp(PASTA(i).groupId, groupId) &&
+        strcmp(PASTA(i).group, nome)) {
+      snprintf(PASTA(i).group, sizeof PASTA(i).group, "%s", nome);
+      mudou = 1;
+    }
+  if (mudou) { revisao++; gravarLocal(); }
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_local_pin_definir(const char *groupId, int pin) {
+  int j;
+  if (!chaveValida(groupId)) return 0;
+  pin = pin ? 1 : 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharPinLocal(groupId);
+  if (j >= 0) {
+    if (pinsLocais[j].pin == pin) { pthread_mutex_unlock(&colTrava); return 1; }
+    pinsLocais[j].pin = pin;
+  } else {
+    if (nPinsLocais >= COL_LOCAL_PIN_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+    j = nPinsLocais++;
+    memset(&pinsLocais[j], 0, sizeof pinsLocais[j]);
+    snprintf(pinsLocais[j].grupoId, sizeof pinsLocais[j].grupoId, "%s", groupId);
+    pinsLocais[j].pin = pin;
+  }
+  revisao++;
+  gravarLocal();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_local_apagar(const char *groupId) {
+  int i, existe = 0;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  if (acharExcluida(groupId) >= 0) { pthread_mutex_unlock(&colTrava); return 0; }
+  if (nColsExcluidas >= COL_LOCAL_EXCLUIDAS_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+  for (i = 0; i < nPastasLocais && !existe; i++)
+    if (!strcmp(pastasLocais[i].pasta.groupId, groupId)) existe = 1;
+  for (i = 0; i < count && !existe; i++)
+    if (!strcmp(PASTA(i).groupId, groupId)) existe = 1;
+  if (!existe) { pthread_mutex_unlock(&colTrava); return 0; }
+  snprintf(colsExcluidas[nColsExcluidas++], COL_NOME_MAX, "%s", groupId);
+  aplicarLocal();
+  revisao++;
+  gravarLocal();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_local_restaurar(const char *groupId) {
+  int j;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharExcluida(groupId);
+  if (j < 0) { pthread_mutex_unlock(&colTrava); return 0; }
+  memmove(&colsExcluidas[j], &colsExcluidas[j + 1],
+          sizeof colsExcluidas[0] * (size_t)(nColsExcluidas - j - 1));
+  nColsExcluidas--;
+  gravarLocal();
+  // As pastas da conta so voltam reconstruindo o snapshot guardado (o pacote
+  // quando nao ha conta); as locais voltam pela injecao, nos dois casos.
+  if (ultimoJson) {
+    char *copia = strdup(ultimoJson);
+    if (copia) { definirJson(copia); free(copia); } else aplicarLocal();
+  } else if (dirPacote[0]) carregarPacote(dirPacote);
+  else aplicarLocal();
+  revisao++;
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_local_pasta_adicionar(const ColFolder *pasta) {
+  ColLocalPasta *e;
+  ColSource *nb;
+  char tituloColecao[COL_NOME_MAX];
+  int ns, j, i, cap;
+  if (!pasta || !chaveValida(pasta->groupId) || !pasta->id[0] || !pasta->title[0]) return 0;
+  ns = fontesValidas(pasta);
+  if (ns < 1 || !pasta->sources) return 0;
+  tituloColecao[0] = 0;
+  limparCampo(tituloColecao, sizeof tituloColecao, pasta->group);
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  if (acharExcluida(pasta->groupId) >= 0 || acharPastaLocal(pasta->groupId, pasta->id) >= 0 ||
+      nPastasLocais >= COL_LOCAL_PASTAS_MAX || nFontesStoreLocais + ns > COL_FONTES_MAX) {
+    pthread_mutex_unlock(&colTrava); return 0;
+  }
+  for (i = 0; i < count; i++)
+    if (!strcmp(PASTA(i).groupId, pasta->groupId) && !strcmp(PASTA(i).id, pasta->id)) {
+      pthread_mutex_unlock(&colTrava); return 0;   // ja esta na tela (conta ou local)
+    }
+  j = acharColecaoLocal(pasta->groupId);
+  if (j < 0) {
+    if (nColsLocais >= COL_LOCAL_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+    j = nColsLocais++;
+    memset(&colsLocais[j], 0, sizeof colsLocais[j]);
+    snprintf(colsLocais[j].grupoId, sizeof colsLocais[j].grupoId, "%s", pasta->groupId);
+    snprintf(colsLocais[j].titulo, sizeof colsLocais[j].titulo, "%s",
+             tituloColecao[0] ? tituloColecao : pasta->groupId);
+  }
+  if (nFontesStoreLocais + ns > capFontesStoreLocais) {
+    cap = capFontesStoreLocais ? capFontesStoreLocais * 2 : 64;
+    while (cap < nFontesStoreLocais + ns) cap *= 2;
+    nb = realloc(fonteStoreLocais, sizeof(ColSource) * (size_t)cap);
+    if (!nb) { pthread_mutex_unlock(&colTrava); return 0; }
+    fonteStoreLocais = nb; capFontesStoreLocais = cap;
+  }
+  e = &pastasLocais[nPastasLocais++];
+  memset(e, 0, sizeof *e);
+  e->pasta = *pasta;
+  e->pasta.sources = NULL;
+  e->pasta.extra = 0;
+  e->pasta.local = 0;
+  limparNoLugar(e->pasta.id, sizeof e->pasta.id);
+  limparNoLugar(e->pasta.title, sizeof e->pasta.title);
+  limparNoLugar(e->pasta.groupId, sizeof e->pasta.groupId);
+  limparNoLugar(e->pasta.cover, sizeof e->pasta.cover);
+  limparNoLugar(e->pasta.hero, sizeof e->pasta.hero);
+  limparNoLugar(e->pasta.logo, sizeof e->pasta.logo);
+  limparNoLugar(e->pasta.groupBackdrop, sizeof e->pasta.groupBackdrop);
+  limparNoLugar(e->pasta.focusGif, sizeof e->pasta.focusGif);
+  limparNoLugar(e->pasta.detailHero, sizeof e->pasta.detailHero);
+  limparNoLugar(e->pasta.frameDir, sizeof e->pasta.frameDir);
+  snprintf(e->pasta.group, sizeof e->pasta.group, "%s", colsLocais[j].titulo);
+  e->fonteOff = nFontesStoreLocais;
+  e->nFontes = ns;
+  memcpy(fonteStoreLocais + nFontesStoreLocais, pasta->sources,
+         sizeof(ColSource) * (size_t)ns);
+  for (i = 0; i < ns; i++) {
+    ColSource *a = &fonteStoreLocais[nFontesStoreLocais + i];
+    limparNoLugar(a->title, sizeof a->title);
+    limparNoLugar(a->base, sizeof a->base);
+    limparNoLugar(a->type, sizeof a->type);
+    limparNoLugar(a->catId, sizeof a->catId);
+    limparNoLugar(a->genre, sizeof a->genre);
+    limparNoLugar(a->addonId, sizeof a->addonId);
+    limparNoLugar(a->prov, sizeof a->prov);
+    limparNoLugar(a->tmdbTipo, sizeof a->tmdbTipo);
+    limparNoLugar(a->midia, sizeof a->midia);
+    limparNoLugar(a->ordenar, sizeof a->ordenar);
+    limparNoLugar(a->ordem, sizeof a->ordem);
+    limparNoLugar(a->filtros, sizeof a->filtros);
+  }
+  nFontesStoreLocais += ns;
+  aplicarLocal();
+  revisao++;
+  gravarLocal();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+int col_local_pasta_remover(const char *groupId, const char *folderId) {
+  int j, i, total = 0, off = 0;
+  ColSource *novo;
+  if (!chaveValida(groupId) || !folderId || !folderId[0] || strlen(folderId) >= 96) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharPastaLocal(groupId, folderId);
+  if (j >= 0) {
+    for (i = 0; i < nPastasLocais; i++) if (i != j) total += pastasLocais[i].nFontes;
+    novo = total ? calloc((size_t)(total + COL_SOURCE_MAX), sizeof(ColSource)) : NULL;
+    if (total && !novo) { pthread_mutex_unlock(&colTrava); return 0; }
+    memmove(&pastasLocais[j], &pastasLocais[j + 1],
+            sizeof pastasLocais[0] * (size_t)(nPastasLocais - j - 1));
+    nPastasLocais--;
+    for (i = 0; i < nPastasLocais; i++) {
+      ColLocalPasta *e = &pastasLocais[i];
+      if (e->nFontes && novo)
+        memcpy(novo + off, fonteStoreLocais + e->fonteOff,
+               sizeof(ColSource) * (size_t)e->nFontes);
+      e->fonteOff = off;
+      off += e->nFontes;
+    }
+    free(fonteStoreLocais);
+    fonteStoreLocais = novo;
+    nFontesStoreLocais = capFontesStoreLocais = total;
+    aplicarLocal();
+    revisao++;
+    gravarLocal();
+    pthread_mutex_unlock(&colTrava);
+    return 1;
+  }
+  // Pasta da conta/pacote: lapide, para o proximo pull nao revive-la.
+  if (acharPastaExcluida(groupId, folderId) >= 0 ||
+      nPastasExcluidas >= COL_LOCAL_PASTAS_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+  for (i = 0; i < count; i++)
+    if (!strcmp(PASTA(i).groupId, groupId) && !strcmp(PASTA(i).id, folderId) &&
+        !foiInjetadaLocal(&PASTA(i))) {
+      j = nPastasExcluidas++;
+      snprintf(pastasExcluidas[j].grupoId, sizeof pastasExcluidas[j].grupoId, "%s", groupId);
+      snprintf(pastasExcluidas[j].pastaId, sizeof pastasExcluidas[j].pastaId, "%s", folderId);
+      aplicarLocal();
+      revisao++;
+      gravarLocal();
+      pthread_mutex_unlock(&colTrava);
+      return 1;
+    }
+  pthread_mutex_unlock(&colTrava);
+  return 0;
+}
+int col_local_mover_pasta(const char *groupId, const char *folderId, int direcao) {
+  int *idx, m = 0, pos = -1, alvo, i, guardadas = 0, w;
+  ColFolder tmp;
+  if (!chaveValida(groupId) || !folderId || !folderId[0] || !direcao) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  idx = malloc(sizeof(int) * (size_t)(count > 0 ? count : 1));
+  if (!idx) { pthread_mutex_unlock(&colTrava); return 0; }
+  for (i = 0; i < count; i++)
+    if (!strcmp(PASTA(i).groupId, groupId)) {
+      if (!strcmp(PASTA(i).id, folderId)) pos = m;
+      idx[m++] = i;
+    }
+  alvo = pos < 0 ? -1 : pos + (direcao < 0 ? -1 : 1);
+  if (pos < 0 || alvo < 0 || alvo >= m) { free(idx); pthread_mutex_unlock(&colTrava); return 0; }
+  for (i = 0; i < nOrdensLocais; i++) if (!strcmp(ordensLocais[i].grupoId, groupId)) guardadas++;
+  if (nOrdensLocais - guardadas + m > COL_LOCAL_ORDEM_MAX) {
+    free(idx); pthread_mutex_unlock(&colTrava); return 0;
+  }
+  tmp = PASTA(idx[pos]);
+  PASTA(idx[pos]) = PASTA(idx[alvo]);
+  PASTA(idx[alvo]) = tmp;
+  w = 0;
+  for (i = 0; i < nOrdensLocais; i++)
+    if (strcmp(ordensLocais[i].grupoId, groupId)) ordensLocais[w++] = ordensLocais[i];
+  nOrdensLocais = w;
+  for (i = 0; i < m; i++) {
+    int j = nOrdensLocais++;
+    snprintf(ordensLocais[j].grupoId, sizeof ordensLocais[j].grupoId, "%s", groupId);
+    ordensLocais[j].pos = i;
+    snprintf(ordensLocais[j].pastaId, sizeof ordensLocais[j].pastaId, "%s", PASTA(idx[i]).id);
+  }
+  free(idx);
+  revisao++;
+  gravarLocal();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+
 void col_esquecer_perfil(void) {
   pthread_mutex_lock(&colTrava);
   free(ultimoJson);
@@ -1503,6 +2158,12 @@ void col_esquecer_perfil(void) {
   nNomesLocais = 0;
   nomesLidos = 0;
   nomesPerfil = 0;
+  // A escrita local tambem e DO PERFIL: solta a tabela e o bloco injetado; o
+  // arquivo do perfil novo e lido na proxima montagem (lerLocal).
+  locaisLidas = 0;
+  locaisPerfil = 0;
+  nPastasInjetadas = 0;
+  free(blocoInjetadoLocal); blocoInjetadoLocal = NULL;
   aplicarExtras();
   // Nenhuma pasta aponta mais para o bloco da conta (so as extras ficaram).
   free(fontesConta); fontesConta = NULL; nFontes = 0;
@@ -1535,8 +2196,9 @@ int col_grupo_chave(const char *chave, int *indices, int max) {
 int col_grupo_forma_chave(const char *chave) {
   int conta[COL_FORMA_N] = {0}, primeiro = -1, melhor;
   /* Override local (25): so vale para a colecao dona da chave (groupId bate
-     com o sufixo collection_<id>), nunca para chave por titulo. */
-#ifdef NV_TPK_NUVIO_HOME
+     com o sufixo collection_<id>), nunca para chave por titulo. Sem a guarda
+     de modo: dado local e independente do modo, como o nome local — era ela
+     que fazia tests/colecoes.sh falhar no modo legado. */
   if (chave && !strncmp(chave, "collection_", 11)) {
     const char *id = chave + 11;
     int i;
@@ -1549,7 +2211,6 @@ int col_grupo_forma_chave(const char *chave) {
       }
     }
   }
-#endif
   for (int i = 0; i < count; i++) {
     char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
     int f = PASTA(i).forma;

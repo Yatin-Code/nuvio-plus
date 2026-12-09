@@ -1,0 +1,113 @@
+// Lista de colecoes + editor local (25): pin no topo, acoes do cartao,
+// campo Pin to Top do editor e Delete armado. Fora de rede: o snapshot e
+// montado com col_definir_json e a escrita local exercitada pela API real.
+#include "colecoes.h"
+#include "colecoesui.h"
+#include "dados.h"
+#include "gfx.h"
+#include "gl_compat.h"
+#include "text.h"
+#include "tex_cache.h"
+#include <SDL2/SDL_image.h>
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { WIDTH = 1920, HEIGHT = 1080 };
+
+static void evento(SDL_Keycode k) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = k;
+  colecoesui_evento(&e);
+}
+static void quadro(SDL_Window *win, const char *dir, const char *nome) {
+  for (int q = 0; q < 12; q++) {
+    SDL_PumpEvents();
+    txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro();
+    glClearColor(.05f, .05f, .06f, 1); glClear(GL_COLOR_BUFFER_BIT);
+    colecoesui_desenhar(SDL_GetTicks());
+    if (q == 11) {
+      unsigned char *pixels = malloc((size_t)WIDTH * HEIGHT * 4);
+      SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, WIDTH, HEIGHT, 32, SDL_PIXELFORMAT_RGBA32);
+      char path[1024];
+      assert(pixels && s);
+      glReadPixels(0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+      assert(glGetError() == GL_NO_ERROR);
+      for (int y = 0; y < HEIGHT; y++)
+        memcpy((char *)s->pixels + y * s->pitch,
+               pixels + (size_t)(HEIGHT - 1 - y) * WIDTH * 4, (size_t)WIDTH * 4);
+      snprintf(path, sizeof path, "%s/%s.png", dir, nome);
+      assert(IMG_SavePNG(s, path) == 0);
+      printf("PNG: %s\n", path);
+      SDL_FreeSurface(s); free(pixels);
+    }
+    SDL_GL_SwapWindow(win);
+  }
+}
+int main(int argc, char **argv) {
+  const char *conta =
+    "{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"folders\":["
+    "{\"id\":\"f1\",\"title\":\"Netflix\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
+    "{\"id\":\"f2\",\"title\":\"Prime\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"c2\",\"title\":\"Cinema\",\"folders\":["
+    "{\"id\":\"f3\",\"title\":\"Classicos\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"c3\",\"title\":\"Series\",\"folders\":["
+    "{\"id\":\"f4\",\"title\":\"Doramas\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+  SDL_Window *win;
+  assert(argc == 3);
+  assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
+  IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  win = SDL_CreateWindow("Nuvio collections shot", 0, 0, WIDTH, HEIGHT,
+                         SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  assert(win);
+  SDL_GLContext gl = SDL_GL_CreateContext(win); assert(gl);
+  SDL_GL_SetSwapInterval(0);
+  glViewport(0, 0, WIDTH, HEIGHT);
+  gfx_tamanho_alvo(WIDTH, HEIGHT);
+  assert(gfx_iniciar());
+  assert(txt_iniciar("deploy/app", 1));
+  dados_iniciar(argv[2]);
+  tex_iniciar(32);
+
+  assert(col_definir_json(conta) == 4);
+  assert(col_local_pin_definir("c3", 1));
+  assert(col_nome_editar("c1", "Streaming TV"));
+  { ColSource src; ColFolder t;
+    memset(&src, 0, sizeof src);
+    snprintf(src.base, sizeof src.base, "https://addon/loc");
+    snprintf(src.type, sizeof src.type, "movie");
+    snprintf(src.catId, sizeof src.catId, "loc_k");
+    snprintf(src.title, sizeof src.title, "Loc");
+    memset(&t, 0, sizeof t);
+    snprintf(t.groupId, sizeof t.groupId, "minha");
+    snprintf(t.group, sizeof t.group, "Minha Colecao");
+    snprintf(t.id, sizeof t.id, "lf1");
+    snprintf(t.title, sizeof t.title, "Local F1");
+    t.nSources = 1; t.sources = &src;
+    assert(col_local_pasta_adicionar(&t));
+  }
+  assert(colecoesui_iniciar());
+  assert(colecoesui_grupos_n() == 4);
+  evento(SDLK_DOWN);            // Series pinada no topo; foco vai para Streaming TV
+  evento(SDLK_RIGHT);           // Rename selecionado no cartao focado
+  quadro(win, argv[1], "01-lista-acoes");
+  evento(SDLK_RETURN);          // abre o editor local
+  assert(colecoesui_editando());
+  evento(SDLK_DOWN); evento(SDLK_DOWN);   // campo Pin to Top
+  evento(SDLK_RIGHT);                     // Off -> On (ainda nao salvo)
+  quadro(win, argv[1], "02-editor-pin");
+  evento(SDLK_AC_BACK);         // cancela o editor sem salvar
+  assert(!colecoesui_editando());
+  evento(SDLK_RIGHT); evento(SDLK_RIGHT);   // Rename -> Use original -> Delete
+  evento(SDLK_RETURN);          // primeiro OK: arma ("Delete?")
+  quadro(win, argv[1], "03-apagar-armado");
+  SDL_GL_DeleteContext(gl);
+  SDL_DestroyWindow(win);
+  SDL_Quit();
+  return 0;
+}

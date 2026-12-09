@@ -98,6 +98,36 @@ int col_forma_texto(const char *s);
    nativa tem um passo so, entao vale a forma da maioria das pastas do grupo
    (empate: a da primeira). COL_FORMA_PAISAGEM quando o grupo nao existe. */
 int col_grupo_forma(const char *nome);
+/* ESCRITA LOCAL (checkpoint 25, resto). O editor oficial escreve a colecao
+   inteira na conta (collectionsStore.replace -> sync_push_collections, que o
+   Tizen nao portou: aqui so ha sync_pull_collections). Sem inventar backend,
+   o que o store LOCAL suporta e um overlay por perfil, reaplicado depois de
+   TODA reconstrucao (pacote ou pull da conta), no mesmo desenho dos nomes e
+   das formas locais: registro de colecao criada aqui, lapide de colecao/pasta
+   apagada, pasta local com suas fontes, ordem das pastas de um grupo e o pin
+   local. Nada disto sai para a conta nem para outro perfil. */
+int col_local_tem(const char *groupId);        // colecao criada neste perfil
+int col_local_criar(const char *groupId, const char *titulo);
+// Renomeia: colecao local muda o registro; a da conta cai no nome local
+// (col_nome_editar). 0 para groupId/titulo invalidos.
+int col_local_renomear(const char *groupId, const char *titulo);
+// Apaga a colecao DESTA TV (lapide): a da conta some da tela e volta com
+// col_local_restaurar; a local fica guardada escondida, nao destruida.
+int col_local_apagar(const char *groupId);
+int col_local_restaurar(const char *groupId);  // desfaz col_local_apagar
+int col_local_apagado(const char *groupId);    // 1 quando a lapide existe
+int col_local_pin_definir(const char *groupId, int pin);  // pin local (pinToTop)
+int col_local_pin(const char *groupId);                  // 1 com pin local
+// Acrescenta uma pasta LOCAL (copia a estrutura e as fontes do modelo).
+// Exige groupId, id, titulo e ao menos uma fonte — a mesma regra de descarte
+// do snapshot. Cria a colecao local se ela ainda nao existir (titulo do
+// modelo, ou o groupId). 0 para modelo invalido ou pasta duplicada.
+int col_local_pasta_adicionar(const ColFolder *pasta);
+// Tira a pasta: a local sai do registro; a da conta ganha lapide de pasta.
+int col_local_pasta_remover(const char *groupId, const char *folderId);
+// Move a pasta um lugar dentro do seu grupo (direcao <0 sobe, >0 desce) e
+// persiste a ordem do grupo. 0 na ponta ou com argumento invalido.
+int col_local_mover_pasta(const char *groupId, const char *folderId, int direcao);
 int col_carregar(const char *dir);
 /* Pastas que o PROPRIO APP acrescenta (hoje: as listas do Trakt que a
    Biblioteca levou para a Home — ver src/listas.c).
