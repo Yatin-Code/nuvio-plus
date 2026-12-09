@@ -2316,7 +2316,11 @@ static void desenhaVazio(void) {
     // nenhuma — visto na captura, nao deduzido.
     dica = "↑ Voltar às ações   ·   Voltar: lista de listas";
     if (lst_itens_carregando()) { l1 = "Carregando os títulos"; l2 = "Um instante."; }
-    else { l1 = "Nada nesta lista";
+    else { // oficial (methods-03 renderEmptyState): os itens vazios tambem
+           // levam o bookmarkOutlineSvg (86px, idem a aba); so o
+           // carregando segue o desenho legado por enquanto.
+           iconeOficial = 1;
+           l1 = "Nada nesta lista";
            l2 = "Uma lista do Trakt vem por tipo: experimente trocar entre Filmes e Séries."; }
   } else if (estado() == EST_LISTAS) {
     // O AVISO DA FONTE VEM DO MODULO e diz o que falta (sem conta do Trakt, sem
