@@ -14,7 +14,11 @@
 //      o historico local (sem fio: o remoto degrada, o local continua);
 //   4. "Go to details" pede a abertura pela home (o mesmo caminho do toque);
 //   5. o menu antigo (ctx_abrir) nao muda: sem "Go to details" — a fileira de
-//      Continuar assistindo tem menu proprio e fica de fora.
+//      Continuar assistindo tem menu proprio e fica de fora;
+//   6. PICKER DE LISTAS (fonte remota): a linha vira "Manage Lists" (Trakt) e
+//      abre a pagina 3 SEM alternar direto; alternar aba e local, Save sem
+//      diferenca fecha; no Simkl o alternar e exclusivo e remover o Plan to
+//      Watch de titulo visto pede a confirmacao destrutiva do oficial.
 //
 //   bash tests/ctxhome.sh
 #include <pthread.h>
@@ -157,6 +161,66 @@ int main(void) {
   ctx_abrir(iFilme);
   ok(!cartazNuvio, "fileira de Continuar assistindo nao entra no menu do catalogo");
   ok(!temAcao(OP_DETALHES), "menu antigo continua sem Go to details");
+
+  // 6. PICKER DE LISTAS: fonte TRAKT efetiva (token falso so para a fonte
+  // resolver; nenhum Save com diferenca e disparado aqui — o escritor de
+  // rede nao roda neste teste).
+  ok(trakt_definir("token-de-teste", "cliente-de-teste"), "trakt falso liga a fonte");
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  ok(ajustes_fonte_biblioteca() == AJ_SALVOS_TRAKT, "fonte efetiva e o Trakt");
+  ctx_abrir_cartaz_home(iFilme);
+  ok(linha("Manage Lists", OP_LISTA), "linha de biblioteca vira Manage Lists no Trakt");
+  foco = 1; aplicar();
+  ok(ctx_aberto() && pagina == 3, "Manage Lists abre o picker (pagina 3)");
+  ok(pickN == 1 && !strcmp(pickAba[0].chave, "watchlist") && pickAba[0].atual == 0,
+     "aba unica inicial: watchlist desmarcada");
+  ok(salvos_n() == 0 && !pickAba[0].desejado, "abrir o picker NAO alterna direto");
+  ctx_pick_alternar(0);
+  ok(pickAba[0].desejado == 1, "alternar marca a aba (so no estado do picker)");
+  ok(salvos_n() == 0, "alternar nao escreve nada antes do Save");
+  ctx_pick_alternar(0);
+  ok(pickAba[0].desejado == 0, "alternar de novo desmarca");
+  // Save: Voltar dispensa o dialogo (o menu do titulo nao reaparece).
+  { SDL_Event voltar; memset(&voltar, 0, sizeof voltar);
+    voltar.type = SDL_KEYDOWN; voltar.key.keysym.sym = SDLK_AC_BACK;
+    ctx_evento(&voltar); }
+  ok(!ctx_aberto() && pagina == 0, "Voltar no picker fecha o dialogo");
+  // Save sem diferenca: fecha sem escrever (applyMembershipChanges vazio).
+  ctx_abrir_cartaz_home(iFilme);
+  foco = 1; aplicar();
+  ok(pagina == 3, "picker reabre para o Save sem diferenca");
+  ctx_pick_salvar(itemAtual());
+  ok(!ctx_aberto() && salvos_n() == 0, "Save sem diferenca fecha sem escrever");
+
+  // 6b. SIMKL: montar/alternar/gate destrutivo direto no estado do picker
+  // (sem token Simkl nao ha fonte efetiva SIMKL neste ambiente; o snapshot
+  // "dentro do Plan to Watch" e forcado na aba, como o snapshot do oficial).
+  ctx_pick_montar(cat_item(iFilme), AJ_SALVOS_SIMKL);
+  ok(pickN == 1 && !strcmp(pickAba[0].chave, "simkl:status:plantowatch") &&
+     !strcmp(pickAba[0].rotulo, "Plan to Watch"), "aba Simkl: Plan to Watch");
+  ctx_pick_aba("simkl:status:watching", "Watching", 0);
+  pickAba[0].desejado = 1;
+  ctx_pick_alternar(1);
+  ok(pickAba[1].desejado == 1 && pickAba[0].desejado == 0,
+     "Simkl exclusivo: so a aba tocada fica marcada");
+  ctx_pick_alternar(1);
+  ok(pickAba[1].desejado == 0 && pickAba[0].desejado == 0,
+     "Simkl: tocar na marcada desmarca todas");
+  ctx_pick_montar(cat_item(iFilme), AJ_SALVOS_SIMKL);
+  pickAba[0].atual = 1; pickAba[0].desejado = 0;
+  cat_historico_definir_id("tt0000001", "movie", 1);
+  ctx_pick_salvar(cat_item(iFilme));
+  ok(pickDestrutivo && strstr(pickErro, "Simkl") != NULL,
+     "remover status de titulo visto arma a confirmacao destrutiva");
+  ok(estadoOperacao != CTX_PENDENTE, "gate destrutivo nao chama o escritor");
+  ctx_pick_alternar(0);
+  ok(!pickDestrutivo && pickErro[0] == 0, "alternar limpa destrutivo e erro");
+  ctx_pick_alternar(0);
+  ctx_pick_salvar(cat_item(iFilme));
+  ok(pickDestrutivo, "segundo Save sem a aba rearma o gate");
+  ok(!strcmp(ctx_pick_salvar_rotulo(), "Remove status and clear Simkl history"),
+     "rotulo do Save vira a confirmacao destrutiva do oficial");
+  ajustes_definir_salvos_destino(AJ_SALVOS_LOCAL);
   printf(falhas ? "ctxhome: %d falha(s)\n" : "ctxhome: ok\n", falhas);
   return falhas ? 1 : 0;
 }

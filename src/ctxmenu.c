@@ -102,6 +102,114 @@ static int tituloSalvo(const CatItem *ci) {
   return 0;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- PICKER DE LISTAS (menu do cartaz da home, flag) --------------------------
+//
+// O oficial, ao tocar a linha de biblioteca do hold menu com fonte REMOTA,
+// nao alterna direto: abre um segundo dialogo (posterOptionsMenu.js:
+// getPosterOptions rotula "Manage Lists" no Trakt e "Manage Simkl Status"
+// no Simkl; activatePosterOption devolve {type:"listPicker"} quando a fonte
+// nao e LOCAL). O picker (createPosterListPickerState +
+// getPosterListPickerOptions, posterOptionsMenu.js:221-272) lista as ABAS da
+// fonte com o pertencimento ATUAL (check no FIM do botao) e um botao final
+// Save; alternar uma aba so muda o estado local (no Simkl, exclusivo: um
+// status so; nos outros, cada aba independente) e Save aplica as diferencas
+// (applyMembershipChanges) ou volta com erro/remocao destrutiva do Simkl.
+//
+// ABAS, aqui: so as que esta TV sabe LER o pertencimento e ESCREVER hoje —
+// Trakt: Watchlist (trakt_watchlist_tipo); Simkl: Plan to Watch
+// (simkl_lista_tipo, os mesmos cinco STATUS_DEFINITIONS do oficial, filtrados
+// por supportsMembershipFor/isMembershipDestination). As listas pessoais do
+// Trakt e os outros status do Simkl nao tem leitura de pertencimento sincrona
+// nem escritor no nativo (listas.c so lista titulos; o Simkl so conhece o
+// cache do plantowatch): mostra-las com check inventado seria mentir, entao
+// ficam de fora ate esses caminhos existirem. LOCAL nem abre o picker (a
+// alternancia direta e o caminho oficial para ela); a aba "local" de reserva
+// segue o fallback do oficial quando nao ha aba nenhuma.
+//
+// Rotulos novos vao no padrao do ramo da flag (ctxmenu.c, "Go to details"):
+// literal oficial em ingles, literal PT nos demais — nenhuma chave nova de
+// idioma (as tabelas dos 30 idiomas andam juntas, ver idioma.c).
+typedef struct { char chave[40]; char rotulo[96]; int atual, desejado; } CtxPickAba;
+#define CTX_PICK_MAX 8
+static CtxPickAba pickAba[CTX_PICK_MAX];
+static int   pickN, pickFoco, pickFonte = AJ_SALVOS_LOCAL, pickDestrutivo;
+static char  pickErro[192];
+static float pickAnim[CTX_PICK_MAX + 1];   // abas + Save
+
+static int ctx_pick_en(void) { return ajustes_idioma() == IDIOMA_EN; }
+
+// A linha de biblioteca do menu: o rotulo que o oficial usa por fonte.
+static const char *ctx_pick_rotulo_lib(int fonte, int salvo) {
+  if (fonte == AJ_SALVOS_TRAKT) return ctx_pick_en() ? "Manage Lists" : "Gerenciar listas";
+  if (fonte == AJ_SALVOS_SIMKL) return ctx_pick_en() ? "Manage Simkl Status" : "Gerenciar status do Simkl";
+  return i18n(salvo ? "Remover da biblioteca" : "Adicionar à biblioteca");
+}
+
+// Pertencimento ATUAL do titulo numa FONTE (nao na fonte efetiva, como
+// tituloSalvo): o catalogo carrega as tres marcas por fonte (listaFontes).
+static int ctx_pick_na_fonte(const CatItem *ci, int fonte) {
+  if (!ci || !ci->imdb[0]) return 0;
+  if (ci->naLista && (ci->listaFontes & (1u << fonte))) return 1;
+  if (cat_imdb_na_lista_na_fonte(ci->imdb, fonte)) return 1;
+  if (fonte == AJ_SALVOS_LOCAL) return salvos_tem(ci->imdb);
+  if (fonte == AJ_SALVOS_SIMKL) return simkl_ativo() && simkl_na_plantowatch(ci->imdb);
+  return 0;
+}
+
+static void ctx_pick_aba(const char *chave, const char *rotulo, int dentro) {
+  CtxPickAba *a;
+  if (pickN >= CTX_PICK_MAX) return;
+  a = &pickAba[pickN++];
+  snprintf(a->chave, sizeof a->chave, "%s", chave);
+  snprintf(a->rotulo, sizeof a->rotulo, "%s", rotulo);
+  a->atual = a->desejado = dentro ? 1 : 0;
+}
+
+// Monta as abas da fonte com o pertencimento atual (desejado = atual, como o
+// snapshot do oficial). Foco na primeira aba; erro/destrutivo limpos.
+static void ctx_pick_montar(const CatItem *ci, int fonte) {
+  pickN = 0; pickFoco = 0; pickFonte = fonte; pickDestrutivo = 0; pickErro[0] = 0;
+  memset(pickAnim, 0, sizeof pickAnim);
+  if (fonte == AJ_SALVOS_TRAKT)
+    ctx_pick_aba("watchlist", ctx_pick_en() ? "Watchlist" : i18n("Watchlist do Trakt"),
+                 ctx_pick_na_fonte(ci, AJ_SALVOS_TRAKT));
+  else if (fonte == AJ_SALVOS_SIMKL)
+    // STATUS_DEFINITIONS do oficial (simklSyncService.js:18-32) filtrado por
+    // supportsMembershipFor + isMembershipDestination!==false: so o
+    // plantowatch e destino legivel/escritavel aqui (ver nota acima).
+    ctx_pick_aba("simkl:status:plantowatch", ctx_pick_en() ? "Plan to Watch" : "Quero assistir",
+                 ctx_pick_na_fonte(ci, AJ_SALVOS_SIMKL));
+  // Sem aba da fonte (ou LOCAL): o fallback do oficial, a lista "Library".
+  if (!pickN)
+    ctx_pick_aba("local", ctx_pick_en() ? "Library" : i18n("Biblioteca"),
+                 ctx_pick_na_fonte(ci, AJ_SALVOS_LOCAL));
+}
+
+// Alternar uma aba: o oficial (posterOptionsMenu.js:410-428) — Simkl troca o
+// status (so a tocada fica marcada, e tocar na marcada desmarca), os outros
+// alternam so aquela aba. Qualquer toque limpa o destrutivo e o erro.
+static void ctx_pick_alternar(int i) {
+  int j, prox;
+  if (i < 0 || i >= pickN) return;
+  prox = !pickAba[i].desejado;
+  if (pickFonte == AJ_SALVOS_SIMKL) {
+    for (j = 0; j < pickN; j++) pickAba[j].desejado = (j == i && prox) ? 1 : 0;
+  } else {
+    pickAba[i].desejado = prox;
+  }
+  pickDestrutivo = 0;
+  pickErro[0] = 0;
+}
+
+static const char *ctx_pick_salvar_rotulo(void) {
+  if (pickDestrutivo)
+    return ctx_pick_en() ? "Remove status and clear Simkl history"
+                         : "Remover status e apagar o histórico do Simkl";
+  return i18n("Salvar");
+}
+#endif
+
 static int   aberto, idx = -1, foco;
 #ifdef NV_TPK_NUVIO_HOME
 static int cartazNuvio, cartazNuvioEntrada;
@@ -458,8 +566,9 @@ static void montar(void) {
     juntar(ajustes_idioma() == IDIOMA_EN ? "Go to details" : i18n("Ver detalhes"),
            OP_DETALHES);
     if (ci->imdb[0])
-      juntar(i18n(tituloSalvo(ci) ? "Remover da biblioteca" : "Adicionar à biblioteca"),
-             OP_LISTA);
+      // Fonte remota nao alterna direto: o rotulo vira o "Manage Lists"/
+      // "Manage Simkl Status" do oficial e a acao abre o picker (OP_LISTA).
+      juntar(ctx_pick_rotulo_lib(ajustes_fonte_biblioteca(), tituloSalvo(ci)), OP_LISTA);
     if (assistidoPossivel(ci, i))
       juntar(i18n(historicoDe(ci) == 1 ? "Desmarcar como assistido"
                                        : "Marcar como assistido"),
@@ -642,7 +751,9 @@ void ctx_abrir(int indice) {
 
 #ifdef NV_TPK_NUVIO_HOME
 void ctx_abrir_cartaz_home(int indice) {
-  cartazNuvioEntrada = ajustes_fonte_biblioteca() == AJ_SALVOS_LOCAL;
+  // O menu da flag vale para TODA fonte: com fonte remota a linha de
+  // biblioteca abre o picker (pagina 3), nao a alternancia direta.
+  cartazNuvioEntrada = 1;
   ctx_abrir(indice);
   cartazNuvioEntrada = 0;
 }
@@ -714,6 +825,10 @@ static void abrirComum(int indice) {
   detalhesOk = detalhesPend; detalhesPend = 0;
   temCartaz = 0; cartazFixo = 0;
   pagina = soFileira ? 1 : 0;
+#ifdef NV_TPK_NUVIO_HOME
+  pickN = 0; pickFoco = 0; pickDestrutivo = 0; pickErro[0] = 0;
+  memset(pickAnim, 0, sizeof pickAnim);
+#endif
   estPag = 0.0f; estSaindo = 0;
   estFoco = -1;               // montar() poe o foco na forma atual
   ordemLinha = fil_origem_de(filChave) == FIL_ORIGEM_COLECAO;
@@ -940,6 +1055,66 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
       }
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// SAVE DO PICKER (pagina 3): aplica as diferencas desejado!=atual com os
+// escritores que o OP_LISTA legado ja usa, e o espelho do catalogo entra pela
+// mesma espera de ctx_atualizar (operacao/estadoOperacao, fecharAoConfirmar).
+// Sem diferenca, fecha como o applyMembershipChanges sem mudanca do oficial.
+// Remover o Plan to Watch de um titulo com historico visto e DESTRUTIVO no
+// Simkl (a rota de remocao e /sync/history/remove): o primeiro Save so arma
+// o aviso e troca o rotulo, o segundo confirma — o fluxo de dois passos do
+// oficial (SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED).
+static void ctx_pick_salvar(const CatItem *ci) {
+  int i, muda = -1, ok;
+  if (!ci || !ci->imdb[0] || estadoOperacao == CTX_PENDENTE) return;
+  for (i = 0; i < pickN; i++)
+    if (pickAba[i].desejado != pickAba[i].atual) muda = i;
+  if (muda < 0) { aberto = 0; pagina = 0; return; }
+  if (pickFonte == AJ_SALVOS_SIMKL && pickAba[muda].atual && !pickAba[muda].desejado &&
+      historicoDe(ci) == 1 && !pickDestrutivo) {
+    pickDestrutivo = 1;
+    snprintf(pickErro, sizeof pickErro, "%s",
+             ctx_pick_en()
+               ? "Removing this status will also clear watched history or a rating on Simkl. Confirm only if that is intended."
+               : "Remover este status também apaga o histórico de assistidos ou uma nota no Simkl. Confirme só se essa é a intenção.");
+    return;
+  }
+  if (!strcmp(pickAba[muda].chave, "local")) {
+    // Aba de reserva (fonte LOCAL nao abre o picker pelo menu; o caminho e o
+    // do oficial para LOCAL: salva/remove na lista do Nuvio e fecha).
+    char imdb[sizeof ci->imdb];
+    int dentro = pickAba[muda].desejado;
+    snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+    salvos_definir(ci, dentro);
+    atividade_salvo(ci, dentro);
+    cat_definir_na_lista(indiceAtual(), dentro);
+    cat_definir_na_lista_imdb(imdb, dentro);
+    pickAba[muda].atual = dentro;
+    aberto = 0; pagina = 0;
+    return;
+  }
+  intencao = pickAba[muda].desejado;
+  snprintf(operacaoImdb, sizeof operacaoImdb, "%s", ci->imdb);
+  operacao = CTX_OP_LISTA;
+  opSimkl = pickFonte == AJ_SALVOS_SIMKL;
+  avisoOp = NULL;
+  espelhoAplicado = 0;
+  fecharAoConfirmar = 1;
+  ok = opSimkl ? simkl_lista_tipo(ci->imdb, ci->tipo, intencao)
+               : trakt_watchlist_tipo(ci->imdb, ci->tipo, intencao);
+  if (!ok) {
+    estadoOperacao = CTX_FALHA;
+    operacao = CTX_OP_NENHUMA;
+    fecharAoConfirmar = 0;
+    snprintf(pickErro, sizeof pickErro, "%s",
+             ctx_pick_en() ? "Could not save list changes."
+                           : "Não foi possível salvar as alterações das listas.");
+    return;
+  }
+  estadoOperacao = CTX_PENDENTE;
+}
+#endif
+
 static void aplicar(void) {
   int atual = indiceAtual();
   const CatItem *ci = itemAtual();
@@ -1013,6 +1188,14 @@ static void aplicar(void) {
       if (cartazNuvio) {
         char imdb[sizeof ci->imdb];
         snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+        if (ajustes_fonte_biblioteca() != AJ_SALVOS_LOCAL) {
+          // Fonte remota: o oficial abre o PICKER (activatePosterOption,
+          // {type:"listPicker"}) em vez de alternar. O menu continua aberto
+          // — pagina 3 — e so o Save escreve (ctx_pick_salvar).
+          ctx_pick_montar(ci, ajustes_fonte_biblioteca());
+          pagina = 3;
+          return;
+        }
         salvos_definir(ci, intencao);
         atividade_salvo(ci, intencao);
         cat_definir_na_lista(atual, intencao);
@@ -1187,6 +1370,12 @@ void ctx_evento(const SDL_Event *e) {
     // entrada de onde a pessoa veio. Sem titulo por tras (colecao), fecha.
     // Voltar CANCELA: devolve a forma e a ordem de quando abriu.
     if (pagina == 1) estRestaurar();
+#ifdef NV_TPK_NUVIO_HOME
+    // Picker (pagina 3): Voltar dispensa o dialogo inteiro — o hold menu ja
+    // foi substituido por ele (posterHoldMenu=null ao abrir, Methods-07) e o
+    // foco volta ao cartaz, como o onDismiss do NuvioDialog.
+    if (pagina == 3) { aberto = 0; pagina = 0; return; }
+#endif
     if (pagina == 2) { pagina = 0; confExtra = -1; return; }   // Voltar = Cancelar
     if (pagina == 1 && !soFileira) {
       pagina = 0; montar(); estSaindo = 1;
@@ -1223,6 +1412,22 @@ void ctx_evento(const SDL_Event *e) {
     if (teclaOk(k)) aplicarEstilo();
     return;
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // PICKER DE LISTAS (pagina 3): as teclas do NuvioDialog do oficial
+  // (nuvioDialog.js _onKey): Cima/Esquerda e Baixo/Direita movem o foco com
+  // clamp (sem volta no fim), OK/Equaco ativa a linha em foco — aba alterna
+  // na hora, Save aplica. Foco nasce na primeira aba.
+  if (pagina == 3) {
+    int linhas = pickN + 1;
+    if (k == SDLK_UP || k == SDLK_LEFT) { if (pickFoco > 0) pickFoco--; return; }
+    if (k == SDLK_DOWN || k == SDLK_RIGHT) { if (pickFoco + 1 < linhas) pickFoco++; return; }
+    if (teclaOk(k)) {
+      if (pickFoco < pickN) ctx_pick_alternar(pickFoco);
+      else ctx_pick_salvar(itemAtual());
+    }
+    return;
+  }
+#endif
   // Enquanto a requisicao esta no ar, OK nao repete a escrita. O foco continua
   // sendo o do modal e Voltar sempre pode cancelar a espera visual.
   //
@@ -1269,6 +1474,12 @@ void ctx_atualizar(float dt, Uint32 agora) {
     confAnim[i] = ajustes_animacoes_reduzidas()
       ? (pagina == 2 && confFoco == i ? 1.0f : 0.0f)
       : anim_mola(confAnim[i], pagina == 2 && confFoco == i ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+#ifdef NV_TPK_NUVIO_HOME
+  for (i = 0; i < CTX_PICK_MAX + 1; i++)
+    pickAnim[i] = ajustes_animacoes_reduzidas()
+      ? (pagina == 3 && pickFoco == i ? 1.0f : 0.0f)
+      : anim_mola(pickAnim[i], pagina == 3 && pickFoco == i ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+#endif
   // Pagina de estilos: so aqui, e so com a pagina aberta, o foco da lista anda.
   // Menu fechado (ou saido da pagina) por qualquer porta: desfaz o que nao foi
   // confirmado com OK.
@@ -1730,6 +1941,104 @@ static void desenhaConfirmar(const CatItem *ci, float a) {
   botaoConf(1, bx, y, i18n("Cancelar"), confAnim[1], a);
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- PICKER DE LISTAS (pagina 3) ----------------------------------------------
+//
+// O dialogo do oficial (NuvioDialog widthVw 52 + .poster-list-picker-*,
+// components-05.css:443-456 e components-06.css:36-40,152-300): painel
+// #1A1A1A raio 32 ar 48, titulo do titulo, subtitulo, erro em #FFB6B6, botoes
+// pilula de 80 (fundo #242424, foco branco com texto #121212), check de 32
+// no FIM da linha da lista marcada, Save alinhado a direita com a linha
+// divisoria acima. As fontes sao os tokens da ilha (36/20/22 contra 40/28/28
+// do CSS) — o mesmo desvio da pagina de confirmacao.
+#define PICK_W     998.0f   // 52vw de 1920
+#define PICK_PAD    48.0f
+#define PICK_LINHA  80.0f
+static void ponteiroPickFoco(int i, int b) { (void)b; if (i >= 0 && i <= pickN) pickFoco = i; }
+static void ponteiroPickOk(int i, int b) {
+  (void)b; ponteiroPickFoco(i, b);
+  if (i < pickN) ctx_pick_alternar(i); else ctx_pick_salvar(itemAtual());
+}
+static void desenhaPickerListas(const CatItem *ci, float a) {
+  const char *sub = ctx_pick_en() ? "Choose which lists should include this title"
+                                  : "Escolha em quais listas este título deve estar";
+  const char *erro = pickErro[0] ? pickErro
+                     : (estadoOperacao == CTX_FALHA
+                          ? (ctx_pick_en() ? "Could not save list changes."
+                                            : "Não foi possível salvar as alterações das listas.")
+                          : NULL);
+  float tw = PICK_W - 2.0f * PICK_PAD;
+  float hTit, hSub, hErro = 0.0f, alt, x, y;
+  int i, linhas = pickN + 1;
+  { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    gfx_cor(tela, 0.0f, 0, 0, 0, 0.72f * a); }
+  { TxtLinha t = txt_linha_corta(TXT_ILHA_PERGUNTA, ci->titulo, 255, 255, 255, 0, tw); hTit = t.h; }
+  hSub = txt_bloco_corta(TXT_ILHA_TEXTO, sub, 179, 179, 179, 0, 0, tw, 30.0f, 0.0f, 3);
+  if (erro) hErro = txt_bloco_corta(TXT_ILHA_TEXTO, erro, 255, 182, 182, 0, 0, tw, 30.0f, 0.0f, 4);
+  alt = PICK_PAD + hTit + 32.0f + hSub + (erro ? 32.0f + hErro : 0.0f)
+      + (float)linhas * (PICK_LINHA + 20.0f) + 30.0f + PICK_PAD;
+  x = (NV_TELA_W - PICK_W) * 0.5f;
+  y = (NV_TELA_H - alt) * 0.5f;
+  if (aberto && pagina == 3 && a > 0.5f && ponteiro_ativo()) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
+    ponteiro_alvo(x, y, PICK_W, alt, NULL, NULL, 0, 0);
+  }
+  { // painel #1A1A1A com a borda de 2px rgba(255,255,255,.06) do CSS
+    GfxRect p = { x, y, PICK_W, alt };
+    gfx_cor(p, 32.0f / alt, 1.0f, 1.0f, 1.0f, 0.06f * a);
+    gfx_cor((GfxRect){ x + 2.0f, y + 2.0f, PICK_W - 4.0f, alt - 4.0f },
+            30.0f / alt, .102f, .102f, .102f, a);
+  }
+  y += PICK_PAD;
+  { TxtLinha t = txt_linha_corta(TXT_ILHA_PERGUNTA, ci->titulo, 255, 255, 255, 255, tw);
+    txt_desenhar_alpha(t, x + PICK_PAD, y, a); }
+  y += hTit + 32.0f;
+  txt_bloco_corta(TXT_ILHA_TEXTO, sub, 179, 179, 179, x + PICK_PAD, y, tw, 30.0f, a, 3);
+  y += hSub;
+  if (erro) {
+    y += 32.0f;
+    txt_bloco_corta(TXT_ILHA_TEXTO, erro, 255, 182, 182, x + PICK_PAD, y, tw, 30.0f, a, 4);
+    y += hErro;
+  }
+  y += 32.0f;
+  for (i = 0; i < linhas; i++) {
+    float f = pickAnim[i] < 0.0f ? 0.0f : pickAnim[i] > 1.0f ? 1.0f : pickAnim[i];
+    int ehSave = i == pickN;
+    const char *rot = ehSave ? ctx_pick_salvar_rotulo() : pickAba[i].rotulo;
+    TxtLinha t = txt_linha(TXT_ILHA_ITEM, rot, 255, 255, 255, 255);
+    GfxRect r;
+    int tinta;
+    if (ehSave) {
+      float w = t.w + 64.0f;
+      if (w < 160.0f) w = 160.0f;
+      r = (GfxRect){ x + PICK_W - PICK_PAD - w, y, w, PICK_LINHA };
+      // a divisoria do ::before: 2px rgba(255,255,255,.08) a 24 acima do Save
+      gfx_cor((GfxRect){ x + PICK_PAD, y - 24.0f, tw, 2.0f }, 0.5f, 1.0f, 1.0f, 1.0f, 0.08f * a);
+    } else {
+      r = (GfxRect){ x + PICK_PAD, y, tw, PICK_LINHA };
+    }
+    if (aberto && pagina == 3 && a > 0.5f && ponteiro_ativo())
+      ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroPickFoco, ponteiroPickOk, i, 0);
+    // pilula #242424 -> foco branco (a cor interpola com a mola do foco)
+    gfx_cor(r, 0.5f,
+            .141f + (.859f) * f, .141f + (.859f) * f, .141f + (.859f) * f, a);
+    tinta = (int)(255.0f + (18.0f - 255.0f) * f + 0.5f);
+    t = txt_linha_corta(TXT_ILHA_ITEM, rot, tinta, tinta, tinta, 255,
+                        r.w - (ehSave ? 64.0f : 96.0f));
+    if (ehSave)
+      txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, a);
+    else {
+      txt_desenhar_alpha(t, r.x + 32.0f, r.y + (r.h - t.h) * 0.5f, a);
+      if (pickAba[i].desejado)   // o check SEGUE o nome (checkPlacement end)
+        gfx_icone((GfxRect){ r.x + r.w - 32.0f - 32.0f, r.y + (r.h - 32.0f) * 0.5f, 32.0f, 32.0f },
+                  "check", tinta / 255.0f, tinta / 255.0f, tinta / 255.0f, a);
+    }
+    y += PICK_LINHA + 20.0f;
+    if (ehSave) y += 30.0f;   // margin-top do Save no CSS (alem do gap de 20)
+  }
+}
+#endif
+
 // --- O MENU DE UMA LISTA ------------------------------------------------------
 //
 // Segurar OK num cartao de lista (Biblioteca > Listas) abre uma ilha mais larga
@@ -2070,6 +2379,9 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   ci = itemAtual();
   if (!ci) return;
   if (pagina == 2) { desenhaConfirmar(ci, a); return; }
+#ifdef NV_TPK_NUVIO_HOME
+  if (pagina == 3) { desenhaPickerListas(ci, a); return; }
+#endif
   if (estadoOperacao == CTX_PENDENTE)
     mensagem = operacao == CTX_OP_LISTA ? "Atualizando biblioteca..."
                                         : (intencao ? "Marcando como assistido..."
