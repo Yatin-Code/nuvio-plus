@@ -369,3 +369,4 @@
   1, 1, /* AMOLED and pure black surfaces: Off (V_LIGA 1 = Desligado) */
 #endif
   0, /* sync overview: leitura, sem valor proprio */
+  1, /* episodio aleatorio (randomEpisodeEnabled): Desligado, padrao do oficial */

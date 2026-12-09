@@ -719,6 +719,11 @@ typedef enum {
   // conta): linha de leitura com as contagens do ultimo ciclo. LOCAL, sem
   // valor proprio. No fim: valor[]/CHAVE[] posicionais.
   AJ_SYNC_OVERVIEW,
+  // Shuffle de episodio (oficial: `randomEpisodeEnabled`,
+  // layoutPreferences.js:58, padrao falso): mostra o botao Shuffle no hero da serie (detail.c).
+  // Chave oficial sem "-", entao o blob da conta carrega (random_episode_enabled),
+  // como blurUnwatchedEpisodes. Padrao 1 em V_LIGA (Desligado). Append-only.
+  AJ_DET_EPISODIO_ALEATORIO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1893,6 +1898,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Pure Black Surfaces", V_LIGA, 2),
 #endif
   LER("Resumo da sincronização"),
+  ESC("Episódio aleatório", V_LIGA, 2),   // randomEpisodeEnabled
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2221,6 +2227,7 @@ static const char *CHAVE[] = {
   "amoledModeLocal", "amoledSurfacesLocal",
 #endif
   "-syncOverview",
+  "randomEpisodeEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3867,6 +3874,11 @@ int ajustes_cw_concluido(void) {
 
 int ajustes_desfocar_nao_assistidos(void) { return lig(AJ_DET_BLUR_NAO_VISTOS); }
 int ajustes_botao_trailer(void)       { return lig(AJ_DET_TRAILER); }
+int ajustes_episodio_aleatorio(void)  { return lig(AJ_DET_EPISODIO_ALEATORIO); }
+void ajustes_definir_episodio_aleatorio(int ligado) {
+  valor[AJ_DET_EPISODIO_ALEATORIO] = ligado ? 0 : 1;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
 int ajustes_meta_externo(void)        { return lig(AJ_DET_META_EXT); }
 int ajustes_meta_so_cinemeta(void)    { return lig(AJ_DET_SO_CINEMETA); }
 
@@ -8041,6 +8053,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_CW_MINIMO: return "Quanto você precisa assistir para o título aparecer em Continuar assistindo. Abaixo disso ele não entra na fileira.";
 
     // --- Pagina de detalhe
+    case AJ_DET_EPISODIO_ALEATORIO: return "Mostra o botão Shuffle na página do título da série: ele sorteia um episódio e toca. Desligado, o botão some; o botão de episódio aleatório da fileira de temporadas continua como sempre.";
     case AJ_DET_TRAILER:
 #ifdef NV_VIDAA
       // VIDAA: plain <video> permite som
@@ -8486,6 +8499,7 @@ static const char *beneficioProprio(int op) {
     case AJ_XTREAM_CONTA: return "Se a assinatura está ativa, quando vence e quantas telas usa.";
     case AJ_PERFIL_EDITAR: return "Apelido, bio e o que os amigos veem no seu perfil.";
     case AJ_BIB_HOME: return "Os títulos salvos numa fileira da Tela inicial.";
+    case AJ_DET_EPISODIO_ALEATORIO: return "Um episódio sorteado na página da série.";
     case AJ_SELO_VISTO: return "Um check no cartaz do que você já assistiu.";
     case AJ_CW_ORDEM: return "Em que ordem a retomada mostra os títulos.";
     case AJ_FONTE_REGEX: return "Sobe ou exige fontes cujo nome casa com um padrão.";
@@ -11000,6 +11014,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_CONTINUAR;
     case AJ_EP_TAMANHO:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:
+    case AJ_DET_EPISODIO_ALEATORIO:
     case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
     case AJ_DET_DATA_CHEIA: case AJ_DET_VEU: case AJ_DET_TRAILER_AUTO:
     case AJ_DET_TRAILER_SOM:

@@ -509,6 +509,8 @@ int main(int argc, char **argv) {
     if (getenv("NUVIO_SHOT_FUNDO")) fprintf(f, "fundoLocal %d\n", atoi(getenv("NUVIO_SHOT_FUNDO")));
     // NUVIO_SHOT_BORDA=1: "Borda no cartaz em foco" off (focus grows instead of a ring).
     if (getenv("NUVIO_SHOT_BORDA")) fprintf(f, "bordaFocoCartaz %d\n", atoi(getenv("NUVIO_SHOT_BORDA")));
+    // 1 = randomEpisodeEnabled Ligado (V_LIGA: 0 = Ligado): hero Shuffle on series.
+    if (getenv("NUVIO_SHOT_SHUFFLE")) fprintf(f, "randomEpisodeEnabled %d\n", atoi(getenv("NUVIO_SHOT_SHUFFLE")) ? 0 : 1);
     fclose(f);
     ajustes_dir(dd); }
   ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_FOSCO / _OPAC

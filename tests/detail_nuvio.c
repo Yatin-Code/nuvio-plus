@@ -382,6 +382,58 @@ int main(void) {
     for (int n = 0; n < nBotoes(); n++)
       assert(acaoEm(n) != ACAO_ASSISTIDO && acaoEm(n) != ACAO_FONTES);
     puts("Row3 series hero flag draw: labels + action map: ok");
+
+    // 08/20 shuffle hero button: official gate is the global
+    // randomEpisodeEnabled setting (default false, layoutPreferences.js:58),
+    // secondary button after primary and before Play from Beginning, series
+    // only (metaDetailsScreenMethods-07:246-251). Labels are the official
+    // random_episode_title / shuffle_enabled_* strings (values/strings.xml).
+    assert(!ajustes_episodio_aleatorio());
+    assert(!nuvioTemShuffle());
+    { char rot[64];
+      nuvioRotuloShuffle(rot, sizeof rot, 0, 0);
+      assert(!strcmp(rot, "Shuffle"));
+      nuvioRotuloShuffle(rot, sizeof rot, 1, 0);
+      assert(!strcmp(rot, "Shuffle on · Unwatched episodes"));
+      nuvioRotuloShuffle(rot, sizeof rot, 1, 1);
+      assert(!strcmp(rot, "Shuffle on · All episodes")); }
+    ajustes_definir_episodio_aleatorio(1);
+    assert(ajustes_episodio_aleatorio() && nuvioTemShuffle());
+    assert(nBotoes() == 5);
+    assert(acaoEm(0) == ACAO_PRIMARIO);
+    assert(acaoEm(1) == ACAO_SHUFFLE);
+    assert(acaoEm(2) == ACAO_INICIO);
+    assert(acaoEm(3) == ACAO_LISTA);
+    assert(acaoEm(4) == ACAO_MAIS);
+    // Movie hero never gains the button (official series/tv gate).
+    cat_definir_tudo(&c, 1, NULL, 0);
+    idx = 0;
+    assert(!nuvioTemShuffle());
+    cat_definir_tudo(&ser, 1, NULL, 0);
+    cat_definir_episodios(0, eps, 2);
+    idx = 0; aberto = 1; saindo = 0; nivel = 0; botao = 0;
+    // Pure pick (episodeShuffle.js shuffleCandidates + RandomEpisodePicker):
+    // special S0 out, duplicate S1E2 deduped, unaired S2E1 out, watched S1E1
+    // out of the unwatched pool only.
+    { int tt[6] = {0, 1, 1, 1, 2, 2}, ee[6] = {1, 1, 2, 2, 1, 2};
+      int vv[6] = {0, 1, 0, 0, 0, 0}, xx[6] = {1, 1, 1, 1, 0, 1};
+      int vvTudo[6] = {1, 1, 1, 1, 1, 1};
+      assert(nuvioShuffleEscolhe(tt, ee, vv, xx, 6, 0, -1, 0) == 2);
+      assert(nuvioShuffleEscolhe(tt, ee, vv, xx, 6, 0, -1, 1) == 5);
+      assert(nuvioShuffleEscolhe(tt, ee, vv, xx, 6, 1, -1, 0) == 1);
+      assert(nuvioShuffleEscolhe(tt, ee, vv, xx, 6, 0, 2, 0) == 5);
+      assert(nuvioShuffleEscolhe(tt, ee, vvTudo, xx, 6, 0, -1, 0) == -1);
+      assert(nuvioShuffleEscolhe(tt, ee, vvTudo, xx, 6, 1, -1, 0) == 1);
+      assert(nuvioShuffleEscolhe(tt, ee, vv, xx, 0, 1, -1, 0) == -1); }
+    // OK on Shuffle arms playback of one of the series episodes.
+    SDL_Delay(5);
+    botao = 1; ok();
+    assert(detail_pediu_reproduzir());
+    assert(comEpT == 1 && (comEpE == 1 || comEpE == 3));
+    puts("08 shuffle hero gate, order, labels and random pick: ok");
+    ajustes_definir_episodio_aleatorio(0);
+    assert(!ajustes_episodio_aleatorio() && !nuvioTemShuffle());
+    assert(nBotoes() == 4);
     cat_definir_tudo(&c, 1, NULL, 0);
     idx = 0;
   }

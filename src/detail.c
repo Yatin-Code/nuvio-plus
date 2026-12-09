@@ -368,6 +368,65 @@ static int nuvioLinhaCredito(char *buf, size_t tam, int serie,
   snprintf(buf, tam, "%s: %s", rotCred, nome);
   return 1;
 }
+// Shuffle hero button (official renderHeroSection secondary button,
+// metaDetailsScreenMethods-07:250): shown only when the global
+// randomEpisodeEnabled gate is on (LayoutPreferences default false,
+// layoutPreferences.js:58) and the title is a series. Its label follows the
+// per-show EpisodeShuffleStore state (episodeShuffleStore.js:7-15); native
+// has no per-show shuffle store yet, so the call site passes porSerie=0 and
+// the label is the official random_episode_title ("Shuffle"/"Aleatório").
+static void nuvioRotuloShuffle(char *buf, size_t tam, int porSerie,
+                               int incluiVistos) {
+  const int en = ajustes_idioma() == IDIOMA_EN;
+  if (!porSerie)
+    snprintf(buf, tam, "%s", en ? "Shuffle" : i18n("Aleatório"));
+  else if (en)
+    snprintf(buf, tam, "%s", incluiVistos ? "Shuffle on · All episodes"
+                                          : "Shuffle on · Unwatched episodes");
+  else
+    snprintf(buf, tam, "%s", incluiVistos ? i18n("Aleatório ativado · Todos os episódios")
+                                          : i18n("Aleatório ativado · Não assistidos"));
+}
+// Pure random pick over parallel episode arrays, mirroring the official
+// RandomEpisodePicker (episodeShuffle.js:54-98 over shuffleCandidates
+// :17-53) reduced to native data: candidates need temporada>0/episodio>0,
+// first per S:E wins the dedupe, unexibido[i]==0 excludes (the native agenda
+// stand-in for official available/future-release), and the unwatched pool
+// excludes visto[i]==1 (official folds completed progress into watched).
+// `ultimo` is the previous pick index (-1 = none): skipped when the pool
+// has another candidate, as the picker's lastPickedId guard does. Returns
+// the pool index in the caller's arrays, or -1 when the pool is empty.
+static int nuvioShuffleEscolhe(const int *temporada, const int *episodio,
+                               const int *visto, const int *exibido, int n,
+                               int incluiVistos, int ultimo, unsigned rng) {
+  int i, j, q = 0, alvo, ultimoPos = -1;
+  if (!temporada || !episodio || n <= 0) return -1;
+  for (i = 0; i < n; i++) {
+    int dup = 0;
+    if (temporada[i] <= 0 || episodio[i] <= 0) continue;
+    if (exibido && !exibido[i]) continue;
+    for (j = 0; j < i; j++)
+      if (temporada[j] == temporada[i] && episodio[j] == episodio[i]) { dup = 1; break; }
+    if (dup) continue;
+    if (!incluiVistos && visto && visto[i] == 1) continue;
+    if (i == ultimo) ultimoPos = q;
+    q++;
+  }
+  if (q <= 0) return -1;
+  alvo = (int)(rng % (unsigned)q);
+  if (alvo == ultimoPos && q > 1) alvo = (alvo + 1) % q;
+  for (i = 0; i < n; i++) {
+    int dup = 0;
+    if (temporada[i] <= 0 || episodio[i] <= 0) continue;
+    if (exibido && !exibido[i]) continue;
+    for (j = 0; j < i; j++)
+      if (temporada[j] == temporada[i] && episodio[j] == episodio[i]) { dup = 1; break; }
+    if (dup) continue;
+    if (!incluiVistos && visto && visto[i] == 1) continue;
+    if (alvo-- == 0) return i;
+  }
+  return -1;
+}
 #endif
 // 06.1: the same accessors on Legacy return the established Glass values, so
 // every Legacy call site keeps its original behavior byte-for-byte.
@@ -1285,6 +1344,60 @@ static void tocarAleatorio(void) {
   comEpT = t; comEpE = e;
   pedReproduzir = 1;
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+// Hero Shuffle (flag): official openDetailShuffle asks the scope first
+// (unwatched/all), previews the pick, then plays (detailEpisodeShuffle.js:
+// 91-169). This slice has no dialog/preview yet: pick from the unwatched
+// pool via the pure helper, falling back to all episodes when every
+// candidate is watched (the official caught-up state), then play through
+// the same tail as the Legacy season-row shuffle above.
+static void tocarShuffleNuvio(void) {
+  const CatItem *ci = cat_item(idx);
+  int *arrT = NULL, *arrE = NULL, *visto = NULL, *exibido = NULL;
+  int n, i, k, c, q, pick = -1, t = 0, e = 0;
+  if (!ci || !ehSerie()) return;
+  n = cat_n_episodios(idx);
+  if (n <= 0) return;
+  arrT = malloc((size_t)n * sizeof *arrT);
+  arrE = malloc((size_t)n * sizeof *arrE);
+  visto = malloc((size_t)n * sizeof *visto);
+  exibido = malloc((size_t)n * sizeof *exibido);
+  if (!arrT || !arrE || !visto || !exibido) goto fim;
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    arrT[i] = ep ? ep->temporada : 0;
+    arrE[i] = ep ? ep->episodio : 0;
+    visto[i] = ep && vistoep_estado(ci->imdb, ep->temporada, ep->episodio) == 1;
+    exibido[i] = ep && !epNaoExibido(ep);
+  }
+  pick = nuvioShuffleEscolhe(arrT, arrE, visto, exibido, n, 0, -1,
+                             (unsigned)rand());
+  if (pick < 0)
+    pick = nuvioShuffleEscolhe(arrT, arrE, visto, exibido, n, 1, -1,
+                               (unsigned)rand());
+  if (pick >= 0) { t = arrT[pick]; e = arrE[pick]; }
+fim:
+  free(arrT); free(arrE); free(visto); free(exibido);
+  if (pick < 0) return;
+  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
+  if (k >= ci->nTemporadas) return;
+  temporada = k;
+  foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
+  irParaTemporada(k, 0);
+  q = epVisiveis();
+  for (c = 0; c < q; c++) {
+    const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+    if (ep && ep->temporada == t && ep->episodio == e) break;
+  }
+  if (c >= q) return;
+  foco.nColunas[SEC_EPISODIOS] = q;
+  foco.fileira = SEC_EPISODIOS; foco.coluna = c;
+  epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c;
+  comEpT = t; comEpE = e;
+  pedReproduzir = 1;
+}
+#endif
 
 // Troca de temporada pela PONTA da fileira de episodios (dir=+1 direita,
 // -1 esquerda). Devolve 1 se trocou. So age quando o foco ja esta na ultima
@@ -3019,13 +3132,19 @@ static int acoesAgrupadas(void) {
 static int nuvioTemTrailer(void) {
   return !nuvioFixture() && ajustes_botao_trailer() && temTrailer();
 }
+// Official hero Shuffle gate (metaDetailsScreenMethods-07:250): the global
+// randomEpisodeEnabled setting on a series/tv title. No episode gate there;
+// the dialog handles the empty pool.
+static int nuvioTemShuffle(void) {
+  return nuvioSeries() && ajustes_episodio_aleatorio();
+}
 #endif
 
 static int nBotoes(void) {
 #ifdef NV_TPK_NUVIO_HOME
   // Series hero base is primary + library only: the official series hero has
   // no watched circle (showWatchedButton=false, methods-07:108).
-  if (nuvioHero()) return (nuvioSeries() ? 2 : 3) + temInicio() + nuvioTemTrailer() + temMais();
+  if (nuvioHero()) return (nuvioSeries() ? 2 : 3) + temInicio() + nuvioTemTrailer() + temMais() + nuvioTemShuffle();
 #endif
   return acoesAgrupadas() && !maisAcoes ? 2 + (temInicio() ? 1 : 0) : nBotoesTodos();
 }
@@ -3041,12 +3160,18 @@ static int nBotoes(void) {
 // consumir o pedido.
 enum { ACAO_PRIMARIO = 0, ACAO_LISTA = 1, ACAO_ASSISTIDO = 2, ACAO_FONTES = 3,
        ACAO_INICIO = 4, ACAO_RECOMENDAR = 5, ACAO_LEMBRAR = 6, ACAO_ARTE = 7,
-       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10 };
+       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_SHUFFLE = 11 };
 #ifdef NV_TPK_NUVIO_HOME
 // The preview draws its action row explicitly (official order), so it needs a
 // straight index -> action mapping instead of the Legacy grouped/reveal map.
 static int nuvioAcaoEm(int n) {
   if (n == 0) return ACAO_PRIMARIO;
+  // Official order: primary, Shuffle, Play from Beginning, library, ...
+  // (metaDetailsScreenMethods-07:246-257).
+  if (nuvioTemShuffle()) {
+    if (n == 1) return ACAO_SHUFFLE;
+    n--;
+  }
   if (temInicio()) {
     if (n == 1) return ACAO_INICIO;
     n--;
@@ -3665,6 +3790,10 @@ static void detail_evento_(const SDL_Event *e) {
         // "Assistir do comeco" (issue #46): mesmo caminho do primario, mas o
         // roteador zera a retomada DESTA sessao depois de armar o episodio.
         pedDoInicio = 1;
+      } else if (acao == ACAO_SHUFFLE) {
+#ifdef NV_TPK_NUVIO_HOME
+        tocarShuffleNuvio();
+#endif
       } else if (acao == ACAO_LEMBRAR) {
         // Liga/desliga na hora e GRAVA. Nao ha confirmacao nem folha: o estado
         // volta no proprio rotulo do botao, que e o unico lugar onde o dono
@@ -5428,6 +5557,16 @@ static void desenhaHeroNuvio(float a, float desloc) {
     player_morph_de(morphLogo, rp);
     if (a > 0.3f) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroDetalhe, NULL, -1, nb);
     bx += pw + NV_NUVIO_DET_GAP; nb++; }
+
+  if (nuvioTemShuffle()) {
+    char rotShuffle[64];
+    nuvioRotuloShuffle(rotShuffle, sizeof rotShuffle, 0, 0);
+    float sw = larguraSecundario(rotShuffle);
+    GfxRect rs = { bx, yb, sw, NV_NUVIO_DET_BTN_H };
+    desenhaSecundario(rs, rotShuffle, nivel == 0 && botao == nb, a);
+    if (a > 0.3f) ponteiro_alvo(rs.x, rs.y, rs.w, rs.h, ponteiroDetalhe, NULL, -1, nb);
+    bx += sw + NV_NUVIO_DET_GAP; nb++;
+  }
 
   if (resumindo) {
     const char *rotIni = ajustes_idioma() == IDIOMA_EN ?

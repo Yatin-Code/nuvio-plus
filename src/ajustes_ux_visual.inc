@@ -97,6 +97,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_DET_VEU: return "aj_file-text";
     case AJ_DET_DATA_CHEIA: return "aj_file-text";
     case AJ_DET_BLUR_NAO_VISTOS: return "aj_file-text";
+    case AJ_DET_EPISODIO_ALEATORIO: return "aj_shuffle";
     case AJ_NT_IMDB: return "aj_star";
     case AJ_NT_TOMATES: return "aj_star";
     case AJ_NT_AUDIENCIA: return "aj_star";
