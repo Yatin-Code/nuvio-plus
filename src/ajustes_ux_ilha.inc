@@ -721,6 +721,24 @@ static void ajDependencia(void) {
     else ponteiro_alvo(bx, y, w, 60, NULL, ajPontFecharEditor, 0, 0); }
 }
 
+// Aviso solto das folhas (uxAviso): no legado, texto centrado sem fundo.
+// Com NV_TPK_NUVIO_HOME, a pilula do toast global oficial (.party-toast,
+// components-62.css:646-665): centro embaixo, padding 20x40, raio 999,
+// fundo rgba(30,30,30,0.94), texto branco; largura limitada a 70vw.
+// cy e o centro vertical (a ancora legada era o topo do texto a 20px).
+static void ajToastUx(float cy, float legadoMax) {
+  if (!uxAviso[0]) return;
+#ifdef NV_TPK_NUVIO_HOME
+  TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, NV_VTELA_W * 0.7f - 80.0f);
+  GfxRect r = { (NV_VTELA_W - t.w) * 0.5f - 40.0f, cy - (t.h + 40.0f) * 0.5f, t.w + 80.0f, t.h + 40.0f };
+  gfx_cor(r, 0.5f, 30.0f / 255.0f, 30.0f / 255.0f, 30.0f / 255.0f, 0.94f);
+  txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, cy - t.h * 0.5f, 1.0f);
+#else
+  TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, legadoMax);
+  txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, cy - t.h * 0.5f, 0.8f);
+#endif
+}
+
 static void ajDesenharModais(void) {
   if (!uxEditor || ajEditandoLinha(uxOp)) return;
   // v2: os editores sao o terceiro degrau da pilha (aj2DesenharEditor); aqui
@@ -751,10 +769,7 @@ static void ajDesenharModais(void) {
       ajConfirmacao(rotuloOpcao(uxOp), 0, "Restaurar este ajuste?", texto, de, padrao, "Restaurar", "Cancelar", uxConfirmar, ajPontConfirmar);
     }
   } else if (uxEditor == 2) ajDependencia();
-  if (uxAviso[0]) {
-    TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
-    txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 70, 0.8f);
-  }
+  ajToastUx(NV_VTELA_H - 58.0f, 1100);
 }
 
 // A folha do aviso de memoria das setas (riscoFolha), no mesmo modal.
@@ -1732,10 +1747,7 @@ static void desenhaFolhaPermitidos(void) {
   gfx_sem_recorte();
   { AjDica d[2] = { { "OK", "Ligar ou desligar" }, { "Voltar", "Fechar" } };
     ajDicas(d, 2, m.x + 44, m.y + m.h - 36, m.w - 88, 1); }
-  if (uxAviso[0]) {
-    TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
-    txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 50, 0.8f);
-  }
+  ajToastUx(NV_VTELA_H - 38.0f, 1100);
 }
 
 // "Catálogos do destaque": busca no topo, fontes fixas, Sugeridos e os
@@ -1896,10 +1908,7 @@ static void desenhaFolhaOrdem(void) {
   gfx_sem_recorte();
   { AjDica d[2] = { { "OK", "Mover" }, { "Voltar", "Fechar" } };
     ajDicas(d, 2, m.x + 44, m.y + m.h - 36, m.w - 88, 1); }
-  if (uxAviso[0]) {
-    TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
-    txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 50, 0.8f);
-  }
+  ajToastUx(NV_VTELA_H - 38.0f, 1100);
 }
 
 // Same reorder/number-editor interaction as the add-on order sheet, with
@@ -1970,10 +1979,7 @@ static void desenhaFolhaFalha(void) {
   if (!ajTelaCheia()) {
     AjDica d[2] = {{"OK", contas?"Mover":"Editar"}, {"Voltar", "Fechar"}};
     ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f);
-  }  if (uxAviso[0]) {
-    TxtLinha aviso = ajTxtC(TXT_AJ_SUB, uxAviso, NV_VTELA_W - 80.0f);
-    txt_desenhar_alpha(aviso, (NV_VTELA_W - aviso.w) * 0.5f, NV_VTELA_H - 50.0f, 0.8f);
-  }
+  }  ajToastUx(NV_VTELA_H - 38.0f, NV_VTELA_W - 80.0f);
 }
 
 // Shared source exclusions. Checkmarks mean excluded, in both TV and Mobile;
@@ -2043,10 +2049,7 @@ static void desenhaFolhaFiltros(void) {
     AjDica d[2] = {{"OK", ffCategoria >= 0 ? "Filtrar" : "Editar"}, {"Voltar", ffCategoria >= 0 ? "Voltar" : "Fechar"}};
     ajDicasLinha(d, 2, m.x + 44.0f, m.y + m.h - 66.0f, 1.0f);
   }
-  if (uxAviso[0]) {
-    TxtLinha aviso = ajTxtC(TXT_AJ_SUB, uxAviso, NV_VTELA_W - 80.0f);
-    txt_desenhar_alpha(aviso, (NV_VTELA_W - aviso.w) * 0.5f, NV_VTELA_H - 50.0f, 0.8f);
-  }
+  ajToastUx(NV_VTELA_H - 38.0f, NV_VTELA_W - 80.0f);
 }
 
 // --- PLUGINS (pluginsui.c, F09) NO MESMO ARRANJO ----------------------------------
