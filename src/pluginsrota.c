@@ -353,25 +353,52 @@ static const char *rotuloAcaoRepo(int repo) {
 }
 
 static void desenharConfirmacao(void) {
-  float w = 760, h = 300, x = (NV_TELA_W - w) * .5f, y = (NV_TELA_H - h) * .5f;
-  float bw = 260, by = y + h - 104;
+  /* Official plugins confirm (pluginsScreen.js:313-322,
+     components-27.css:287-330, components-26.css:171-176,396-407,
+     base.css vars): backdrop rgba(0,0,0,.72); dialog width min(100%,720)
+     pad 30, radius 24, 1px --border-color (#333) on --card-bg (#222 =
+     PR_CARD); h2 30px/1.2 (TXT_V2_GRUPO 29 bold is the nearest native
+     style); p 18px/1.45 --text-secondary (TXT_V2_18, 179) with 14px top
+     margin; actions right-aligned, gap 12, 26px top margin; buttons
+     .plugins-action min-h 88 pad 0 24 radius 24 font 28 (TXT_V2_28),
+     unfocused bg --bg-color (#0d0d0d = PR_FUNDO) 1px #333 border and
+     #b3b3b3 text, focused --focus-bg (#303030 = PR_FOCO) with the white
+     2px focus ring (components-27.css:270-275). Initial focus is "Nao"
+     (pluginsScreen.js focusKey repo-delete:no). */
+  float pad = 30.0f, w = 720.0f, bh = 88.0f, gap = 12.0f;
+  TxtLinha tit = txt_linha(TXT_V2_GRUPO, i18n("Excluir o repositório?"), 255, 255, 255, 255);
+  float msgH = txt_bloco(TXT_V2_18, i18n("Tem certeza de que deseja excluir?"),
+                         179, 179, 179, -4000, -4000, w - 2.0f * pad, 26.0f, 0.0f, 0);
+  float h = pad + (float)tit.h + 14.0f + msgH + 26.0f + bh + pad;
+  float x = (NV_TELA_W - w) * .5f, y = (NV_TELA_H - h) * .5f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .72f);
-  gfx_cor((GfxRect){ x, y, w, h }, 24.0f / h, PR_FOCO, PR_FOCO, PR_FOCO, 1);
-  { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Excluir o repositório?"), 255, 255, 255, 255);
-    txt_desenhar_alpha(t, x + 40, y + 36, 1); }
-  { TxtLinha t = txt_linha(TXT_V2_24, i18n("Tem certeza de que deseja excluir?"), 179, 179, 179, 255);
-    txt_desenhar_alpha(t, x + 40, y + 116, 1); }
+  gfx_cor((GfxRect){ x, y, w, h }, 24.0f / h, PR_CARD, PR_CARD, PR_CARD, 1);
+  gfx_anel((GfxRect){ x, y, w, h }, 24.0f / h, 1, .20f, .20f, .20f, 1);
+  txt_desenhar_alpha(tit, x + pad, y + pad, 1);
+  txt_bloco(TXT_V2_18, i18n("Tem certeza de que deseja excluir?"), 179, 179, 179,
+            x + pad, y + pad + (float)tit.h + 14.0f, w - 2.0f * pad, 26.0f, 1, 0);
   {
     int i;
     const char *rot[2];
+    float bw[2], bx;
     rot[0] = i18n("Não"); rot[1] = i18n("Sim");
     for (i = 0; i < 2; i++) {
-      float bx = x + 40 + i * (bw + 24), foc = (confirmarFoco == i);
-      float bg = foc ? .30f : PR_CARD;
-      gfx_cor((GfxRect){ bx, by, bw, 64 }, 24.0f / 64, bg, bg, bg, 1);
-      if (foc) gfx_anel((GfxRect){ bx, by, bw, 64 }, 24.0f / 64, 2, 1, 1, 1, 1);
-      { TxtLinha t = txt_linha(TXT_V2_ROT, rot[i], 255, 255, 255, 255);
-        txt_desenhar_alpha(t, bx + 32, by + 16, 1); }
+      TxtLinha t = txt_linha(TXT_V2_28, rot[i], 255, 255, 255, 255);
+      bw[i] = (float)t.w + 48.0f;   /* padding 0 24px */
+    }
+    bx = x + w - pad - bw[0] - gap - bw[1];   /* actions: justify-content flex-end */
+    for (i = 0; i < 2; i++) {
+      float foc = (confirmarFoco == i);
+      float bg = foc ? PR_FOCO : PR_FUNDO;
+      GfxRect b = { bx, y + h - pad - bh, bw[i], bh };
+      gfx_cor(b, 24.0f / bh, bg, bg, bg, 1);
+      if (foc) gfx_anel(b, 24.0f / bh, 2, 1, 1, 1, 1);
+      else gfx_anel(b, 24.0f / bh, 1, .20f, .20f, .20f, 1);
+      { int fg = foc ? 255 : 179;
+        TxtLinha t = txt_linha(TXT_V2_28, rot[i], fg, fg, fg, 255);
+        txt_desenhar_alpha(t, bx + (bw[i] - (float)t.w) * .5f,
+                           b.y + (bh - (float)t.h) * .5f, 1); }
+      bx += bw[i] + gap;
     }
   }
 }

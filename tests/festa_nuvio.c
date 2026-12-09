@@ -57,8 +57,15 @@ const char *nuvem_url(void) { return "https://api.nuvio.tv"; }
 const char *nuvem_anon(void) { return "anon-test"; }
 
 // ---- desenho/i18n ------------------------------------------------------------
+/* Recorder for the confirmation-dialog geometry asserts below: the stubs
+   otherwise discard every rect. */
+typedef struct { float x, y, w, h, r, g, b, a; } GfxRegRec;
+static GfxRegRec gfxReg[1024];
+static int gfxN;
 void gfx_cor(GfxRect r, float round, float red, float green, float blue, float a) {
-  (void)r; (void)round; (void)red; (void)green; (void)blue; (void)a;
+  (void)round;
+  if (gfxN < (int)(sizeof gfxReg / sizeof gfxReg[0]))
+    gfxReg[gfxN++] = (GfxRegRec){ r.x, r.y, r.w, r.h, red, green, blue, a };
 }
 void gfx_anel(GfxRect r, float round, float width, float red, float green, float blue, float a) {
   (void)r; (void)round; (void)width; (void)red; (void)green; (void)blue; (void)a;
@@ -194,6 +201,30 @@ int main(void) {
   assert(festa_modo() == FE_OVERVIEW);
   assert(festa_em_sessao() && !festa_eh_host());
   festa_desenhar(0);
+  // Confirmacao oficial (partyUi showConfirmDialog): painel 43.75vw=840,
+  // veu .84, botoes-pilula verticais de 80 (o focado a escala 1.1 vira
+  // 88 de altura). O stub de texto zera larguras/alturas, entao so a
+  // geometria derivada de constantes entra aqui.
+  {
+    int i, painel = -1, botoes80 = 0, botoes88 = 0, veu = 0;
+    feConfirmarAbrir(2, NULL);
+    assert(feConfirm == 2 && feConfirmFoco == 0);   // padrao: Cancelar
+    gfxN = 0;
+    festa_desenhar(0);
+    feConfirm = 0;
+    for (i = 0; i < gfxN; i++) {
+      if (gfxReg[i].w == 1920.0f && gfxReg[i].h == 1080.0f &&
+          gfxReg[i].a > .83f && gfxReg[i].a < .85f) veu = 1;
+      if (painel < 0 && gfxReg[i].w == 840.0f) painel = i;
+      else if (painel >= 0 && i > painel) {
+        if (gfxReg[i].h == 80.0f) botoes80++;
+        if (gfxReg[i].h == 88.0f) botoes88++;   // focado: 80 * 1.1
+      }
+    }
+    assert(veu && painel >= 0);
+    assert(gfxReg[painel].r > .09f && gfxReg[painel].r < .115f);
+    assert(botoes80 >= 1 && botoes88 >= 1);
+  }
   // Desconexao: heartbeat falho em sessao marca "Reconectando…" e o proximo
   // heartbeat bom limpa (sem realtime, o batimento e o sinal que temos).
   assert(!festa_desconectado());

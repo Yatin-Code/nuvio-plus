@@ -2049,30 +2049,58 @@ static void feDesenharOverview(void) {
     feTexto(TXT_V2_ROT, i18n("Encerrar para todos"), x + 32, y + 30, 255, 160, 140);
   }
   if (feConfirm) {
-    float pw = 760, ph = 300, px = (NV_TELA_W - pw) * .5f, py = (NV_TELA_H - ph) * .5f;
+    /* Official showConfirmDialog (partyUi.js:361-387): NuvioDialog at
+       widthVw 43.75 (840px), backdrop rgba(0,0,0,.84) (components-05.css
+       .nuvio-dialog-backdrop), panel #1a1a1a r32 pad48 gap32 with a 2px
+       rgba(255,255,255,.06) border, title 40/500 (TXT_LOGIN_CARD), subtitle
+       28/400 #b3b3b3 (TXT_V2_28, margin-top -16 so 16 below the title), and
+       a vertical action column (gap 32) of full-width pill buttons: min-h
+       80, pad 20/32, 28/500 (TXT_CALLOUT), #242424 unfocused, focused white
+       bg / #121212 text at scale 1.1 (components-06.css). Buttons are
+       [Cancel, confirm] and Cancel takes the initial focus (feConfirmFoco
+       0, set in feConfirmarAbrir). Leave keeps a native confirmation the
+       official screen does not ask for (partyScreen.js "leave" acts
+       directly) — recorded deviation, same shell. */
+    float pw = NV_TELA_W * 0.4375f, pad = 48.0f, gap = 32.0f;
+    float bw = pw - 2.0f * pad, bh = 80.0f;
+    float px = (NV_TELA_W - pw) * .5f;
     const char *titulo = feConfirm == 1 ? i18n("Sair da sessão")
                        : feConfirm == 2 ? i18n("Encerrar a sessão?")
                                         : i18n("Remover membro?");
     const char *msg = feConfirm == 1 ? i18n("Você sairá da sessão.")
                     : feConfirm == 2 ? i18n("Todos serão desconectados da sessão.")
                                      : i18n("Essa pessoa não poderá entrar novamente nesta sessão.");
-    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .72f);
-    gfx_cor((GfxRect){ px, py, pw, ph }, .08f, .12f, .12f, .14f, 1);
-    feTexto(TXT_V2_TIT, titulo, px + 40, py + 32, 255, 255, 255);
-    txt_bloco_corta(TXT_V2_24, msg, 179, 179, 179, px + 40, py + 104, pw - 80, 32, 1, 0);
+    TxtLinha tit = txt_linha(TXT_LOGIN_CARD, titulo, 255, 255, 255, 255);
+    float subH = txt_bloco_corta(TXT_V2_28, msg, 179, 179, 179, -4000, -4000,
+                                 pw - 2.0f * pad, 40.0f, 0.0f, 0);
+    float ph = pad + (float)tit.h + 16.0f + subH + gap + bh + gap + bh + pad;
+    float py = (NV_TELA_H - ph) * .5f;
+    GfxRect painel = { px, py, pw, ph };
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .84f);
+    gfx_cor(painel, 32.0f / ph, .102f, .102f, .102f, 1);
+    gfx_anel(painel, 32.0f / ph, 2.0f, 1, 1, 1, .06f);
+    txt_desenhar_alpha(tit, px + pad, py + pad, 1);
+    txt_bloco_corta(TXT_V2_28, msg, 179, 179, 179, px + pad,
+                    py + pad + (float)tit.h + 16.0f, pw - 2.0f * pad, 40.0f, 1, 0);
     {
-      float bw = 260, by = py + ph - 104;
+      float by = py + pad + (float)tit.h + 16.0f + subH + gap;
       int j;
       const char *rot[2];
       rot[0] = i18n("Cancelar");
       rot[1] = feConfirm == 1 ? i18n("Sair da sessão") : feConfirm == 2 ? i18n("Encerrar para todos") : i18n("Remover");
       for (j = 0; j < 2; j++) {
-        float bx = px + 40 + j * (bw + 24), foc = feConfirmFoco == j;
-        float bg = foc ? .30f : .16f;
-        gfx_cor((GfxRect){ bx, by, bw, 64 }, 24.0f / 64, bg, bg, bg, 1);
-        if (foc) gfx_anel((GfxRect){ bx, by, bw, 64 }, 24.0f / 64, 2, 1, 1, 1, 1);
-        { TxtLinha t = txt_linha(TXT_V2_ROT, rot[j], 255, 255, 255, 255);
-          txt_desenhar_alpha(t, bx + (bw - t.w) * .5f, by + 16, 1); }
+        float foc = feConfirmFoco == j;
+        float esc = foc ? 1.1f : 1.0f;
+        GfxRect base = { px + pad, by, bw, bh };
+        GfxRect b = { base.x - base.w * (esc - 1.0f) * .5f,
+                      base.y - base.h * (esc - 1.0f) * .5f,
+                      base.w * esc, base.h * esc };
+        float bg = foc ? .961f : .141f;
+        int fg = foc ? 18 : 255;
+        gfx_cor(b, .5f, bg, bg, bg, 1);
+        { TxtLinha t = txt_linha(TXT_CALLOUT, rot[j], fg, fg, fg, 255);
+          txt_desenhar_alpha(t, b.x + 32.0f * esc, b.y + (b.h - (float)t.h) * .5f, 1); }
+        by += bh + gap;
       }
     }
   }
@@ -2100,6 +2128,11 @@ void festa_shot_presenca(const char *memberId, int status, const char *mediaKey,
   p.behindMs = behindMs;
   p.temBehind = temBehind;
   rtGuardarPresenca(&p);
+}
+void festa_shot_confirmar(int tipo, int foco) {
+  feConfirm = tipo;
+  feConfirmFoco = foco ? 1 : 0;
+  feAlvo[0] = 0;
 }
 void festa_shot_tela(int modo, const char *codigo, int erro, int desconectado) {
   feModo = modo;

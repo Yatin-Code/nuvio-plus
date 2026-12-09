@@ -8,6 +8,8 @@
 #include "sessao.h"
 #include "contaextra.h"
 #include "festa.h"
+#include "plugins.h"
+#include "pluginsrota.h"
 #include "nuvem.h"
 #include "dados.h"
 #include "gfx.h"
@@ -19,6 +21,7 @@
 #include <SDL2/SDL_image.h>
 #include <assert.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -38,6 +41,7 @@ extern void festa_shot_presenca(const char *memberId, int status, const char *me
                                 long behindMs, int temBehind);
 extern void festa_shot_preview(const FestaPreview *prev);
 extern void festa_shot_tela(int modo, const char *codigo, int erro, int desconectado);
+extern void festa_shot_confirmar(int tipo, int foco);
 
 static void salvar(const char *nome) {
   unsigned char *pix = malloc(1920 * 1080 * 4);
@@ -77,6 +81,7 @@ static void capturar(const char *nome, AtualizarFn atualizar, DesenharFn desenha
 static void atLogin(Uint32 agora) { login_atualizar(1.0f / 60.0f, agora); }
 static void deLogin(Uint32 agora) { login_desenhar(agora); }
 static void deFesta(Uint32 agora) { festa_desenhar(agora); }
+static void dePlugins(Uint32 agora) { pluginsrota_desenhar(agora); }
 
 static const char *QR_URL = "https://nuvio.tv/tv-login?code=0123456789abcdef0123456789abcdef";
 
@@ -197,6 +202,73 @@ static void cenasFesta(void) {
 
   festa_shot_tela(2, "", FESTA_OK, 1);
   capturar("festa-desconectado", NULL, deFesta, 45);
+
+  // Confirmacoes do overview (partyUi showConfirmDialog): encerrar com o
+  // foco em Cancelar (padrao) e no botao destrutivo, e remover membro.
+  festa_shot_sessao(&snap);
+  festa_shot_tela(2, "", FESTA_OK, 0);
+  festa_shot_confirmar(2, 0);
+  capturar("festa-confirm-encerrar", NULL, deFesta, 45);
+  festa_shot_confirmar(2, 1);
+  capturar("festa-confirm-encerrar-foco", NULL, deFesta, 45);
+  festa_shot_confirmar(3, 0);
+  capturar("festa-confirm-remover", NULL, deFesta, 45);
+  festa_shot_confirmar(0, 0);
+}
+
+static unsigned long long fnvPlugins(const char *s) {
+  unsigned long long h = 1469598103934665603ULL;
+  for (; *s; s++) { h ^= (unsigned char)*s; h *= 1099511628211ULL; }
+  return h;
+}
+
+static void teclaPlugins(SDL_Keycode k) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = k;
+  pluginsrota_evento(&e);
+}
+
+static void cenasPlugins(void) {
+  /* Confirmation of repository removal (pluginsScreen .plugins-confirm-*):
+     seed the on-disk state like tests/pluginsui_shot.c, then drive the
+     real rota keys: Down x3 to the repo card, Right x3 to "Remover
+     repositorio", OK opens the dialog focused on "Nao". */
+  const char *url = "http://127.0.0.1:9/manifest.json";
+  static const char *fixture =
+    "{\"name\":\"Repo Teste\",\"scrapers\":[{\"id\":\"bom\",\"name\":\"Bom\",\"filename\":\"bom.js\"}]}";
+  char c[700];
+  FILE *f;
+  snprintf(c, sizeof c, "%s/plugins-00000000-p1.txt", dados_dir());
+  f = fopen(c, "w");
+  if (!f) { printf("plugins: sem fixture de disco, cena pulada\n"); return; }
+  fprintf(f, "ligado\t1\nrepo\t1\tNUVIO_JS\tRepo Teste\t%s\n", url);
+  fclose(f);
+  snprintf(c, sizeof c, "%s/plugins-c-%016llx.txt", dados_dir(), fnvPlugins(url));
+  f = fopen(c, "w");
+  if (!f) { printf("plugins: sem cache de manifesto, cena pulada\n"); return; }
+  fprintf(f, "//nvcache %ld\n%s", (long)time(NULL), fixture);
+  fclose(f);
+  plugins_iniciar();
+  if (!plugins_disponivel() || plugins_n_repos() < 1) {
+    printf("plugins: runtime %d repos %d, cena pulada\n",
+           pluginsrota_runtime(), plugins_n_repos());
+    return;
+  }
+  pluginsrota_abrir();
+  teclaPlugins(SDLK_DOWN); teclaPlugins(SDLK_DOWN); teclaPlugins(SDLK_DOWN);
+  teclaPlugins(SDLK_RIGHT); teclaPlugins(SDLK_RIGHT); teclaPlugins(SDLK_RIGHT);
+  teclaPlugins(SDLK_RETURN);
+  if (!pluginsrota_confirmando()) {
+    printf("plugins: dialogo nao abriu (foco %d acao %d), cena pulada\n",
+           pluginsrota_foco(), pluginsrota_acao());
+    return;
+  }
+  capturar("plugins-confirm-nao", NULL, dePlugins, 45);
+  teclaPlugins(SDLK_RIGHT);
+  capturar("plugins-confirm-sim", NULL, dePlugins, 45);
+  teclaPlugins(SDLK_ESCAPE);
 }
 
 int main(int argc, char **argv) {
@@ -231,6 +303,7 @@ int main(int argc, char **argv) {
   cenasLogin();
   cenasServidor();
   cenasFesta();
+  cenasPlugins();
 
   tex_encerrar(); txt_encerrar(); gfx_encerrar();
   SDL_GL_DeleteContext(gl); SDL_DestroyWindow(win); SDL_Quit();

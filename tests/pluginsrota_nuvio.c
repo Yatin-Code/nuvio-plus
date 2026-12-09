@@ -83,8 +83,15 @@ void teclado_desenhar(Uint32 agora) { (void)agora; }
 void registro_aviso_legal(void) {}
 
 // ---- dublês de desenho -----------------------------------------------------
+/* Recorder for the confirmation-dialog geometry asserts below: the stubs
+   otherwise discard every rect. */
+typedef struct { float x, y, w, h, r, g, b, a; } GfxRegRec;
+static GfxRegRec gfxReg[1024];
+static int gfxN;
 void gfx_cor(GfxRect r, float round, float red, float green, float blue, float a) {
-  (void)r; (void)round; (void)red; (void)green; (void)blue; (void)a;
+  (void)round;
+  if (gfxN < (int)(sizeof gfxReg / sizeof gfxReg[0]))
+    gfxReg[gfxN++] = (GfxRegRec){ r.x, r.y, r.w, r.h, red, green, blue, a };
 }
 void gfx_anel(GfxRect r, float round, float width, float red, float green, float blue, float a) {
   (void)r; (void)round; (void)width; (void)red; (void)green; (void)blue; (void)a;
@@ -233,6 +240,25 @@ int main(void) {
   tecla(SDLK_RETURN);
   assert(pluginsrota_confirmando());
   assert(pluginsrota_confirmar_foco() == 0);   // padrao oficial: Nao
+  // Dialogo oficial (.plugins-confirm-*): painel de 720, botoes de 88
+  // encostados a direita (padding 30). O stub de texto zera as larguras,
+  // entao os botoes medem 48 aqui; a borda direita e a invariante.
+  {
+    int i, painel = -1, botoes = 0;
+    float bordaDir = 0;
+    gfxN = 0;
+    pluginsrota_desenhar(0);
+    for (i = 0; i < gfxN; i++) {
+      if (painel < 0 && gfxReg[i].w == 720.0f) painel = i;
+      else if (painel >= 0 && i > painel && gfxReg[i].h == 88.0f) {
+        botoes++;
+        bordaDir = gfxReg[i].x + gfxReg[i].w;
+      }
+    }
+    assert(painel >= 0 && botoes >= 2);
+    assert(bordaDir > gfxReg[painel].x + 720.0f - 30.5f &&
+           bordaDir < gfxReg[painel].x + 720.0f - 29.5f);
+  }
   tecla(SDLK_RETURN);
   assert(!pluginsrota_confirmando() && removeCalls == 0 && nRepos == 1);
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
