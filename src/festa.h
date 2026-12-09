@@ -82,5 +82,7 @@ int  festa_foco(void);        // parada focada (testes)
 int  festa_modo(void);        // 0 join, 1 joined, 2 overview
 const char *festa_codigo_tela(void);
 int  festa_erro_tela(void);
+int  festa_desconectado(void); // heartbeat falhou apos entrar: a visao geral
+                               // fica, com o rotulo "Reconectando…" (oficial)
 #endif
 #endif

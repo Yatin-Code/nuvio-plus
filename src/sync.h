@@ -82,6 +82,17 @@ int  sync_manual_addons_rodando(void);
 SyncEstado  sync_estado(void);
 const char *sync_resumo(void);   // uma linha para a tela de ajustes
 
+// Visao geral da sincronia (cartao de conta do oficial,
+// renderAccountSyncOverview): contagens do ultimo ciclo concluido do
+// perfil ativo, na ordem oficial addons/plugins/biblioteca/progresso/
+// assistidos. O ciclo nativo roda por perfil ativo, entao as linhas dos
+// outros perfis da conta nao existem aqui (registrado no PARITY-PLAN).
+typedef struct {
+  int addons, plugins, biblioteca, progresso, assistidos;
+  int perfil;   // perfil do ciclo (0 = nenhum ciclo concluido ainda)
+} SyncVisao;
+int sync_visao(SyncVisao *out);  // 1 se ha ciclo concluido; senao 0 (out zerado)
+
 // Marca uma superficie como suja: o proximo ciclo empurra. Chamar quando o
 // usuario mexe em algo local.
 void sync_sujar_progresso(void);

@@ -368,3 +368,4 @@
 #ifdef NV_TPK_NUVIO_HOME
   1, 1, /* AMOLED and pure black surfaces: Off (V_LIGA 1 = Desligado) */
 #endif
+  0, /* sync overview: leitura, sem valor proprio */

@@ -690,7 +690,7 @@ static void ceDesenharServidor(void) {
       strncat(caps, i18n("Login por TV/QR"), sizeof caps - strlen(caps) - 1);
     }
     ceVeu();
-    cePainel(660, &py);
+    cePainel(780, &py);   // 660 cortava o segundo aviso atras dos botoes
     { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Revisar servidor personalizado"), 255, 255, 255, 255);
       txt_desenhar_alpha(t, CE_X + 40, py + 28, 1); }
     txt_bloco_corta(TXT_V2_24, i18n("O documento de descoberta é válido. A conexão encerrará sua sessão no servidor atual e reiniciará o app. Confirme que este é um servidor que você possui ou confia."),
@@ -715,7 +715,7 @@ static void ceDesenharServidor(void) {
       txt_bloco_corta(TXT_V2_24, i18n("O operador do servidor pode receber suas credenciais de conta e acessar os dados que você sincronizar através deste servidor."),
                       255, 200, 140, CE_X + 40, cy + 140, CE_W - 80, 32, 1, 0);
     }
-    ceBotoesDialogo(py + 660 - 104, i18n("Cancelar"), i18n("Confio neste servidor"), ceFoco, 0);
+    ceBotoesDialogo(py + 780 - 104, i18n("Cancelar"), i18n("Confio neste servidor"), ceFoco, 0);
   } else if (ceModo == CE_OFICIAL) {
     float py;
     ceVeu();
@@ -739,6 +739,24 @@ static void ceDesenharSync(void) {
   ceAcao(y, i18n("Limpar código"), ceFoco == 1); y += 116;
   ceAcao(y, i18n("Voltar"), ceFoco == 2);
 }
+
+#ifdef NV_SHOT_HOOKS
+// Capturas (tests/login_shot.c): semeia modo/entrada/erro/revisao sem a
+// descoberta de rede. tela 0 servidor; modo = CE_* do arquivo.
+void contaextra_shot_cena(int modo, const char *entrada, const char *erroTxt,
+                          const char *backend, int capEmail, int capTv, int capParty,
+                          int foco) {
+  ceModo = modo;
+  ceFoco = foco;
+  snprintf(ceEntrada, sizeof ceEntrada, "%s", entrada ? entrada : "");
+  snprintf(ceErroTxt, sizeof ceErroTxt, "%s", erroTxt ? erroTxt : "");
+  memset(&ceDescoberto, 0, sizeof ceDescoberto);
+  snprintf(ceDescoberto.backend, sizeof ceDescoberto.backend, "%s", backend ? backend : "");
+  ceDescoberto.capEmail = capEmail;
+  ceDescoberto.capTv = capTv;
+  ceDescoberto.capParty = capParty;
+}
+#endif
 
 void contaextra_desenhar(Uint32 agora) {
   if (!ceAberto) return;

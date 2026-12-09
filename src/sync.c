@@ -94,10 +94,12 @@ static SyncEstado estado = SYNC_PARADO;
 // de um snprintf. tests/sync_resumo_corrida.sh.
 enum { RES_FIXO, RES_FORA_COPIA, RES_FORA_SEM, RES_CICLO };
 typedef struct {
-  int  tipo, http, trakt, pend, n[5];
+  int  tipo, http, trakt, pend, perfil, n[6];
   char data[32];
   char fixo[220];
 } SyncResumo;
+// n[]: 0 addons, 1 progresso, 2 assistidos, 3 biblioteca, 4 colecoes,
+// 5 repositorios de plugins (contagens do ciclo, perfil ativo).
 static SyncResumo resumoDados = { .tipo = RES_FIXO, .fixo = "sem sincronizar" };
 static pthread_mutex_t resumoTrava = PTHREAD_MUTEX_INITIALIZER;
 static void resumoPublicar(const SyncResumo *r) {
@@ -1449,11 +1451,15 @@ static void *rodar(void *u) {
   if (puxouAddons == 1) addonsEnviarToggles(addonsTogglesRem, nAddonsTogglesRem);
 
   { SyncResumo r;
+    PlugRetrato retrato;
     memset(&r, 0, sizeof r);
     r.pend = contapend_pendentes();
     r.n[0] = nAddonsRem; r.n[1] = nProgresso < 0 ? 0 : nProgresso;
     r.n[2] = cVistos < 0 ? 0 : cVistos; r.n[3] = cBiblio < 0 ? 0 : cBiblio;
     r.n[4] = cColecoes < 0 ? 0 : cColecoes;
+    plugins_retrato(&retrato);
+    r.n[5] = retrato.n;
+    r.perfil = perfilDoCiclo;
     r.trakt = temTraktRem;
     r.tipo = RES_CICLO;
     resumoPublicar(&r); }
@@ -2002,6 +2008,36 @@ const char *sync_resumo(void) {
       return saida;
   }
 }
+int sync_visao(SyncVisao *out) {
+  SyncResumo r;
+  if (!out) return 0;
+  memset(out, 0, sizeof *out);
+  pthread_mutex_lock(&resumoTrava); r = resumoDados; pthread_mutex_unlock(&resumoTrava);
+  if (r.tipo != RES_CICLO) return 0;
+  out->addons = r.n[0];
+  out->plugins = r.n[5];
+  out->biblioteca = r.n[3];
+  out->progresso = r.n[1];
+  out->assistidos = r.n[2];
+  out->perfil = r.perfil;
+  return 1;
+}
+
+#ifdef NV_SHOT_HOOKS
+// Capturas (tests/ajustes_shot.c): publica um ciclo concluido de mentira
+// para o cartao de visao geral da sincronia aparecer preenchido.
+void sync_shot_visao(int addons, int plugins, int biblioteca, int progresso,
+                     int assistidos, int perfil) {
+  SyncResumo r;
+  memset(&r, 0, sizeof r);
+  r.tipo = RES_CICLO;
+  r.n[0] = addons; r.n[5] = plugins; r.n[3] = biblioteca;
+  r.n[1] = progresso; r.n[2] = assistidos;
+  r.perfil = perfil;
+  resumoPublicar(&r);
+}
+#endif
+
 unsigned    sync_ultimo_ok(void)   { return ultimoOk; }
 // Push only progress during playback; the full catalog sync stays deferred.
 static int pontoEmVoo;

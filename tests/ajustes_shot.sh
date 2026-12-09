@@ -18,8 +18,18 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   if [ "$source" != src/main.c ]; then sources+=("$source"); fi
 done
-cc -DAJUSTES_TESTE "${sources[@]}" tests/ajustes_shot.c -Isrc -o "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+extra=()
+if [ -n "${NUVIO_FLAG:-}" ]; then extra+=(-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME); fi
+if [ "$(uname -s)" = Darwin ]; then
+  cc -DAJUSTES_TESTE "${extra[@]}" "${sources[@]}" tests/ajustes_shot.c -Isrc -o "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a sdlLibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  cc -DAJUSTES_TESTE -DAJUSTES_SHOT_GLES -DNV_LINUX_DESKTOP -DNV_SHOT_HOOKS "${extra[@]}" "${sources[@]}" tests/ajustes_shot.c -Isrc -o "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" \
+    -O1 -g "${sdlCflags[@]}" -lm -lz -lGLESv2 "${sdlLibs[@]}" -pthread -ldl \
+    -Wno-deprecated-declarations -Wno-macro-redefined -Wno-unused-function
+fi
 "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-ajustes-shot}" "$@"

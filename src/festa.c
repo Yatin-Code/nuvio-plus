@@ -450,6 +450,8 @@ int festa_pedido_media(char *id, unsigned tamId, int *season, int *episode) {
 // ------------------------------------------------------------ tela
 enum { FE_JOIN = 0, FE_JOINED, FE_OVERVIEW };
 static int feAberto, feSair, feModo, feFoco, feErro, feBloqueio;
+static int feDesconectado;   // heartbeat falhou em sessao: rotulo de
+                             // reconexao na visao geral (partyUi.js:229)
 static char feCodigo[FESTA_CODIGO_LEN + 1];
 static FestaPreview fePreview;
 static int fePreviewTem;
@@ -458,7 +460,13 @@ static int feConfirm;   // 0 nao, 1 sair, 2 encerrar, 3 remover (alvo em feAlvo)
 static char feAlvo[96];
 static int feConfirmFoco;
 
+#ifdef NV_SHOT_HOOKS
+static int shotSessaoFake;   // captura sem conta: finge o login para a tela
+#endif
 static int feBloqueado(void) {
+#ifdef NV_SHOT_HOOKS
+  if (shotSessaoFake) return feBloqueio;
+#endif
   if (!sessao_logada()) return FESTA_SIGNIN;
   if (feBloqueio) return feBloqueio;
   return FESTA_OK;
@@ -562,6 +570,7 @@ int festa_abrir(void) {
   feAberto = 1;
   feSair = 0;
   feConfirm = 0;
+  feDesconectado = 0;
   feErro = FESTA_OK;
   feBloqueio = FESTA_OK;
   fePreviewTem = 0;
@@ -579,6 +588,7 @@ int festa_foco(void) { return feFoco; }
 int festa_modo(void) { return feModo; }
 const char *festa_codigo_tela(void) { return feCodigo; }
 int festa_erro_tela(void) { return feBloqueado() ? feBloqueado() : feErro; }
+int festa_desconectado(void) { return feDesconectado; }
 
 static void feResultado(void) {
   FestaSnapshot snap;
@@ -602,6 +612,9 @@ static void feResultado(void) {
   }
   if (jobErro != FESTA_OK) {
     feErro = jobErro;
+    if (tipo == FESTA_JOB_HEARTBEAT && emSessao &&
+        (jobErro == FESTA_NETWORK || jobErro == FESTA_UNAVAILABLE))
+      feDesconectado = 1;
     if (feModo == FE_OVERVIEW && jobErro == FESTA_REMOVED) {
       emSessao = 0;
       memset(&sessaoAtual, 0, sizeof sessaoAtual);
@@ -612,6 +625,7 @@ static void feResultado(void) {
   }
   switch (tipo) {
     case FESTA_JOB_JOIN:
+      feDesconectado = 0;
       feModo = FE_JOINED;
       feJoinedT = 0;
       break;
@@ -625,6 +639,7 @@ static void feResultado(void) {
     case FESTA_JOB_HEARTBEAT:
     case FESTA_JOB_HOSTONLY:
     case FESTA_JOB_REMOVE:
+      feDesconectado = 0;
       break;   /* snapshot ja aplicado no fio do job */
     default: break;
   }
@@ -781,7 +796,7 @@ static void feDesenharJoin(void) {
     feCartao(kx, ky, 92, 92, feFoco == 32 && !bloqueado);
     feTexto(TXT_V2_ROT, "⌫", kx + 30, ky + 28, 255, 255, 255);
     feCartao(kx + 104, ky, 7 * 104.0f - 12, 92, feFoco == 33 && podeEntrar);
-    { const char *rot = festa_trabalho_rodando() && festa_trabalho_tipo() == FESTA_JOB_JOIN ? i18n("Carregando") : i18n("Entrar");
+    { const char *rot = festa_trabalho_rodando() && festa_trabalho_tipo() == FESTA_JOB_JOIN ? i18n("Carregando") : i18n("Entrar na sessão");
       TxtLinha t = txt_linha(TXT_V2_ROT, rot, podeEntrar ? 255 : 150, podeEntrar ? 255 : 150, podeEntrar ? 255 : 150, 255);
       txt_desenhar_alpha(t, kx + 104 + (7 * 104.0f - 12 - t.w) * .5f, ky + 28, 1); }
   }
@@ -810,7 +825,15 @@ static void feDesenharOverview(void) {
   feTexto(TXT_V2_24, sessaoAtual.mediaTitulo, x, y, 200, 200, 200);
   y += 64;
   festa_codigo_formatar(sessaoAtual.codigo, codFmt, sizeof codFmt);
-  feTexto(TXT_V2_24, i18n("Código da sessão"), x, y, 179, 179, 179);
+  if (feDesconectado) {
+    // Desconectado (oficial): o rotulo vira "Reconectando…" com o ponto
+    // pulsante; o codigo continua embaixo.
+    float pulso = ((SDL_GetTicks() / 700) % 2) ? 1.0f : 0.45f;
+    gfx_cor((GfxRect){ x, y + 6, 16, 16 }, 0.5f, 1, 1, 1, pulso);
+    feTexto(TXT_V2_24, i18n("Reconectando…"), x + 32, y, 245, 245, 245);
+  } else {
+    feTexto(TXT_V2_24, i18n("Código da sessão"), x, y, 179, 179, 179);
+  }
   y += 40;
   feTexto(TXT_V2_TIT, codFmt, x, y, 255, 255, 255);
   y += 84;
@@ -842,6 +865,7 @@ static void feDesenharOverview(void) {
     snprintf(rot, sizeof rot, "%s%s%s%s", feNomeMembro(i),
              host ? " · " : "", host ? i18n("Organizador") : "", eu ? (host ? " · " : " · ") : "");
     if (eu) strncat(rot, i18n("Você"), sizeof rot - strlen(rot) - 1);
+    if (feDesconectado && !eu) strncat(rot, i18n(" · offline"), sizeof rot - strlen(rot) - 1);
     feCartao(x, y, w, 80, focado);
     feTexto(TXT_V2_ROT, rot, x + 32, y + 24, focado ? 255 : 220, focado ? 255 : 220, focado ? 255 : 220);
     y += 92;
@@ -887,6 +911,28 @@ static void feDesenharOverview(void) {
     }
   }
 }
+
+#ifdef NV_SHOT_HOOKS
+// Capturas (tests/login_shot.c): semeia sessao/preview/codigo/erro sem RPC.
+void festa_shot_sessao(const FestaSnapshot *snap) {
+  shotSessaoFake = 1;
+  if (snap) aplicarSnapshot(snap);
+  feDesconectado = 0;
+}
+void festa_shot_preview(const FestaPreview *prev) {
+  if (!prev) { fePreviewTem = 0; return; }
+  fePreview = *prev;
+  fePreviewTem = 1;
+}
+void festa_shot_tela(int modo, const char *codigo, int erro, int desconectado) {
+  feModo = modo;
+  feBloqueio = FESTA_OK;
+  feFoco = 0;
+  snprintf(feCodigo, sizeof feCodigo, "%s", codigo ? codigo : "");
+  feErro = erro;
+  feDesconectado = desconectado;
+}
+#endif
 
 void festa_desenhar(Uint32 agora) {
   (void)agora;

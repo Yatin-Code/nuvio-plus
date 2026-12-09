@@ -984,6 +984,24 @@ void sessao_login_email(const char *email, const char *senha) {
 
 const char *sessao_erro_email(void) { return erroEmail; }
 
+#ifdef NV_SHOT_HOOKS
+// Capturas (tests/login_shot.c): semeia o estado da sessao para desenhar os
+// estados do QR/e-mail sem rede. So o harness chama.
+void sessao_shot_definir(int novoEstado, const char *url, const char *curto,
+                         const char *manual, const char *novoErro,
+                         const char *novoErroEmail) {
+  estado = (SesEstado)novoEstado;
+  snprintf(urlLogin, sizeof urlLogin, "%s", url ? url : "");
+  snprintf(codigo, sizeof codigo, "%s", curto ? curto : "");
+#ifdef NV_TPK_NUVIO_HOME
+  snprintf(qrCodigoCurto, sizeof qrCodigoCurto, "%s", curto ? curto : "");
+  snprintf(qrUrlManual, sizeof qrUrlManual, "%s", manual ? manual : "");
+#endif
+  snprintf(erro, sizeof erro, "%s", novoErro ? novoErro : "");
+  snprintf(erroEmail, sizeof erroEmail, "%s", novoErroEmail ? novoErroEmail : "");
+}
+#endif
+
 static void soltar(void *(*rotina)(void *)) {
   if (fioVivo) return;
   passoPronto = 0;

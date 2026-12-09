@@ -715,6 +715,10 @@ typedef enum {
   // Appearance palette preferences are device-local and TPK-only.
   AJ_AMOLED_MODE, AJ_AMOLED_SURFACES,
 #endif
+  // Visao geral da sincronia (cartao sync-overview do oficial na secao de
+  // conta): linha de leitura com as contagens do ultimo ciclo. LOCAL, sem
+  // valor proprio. No fim: valor[]/CHAVE[] posicionais.
+  AJ_SYNC_OVERVIEW,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1888,6 +1892,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("AMOLED Mode", V_LIGA, 2),
   ESC("Pure Black Surfaces", V_LIGA, 2),
 #endif
+  LER("Resumo da sincronização"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2215,6 +2220,7 @@ static const char *CHAVE[] = {
 #ifdef NV_TPK_NUVIO_HOME
   "amoledModeLocal", "amoledSurfacesLocal",
 #endif
+  "-syncOverview",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -7445,6 +7451,18 @@ static const char *textoLeitura(int op) {
   //
   // Regra para quem editar esta funcao: se o texto aparece na lista de Ajustes,
   // ele e interface. Nao ha valor "tecnico demais para traduzir" aqui.
+  if (op == AJ_SYNC_OVERVIEW) {
+    SyncVisao v;
+    static char visaoBuf[160];
+    if (!sync_visao(&v))
+      return sessao_logada() ? i18n("carregando…") : i18n("sem conta");
+    // Ordem oficial dos rotulos do cartao: addons, plugins, biblioteca,
+    // progresso, assistidos.
+    snprintf(visaoBuf, sizeof visaoBuf,
+             i18n("%d addons · %d plugins · %d biblioteca · %d progresso · %d assistidos"),
+             v.addons, v.plugins, v.biblioteca, v.progresso, v.assistidos);
+    return visaoBuf;
+  }
   if (op == AJ_SYNC) {
     switch (sync_estado()) {
       case SYNC_RODANDO: return i18n("sincronizando…");
@@ -8226,6 +8244,17 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_RESOLUCAO: return "Resolução controla a nitidez; efeitos controlam a velocidade. Automática nunca baixa para 720p. Reinicie após mudar a resolução; o vídeo não muda.";
     case AJ_PERFIL_ATIVO: return "Perfil em uso nesta TV. Trocar de perfil é feito na tela de perfis, ao abrir o app.";
     case AJ_SYNC: return "Estado da última troca de dados com a sua conta: addons, progresso, coleções e preferências.";
+    case AJ_SYNC_OVERVIEW: {
+      SyncVisao v;
+      static char visaoAjuda[320];
+      const ContaPerfil *p = perfis_item_ativo();
+      if (!sync_visao(&v)) return "O que a sua conta guarda do perfil ativo, contado na última sincronização: addons, plugins, biblioteca, progresso e assistidos. Sem nenhum ciclo concluído ainda, fica carregando.";
+      snprintf(visaoAjuda, sizeof visaoAjuda,
+               "Total do perfil %s: %d addons · %d plugins · %d biblioteca · %d progresso · %d assistidos. Contado na última sincronização desta TV; os outros perfis da conta não são contados aqui.",
+               p && p->nome[0] ? p->nome : "ativo", v.addons, v.plugins,
+               v.biblioteca, v.progresso, v.assistidos);
+      return visaoAjuda;
+    }
     case AJ_ADDONS: return "Abre a lista de addons da sua conta, para ligar e desligar cada um nesta TV.";
     case AJ_PLUGINS: return "Scrapers em JavaScript dos repositórios de plugins do Nuvio, como mais uma fonte na lista, ao lado dos add-ons. Os repositórios vêm da sua conta. Desligado por padrão.";
     case AJ_TRAKT: return "Conecta a sua conta do Trakt para marcar o que assistiu e usar a sua lista.";
@@ -10994,7 +11023,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
       return AJPV_INTERFACE;
-    case AJ_PERFIL_ATIVO: case AJ_SYNC: case AJ_SAIR:
+    case AJ_PERFIL_ATIVO: case AJ_SYNC: case AJ_SYNC_OVERVIEW: case AJ_SAIR:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL:

@@ -71,6 +71,9 @@ static const char *const AJ_IDS[] = {
 };
 
 extern int ajustes_teste_focar_opcao(int op);
+extern int ajustes_teste_op_por_chave(const char *chave);
+extern void sync_shot_visao(int addons, int plugins, int biblioteca, int progresso,
+                            int assistidos, int perfil);
 extern int ajustes_teste_cena_item(int i, int *op, int *sec, const char **chave, const char **rot);
 extern void ajustes_teste_cena_desenhar(int op, float t, float x, float y, float w);
 extern void ajustes_teste_ux_captura(int cenario);
@@ -530,6 +533,17 @@ int main(int argc, char **argv) {
       }
     }
     fclose(manifest);
+    goto fim_capturas;
+  }
+
+  // Row 6: cartao de visao geral da sincronia (AJ_SYNC_OVERVIEW) focado,
+  // com contagens de mentira publicadas pelo gancho de captura do sync.
+  if (getenv("NUVIO_AJUSTES_SYNCVISAO")) {
+    sync_shot_visao(12, 3, 48, 120, 96, 1);
+    ajustes_teste_ux_captura(18);   // secao 8 = Conta e servicos
+    assert(ajustes_teste_focar_opcao(ajustes_teste_op_por_chave("-syncOverview")));
+    snprintf(nome, sizeof nome, "%s-sync-visao.png", saida);
+    captura(nome, w);
     goto fim_capturas;
   }
 

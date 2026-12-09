@@ -770,6 +770,7 @@ static int ajcNovaServicos(int sec, int op) {
     case AJ_LIVETV_PROXY: ajcSvProxy(); return 1;
     case AJ_PERFIL_ATIVO: ajcSvPerfilAtivo(); return 1;
     case AJ_SYNC: ajcSvSync(); return 1;
+    case AJ_SYNC_OVERVIEW: ajcSvSync(); return 1;
     case AJ_PERFIL_PESQ: ajcSvPesq(); return 1;
     case AJ_PERFIL_EDITAR: ajcSvPerfilEditar(); return 1;
     case AJ_SAIR: ajcSvSair(); return 1;

@@ -184,6 +184,20 @@ int main(void) {
   assert(festa_modo() == FE_OVERVIEW);
   assert(festa_em_sessao() && !festa_eh_host());
   festa_desenhar(0);
+  // Desconexao: heartbeat falho em sessao marca "Reconectando…" e o proximo
+  // heartbeat bom limpa (sem realtime, o batimento e o sinal que temos).
+  assert(!festa_desconectado());
+  rpcResposta = NULL; rpcStatus = 200;
+  festa_job_heartbeat();
+  esperarTrabalho();
+  festa_atualizar(.016f, 0);
+  assert(festa_desconectado() && festa_em_sessao());
+  festa_desenhar(0);   // desenha o rotulo de reconexao sem cair
+  rpcResposta = SNAP; rpcStatus = 200;
+  festa_job_heartbeat();
+  esperarTrabalho();
+  festa_atualizar(.016f, 0);
+  assert(!festa_desconectado());
   // Participante: sair com confirmacao (padrao Cancelar).
   // Paradas: assistir(0), sair(1).
   tecla(SDLK_DOWN);

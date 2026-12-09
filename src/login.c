@@ -466,6 +466,20 @@ void login_iniciar(void) {
 #endif
 }
 
+#ifdef NV_SHOT_HOOKS
+// Capturas (tests/login_shot.c): forca o formulario de e-mail e preenche os
+// campos sem passar pelo menu de servidor/teclado.
+void login_shot_email(const char *emailTxt, const char *senhaTxt) {
+  modo = LG_EMAIL;
+  foco = LE_SENHA;
+  snprintf(email, sizeof email, "%s", emailTxt ? emailTxt : "");
+  apagarTexto(senha, sizeof senha);
+  snprintf(senha, sizeof senha, "%s", senhaTxt ? senhaTxt : "");
+  senhaVisivel = 0;
+  aviso[0] = 0;
+}
+#endif
+
 void login_evento(const SDL_Event *e) {
 #ifdef NV_TPK_NUVIO_HOME
   SDL_Keycode k;
@@ -1146,7 +1160,8 @@ static void loginNuvioDesenhar(Uint32 agora) {
                + NV_LOGIN_GAP; }
       }
       { char dur[16], linha[64];
-        nvLoginQrDuracao(nvLoginQrRestante(agora), dur, sizeof dur);
+        int expiradoAgora = nvLoginQrExpirou || nvLoginQrExpirouDe(st, sessao_erro());
+        nvLoginQrDuracao(expiradoAgora ? 0 : nvLoginQrRestante(agora), dur, sizeof dur);
         snprintf(linha, sizeof linha, i18n("Expira em %s"), dur);
         y += nvLoginLinha(TXT_G18R, linha, 179, 179, 179, cx, y, w, hExpiry)
              + NV_LOGIN_GAP; }
