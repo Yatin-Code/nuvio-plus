@@ -155,6 +155,14 @@ typedef struct {
   // Mudar o tamanho invalida o cache em disco sozinho (ver sizeof(CatItem)).
   char origem[96];
   int ranking; // Posicao original no catalogo, antes dos filtros.
+  // Escritor(es) do /meta (campo `writer`, ou `app_extras.writers`), primeiros
+  // dois nomes juntos como em `direcao`. Existe para a linha de credito do hero
+  // oficial de serie (Creator quando ha diretor, senao Writer;
+  // metaDetailsScreenMethods-07:93-110), que sem este campo descartava o nome.
+  // No fim da struct de proposito: mudar o tamanho invalida o cache em disco
+  // sozinho (ver sizeof(CatItem) abaixo) e os campos anteriores nao mudam de
+  // offset para quem replica a struct sem recompilar tudo.
+  char escrita[128];
 } CatItem;
 
 // Um episodio de serie. Vem de art/episodios.txt, gerado a partir do campo

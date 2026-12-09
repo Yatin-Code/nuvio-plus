@@ -236,11 +236,14 @@ static int  idxTemCopia;
 #define NV_NUVIO_CHIP_PAD    16.0f
 #define NV_NUVIO_CHIP_GAP    25.0f
 #define NV_DET_TEXT_DEFAULT   1.0f  // opt-in preview's default text scale is 100%
-// 03.2: the signed-out 1.4.9 page has no "Director:" line (r7 capture:
-// detail-comparison-r7.png). Its former 64px slot is removed from both the
-// text flow and the vertical budget. Legacy has no Nuvio hero, so this only
-// affects the opt-in preview.
-#define NV_NUVIO_DET_DIR_LINHA 0
+// Official hero credit line (metaDetailsScreenMethods-07:93-142,260): after
+// the resume row and before the synopsis, only when the meta carries a name —
+// series "Creator:" from the director field else "Writer:", movie "Director:".
+// The 64px slot is therefore conditional on data (nuvioLinhaCredito), not
+// reserved for every title: the signed-out 1.4.9 capture has no such line
+// because its fixture meta has no director/writer (03.2, r7). Legacy has no
+// Nuvio hero, so this only affects the opt-in preview.
+#define NV_NUVIO_DET_DIR_LINHA 1
 // 03.3: JetBrains Sans is the Nuvio Desktop face (text.c) and carries tabular
 // figures. Only the plain duration/country footer labels use it; the rating
 // chip and every Legacy label keep the interface family.
@@ -341,6 +344,29 @@ static void nuvioRotuloSerie(char *buf, size_t tam, int origem, int temp,
     snprintf(buf, tam, en ? "Next S%dE%d" : i18n("Próximo T%dE%d"), temp, epis);
   else
     snprintf(buf, tam, "%s", en ? "Play" : i18n("Reproduzir"));
+}
+// Official hero credit line (metaDetailsScreenMethods-07:93-142): series —
+// director names as "Creator:", else writer names as "Writer:"; movie —
+// director names as "Director:". `direcao`/`escrita` are the already-joined
+// first-two names from the meta parse (descoberta.c elencoCredito), so the
+// slice(0,2) is done there. Returns 1 when a line exists. Pure helper so
+// tests/detail_nuvio.c can assert the selection without drawing.
+static int nuvioLinhaCredito(char *buf, size_t tam, int serie,
+                             const char *direcao, const char *escrita) {
+  const int en = ajustes_idioma() == IDIOMA_EN;
+  const char *nome = NULL;
+  const char *rotCred = NULL;
+  if (direcao && direcao[0]) {
+    nome = direcao;
+    rotCred = serie ? (en ? "Creator" : i18n("Criador"))
+                    : (en ? "Director" : i18n("Direção"));
+  } else if (serie && escrita && escrita[0]) {
+    nome = escrita;
+    rotCred = en ? "Writer" : i18n("Roteirista");
+  }
+  if (!nome) { if (buf && tam) buf[0] = 0; return 0; }
+  snprintf(buf, tam, "%s: %s", rotCred, nome);
+  return 1;
 }
 #endif
 // 06.1: the same accessors on Legacy return the established Glass values, so
@@ -5285,20 +5311,20 @@ static void nuvioMetaParte(char *linha, size_t tamanho, const char *parte) {
   }
 }
 
-// External-ratings row slot above the synopsis (official
-// renderHeroSection, metaDetailsScreenMethods-07:261: actions, resume,
-// credit line, external ratings, synopsis, hero meta rows). The row is
-// centred in a 60px slot, the same measure as the primary meta row below
-// the synopsis; its icons are at most 40px tall (notasui.c).
+// Official hero body order (renderHeroSection,
+// metaDetailsScreenMethods-07:259-263): actions, resume, credit line,
+// external ratings, synopsis, hero meta rows. Both optional slots are
+// conditional on data: the 64px credit slot (p20-07; the signed-out
+// 1.4.9 fixture has no director/writer, so no line and no slot) and the
+// 60px external-ratings slot (p20-06; centred, icons at most 40px tall
+// per notasui.c, same measure as the primary meta row below the
+// synopsis). Kept as a pure helper so tests/detail_nuvio.c can assert
+// the exact y (03.2, p20-06, p20-07).
 #define NV_NUVIO_DET_NOTAS_LINHA 60.0f
 
-// Synopsis origin relative to the button row. With no Director line on the
-// signed-out 1.4.9 page, only the optional resume row and the optional
-// external-ratings row precede it. Kept as a pure helper so
-// tests/detail_nuvio.c can assert the exact y (03.2, ratings row p20-06).
-static float nuvioSinopseY(float yb, int resumindo, int temNotas) {
+static float nuvioSinopseY(float yb, int resumindo, int credito, int temNotas) {
   return yb + NV_NUVIO_DET_BTN_H + 30.0f + (resumindo ? 42.0f : 0.0f) +
-         64.0f * NV_NUVIO_DET_DIR_LINHA +
+         (credito ? 64.0f * NV_NUVIO_DET_DIR_LINHA : 0.0f) +
          (temNotas ? NV_NUVIO_DET_NOTAS_LINHA : 0.0f);
 }
 
@@ -5354,14 +5380,18 @@ static void desenhaHeroNuvio(float a, float desloc) {
   // The external-ratings row stands alone above the synopsis (official
   // renderExternalRatingsRow, methods-08), so it owns the full text width
   // and starts at the left margin; it is no longer appended to the
-  // primary meta line below the synopsis.
+  // primary meta line below the synopsis (p20-06). The credit line above
+  // it is p20-07's (Creator/Writer/Director, only with data).
   notasui_planejar(&notas, dados.cru, textoW, 0.0f, NULL);
   const int temNotas = notas.n > 0;
   const int metaPrimaria = primMeta[0];
-  const char *dir = ci->direcao;
+  char credito[sizeof ci->direcao + 48];
+  const int temCredito = nuvioLinhaCredito(credito, sizeof credito,
+                                           nuvioSeries(), ci->direcao,
+                                           ci->escrita);
   const float metaGap = metaPrimaria && secMeta[0] ? 16.0f : 0.0f;
   const float corpo = sinAltura + 54.0f + (resumindo ? 42.0f : 0.0f) +
-                     (dir[0] ? 64.0f * NV_NUVIO_DET_DIR_LINHA : 0.0f) +
+                     (temCredito ? 64.0f * NV_NUVIO_DET_DIR_LINHA : 0.0f) +
                      (temNotas ? NV_NUVIO_DET_NOTAS_LINHA : 0.0f) +
                      (metaPrimaria ? 60.0f : 0.0f) +
                      (secMeta[0] ? 46.0f : 0.0f) + metaGap;
@@ -5452,26 +5482,22 @@ static void desenhaHeroNuvio(float a, float desloc) {
     txt_desenhar_alpha(l, x, y - 6.0f, a);
     y += 42.0f;
   }
-#if NV_NUVIO_DET_DIR_LINHA
-  if (dir[0]) {
-    char direcao[sizeof ci->direcao + 48];
-    snprintf(direcao, sizeof direcao, "%s: %s",
-             ajustes_idioma() == IDIOMA_EN ? "Director" : i18n("Direção"), dir);
-    // 1.4.9 measured 24px for the director line (21px cap box); the description
-    // below stays at 28px.
-    TxtLinha l = txt_linha_corta(TXT_V2_24, direcao, 220, 220, 220, 255, textoW);
+  if (temCredito) {
+    // 1.4.9 measured 24px for the credit line (21px cap box); the description
+    // below stays at 28px. Official position: after the resume row, before
+    // the external ratings and the synopsis (methods-07:259-262).
+    TxtLinha l = txt_linha_corta(TXT_V2_24, credito, 220, 220, 220, 255, textoW);
     txt_desenhar_alpha(l, x, y + (40.0f - l.h) * 0.5f, a);
     y += 64.0f * NV_NUVIO_DET_DIR_LINHA;
   }
-#endif
   // External ratings above the synopsis, after the resume/credit lines
-  // (official renderHeroSection order). `y` here is the top of the slot;
-  // the synopsis origin below is the single helper value.
+  // (official renderHeroSection order, p20-06). `y` here is the top of
+  // the slot; the synopsis origin below is the single helper value.
   if (temNotas) {
     notasui_desenhar_linha(&notas, x, y + NV_NUVIO_DET_NOTAS_LINHA * 0.5f, a);
     y += NV_NUVIO_DET_NOTAS_LINHA;
   }
-  y = nuvioSinopseY(yb, resumindo, temNotas);
+  y = nuvioSinopseY(yb, resumindo, temCredito, temNotas);
   txt_bloco_corta(TXT_G28R, sin, 255, 255, 255, x, y, textoW, 40.0f, a, 3);
   y += sinAltura + 24.0f;
   if (metaPrimaria) {

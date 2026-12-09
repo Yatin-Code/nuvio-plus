@@ -6997,6 +6997,34 @@ static const char *elencoProximo(const char *p, const char *fim) {
   return q < fim && *q && *q != ']' ? q : NULL;
 }
 
+// Linha de credito do hero oficial (metaDetailsScreenMethods-07:93-142):
+// primeiros dois nomes, juntos com ", ". A raiz traz strings (Cinemeta:
+// "director"/"writer" como array ou string); o app_extras traz objetos
+// {name} (Nuvio/AIOMetadata: "directors"/"writers"). Sem rede.
+static void elencoCredito(const char *a, char *dst, size_t tam) {
+  const char *fim, *p;
+  int n = 0;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!a) return;
+  if (*a == '"') { js_cadeia(a, dst, tam); return; }
+  if (*a != '[') return;
+  fim = js_fim(a);
+  if (fim <= a || fim[-1] != ']') return;
+  p = a + 1;
+  while (*p && (unsigned char)*p <= ' ') p++;
+  while (p && p < fim && *p && *p != ']' && n < 2) {
+    ElencoMeta e;
+    if ((*p == '"' || *p == '{') && elencoLerPessoa(p, &e) && e.nome[0]) {
+      size_t usado = strlen(dst);
+      snprintf(dst + usado, tam - usado, "%s%s", usado ? ", " : "", e.nome);
+      n++;
+    }
+    p = elencoProximo(p, fim);
+    if (!p) break;
+  }
+}
+
 // Cast Stremio (nomes) + app_extras.cast do Nuvio/AIOMetadata (nome, papel,
 // foto). Sem rede. A raiz define a ordem; o extra casa POR NOME, nunca indice.
 // Complementos so preenchem lacunas. A base nova preserva dados conhecidos da
@@ -7069,21 +7097,24 @@ int desc_meta_elenco(const char *json, CatItem *d, int soVazios) {
       if (!p) break;
     }
   }
-  if (!soVazios || !d->direcao[0]) {
-    const char *a = elencoCampo(m, "director");
-    char nome[128] = "";
-    if (a && *a == '[') {
-      a++; while (*a && (unsigned char)*a <= ' ') a++;
-      if (*a == '"') js_cadeia(a, nome, sizeof nome);
+  // Credito do hero: diretor/criador e escritor separados (o desenho escolhe
+  // Creator > Writer em serie, Director em filme). Raiz primeiro; o extra so
+  // preenche a lacuna, como o cast. Cada campo so e tocado quando pode mudar:
+  // sem `soVazios` a ficha nova manda; com ele, so o vazio e preenchido.
+  if (!soVazios || !d->direcao[0] || !d->escrita[0]) {
+    char nome[128] = "", escrito[128] = "";
+    if (!soVazios || !d->direcao[0]) {
+      elencoCredito(elencoCampo(m, "director"), nome, sizeof nome);
+      if (!nome[0])
+        elencoCredito(elencoCampo(extra, "directors"), nome, sizeof nome);
+      if (nome[0]) snprintf(d->direcao, sizeof d->direcao, "%s", nome);
     }
-    if (!nome[0]) {
-      a = elencoCampo(extra, "directors");
-      if (a && *a == '[') {
-        a++; while (*a && (unsigned char)*a <= ' ') a++;
-        if (*a == '{') js_texto_raiz_em(a, js_fim(a), "name", nome, sizeof nome);
-      }
+    if (!soVazios || !d->escrita[0]) {
+      elencoCredito(elencoCampo(m, "writer"), escrito, sizeof escrito);
+      if (!escrito[0])
+        elencoCredito(elencoCampo(extra, "writers"), escrito, sizeof escrito);
+      if (escrito[0]) snprintf(d->escrita, sizeof d->escrita, "%s", escrito);
     }
-    if (nome[0]) snprintf(d->direcao, sizeof d->direcao, "%s", nome);
   }
   return d->nElenco;
 }

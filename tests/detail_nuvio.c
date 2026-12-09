@@ -85,14 +85,32 @@ int main(void) {
   assert(fabsf(NV_NUVIO_CHIP_H - 46.0f) < 0.01f);
   assert(fabsf(NV_NUVIO_CHIP_R - 8.0f) < 0.01f);
 
-  // 03.2: the signed-out 1.4.9 detail page has no "Director:" line, so its
-  // 64px y slot is gone and the synopsis starts just after the button row
-  // (plus the optional resume row). Production draws through the same helper.
-  assert(NV_NUVIO_DET_DIR_LINHA == 0);
+  // 03.2 + credit line: the signed-out 1.4.9 page has no credit line because
+  // its fixture meta carries no director/writer; the official hero renders
+  // one only with data (methods-07:260), so the 64px slot is conditional.
+  // Production draws through the same helper.
+  assert(NV_NUVIO_DET_DIR_LINHA == 1);
   { float yb = 800.0f;
-    assert(fabsf(nuvioSinopseY(yb, 0, 0) - (yb + NV_NUVIO_DET_BTN_H + 30.0f)) < 0.01f);
-    assert(fabsf(nuvioSinopseY(yb, 1, 0) -
+    assert(fabsf(nuvioSinopseY(yb, 0, 0, 0) - (yb + NV_NUVIO_DET_BTN_H + 30.0f)) < 0.01f);
+    assert(fabsf(nuvioSinopseY(yb, 1, 0, 0) -
                  (yb + NV_NUVIO_DET_BTN_H + 30.0f + 42.0f)) < 0.01f);
+    assert(fabsf(nuvioSinopseY(yb, 0, 1, 0) -
+                 (yb + NV_NUVIO_DET_BTN_H + 30.0f + 64.0f)) < 0.01f);
+    assert(fabsf(nuvioSinopseY(yb, 1, 1, 0) -
+                 (yb + NV_NUVIO_DET_BTN_H + 30.0f + 42.0f + 64.0f)) < 0.01f);
+  }
+  // Credit selection (methods-07:93-142): series Creator from director, else
+  // Writer; movie Director only — a movie never falls back to the writer.
+  { char cred[176];
+    assert(nuvioLinhaCredito(cred, sizeof cred, 1, "A. Creator", "W. Writer") &&
+           !strcmp(cred, "Creator: A. Creator"));
+    assert(nuvioLinhaCredito(cred, sizeof cred, 1, "", "W. Writer") &&
+           !strcmp(cred, "Writer: W. Writer"));
+    assert(!nuvioLinhaCredito(cred, sizeof cred, 1, "", "") && !cred[0]);
+    assert(nuvioLinhaCredito(cred, sizeof cred, 0, "D. Director", "W. Writer") &&
+           !strcmp(cred, "Director: D. Director"));
+    assert(!nuvioLinhaCredito(cred, sizeof cred, 0, "", "W. Writer") && !cred[0]);
+    puts("credit line selection: Creator/Writer series, Director movie: ok");
   }
 
   // p20-06: official renderHeroSection order (metaDetailsScreenMethods-07:
@@ -106,8 +124,8 @@ int main(void) {
   { float yb = 800.0f;
     const float base = yb + NV_NUVIO_DET_BTN_H + 30.0f;
     for (int resumindo = 0; resumindo <= 1; resumindo++) {
-      const float sinSem = nuvioSinopseY(yb, resumindo, 0);
-      const float sinCom = nuvioSinopseY(yb, resumindo, 1);
+      const float sinSem = nuvioSinopseY(yb, resumindo, 0, 0);
+      const float sinCom = nuvioSinopseY(yb, resumindo, 0, 1);
       const float notasTopo = base + (resumindo ? 42.0f : 0.0f);
       const float notasCentro = notasTopo + NV_NUVIO_DET_NOTAS_LINHA * 0.5f;
       assert(fabsf(sinSem - (base + (resumindo ? 42.0f : 0.0f))) < 0.01f);
@@ -340,8 +358,8 @@ int main(void) {
     assert(nuvioSeries() && nuvioHero() && !nuvioMovie());
     // p20-06: the series hero shares desenhaHeroNuvio, so its ratings row
     // takes the same slot above the synopsis as the movie hero.
-    assert(fabsf(nuvioSinopseY(800.0f, 1, 1) -
-                 nuvioSinopseY(800.0f, 1, 0) - NV_NUVIO_DET_NOTAS_LINHA) < 0.01f);
+    assert(fabsf(nuvioSinopseY(800.0f, 1, 0, 1) -
+                 nuvioSinopseY(800.0f, 1, 0, 0) - NV_NUVIO_DET_NOTAS_LINHA) < 0.01f);
     assert(temInicio());                    // resume target, origem 2
     assert(episodioAlvo(&t, &e, &de) && de == 2 && t == 1 && e == 3);
     nuvioRotuloSerie(rot, sizeof rot, de, t, e, 1, 1, 3);

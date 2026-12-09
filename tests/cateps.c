@@ -451,6 +451,29 @@ static void testarMetaElenco(void) {
   assert(!strcmp(it.elenco[0].papel, "First") && strstr(it.elenco[0].foto, "/first.jpg"));
   assert(!strcmp(it.elenco[1].papel, "Second") && strstr(it.elenco[1].foto, "/second.jpg"));
   puts("ok  homonimos com ids TMDB distintos conservam a identidade (#528)");
+
+  // Linha de credito do hero oficial (methods-07:93-142): primeiros dois
+  // nomes da raiz (array de strings), forma string, ou objetos do extra.
+  memset(&it, 0, sizeof it);
+  desc_meta_elenco("{\"meta\":{\"director\":[\"D One\",\"D Two\",\"D Three\"],"
+    "\"writer\":[\"W One\",\"W Two\",\"W Three\"]}}", &it, 0);
+  assert(!strcmp(it.direcao, "D One, D Two"));
+  assert(!strcmp(it.escrita, "W One, W Two"));
+  desc_meta_elenco("{\"meta\":{\"director\":\"Solo Director\","
+    "\"writer\":\"Solo Writer\"}}", &it, 0);
+  assert(!strcmp(it.direcao, "Solo Director") && !strcmp(it.escrita, "Solo Writer"));
+  memset(&it, 0, sizeof it);
+  desc_meta_elenco("{\"meta\":{\"app_extras\":{"
+    "\"directors\":[{\"name\":\"E One\"},{\"name\":\"E Two\"},{\"name\":\"E Three\"}],"
+    "\"writers\":[{\"name\":\"X One\"},{\"name\":\"X Two\"},{\"name\":\"X Three\"}]}}}", &it, 0);
+  assert(!strcmp(it.direcao, "E One, E Two"));
+  assert(!strcmp(it.escrita, "X One, X Two"));
+  // SoVazios so preenche o vazio; a ficha nova (soVazios=0) manda quando traz nome.
+  desc_meta_elenco("{\"meta\":{\"writer\":[\"Other Writer\"]}}", &it, 1);
+  assert(!strcmp(it.escrita, "X One, X Two"));
+  desc_meta_elenco("{\"meta\":{\"writer\":[\"Other Writer\"]}}", &it, 0);
+  assert(!strcmp(it.escrita, "Other Writer") && !strcmp(it.direcao, "E One, E Two"));
+  puts("ok  credito do meta: diretor/escritor, primeiros dois, raiz e extra");
 }
 
 // Mesmo pedido capturado usado pelo worker atual; a execucao fica sincrona

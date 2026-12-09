@@ -283,6 +283,7 @@ static void montarCatalogo(void) {
   snprintf(itens[0].poster, sizeof itens[0].poster, A "poster/00.jpg");
   snprintf(itens[0].logo, sizeof itens[0].logo, A "logo/00.png");
   itens[0].nota = 83;
+  snprintf(itens[0].direcao, sizeof itens[0].direcao, "Jonathan Nolan, Lisa Joy");
   itens[0].temporadas[0] = 1; itens[0].temporadas[1] = 2; itens[0].nTemporadas = 2;
   itens[0].progresso = 58; itens[0].temporada = 1; itens[0].episodio = 3;
   itens[0].restanteMin = 24;
