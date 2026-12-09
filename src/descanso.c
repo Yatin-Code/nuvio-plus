@@ -106,6 +106,22 @@ int descanso_ambient_movimento_sortear(int atual, unsigned semente) {
   return j;
 }
 
+// --- PRELOAD DO PROXIMO SLIDE (gap A10): funcoes puras --------------------
+// Ver descanso.h. A metade do slide e a mesma janela que o preload legado
+// ja usava (DESC_ITEM_S/2), entao sob a flag o instante do pedido nao muda;
+// o que muda e o teto explicito de 1 slide e a exigencia da arte corrente.
+int descanso_ambiente_preload_qtd(int filaN) {
+  if (filaN <= 1) return 0;   // sem proximo distinto nao ha o que pre-carregar
+  return DESC_AMBIENTE_PRELOAD_MAX;
+}
+
+int descanso_ambiente_preload_deve(int ambiente, int temArteAtual, int temProximo,
+                                   float itemT, float itemS) {
+  if (!ambiente || !temArteAtual || !temProximo) return 0;
+  if (itemS <= 0.0f || itemT < itemS * 0.5f) return 0;
+  return 1;
+}
+
 // --- MODO AMBIENTE (checkpoint 31) ------------------------------------------
 // Tudo que o teste puro consegue ver sem GL. A VITRINE e a unica superficie
 // do modo ambiente; RELOGIO/ESCURECER seguem sendo o descanso do Legacy e nao
@@ -387,11 +403,19 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
   // O relogio do item so anda com a arte na tela: sem isto o fade de entrada
   // gastaria o tempo baixando.
   if (texArte || !c) itemT += dt;
-  // A arte do PROXIMO ja vai sendo pedida na metade do atual.
+  // A arte do PROXIMO ja vai sendo pedida na metade do atual. No modo
+  // ambiente (flag) quem decide e a politica limitada do gap A10 (so o
+  // proximo slide, so com a arte corrente pronta); o Legacy mantem a regra
+  // anterior, palavra por palavra.
   { int prox = itemDaFila(filaPos + 1);
     const CatItem *p = prox >= 0 ? cat_item(prox) : NULL;
-    texProx = p && itemT > DESC_ITEM_S * 0.5f ? tex_obter_larg(p->backdrop, DESC_ARTE_LARG) : 0;
-    if (p && p->logo[0] && itemT > DESC_ITEM_S * 0.5f) (void)tex_obter_logo_larg(p->logo, DESC_LOGO_W);
+    int precarregar = ambiente
+        ? (descanso_ambiente_preload_qtd(filaN) > 0 &&
+           descanso_ambiente_preload_deve(1, texArte != 0,
+                                          p && p->backdrop[0], itemT, DESC_ITEM_S))
+        : (p && itemT > DESC_ITEM_S * 0.5f);
+    texProx = precarregar ? tex_obter_larg(p->backdrop, DESC_ARTE_LARG) : 0;
+    if (precarregar && p->logo[0]) (void)tex_obter_logo_larg(p->logo, DESC_LOGO_W);
     if (itemT >= DESC_ITEM_S) {
       // No preto ate a arte seguinte chegar; sem ela em DESC_ESPERA_S, pula.
       esperaT += dt;

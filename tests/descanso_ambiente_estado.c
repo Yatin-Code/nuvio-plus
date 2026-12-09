@@ -90,6 +90,20 @@ int main(void) {
            descanso_ambient_movimento_sortear(3, 4242u));
     { int j = descanso_ambient_movimento_sortear(-1, 7u); assert(j >= 0 && j < 7); }
   }
+  // Preload do proximo slide (gap A10): teto de 1 slide, so com a arte
+  // corrente pronta, so depois da metade do slide, nunca fora do ambiente.
+  assert(descanso_ambiente_preload_qtd(0) == 0);
+  assert(descanso_ambiente_preload_qtd(1) == 0);
+  assert(descanso_ambiente_preload_qtd(2) == DESC_AMBIENTE_PRELOAD_MAX);
+  assert(descanso_ambiente_preload_qtd(30) == DESC_AMBIENTE_PRELOAD_MAX);
+  assert(DESC_AMBIENTE_PRELOAD_MAX == 1);
+  assert(descanso_ambiente_preload_deve(1, 1, 1, 5.0f, 10.0f) == 1);   // metade exata
+  assert(descanso_ambiente_preload_deve(1, 1, 1, 4.9f, 10.0f) == 0);   // antes da metade
+  assert(descanso_ambiente_preload_deve(1, 0, 1, 9.0f, 10.0f) == 0);   // sem arte corrente
+  assert(descanso_ambiente_preload_deve(1, 1, 0, 9.0f, 10.0f) == 0);   // sem proximo
+  assert(descanso_ambiente_preload_deve(0, 1, 1, 9.0f, 10.0f) == 0);   // fora do ambiente
+  assert(descanso_ambiente_preload_deve(1, 1, 1, 9.0f, 0.0f) == 0);    // janela invalida
+  puts("descanso ambiente estado: preload do proximo slide ok");
   puts("descanso ambiente estado: movimento ambiente ok");
 #endif
 

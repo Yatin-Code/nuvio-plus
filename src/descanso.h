@@ -94,4 +94,20 @@ void descanso_ambient_movimento(int i, float m[6]);  // [escA, escB, x, y, u, v]
 // Proximo movimento: sorteia entre todos MENOS o atual (ambientMode.js:387).
 int  descanso_ambient_movimento_sortear(int atual, unsigned semente);
 
+// PRELOAD DO PROXIMO SLIDE (gap A10): puros (teste), so modo ambiente (flag).
+// O oficial NAO pre-carrega a imagem do proximo slide: carrega backdrop+logo
+// dentro de nextSlide (ambientMode.js:372-375, timeout 10 s em loadImage:110)
+// e so entao exibe por 13250 ms (:423-425); o que ele pre-carrega e a LISTA
+// de slides (<=30, ambientCatalogs.js:56; refresh 20 s apos a troca de
+// ajustes, ambientMode.js:260-262; cache de 30 min em show:349-355). O
+// nativo, que decodifica por fila assincrona, formaliza aqui o seu preload
+// de imagem com teto: no maximo 1 slide adiante (DESC_AMBIENTE_PRELOAD_MAX),
+// pedido so depois da metade do slide corrente e so com a arte corrente ja
+// decodificada (sem competir banda de decode com o slide em tela). Fora do
+// modo ambiente estes helpers devolvem 0 e o Legacy mantem a regra dele.
+#define DESC_AMBIENTE_PRELOAD_MAX 1
+int descanso_ambiente_preload_qtd(int filaN);   // 0..DESC_AMBIENTE_PRELOAD_MAX
+int descanso_ambiente_preload_deve(int ambiente, int temArteAtual, int temProximo,
+                                   float itemT, float itemS);
+
 #endif
