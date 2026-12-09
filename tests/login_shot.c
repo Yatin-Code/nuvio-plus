@@ -34,6 +34,8 @@ extern void contaextra_shot_cena(int modo, const char *entrada, const char *erro
                                  const char *backend, int capEmail, int capTv,
                                  int capParty, int foco);
 extern void festa_shot_sessao(const FestaSnapshot *snap);
+extern void festa_shot_presenca(const char *memberId, int status, const char *mediaKey,
+                                long behindMs, int temBehind);
 extern void festa_shot_preview(const FestaPreview *prev);
 extern void festa_shot_tela(int modo, const char *codigo, int erro, int desconectado);
 
@@ -151,6 +153,7 @@ static void cenasFesta(void) {
   snprintf(snap.hostMemberId, sizeof snap.hostMemberId, "m-host");
   snprintf(snap.mediaTitulo, sizeof snap.mediaTitulo, "Um Sonho de Liberdade");
   snprintf(snap.mediaId, sizeof snap.mediaId, "tt0111161");
+  snprintf(snap.mediaTipo, sizeof snap.mediaTipo, "movie");
   snap.maxMembers = 4;
   snprintf(snap.membros[0].id, sizeof snap.membros[0].id, "m-host");
   snprintf(snap.membros[0].nome, sizeof snap.membros[0].nome, "Ana");
@@ -178,6 +181,11 @@ static void cenasFesta(void) {
   festa_shot_sessao(&snap);
   festa_shot_tela(2, "", FESTA_OK, 0);
   capturar("festa-overview", NULL, deFesta, 45);
+
+  // Presencas do realtime: Ana assistindo a mesma media, eu atrasado.
+  festa_shot_presenca("m-host", FESTA_ST_READY, "movie|tt0111161||", 0, 0);
+  festa_shot_presenca("m-me", FESTA_ST_BEHIND, "movie|tt0111161||", 65000, 1);
+  capturar("festa-presencas", NULL, deFesta, 45);
 
   festa_shot_tela(2, "", FESTA_OK, 1);
   capturar("festa-desconectado", NULL, deFesta, 45);

@@ -21,6 +21,8 @@ done
 cc "${base[@]}" -c src/velocidade.c -o "$work/velocidade-off.o"
 # O player flag-on chama o arco oficial de plrui.c, que so existe com a flag.
 cc "${base[@]}" -DNV_TPK_NUVIO_HOME -c src/plrui.c -o "$work/plrui-on.o"
+# Idem festa.c: o gancho de Watch Party no player so existe com a flag.
+cc "${base[@]}" -DNV_TPK_NUVIO_HOME -c src/festa.c -o "$work/festa-on.o"
 cc "${base[@]}" -DNV_TPK_NUVIO_HOME -c src/velocidade.c -o "$work/velocidade-on.o"
 for modo in off on; do
   opt=()
@@ -30,9 +32,12 @@ for modo in off on; do
   if [ "$modo" = on ]; then
     link=()
     for object in "${objects[@]}"; do
-      [ "$object" = "$work/plrui.o" ] || link+=("$object")
+      case "$object" in
+        "$work/plrui.o"|"$work/festa.o") ;;
+        *) link+=("$object") ;;
+      esac
     done
-    link+=("$work/plrui-on.o")
+    link+=("$work/plrui-on.o" "$work/festa-on.o")
   fi
   link+=("$work/velocidade-$modo.o")
   cc "${link[@]}" "$work/test-$modo.o" -o "$work/test-$modo" \

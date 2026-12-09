@@ -46,6 +46,16 @@ char *nuvem_rpc_com(const char *funcao, const char *corpoJson, const char *beare
   return rpcResposta ? strdup(rpcResposta) : NULL;
 }
 
+// ---- realtime dublês: ws nunca abre no teste (quadros vao por rtQuadro) -----
+DiscordWs *dws_abrir(const char *url) { (void)url; return NULL; }
+int dws_estado(DiscordWs *w) { (void)w; return DWS_CAIU; }
+int dws_codigo_fechamento(DiscordWs *w) { (void)w; return 0; }
+int dws_enviar(DiscordWs *w, const char *t) { (void)w; (void)t; return -1; }
+char *dws_receber(DiscordWs *w) { (void)w; return NULL; }
+void dws_fechar(DiscordWs *w) { (void)w; }
+const char *nuvem_url(void) { return "https://api.nuvio.tv"; }
+const char *nuvem_anon(void) { return "anon-test"; }
+
 // ---- desenho/i18n ------------------------------------------------------------
 void gfx_cor(GfxRect r, float round, float red, float green, float blue, float a) {
   (void)r; (void)round; (void)red; (void)green; (void)blue; (void)a;
@@ -198,6 +208,113 @@ int main(void) {
   esperarTrabalho();
   festa_atualizar(.016f, 0);
   assert(!festa_desconectado());
+
+  // ---- Realtime: decode de presenca/playback (partyModels) -------------------
+  { FestaPresenca pr; FestaPlayback pb;
+    assert(festa_decodificar_presenca(
+      "{\"member_id\":\"m-host\",\"status\":\"behind\",\"media_key\":\"movie|tt0111161||\",\"behind_ms\":65000}", &pr));
+    assert(pr.status == FESTA_ST_BEHIND && pr.temBehind && pr.behindMs == 65000);
+    assert(festa_decodificar_presenca("{\"member_id\":\"m-host\"}", &pr) && pr.status == FESTA_ST_BROWSING);
+    assert(!festa_decodificar_presenca("{\"status\":\"ready\"}", &pr));
+    assert(!festa_decodificar_presenca("{\"member_id\":\"m\",\"status\":\"voando\"}", &pr));
+    assert(festa_decodificar_playback(
+      "{\"seq\":9,\"member_id\":\"m-host\",\"paused\":true,\"position_ms\":120000,\"rate\":1.5,\"at\":5000,\"media_key\":\"movie|tt0111161||\",\"waiting\":false}", &pb));
+    assert(pb.seq == 9 && pb.paused && pb.positionMs == 120000 && pb.rate == 1.5 && pb.at == 5000);
+    assert(!festa_decodificar_playback("{\"paused\":false,\"position_ms\":1,\"at\":1}", &pb));
+    assert(!festa_decodificar_playback("{\"seq\":1,\"paused\":\"sim\",\"position_ms\":1,\"at\":1}", &pb));
+  }
+  { char chave[128];
+    festa_media_key("Movie", "tt0111161", 0, 0, chave, sizeof chave);
+    assert(!strcmp(chave, "movie|tt0111161||"));
+    festa_media_key("series", "tt0944947", 2, 3, chave, sizeof chave);
+    assert(!strcmp(chave, "series|tt0944947|2|3"));
+  }
+  // Snapshot com party.playback decodifica junto.
+  { FestaSnapshot s2; int e2 = 0;
+    const char *SNAP_PB =
+      "{\"party\":{\"id\":\"party-1\",\"code\":\"ABC234\",\"host_member_id\":\"m-host\","
+      "\"host_only\":false,\"max_members\":4,"
+      "\"media\":{\"type\":\"movie\",\"meta_id\":\"tt0111161\",\"meta_type\":\"movie\",\"title\":\"Um Sonho de Liberdade\",\"season\":null,\"episode\":null},"
+      "\"playback\":{\"seq\":5,\"member_id\":\"m-host\",\"paused\":true,\"position_ms\":60000,\"rate\":1,\"at\":1000,\"media_key\":\"movie|tt0111161||\"}},"
+      "\"members\":[{\"id\":\"m-host\",\"display_name\":\"Ana\"}],"
+      "\"member_id\":\"m-me\",\"server_time_ms\":12345}";
+    assert(festa_analisar_snapshot(SNAP_PB, &s2, &e2) == FESTA_OK);
+    assert(s2.temPlayback && s2.playback.seq == 5 && s2.playback.positionMs == 60000);
+  }
+  // ---- PartySync/PartyClock puros ----------------------------------------------
+  { FestaPlayback pb; FestaCorrecao c;
+    memset(&pb, 0, sizeof pb);
+    pb.paused = 1; pb.positionMs = 10000; pb.at = 0; pb.rate = 1.0;
+    assert(festa_sync_esperado(&pb, 99999, 0) == 10000);
+    pb.paused = 0; pb.at = 1000;
+    assert(festa_sync_esperado(&pb, 3000, 0) == 12000);
+    pb.rate = 2.0; pb.positionMs = 1000; pb.at = 0;
+    assert(festa_sync_esperado(&pb, 1000, 0) == 3000);
+    assert(festa_sync_esperado(&pb, 100000, 2500) == 2500);   // clamp na duracao
+    c = festa_sync_correcao(10400, 10000, 1, 0);
+    assert(c.tipo == FESTA_SYNC_OK);
+    c = festa_sync_correcao(10600, 10000, 1, 0);
+    assert(c.tipo == FESTA_SYNC_BUSCAR && c.posMs == 10000);
+    c = festa_sync_correcao(10400, 10000, 0, 0);
+    assert(c.tipo == FESTA_SYNC_ACELERAR && c.fator == 0.95);
+    c = festa_sync_correcao(9600, 10000, 0, 0);
+    assert(c.tipo == FESTA_SYNC_ACELERAR && c.fator == 1.05);
+    c = festa_sync_correcao(12000, 10000, 0, 1);
+    assert(c.tipo == FESTA_SYNC_BUSCAR);
+    { FestaPlayback a, b;
+      memset(&a, 0, sizeof a); memset(&b, 0, sizeof b);
+      snprintf(a.memberId, sizeof a.memberId, "ana"); a.seq = 3;
+      snprintf(b.memberId, sizeof b.memberId, "bob"); b.seq = 3;
+      assert(festa_sync_mais_novo(&b, &a) && !festa_sync_mais_novo(&a, &b));
+      a.seq = 4; assert(festa_sync_mais_novo(&a, &b));
+    }
+    assert(festa_sync_atraso_reportado(1000) == 5000);
+    assert(festa_sync_atraso_reportado(7600) == 10000);
+  }
+  { unsigned mono = (unsigned)SDL_GetTicks();
+    long long agora;
+    festa_relogio_reset();
+    festa_relogio_amostrar(100000, mono - 100);
+    agora = festa_agora_servidor((unsigned)SDL_GetTicks());
+    assert(agora >= 100000 && agora <= 100300);
+  }
+  // ---- Quadros Phoenix: presenca e playback entram -------------------------------
+  rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"presence_state\",\"ref\":null,"
+           "\"payload\":{\"m-host\":{\"metas\":[{\"member_id\":\"m-host\",\"status\":\"ready\",\"media_key\":\"movie|tt0111161||\",\"phx_ref\":\"1\"}]}}}");
+  { const FestaPresenca *p = festa_presenca_de("m-host");
+    assert(p && p->status == FESTA_ST_READY); }
+  { char st[96];
+    feStatusMembro(0, st, sizeof st);   // Ana: pronta, mesma media
+    assert(!strcmp(st, "Assistindo"));
+    rtGuardarPresenca(&(FestaPresenca){ "m-host", FESTA_ST_BEHIND, "movie|tt0111161||", 65000, 1 });
+    feStatusMembro(0, st, sizeof st);
+    assert(strstr(st, "01:05") != NULL);
+    rtGuardarPresenca(&(FestaPresenca){ "m-host", FESTA_ST_READY, "series|tt9|1|1", 0, 0 });
+    feStatusMembro(0, st, sizeof st);
+    assert(!strcmp(st, "Assistindo a outro conteúdo"));
+  }
+  rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+           "\"payload\":{\"type\":\"broadcast\",\"event\":\"state\","
+           "\"payload\":{\"seq\":9,\"member_id\":\"m-host\",\"paused\":true,\"position_ms\":120000,\"rate\":1,\"at\":5000,\"media_key\":\"movie|tt0111161||\"}}}");
+  { const FestaPlayback *rp = festa_playback_remoto();
+    FestaAcao acao;
+    assert(rp && rp->seq == 9 && rp->paused);
+    rpcResposta = SNAP; rpcStatus = 200;
+    acao = festa_passo_player(0, 0, 7200000, "movie|tt0111161||", 0, 6000);
+    assert(acao.tem && acao.pausado && acao.buscar && acao.posMs == 120000);
+    esperarTrabalho();
+    festa_atualizar(.016f, 0);
+    // hostOnly fecha a porta para nao-host mesmo com seq maior.
+    sessaoAtual.hostOnly = 1;
+    rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+             "\"payload\":{\"type\":\"broadcast\",\"event\":\"state\","
+             "\"payload\":{\"seq\":10,\"member_id\":\"m-x\",\"paused\":false,\"position_ms\":1,\"rate\":1,\"at\":6000,\"media_key\":\"movie|tt0111161||\"}}}");
+    assert(festa_playback_remoto()->seq == 9);
+    sessaoAtual.hostOnly = 0;
+  }
+  rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"presence_diff\",\"ref\":null,"
+           "\"payload\":{\"joins\":{},\"leaves\":{\"m-host\":{\"metas\":[{\"member_id\":\"m-host\",\"phx_ref\":\"1\"}]}}}}");
+  assert(festa_presenca_de("m-host") == NULL);
   // Participante: sair com confirmacao (padrao Cancelar).
   // Paradas: assistir(0), sair(1).
   tecla(SDLK_DOWN);

@@ -26,6 +26,9 @@
 //      congelado sem saber o que houve.
 #include "horafmt.h"
 #include "player.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "festa.h"
+#endif
 #include "memlog.h"
 #include "dvtela.h"
 #include "abrecine.h"
@@ -5242,6 +5245,36 @@ void player_atualizar(float dt, Uint32 agora) {
     focoB[i] = anim_mola(focoB[i], alvo, dt,
                          alvo > focoB[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // Watch Party ao vivo: publica o estado local e aplica o do grupo
+  // (festa_passo_player). So com VOD aberto; canal ao vivo fica de fora.
+  if (aberto && !ehCanal() && festa_em_sessao()) {
+    const CatItem *c = cat_item(idxAtual());
+    char chaveLocal[128];
+    int tt = 0, ee = 0, esp;
+    double durReal = 0.0;
+    FestaAcao acao;
+    player_episodio_atual(&tt, &ee);
+    festa_media_key(c ? c->tipo : "", c ? c->imdb : "", tt, ee, chaveLocal, sizeof chaveLocal);
+    esp = player_carregando() ? 1 : (video_bufferando_ms() > 1500u ? 2 : 0);
+    acao = festa_passo_player(!tocando, (long long)(posSeg * 1000.0),
+                              player_duracao_midia(&durReal) ? (long long)(durReal * 1000.0) : 0,
+                              chaveLocal, esp, (unsigned)agora);
+    if (acao.tem && !scrubbing) {
+      if (acao.buscar && comVideo)
+        video_buscar(acao.posMs > 0 ? acao.posMs / 1000.0 : 0.0);
+      if (acao.pausado && tocando) {
+        video_pausar(1);
+        tocando = 0;
+        pausaPessoa = 1;
+      } else if (!acao.pausado && !tocando && comVideo) {
+        video_pausar(0);
+        tocando = 1;
+        pausaPessoa = 0;
+      }
+    }
+  }
+#endif
 }
 
 // MINIATURA DO SEEKR: UMA ILHA acima da barra (Glass UI), so enquanto a

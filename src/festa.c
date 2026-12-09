@@ -10,6 +10,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
+#include "discordws.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,6 +129,10 @@ int festa_analisar_snapshot(const char *json, FestaSnapshot *out, int *erro) {
     out->season = (int)js_num(media, NULL, "season", 0.0);
     out->episode = (int)js_num(media, NULL, "episode", 0.0);
   }
+  { char pb[4096];
+    out->temPlayback = 0;
+    if (js_bruto(party, NULL, "playback", pb, sizeof pb))
+      out->temPlayback = festa_decodificar_playback(pb, &out->playback); }
   elem = js_array(json, NULL, "members");
   while (elem && n < FESTA_MEMBROS_MAX) {
     FestaMembro m;
@@ -157,6 +162,168 @@ int festa_analisar_preview(const char *json, FestaPreview *out, int *erro) {
   out->membros = (int)js_num(json, NULL, "members", 0.0);
   out->maxMembros = (int)js_num(json, NULL, "max_members", 0.0);
   return FESTA_OK;
+}
+
+// ------------------------------------------------------------ presenca/playback (puros)
+// Espelham decodePartyPresence/decodePartyPlayback (partyModels.js) e as
+// regras de PartySync.js/PartyClock.js, para o realtime e o teste compartilharem.
+int festa_status_de(const char *nome) {
+  if (!nome) return FESTA_ST_DESCONHECIDO;
+  if (!strcmp(nome, "browsing")) return FESTA_ST_BROWSING;
+  if (!strcmp(nome, "loading")) return FESTA_ST_LOADING;
+  if (!strcmp(nome, "buffering")) return FESTA_ST_BUFFERING;
+  if (!strcmp(nome, "ready")) return FESTA_ST_READY;
+  if (!strcmp(nome, "behind")) return FESTA_ST_BEHIND;
+  return FESTA_ST_DESCONHECIDO;
+}
+const char *festa_status_nome(int status) {
+  switch (status) {
+    case FESTA_ST_LOADING: return "loading";
+    case FESTA_ST_BUFFERING: return "buffering";
+    case FESTA_ST_READY: return "ready";
+    case FESTA_ST_BEHIND: return "behind";
+    default: return "browsing";
+  }
+}
+void festa_media_key(const char *tipo, const char *metaId, int season, int episode,
+                     char *dst, unsigned tam) {
+  char tt[24];
+  size_t i;
+  if (!dst || tam == 0) return;
+  snprintf(tt, sizeof tt, "%s", tipo ? tipo : "");
+  for (i = 0; tt[i]; i++) tt[i] = (char)tolower((unsigned char)tt[i]);
+  if (season > 0 && episode > 0)
+    snprintf(dst, tam, "%s|%s|%d|%d", tt, metaId ? metaId : "", season, episode);
+  else if (season > 0)
+    snprintf(dst, tam, "%s|%s|%d|", tt, metaId ? metaId : "", season);
+  else
+    snprintf(dst, tam, "%s|%s||", tt, metaId ? metaId : "");
+}
+static int boolSpan2(const char *ini, const char *chave) {
+  char bruto[64], *p = bruto;
+  if (!js_bruto(ini, NULL, chave, bruto, sizeof bruto)) return 0;
+  while (*p == ' ' || *p == '\t') p++;
+  return !strncmp(p, "true", 4) && (p[4] == 0 || p[4] == ',' || p[4] == '}' ||
+                                    p[4] == ' ' || p[4] == '\n');
+}
+static int temChave(const char *ini, const char *chave) {
+  return js_tem(ini, NULL, chave);
+}
+int festa_decodificar_presenca(const char *json, FestaPresenca *out) {
+  char st[32];
+  if (!json || !out) return 0;
+  memset(out, 0, sizeof *out);
+  out->status = FESTA_ST_BROWSING;
+  if (!textoSpan(json, "member_id", out->memberId, sizeof out->memberId) || !out->memberId[0])
+    return 0;
+  if (js_texto(json, NULL, "status", st, sizeof st) && st[0]) {
+    int s = festa_status_de(st);
+    if (s == FESTA_ST_DESCONHECIDO) return 0;
+    out->status = s;
+  }
+  textoSpan(json, "media_key", out->mediaKey, sizeof out->mediaKey);
+  if (temChave(json, "behind_ms")) {
+    out->behindMs = (long)js_num(json, NULL, "behind_ms", 0.0);
+    out->temBehind = 1;
+  }
+  return 1;
+}
+int festa_decodificar_playback(const char *json, FestaPlayback *out) {
+  double seq, pos, at;
+  if (!json || !out) return 0;
+  memset(out, 0, sizeof *out);
+  out->rate = 1.0;
+  if (!temChave(json, "seq") || !temChave(json, "position_ms") || !temChave(json, "at"))
+    return 0;
+  seq = js_num(json, NULL, "seq", 0.0);
+  pos = js_num(json, NULL, "position_ms", 0.0);
+  at = js_num(json, NULL, "at", 0.0);
+  if (!temChave(json, "paused")) return 0;
+  /* js_num nao distingue "" de 0: confere digito via bruto. */
+  { char b[64];
+    if (!js_bruto(json, NULL, "seq", b, sizeof b) || !(isdigit((unsigned char)b[0]) || b[0] == '-')) return 0;
+    if (!js_bruto(json, NULL, "position_ms", b, sizeof b) || !(isdigit((unsigned char)b[0]) || b[0] == '-')) return 0;
+    if (!js_bruto(json, NULL, "at", b, sizeof b) || !(isdigit((unsigned char)b[0]) || b[0] == '-')) return 0;
+  }
+  out->seq = (long long)seq;
+  out->positionMs = (long long)pos;
+  out->at = (long long)at;
+  out->paused = boolSpan2(json, "paused");
+  { char b[64];
+    if (js_bruto(json, NULL, "paused", b, sizeof b) &&
+        strncmp(b, "true", 4) && strncmp(b, "false", 5)) return 0;
+  }
+  textoSpan(json, "member_id", out->memberId, sizeof out->memberId);
+  textoSpan(json, "media_key", out->mediaKey, sizeof out->mediaKey);
+  { double r = js_num(json, NULL, "rate", 1.0); if (r > 0) out->rate = r; }
+  out->waiting = boolSpan2(json, "waiting");
+  return 1;
+}
+
+// Relogio do servidor (PartyClock): fica com a amostra de menor ida-e-volta.
+static long long rtAncoraServidor = -1;
+static unsigned rtAncoraMono;
+static long rtMelhorRtt = -1;
+void festa_relogio_reset(void) {
+  rtAncoraServidor = -1;
+  rtAncoraMono = 0;
+  rtMelhorRtt = -1;
+}
+void festa_relogio_amostrar(long long serverMs, unsigned sentMonoMs) {
+  long rtt = (long)((unsigned)SDL_GetTicks() - sentMonoMs);
+  unsigned agora = (unsigned)SDL_GetTicks();
+  if (rtt < 0) rtt = 0;
+  if (rtMelhorRtt >= 0 && rtt > rtMelhorRtt) return;
+  rtMelhorRtt = rtt;
+  rtAncoraServidor = serverMs + rtt / 2;
+  rtAncoraMono = agora;
+}
+long long festa_agora_servidor(unsigned monoMs) {
+  if (rtAncoraServidor < 0) return (long long)monoMs;
+  return rtAncoraServidor + (long long)(monoMs - rtAncoraMono);
+}
+long long festa_sync_esperado(const FestaPlayback *pb, long long nowServerMs, long long durMs) {
+  long long pos;
+  if (!pb) return 0;
+  if (pb->paused) pos = pb->positionMs;
+  else {
+    long long el = nowServerMs - pb->at;
+    if (el < 0) el = 0;
+    pos = pb->positionMs + (long long)((double)el * (pb->rate > 0 ? pb->rate : 1.0));
+  }
+  if (pos < 0) pos = 0;
+  if (durMs > 0 && pos > durMs) pos = durMs;
+  return pos;
+}
+int festa_sync_mais_novo(const FestaPlayback *cand, const FestaPlayback *atual) {
+  if (!cand) return 0;
+  if (!atual) return 1;
+  if (cand->seq != atual->seq) return cand->seq > atual->seq;
+  return strcmp(cand->memberId, atual->memberId) > 0;
+}
+FestaCorrecao festa_sync_correcao(long long localMs, long long esperadoMs, int pausado, int acelerando) {
+  FestaCorrecao c;
+  long long drift = localMs - esperadoMs;
+  long long dist = drift < 0 ? -drift : drift;
+  memset(&c, 0, sizeof c);
+  c.tipo = FESTA_SYNC_OK;
+  c.posMs = esperadoMs;
+  if (pausado) {
+    if (dist > 500) c.tipo = FESTA_SYNC_BUSCAR;
+    return c;
+  }
+  if (dist > 1500) { c.tipo = FESTA_SYNC_BUSCAR; return c; }
+  if (dist > (acelerando ? 80 : 250)) {
+    c.tipo = FESTA_SYNC_ACELERAR;
+    c.fator = drift > 0 ? 0.95 : 1.05;
+  }
+  return c;
+}
+long festa_sync_atraso_reportado(long gapMs) {
+  long r;
+  if (gapMs < 0) gapMs = 0;
+  r = ((gapMs + 2500) / 5000) * 5000;
+  return r < 5000 ? 5000 : r;
 }
 
 // ------------------------------------------------------------ RPC
@@ -326,6 +493,30 @@ int festa_rpc_host_only(int ligado, FestaSnapshot *out) {
   extraHostOnly = ligado;
   return chamarSemIdentidade("watch_party_set_host_only", porHostOnly, out);
 }
+static FestaPlayback extraPlayback;
+static void porPublicar(Jsw *w) {
+  dispositivoAtual();
+  jsw_cs(w, "p_party_id", extraPartyId);
+  jsw_cs(w, "p_device_id", extraDeviceId);
+  jsw_chave(w, "p_playback");
+  jsw_obj_ini(w);
+  jsw_ci(w, "seq", (long long)extraPlayback.seq);
+  if (extraPlayback.memberId[0]) jsw_cs(w, "member_id", extraPlayback.memberId);
+  jsw_cb(w, "paused", extraPlayback.paused);
+  jsw_ci(w, "position_ms", (long long)extraPlayback.positionMs);
+  jsw_chave(w, "rate");
+  jsw_num(w, extraPlayback.rate > 0 ? extraPlayback.rate : 1.0);
+  jsw_ci(w, "at", (long long)extraPlayback.at);
+  if (extraPlayback.mediaKey[0]) jsw_cs(w, "media_key", extraPlayback.mediaKey);
+  jsw_cb(w, "waiting", extraPlayback.waiting);
+  jsw_obj_fim(w);
+}
+int festa_rpc_publicar(const FestaPlayback *pb, FestaSnapshot *out) {
+  if (!pb) return FESTA_NETWORK;
+  extraPlayback = *pb;
+  snprintf(extraPartyId, sizeof extraPartyId, "%s", sessaoAtual.partyId);
+  return chamarSemIdentidade("watch_party_update", porPublicar, out);
+}
 int festa_rpc_remover(const char *memberId, FestaSnapshot *out) {
   snprintf(extraPartyId, sizeof extraPartyId, "%s", sessaoAtual.partyId);
   snprintf(extraMemberId, sizeof extraMemberId, "%s", memberId ? memberId : "");
@@ -337,12 +528,16 @@ static pthread_t jobFio;
 static int jobRodando, jobTipo, jobErro, jobHabilitado;
 static FestaSnapshot jobSnap;
 static FestaPreview jobPrev;
+static FestaPlayback jobPlayback;
+static unsigned jobMonoInicio;   // envio do job (amostra do relogio do servidor)
 static char jobCodigo[64], jobMembro[96];
 static int jobHostOnly;
 
+static int rtAceitarPlayback(const FestaPlayback *cand);
 static void aplicarSnapshot(const FestaSnapshot *s) {
   sessaoAtual = *s;
   emSessao = s->partyId[0] != 0;
+  if (emSessao && s->temPlayback) rtAceitarPlayback(&s->playback);
 }
 
 static void *jobFioMain(void *arg) {
@@ -381,6 +576,10 @@ static void *jobFioMain(void *arg) {
       jobErro = festa_rpc_remover(jobMembro, &jobSnap);
       if (jobErro == FESTA_OK) aplicarSnapshot(&jobSnap);
       break;
+    case FESTA_JOB_PUBLICAR:
+      jobErro = festa_rpc_publicar(&jobPlayback, &jobSnap);
+      if (jobErro == FESTA_OK) aplicarSnapshot(&jobSnap);
+      break;
     default: break;
   }
   jobRodando = 0;
@@ -389,6 +588,7 @@ static void *jobFioMain(void *arg) {
 
 static int jobIniciar(int tipo) {
   if (jobRodando) return 0;
+  jobMonoInicio = (unsigned)SDL_GetTicks();
   jobTipo = tipo;
   jobErro = FESTA_OK;
   jobRodando = 1;
@@ -430,6 +630,11 @@ void festa_job_remover(const char *memberId) {
   jobIniciar(FESTA_JOB_REMOVE);
 }
 void festa_job_habilitado(void) { jobIniciar(FESTA_JOB_HABILITADO); }
+void festa_job_publicar(const FestaPlayback *pb) {
+  if (!pb || festa_trabalho_rodando()) return;
+  jobPlayback = *pb;
+  jobIniciar(FESTA_JOB_PUBLICAR);
+}
 
 const FestaSnapshot *festa_atual(void) { return emSessao ? &sessaoAtual : NULL; }
 int festa_em_sessao(void) { return emSessao; }
@@ -447,13 +652,640 @@ int festa_pedido_media(char *id, unsigned tamId, int *season, int *episode) {
   return 1;
 }
 
-// ------------------------------------------------------------ tela
+// Estado da tela (declarado aqui: o realtime mexe em modo/erro).
 enum { FE_JOIN = 0, FE_JOINED, FE_OVERVIEW };
 static int feAberto, feSair, feModo, feFoco, feErro, feBloqueio;
-static int feDesconectado;   // heartbeat falhou em sessao: rotulo de
+static int feDesconectado;   // heartbeat/canal caiu em sessao: rotulo de
                              // reconexao na visao geral (partyUi.js:229)
 static char feCodigo[FESTA_CODIGO_LEN + 1];
 static FestaPreview fePreview;
+
+// ------------------------------------------------------------ realtime (Phoenix)
+// Mesmo protocolo do realtimeClient.js oficial sobre o websocket da casa
+// (discordws). So com sessao (emSessao): abre, assina o canal privado da
+// festa, mantem presenca + playback por broadcast e reconecta em 3 s.
+// Sem token de usuario nao assina (o join e privado): fica so no RPC.
+static DiscordWs *rtWs;
+static int rtAssinado, rtPediuWs;
+static long rtRefN;
+static char rtJoinRef[16], rtHbRef[16];
+static int rtHbPend;
+static unsigned rtProxHbMs, rtProxReconMs;
+static char rtUltimoToken[3000];
+static FestaPresenca rtPresencas[FESTA_MEMBROS_MAX];
+static int rtNPresencas;
+static FestaPlayback rtRemoto;
+static int rtTemRemoto;
+static FestaPlayback rtPropria;
+static int rtTemPropria;
+static long long rtSeqPropria;
+static int pubTem, pubPausado, pubEsperando;
+static long long pubPosMs;
+static char pubMediaKey[128];
+
+static void rtMediaKeySessao(char *dst, unsigned tam) {
+  festa_media_key(sessaoAtual.mediaTipo, sessaoAtual.mediaId, sessaoAtual.season,
+                  sessaoAtual.episode, dst, tam);
+}
+static int rtEhControlavel(void) {
+  return !sessaoAtual.hostOnly || festa_eh_host();
+}
+static void rtGuardarPresenca(const FestaPresenca *p) {
+  int i;
+  if (!p || !p->memberId[0]) return;
+  for (i = 0; i < rtNPresencas; i++)
+    if (!strcmp(rtPresencas[i].memberId, p->memberId)) { rtPresencas[i] = *p; return; }
+  if (rtNPresencas < FESTA_MEMBROS_MAX) rtPresencas[rtNPresencas++] = *p;
+}
+static void rtRemoverPresenca(const char *memberId) {
+  int i;
+  for (i = 0; i < rtNPresencas; i++)
+    if (!strcmp(rtPresencas[i].memberId, memberId)) {
+      memmove(&rtPresencas[i], &rtPresencas[i + 1],
+              (size_t)(rtNPresencas - i - 1) * sizeof(FestaPresenca));
+      rtNPresencas--;
+      return;
+    }
+}
+static void rtLimparPresencas(void) { rtNPresencas = 0; rtTemRemoto = 0; }
+const FestaPresenca *festa_presenca_de(const char *memberId) {
+  int i;
+  if (!memberId) return NULL;
+  for (i = 0; i < rtNPresencas; i++)
+    if (!strcmp(rtPresencas[i].memberId, memberId)) return &rtPresencas[i];
+  return NULL;
+}
+int festa_conectado(void) { return rtAssinado; }
+const FestaPlayback *festa_playback_remoto(void) { return rtTemRemoto ? &rtRemoto : NULL; }
+
+/* Aceita o playback remoto pelas mesmas portas do oficial (media da festa,
+   host-only, seq mais novo). 1 se guardou. */
+static int rtAceitarPlayback(const FestaPlayback *cand) {
+  char chave[128];
+  if (!cand || !emSessao) return 0;
+  rtMediaKeySessao(chave, sizeof chave);
+  if (cand->mediaKey[0] && strcmp(cand->mediaKey, chave)) return 0;
+  if (sessaoAtual.hostOnly && strcmp(cand->memberId, sessaoAtual.hostMemberId)) return 0;
+  if (!festa_sync_mais_novo(cand, rtTemRemoto ? &rtRemoto : NULL)) return 0;
+  rtRemoto = *cand;
+  rtTemRemoto = 1;
+  return 1;
+}
+static void rtProximaRef(char *dst, unsigned tam) {
+  snprintf(dst, tam, "%ld", ++rtRefN);
+}
+static int rtEnviar(const char *json) {
+  if (!rtWs || dws_estado(rtWs) != DWS_ABERTO) return 0;
+  return dws_enviar(rtWs, json) == 0;
+}
+static void rtPush(const char *topico, const char *evento, const char *payloadJson,
+                   const char *ref, const char *joinRef);
+static void rtPushPayload(const char *topico, const char *evento, Jsw *payload,
+                          const char *ref, const char *joinRef) {
+  Jsw w;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "topic", topico);
+  jsw_cs(&w, "event", evento);
+  jsw_chave(&w, "payload");
+  jsw_bruto(&w, jsw_texto_final(payload));
+  if (ref) jsw_cs(&w, "ref", ref);
+  if (joinRef) jsw_cs(&w, "join_ref", joinRef);
+  jsw_obj_fim(&w);
+  if (!w.erro) rtEnviar(jsw_texto_final(&w));
+  jsw_livre(&w);
+}
+static void rtPush(const char *topico, const char *evento, const char *payloadJson,
+                   const char *ref, const char *joinRef) {
+  Jsw p;
+  jsw_iniciar(&p);
+  if (payloadJson) jsw_bruto(&p, payloadJson); else { jsw_obj_ini(&p); jsw_obj_fim(&p); }
+  rtPushPayload(topico, evento, &p, ref, joinRef);
+  jsw_livre(&p);
+}
+static void rtTopico(char *dst, unsigned tam) {
+  snprintf(dst, tam, "realtime:watch-party:%s", sessaoAtual.partyId);
+}
+static void rtPresencaPropria(FestaPresenca *p, int status, const char *mediaKey, long behindMs, int temBehind) {
+  memset(p, 0, sizeof *p);
+  snprintf(p->memberId, sizeof p->memberId, "%s", sessaoAtual.memberId);
+  p->status = status;
+  snprintf(p->mediaKey, sizeof p->mediaKey, "%s", mediaKey ? mediaKey : "");
+  p->behindMs = behindMs;
+  p->temBehind = temBehind;
+}
+static void rtEnviarPresenca(const FestaPresenca *p) {
+  char topico[192], ref[16];
+  Jsw payload, inner;
+  if (!rtAssinado) return;
+  rtTopico(topico, sizeof topico);
+  jsw_iniciar(&inner);
+  jsw_obj_ini(&inner);
+  jsw_cs(&inner, "member_id", p->memberId);
+  jsw_cs(&inner, "status", festa_status_nome(p->status));
+  if (p->mediaKey[0]) jsw_cs(&inner, "media_key", p->mediaKey);
+  if (p->temBehind) jsw_ci(&inner, "behind_ms", p->behindMs);
+  jsw_obj_fim(&inner);
+  jsw_iniciar(&payload);
+  jsw_obj_ini(&payload);
+  jsw_cs(&payload, "type", "presence");
+  jsw_cs(&payload, "event", "track");
+  jsw_chave(&payload, "payload");
+  jsw_bruto(&payload, jsw_texto_final(&inner));
+  jsw_obj_fim(&payload);
+  rtProximaRef(ref, sizeof ref);
+  rtPushPayload(topico, "presence", &payload, ref, rtJoinRef);
+  jsw_livre(&inner);
+  jsw_livre(&payload);
+}
+static void rtEnviarBroadcast(const char *nome, Jsw *corpo) {
+  char topico[192], ref[16];
+  Jsw payload;
+  if (!rtAssinado) return;
+  rtTopico(topico, sizeof topico);
+  jsw_iniciar(&payload);
+  jsw_obj_ini(&payload);
+  jsw_cs(&payload, "type", "broadcast");
+  jsw_cs(&payload, "event", nome);
+  jsw_chave(&payload, "payload");
+  jsw_bruto(&payload, jsw_texto_final(corpo));
+  jsw_obj_fim(&payload);
+  rtProximaRef(ref, sizeof ref);
+  rtPushPayload(topico, "broadcast", &payload, ref, rtJoinRef);
+  jsw_livre(&payload);
+}
+static void rtEnviarPlayback(const FestaPlayback *pb) {
+  Jsw corpo;
+  if (!rtAssinado || !pb) return;
+  jsw_iniciar(&corpo);
+  jsw_obj_ini(&corpo);
+  jsw_ci(&corpo, "seq", (long long)pb->seq);
+  if (pb->memberId[0]) jsw_cs(&corpo, "member_id", pb->memberId);
+  jsw_cb(&corpo, "paused", pb->paused);
+  jsw_ci(&corpo, "position_ms", (long long)pb->positionMs);
+  jsw_chave(&corpo, "rate");
+  jsw_num(&corpo, pb->rate > 0 ? pb->rate : 1.0);
+  jsw_ci(&corpo, "at", (long long)pb->at);
+  if (pb->mediaKey[0]) jsw_cs(&corpo, "media_key", pb->mediaKey);
+  jsw_cb(&corpo, "waiting", pb->waiting);
+  jsw_obj_fim(&corpo);
+  rtEnviarBroadcast("state", &corpo);
+  jsw_livre(&corpo);
+}
+static void rtAssinar(unsigned agoraMs) {
+  char topico[192], tok[3000];
+  Jsw cfg, payload;
+  (void)agoraMs;
+  if (!rtWs || dws_estado(rtWs) != DWS_ABERTO || rtAssinado || !emSessao) return;
+  rtTopico(topico, sizeof topico);
+  tok[0] = 0;
+  sessao_token_copiar(tok, sizeof tok);
+  snprintf(rtUltimoToken, sizeof rtUltimoToken, "%s", tok);
+  jsw_iniciar(&cfg);
+  jsw_obj_ini(&cfg);
+  jsw_chave(&cfg, "broadcast");
+  jsw_obj_ini(&cfg);
+  jsw_cb(&cfg, "ack", 0);
+  jsw_cb(&cfg, "self", 0);
+  jsw_obj_fim(&cfg);
+  jsw_chave(&cfg, "presence");
+  jsw_obj_ini(&cfg);
+  jsw_cs(&cfg, "key", sessaoAtual.memberId);
+  jsw_cb(&cfg, "enabled", 1);
+  jsw_obj_fim(&cfg);
+  jsw_chave(&cfg, "postgres_changes");
+  jsw_arr_ini(&cfg);
+  jsw_arr_fim(&cfg);
+  jsw_cb(&cfg, "private", 1);
+  jsw_obj_fim(&cfg);
+  jsw_iniciar(&payload);
+  jsw_obj_ini(&payload);
+  jsw_chave(&payload, "config");
+  jsw_bruto(&payload, jsw_texto_final(&cfg));
+  if (tok[0]) jsw_cs(&payload, "access_token", tok);
+  jsw_obj_fim(&payload);
+  rtProximaRef(rtJoinRef, sizeof rtJoinRef);
+  rtPushPayload(topico, "phx_join", &payload, rtJoinRef, rtJoinRef);
+  jsw_livre(&cfg);
+  jsw_livre(&payload);
+}
+static void rtAoAssinar(void) {
+  FestaPresenca p;
+  Jsw req;
+  rtAssinado = 1;
+  feDesconectado = 0;
+  rtPresencaPropria(&p, FESTA_ST_BROWSING, "", 0, 0);
+  if (rtTemPropria) {
+    p.status = FESTA_ST_READY;
+    snprintf(p.mediaKey, sizeof p.mediaKey, "%s", rtPropria.mediaKey);
+  }
+  rtGuardarPresenca(&p);
+  rtEnviarPresenca(&p);
+  if (rtTemPropria) rtEnviarPlayback(&rtPropria);
+  jsw_iniciar(&req);
+  jsw_obj_ini(&req);
+  jsw_cs(&req, "member_id", sessaoAtual.memberId);
+  jsw_obj_fim(&req);
+  rtEnviarBroadcast("state_request", &req);
+  jsw_livre(&req);
+}
+static void rtFechar(void) {
+  if (rtWs) { dws_fechar(rtWs); rtWs = NULL; }
+  rtAssinado = 0;
+  rtPediuWs = 0;
+  rtHbPend = 0;
+  rtJoinRef[0] = 0;
+  rtHbRef[0] = 0;
+}
+static void rtParar(void) {
+  if (rtWs && rtAssinado) {
+    char topico[192];
+    rtTopico(topico, sizeof topico);
+    rtPush(topico, "phx_leave", "{}", NULL, rtJoinRef);
+  }
+  rtFechar();
+  rtLimparPresencas();
+  rtTemPropria = 0;
+  memset(&rtPropria, 0, sizeof rtPropria);
+  rtSeqPropria = 0;
+  pubTem = 0;
+  festa_relogio_reset();
+}
+static int rtAbrirWs(void) {
+  char base[400], url[1200], chave[1200];
+  const char *b = nuvem_url();
+  size_t n;
+  if (!b || !b[0]) return 0;
+  snprintf(base, sizeof base, "%s", b);
+  n = strlen(base);
+  while (n > 0 && base[n - 1] == '/') base[--n] = 0;
+  if (strncmp(base, "https://", 8)) return 0;   // dws so fala wss
+  snprintf(chave, sizeof chave, "%s", nuvem_anon());
+  snprintf(url, sizeof url, "wss://%s/realtime/v1/websocket?apikey=%s&vsn=1.0.0&nuvio_realtime=1",
+           base + 8, chave);
+  rtWs = dws_abrir(url);
+  return rtWs != NULL;
+}
+/* Varre as entradas de um mapa JSON (chave -> valor), chamando o visitante
+   com o span cru do valor. Retorna quantas entradas visitou. */
+typedef void (*RtVisitaFn)(const char *chave, const char *valorSpan, void *ctx);
+static int rtMapaEntradas(const char *mapaJson, RtVisitaFn visita, void *ctx) {
+  const char *p;
+  int n = 0;
+  if (!mapaJson) return 0;
+  p = mapaJson;
+  while (*p && *p != '{') p++;
+  if (*p != '{') return 0;
+  p++;
+  for (;;) {
+    char chave[128];
+    const char *fim;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ',') p++;
+    if (*p == '}') break;
+    if (*p != '"') break;
+    if (!js_cadeia(p, chave, sizeof chave)) break;
+    p = strchr(p + 1, '"');
+    if (!p) break;
+    p++;
+    while (*p == ' ' || *p == ':') p++;
+    if (*p == '{' || *p == '[') {
+      fim = js_fim(p);
+      if (!fim) break;
+    } else {
+      fim = p;
+      while (*fim && *fim != ',' && *fim != '}') fim++;
+    }
+    visita(chave, p, ctx);
+    n++;
+    p = fim;
+  }
+  return n;
+}
+static void rtPresencaDoMeta(const char *chaveMapa, const char *valorSpan, void *ctx) {
+  char meta[4096];
+  FestaPresenca *destino = (FestaPresenca *)ctx;
+  const char *metas = js_array(valorSpan, NULL, "metas");
+  memset(destino, 0, sizeof *destino);
+  if (!metas) return;
+  { const char *fim = js_fim(metas);
+    size_t n = fim ? (size_t)(fim - metas) : strlen(metas);
+    if (n >= sizeof meta) n = sizeof meta - 1;
+    memcpy(meta, metas, n);
+    meta[n] = 0; }
+  if (!festa_decodificar_presenca(meta, destino)) {
+    /* Meta sem member_id valido: a chave do mapa e o membro (o oficial
+       completa assim em onPresence) e o resto vem da meta na mao. */
+    char st[32];
+    memset(destino, 0, sizeof *destino);
+    destino->status = FESTA_ST_BROWSING;
+    snprintf(destino->memberId, sizeof destino->memberId, "%s", chaveMapa);
+    if (js_texto(meta, NULL, "status", st, sizeof st) && st[0]) {
+      int s = festa_status_de(st);
+      if (s != FESTA_ST_DESCONHECIDO) destino->status = s;
+    }
+    textoSpan(meta, "media_key", destino->mediaKey, sizeof destino->mediaKey);
+    if (js_tem(meta, NULL, "behind_ms")) {
+      destino->behindMs = (long)js_num(meta, NULL, "behind_ms", 0.0);
+      destino->temBehind = 1;
+    }
+  }
+}
+typedef struct { FestaPresenca itens[FESTA_MEMBROS_MAX]; int n; int substituir; } RtColeta;
+static void rtColetarEntrada(const char *chaveMapa, const char *valorSpan, void *ctx) {
+  RtColeta *c = (RtColeta *)ctx;
+  FestaPresenca p;
+  if (c->n >= FESTA_MEMBROS_MAX) return;
+  rtPresencaDoMeta(chaveMapa, valorSpan, &p);
+  if (!p.memberId[0]) snprintf(p.memberId, sizeof p.memberId, "%s", chaveMapa);
+  if (!p.memberId[0]) return;
+  c->itens[c->n++] = p;
+}
+static void rtAplicarMapaPresenca(const char *mapaJson, int substituirTudo) {
+  RtColeta c;
+  int i;
+  memset(&c, 0, sizeof c);
+  rtMapaEntradas(mapaJson, rtColetarEntrada, &c);
+  if (substituirTudo) rtLimparPresencas();
+  for (i = 0; i < c.n; i++) rtGuardarPresenca(&c.itens[i]);
+}
+static void rtQuadro(const char *texto);
+static void rtTratarBroadcast(const char *nome, const char *corpoSpan) {
+  if (!strcmp(nome, "state")) {
+    FestaPlayback pb;
+    if (festa_decodificar_playback(corpoSpan, &pb)) rtAceitarPlayback(&pb);
+  } else if (!strcmp(nome, "status")) {
+    FestaPresenca p;
+    if (festa_decodificar_presenca(corpoSpan, &p) &&
+        strcmp(p.memberId, sessaoAtual.memberId)) rtGuardarPresenca(&p);
+  } else if (!strcmp(nome, "control")) {
+    char b[32];
+    if (js_bruto(corpoSpan, NULL, "host_only", b, sizeof b) &&
+        (!strncmp(b, "true", 4) || !strncmp(b, "false", 5)))
+      sessaoAtual.hostOnly = !strncmp(b, "true", 4);
+  } else if (!strcmp(nome, "media")) {
+    char media[4096];
+    if (js_bruto(corpoSpan, NULL, "media", media, sizeof media)) {
+      char titulo[192], mid[96], tipo[16];
+      double season = js_num(media, NULL, "season", 0.0), ep = js_num(media, NULL, "episode", 0.0);
+      textoSpan(media, "title", titulo, sizeof titulo);
+      textoSpan(media, "meta_id", mid, sizeof mid);
+      textoSpan(media, "meta_type", tipo, sizeof tipo);
+      if (titulo[0] || mid[0]) {
+        snprintf(sessaoAtual.mediaTitulo, sizeof sessaoAtual.mediaTitulo, "%s", titulo);
+        snprintf(sessaoAtual.mediaId, sizeof sessaoAtual.mediaId, "%s", mid);
+        snprintf(sessaoAtual.mediaTipo, sizeof sessaoAtual.mediaTipo, "%s", tipo);
+        sessaoAtual.season = (int)season;
+        sessaoAtual.episode = (int)ep;
+        pedidoMedia = 1;
+      }
+    }
+    { char pb[4096];
+      if (js_bruto(corpoSpan, NULL, "playback", pb, sizeof pb)) {
+        FestaPlayback dec;
+        if (festa_decodificar_playback(pb, &dec)) rtAceitarPlayback(&dec);
+      } }
+  } else if (!strcmp(nome, "member_joined")) {
+    if (!festa_trabalho_rodando()) festa_job_heartbeat();
+  } else if (!strcmp(nome, "member_left")) {
+    char alvo[96], motivo[32], host[96];
+    textoSpan(corpoSpan, "member_id", alvo, sizeof alvo);
+    textoSpan(corpoSpan, "reason", motivo, sizeof motivo);
+    textoSpan(corpoSpan, "host_member_id", host, sizeof host);
+    if (!strcmp(alvo, sessaoAtual.memberId)) {
+      emSessao = 0;
+      memset(&sessaoAtual, 0, sizeof sessaoAtual);
+      rtParar();
+      feModo = FE_JOIN;
+      feFoco = 0;
+      feErro = !strcmp(motivo, "removed") ? FESTA_REMOVED : FESTA_ENDED;
+      return;
+    }
+    rtRemoverPresenca(alvo);
+    { int i, w = 0;
+      for (i = 0; i < sessaoAtual.nMembros; i++)
+        if (strcmp(sessaoAtual.membros[i].id, alvo)) sessaoAtual.membros[w++] = sessaoAtual.membros[i];
+      sessaoAtual.nMembros = w; }
+    if (host[0]) snprintf(sessaoAtual.hostMemberId, sizeof sessaoAtual.hostMemberId, "%s", host);
+  } else if (!strcmp(nome, "ended")) {
+    char motivo[32];
+    textoSpan(corpoSpan, "reason", motivo, sizeof motivo);
+    if (!strcmp(motivo, "disabled")) feBloqueio = FESTA_UNAVAILABLE;
+    emSessao = 0;
+    memset(&sessaoAtual, 0, sizeof sessaoAtual);
+    rtParar();
+    feModo = FE_JOIN;
+    feFoco = 0;
+  } else if (!strcmp(nome, "state_request")) {
+    char alvo[96];
+    textoSpan(corpoSpan, "member_id", alvo, sizeof alvo);
+    if (alvo[0] && !strcmp(alvo, sessaoAtual.memberId)) return;
+    { FestaPresenca p;
+      rtPresencaPropria(&p, rtTemPropria ? FESTA_ST_READY : FESTA_ST_BROWSING,
+                        rtTemPropria ? rtPropria.mediaKey : "", 0, 0);
+      rtEnviarPresenca(&p); }
+    if (rtTemPropria) rtEnviarPlayback(&rtPropria);
+  }
+}
+static void rtQuadro(const char *texto) {
+  char topico[192], evento[64], ref[16], payload[8192];
+  if (!texto) return;
+  topico[0] = 0; evento[0] = 0; ref[0] = 0; payload[0] = 0;
+  js_texto(texto, NULL, "topic", topico, sizeof topico);
+  js_texto(texto, NULL, "event", evento, sizeof evento);
+  js_texto(texto, NULL, "ref", ref, sizeof ref);
+  if (!js_bruto(texto, NULL, "payload", payload, sizeof payload)) payload[0] = 0;
+  if (!strcmp(topico, "phoenix")) {
+    if (ref[0] && !strcmp(ref, rtHbRef)) rtHbPend = 0;
+    return;
+  }
+  if (!strcmp(evento, "phx_reply")) {
+    char status[16];
+    if (!ref[0] || strcmp(ref, rtJoinRef)) return;
+    js_texto(payload, NULL, "status", status, sizeof status);
+    if (!strcmp(status, "ok")) rtAoAssinar();
+    return;
+  }
+  if (!strcmp(evento, "system")) {
+    char status[16];
+    js_texto(payload, NULL, "status", status, sizeof status);
+    if (!strcmp(status, "ok") && !rtAssinado) rtAoAssinar();
+    return;
+  }
+  if (!strcmp(evento, "phx_close") || !strcmp(evento, "phx_error")) {
+    rtAssinado = 0;
+    return;
+  }
+  if (!strcmp(evento, "broadcast")) {
+    char nome[64], corpo[8192];
+    js_texto(payload, NULL, "event", nome, sizeof nome);
+    if (js_bruto(payload, NULL, "payload", corpo, sizeof corpo))
+      rtTratarBroadcast(nome, corpo);
+    return;
+  }
+  if (!strcmp(evento, "presence_state")) {
+    rtAplicarMapaPresenca(payload, 1);
+    return;
+  }
+  if (!strcmp(evento, "presence_diff")) {
+    char joins[8192], leaves[8192];
+    if (js_bruto(payload, NULL, "joins", joins, sizeof joins))
+      rtAplicarMapaPresenca(joins, 0);
+    if (js_bruto(payload, NULL, "leaves", leaves, sizeof leaves)) {
+      RtColeta c;
+      int i;
+      memset(&c, 0, sizeof c);
+      rtMapaEntradas(leaves, rtColetarEntrada, &c);
+      for (i = 0; i < c.n; i++) rtRemoverPresenca(c.itens[i].memberId);
+    }
+    return;
+  }
+}
+static void rtPasso(unsigned agoraMs) {
+  char *texto;
+  if (!emSessao) {
+    if (rtWs || rtTemPropria) rtParar();
+    return;
+  }
+  if (!rtWs) {
+    if (rtPediuWs && agoraMs < rtProxReconMs) return;
+    if (!rtAbrirWs()) { rtPediuWs = 1; rtProxReconMs = agoraMs + 3000; return; }
+    rtPediuWs = 1;
+  }
+  if (dws_estado(rtWs) == DWS_CAIU) {
+    int estava = rtAssinado;
+    rtFechar();
+    rtPediuWs = 1;
+    rtProxReconMs = agoraMs + 3000;
+    if (estava) feDesconectado = 1;
+    /* hostname de backend http: nao volta a insistir toda hora. */
+    { const char *b = nuvem_url();
+      if (!b || strncmp(b, "https://", 8)) rtProxReconMs = agoraMs + 60000; }
+    return;
+  }
+  if (dws_estado(rtWs) != DWS_ABERTO) return;
+  if (!rtAssinado) rtAssinar(agoraMs);
+  while ((texto = dws_receber(rtWs)) != NULL) {
+    rtQuadro(texto);
+    free(texto);
+    if (!emSessao) return;
+  }
+  if (rtAssinado && agoraMs >= rtProxHbMs) {
+    char tok[3000];
+    if (rtHbPend) {
+      /* heartbeat sem resposta: derruba e reconecta (oficial). */
+      rtFechar();
+      rtPediuWs = 1;
+      rtProxReconMs = agoraMs;
+      feDesconectado = 1;
+      return;
+    }
+    rtProximaRef(rtHbRef, sizeof rtHbRef);
+    rtPush("phoenix", "heartbeat", "{}", rtHbRef, NULL);
+    rtHbPend = 1;
+    rtProxHbMs = agoraMs + 15000;
+    tok[0] = 0;
+    if (sessao_token_copiar(tok, sizeof tok) && tok[0] &&
+        strcmp(tok, rtUltimoToken)) {
+      Jsw p;
+      snprintf(rtUltimoToken, sizeof rtUltimoToken, "%s", tok);
+      jsw_iniciar(&p);
+      jsw_obj_ini(&p);
+      jsw_cs(&p, "access_token", tok);
+      jsw_obj_fim(&p);
+      { char topico[192];
+        rtTopico(topico, sizeof topico);
+        rtPushPayload(topico, "access_token", &p, NULL, rtJoinRef); }
+      jsw_livre(&p);
+    }
+  }
+}
+void festa_publicar_playback(int pausado, long long posMs, double rate, int esperando,
+                             const char *mediaKey, unsigned agoraMs) {
+  FestaPlayback pb;
+  if (!emSessao || !rtEhControlavel()) return;
+  memset(&pb, 0, sizeof pb);
+  pb.seq = ++rtSeqPropria;
+  snprintf(pb.memberId, sizeof pb.memberId, "%s", sessaoAtual.memberId);
+  pb.paused = pausado;
+  pb.positionMs = posMs < 0 ? 0 : posMs;
+  pb.rate = (rate >= 0.25 && rate <= 4.0) ? rate : 1.0;
+  pb.at = festa_agora_servidor(agoraMs);
+  snprintf(pb.mediaKey, sizeof pb.mediaKey, "%s", mediaKey ? mediaKey : "");
+  pb.waiting = esperando;
+  rtPropria = pb;
+  rtTemPropria = 1;
+  rtEnviarPlayback(&pb);
+  festa_job_publicar(&pb);
+}
+FestaAcao festa_passo_player(int pausadoLocal, long long posLocalMs, long long durMs,
+                             const char *mediaKeyLocal, int esperando, unsigned agoraMs) {
+  FestaAcao acao;
+  FestaPresenca minha;
+  char chaveSessao[128];
+  int naMedia = 1, mudou = 0;
+  memset(&acao, 0, sizeof acao);
+  if (!emSessao) return acao;
+  rtPasso(agoraMs);
+  if (!emSessao) return acao;
+  rtMediaKeySessao(chaveSessao, sizeof chaveSessao);
+  naMedia = mediaKeyLocal && chaveSessao[0] && !strcmp(mediaKeyLocal, chaveSessao);
+  /* Publica o proprio estado quando muda (pausa, espera, salto de posicao). */
+  if (naMedia && rtEhControlavel()) {
+    long long salto = posLocalMs - pubPosMs;
+    if (salto < 0) salto = -salto;
+    mudou = !pubTem || pubPausado != pausadoLocal || pubEsperando != esperando ||
+            salto > 2000;
+    if (mudou) {
+      pubTem = 1;
+      pubPausado = pausadoLocal;
+      pubEsperando = esperando;
+      pubPosMs = posLocalMs;
+      snprintf(pubMediaKey, sizeof pubMediaKey, "%s", mediaKeyLocal);
+      festa_publicar_playback(pausadoLocal, posLocalMs, 1.0, esperando, mediaKeyLocal, agoraMs);
+    }
+  }
+  /* Presenca propria no canal. */
+  if (naMedia) {
+    int st = esperando == 2 ? FESTA_ST_BUFFERING
+             : esperando ? FESTA_ST_LOADING : FESTA_ST_READY;
+    long gap = 0;
+    if (rtTemRemoto && !pausadoLocal && !rtRemoto.paused) {
+      long long esp = festa_sync_esperado(&rtRemoto, festa_agora_servidor(agoraMs), durMs);
+      gap = (long)(esp - posLocalMs);
+      if (gap > 2000) st = FESTA_ST_BEHIND;
+    }
+    rtPresencaPropria(&minha, st, chaveSessao, 0, 0);
+    if (st == FESTA_ST_BEHIND) {
+      minha.behindMs = festa_sync_atraso_reportado(gap);
+      minha.temBehind = 1;
+    }
+    rtGuardarPresenca(&minha);
+    rtEnviarPresenca(&minha);
+  } else if (mediaKeyLocal && mediaKeyLocal[0]) {
+    rtPresencaPropria(&minha, FESTA_ST_READY, mediaKeyLocal, 0, 0);
+    rtGuardarPresenca(&minha);
+    rtEnviarPresenca(&minha);
+  } else {
+    rtPresencaPropria(&minha, FESTA_ST_BROWSING, "", 0, 0);
+    rtGuardarPresenca(&minha);
+    rtEnviarPresenca(&minha);
+  }
+  if (!naMedia || !rtTemRemoto) return acao;
+  /* Aplica o remoto: pausa combinada e correcao de posicao. */
+  {
+    long long esp = festa_sync_esperado(&rtRemoto, festa_agora_servidor(agoraMs), durMs);
+    FestaCorrecao cor = festa_sync_correcao(posLocalMs, esp, rtRemoto.paused, 0);
+    acao.tem = 1;
+    acao.pausado = rtRemoto.paused;
+    if (cor.tipo == FESTA_SYNC_BUSCAR) {
+      acao.buscar = 1;
+      acao.posMs = cor.posMs;
+    }
+  }
+  return acao;
+}
+
+// ------------------------------------------------------------ tela
 static int fePreviewTem;
 static float feJoinedT, feHbT;
 static int feConfirm;   // 0 nao, 1 sair, 2 encerrar, 3 remover (alvo em feAlvo)
@@ -623,6 +1455,8 @@ static void feResultado(void) {
     }
     return;
   }
+  if (snap.serverTimeMs > 0)
+    festa_relogio_amostrar((long long)snap.serverTimeMs, jobMonoInicio);
   switch (tipo) {
     case FESTA_JOB_JOIN:
       feDesconectado = 0;
@@ -686,9 +1520,9 @@ void festa_evento(const SDL_Event *e) {
 }
 
 void festa_atualizar(float dt, Uint32 agora) {
-  (void)agora;
   if (!feAberto) return;
   feResultado();
+  rtPasso(agora ? (unsigned)agora : (unsigned)SDL_GetTicks());
   if (feModo == FE_JOINED) {
     feJoinedT += dt;
     if (feJoinedT >= 1.6f) {   /* JOINED_DELAY_MS oficial */
@@ -814,6 +1648,42 @@ static void feDesenharJoined(void) {
 static const char *feNomeMembro(int i) {
   return sessaoAtual.membros[i].nome[0] ? sessaoAtual.membros[i].nome : sessaoAtual.membros[i].id;
 }
+/* Texto de estado do membro (memberStatusText do oficial, partyUi.js):
+   sem presenca = Desconectado; media diferente = escolhendo/outro
+   conteudo; atrasado com behind_ms = "mm:ss de atraso". */
+static void feStatusMembro(int i, char *dst, unsigned tam) {
+  const FestaPresenca *p = festa_presenca_de(sessaoAtual.membros[i].id);
+  char chave[128];
+  int eu = !strcmp(sessaoAtual.membros[i].id, sessaoAtual.memberId);
+  if (!p || (feDesconectado && !eu)) { snprintf(dst, tam, "%s", i18n("Desconectado")); return; }
+  rtMediaKeySessao(chave, sizeof chave);
+  if (strcmp(p->mediaKey, chave)) {
+    snprintf(dst, tam, "%s", i18n(p->status == FESTA_ST_BROWSING
+                                        ? "Escolhendo uma fonte"
+                                        : "Assistindo a outro conteúdo"));
+    return;
+  }
+  if (p->status == FESTA_ST_BEHIND && p->temBehind) {
+    long total = p->behindMs / 1000;
+    long h = total / 3600, m = (total % 3600) / 60, s = total % 60;
+    char fmt[24], atraso[64];
+    if (h > 0) snprintf(fmt, sizeof fmt, "%ld:%02ld:%02ld", h, m, s);
+    else snprintf(fmt, sizeof fmt, "%02ld:%02ld", m, s);
+    snprintf(atraso, sizeof atraso, i18n("%s de atraso"), fmt);
+    snprintf(dst, tam, "%s", atraso);
+    return;
+  }
+  switch (p->status) {
+    case FESTA_ST_READY: case FESTA_ST_BEHIND:
+      snprintf(dst, tam, "%s", i18n("Assistindo")); break;
+    case FESTA_ST_BUFFERING:
+      snprintf(dst, tam, "%s", i18n("Carregando vídeo")); break;
+    case FESTA_ST_LOADING:
+      snprintf(dst, tam, "%s", i18n("Carregando")); break;
+    default:
+      snprintf(dst, tam, "%s", i18n("Escolhendo uma fonte")); break;
+  }
+}
 
 static void feDesenharOverview(void) {
   float y = 56, x = FE_X, w = 760;
@@ -865,7 +1735,10 @@ static void feDesenharOverview(void) {
     snprintf(rot, sizeof rot, "%s%s%s%s", feNomeMembro(i),
              host ? " · " : "", host ? i18n("Organizador") : "", eu ? (host ? " · " : " · ") : "");
     if (eu) strncat(rot, i18n("Você"), sizeof rot - strlen(rot) - 1);
-    if (feDesconectado && !eu) strncat(rot, i18n(" · offline"), sizeof rot - strlen(rot) - 1);
+    { char st[96];
+      feStatusMembro(i, st, sizeof st);
+      strncat(rot, " · ", sizeof rot - strlen(rot) - 1);
+      strncat(rot, st, sizeof rot - strlen(rot) - 1); }
     feCartao(x, y, w, 80, focado);
     feTexto(TXT_V2_ROT, rot, x + 32, y + 24, focado ? 255 : 220, focado ? 255 : 220, focado ? 255 : 220);
     y += 92;
@@ -923,6 +1796,17 @@ void festa_shot_preview(const FestaPreview *prev) {
   if (!prev) { fePreviewTem = 0; return; }
   fePreview = *prev;
   fePreviewTem = 1;
+}
+void festa_shot_presenca(const char *memberId, int status, const char *mediaKey,
+                         long behindMs, int temBehind) {
+  FestaPresenca p;
+  memset(&p, 0, sizeof p);
+  snprintf(p.memberId, sizeof p.memberId, "%s", memberId ? memberId : "");
+  p.status = status;
+  snprintf(p.mediaKey, sizeof p.mediaKey, "%s", mediaKey ? mediaKey : "");
+  p.behindMs = behindMs;
+  p.temBehind = temBehind;
+  rtGuardarPresenca(&p);
 }
 void festa_shot_tela(int modo, const char *codigo, int erro, int desconectado) {
   feModo = modo;
