@@ -507,6 +507,51 @@ static void desenharVitrine(unsigned agora, float a) {
   gfx_rect((GfxRect){ 0, 0, NV_TELA_W, 240.0f }, 0, GFX_VEU_TOPO,
            0, 0, 0, 0, 0, 0, 0, 0.55f * vis);
 
+#if DESC_AMBIENTE
+  {
+    // Official ambient copy (ambientMode.js nextSlide + components-61.css):
+    // logo-or-title centered in the 58.33vw box (left 7.5vw), copy bottom
+    // at 11.85vh, genres line only below (margin-top 2.59vh). No source
+    // label, meta line, synopsis or progress dash in ambient mode.
+    float caixaW = NV_TELA_W * .5833f;
+    float centro = NV_TELA_W * .075f + caixaW * .5f;
+    float yBase = NV_TELA_H - NV_TELA_H * .1185f;
+    char gen[160] = "";
+    {
+      char g2[160], *p, *q;
+      int k2 = 0;
+      snprintf(g2, sizeof g2, "%s", c->genero);
+      for (p = g2; p && *p && k2 < 2; p = q) {
+        size_t z;
+        q = strstr(p, "\xc2\xb7");
+        if (q) { *q = 0; q += 2; }
+        while (*p == ' ') p++;
+        z = strlen(p);
+        while (z > 0 && p[z - 1] == ' ') p[--z] = 0;
+        if (!*p || !strcmp(p, "Programa de TV") || !strcmp(p, "Filme") || !strcmp(p, "S\xc3\xa9rie")) continue;
+        if (gen[0]) strncat(gen, "  \xc2\xb7  ", sizeof gen - strlen(gen) - 1);
+        strncat(gen, i18n(p), sizeof gen - strlen(gen) - 1);
+        k2++;
+      }
+    }
+    TxtLinha lg = gen[0] ? txt_linha_corta(TXT_G28R, gen, 255, 255, 255, (int)(.85f * 255.0f), caixaW) : (TxtLinha){ 0 };
+    float topoCopy = yBase - (lg.tex ? (float)lg.h : 0.0f);
+    float respiro = lg.tex ? NV_TELA_H * .0259f : 0.0f;
+    if (texLogo) {
+      float ap = tex_aspecto(c->logo), w, h;
+      if (ap <= 0.0f) ap = 4.0f;
+      w = NV_TELA_W * .4792f; h = w / ap;
+      if (h > NV_TELA_H * .2778f) { h = NV_TELA_H * .2778f; w = h * ap; }
+      GfxModo m = tex_marca_escura(c->logo) ? GFX_MARCA : GFX_TEXTO;
+      gfx_rect((GfxRect){ centro - w * .5f, topoCopy - respiro - h, w, h }, texLogo, m,
+               0, 0, 0, 0.0f, 1, 1, 1, vis);
+    } else {
+      TxtLinha lt = txt_linha_corta(TXT_TITULO1, c->titulo, 255, 255, 255, 255, caixaW);
+      txt_desenhar_alpha(lt, centro - (float)lt.w * .5f, topoCopy - respiro - (float)lt.h, vis);
+    }
+    if (lg.tex) txt_desenhar_alpha(lg, centro - (float)lg.w * .5f, yBase - (float)lg.h, vis);
+  }
+#else
   // O texto entra em cascata: cada linha 0,45 s depois da anterior.
   { float y = DESC_BASE, k[5];
     int i, okHome = app_na_home();
@@ -561,16 +606,19 @@ static void desenharVitrine(unsigned agora, float a) {
     y -= 22.0f + (float)lFonte.h;
     txt_desenhar_alpha(lFonte, DESC_X, y + (1.0f - k[0]) * 10.0f, 0.8f * k[0]);
   }
+#endif
 
   // Sem hora na Vitrine (05/10, dono): numero parado no mesmo canto por
   // horas e o que marca painel OLED. So o quanto falta para o proximo.
   (void)hora;
+#if !DESC_AMBIENTE
   if (semArte) return;   // sem arte ainda nao ha "proximo slide" para medir
   { float w = 150.0f, x = NV_TELA_W - 110.0f - w, y = NV_TELA_H - 92.0f;
     float p = t / DESC_ITEM_S;
     if (p > 1.0f) p = 1.0f;
     gfx_cor((GfxRect){ x, y, w, 3.0f }, 0.5f, 1, 1, 1, 0.14f * a);
     gfx_cor((GfxRect){ x, y, w * p, 3.0f }, 0.5f, 1, 1, 1, 0.70f * a); }
+#endif
 }
 
 void descanso_desenhar(unsigned agora) {
