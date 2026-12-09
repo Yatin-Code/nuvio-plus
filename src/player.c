@@ -5259,8 +5259,17 @@ void player_atualizar(float dt, Uint32 agora) {
     esp = player_carregando() ? 1 : (video_bufferando_ms() > 1500u ? 2 : 0);
     acao = festa_passo_player(!tocando, (long long)(posSeg * 1000.0),
                               player_duracao_midia(&durReal) ? (long long)(durReal * 1000.0) : 0,
-                              chaveLocal, esp, (unsigned)agora);
+                              chaveLocal, esp, video_velocidade_atual() / 100.0,
+                              (unsigned)agora);
+    if (festa_compartilhando() && comVideo)
+      festa_partilhar_stream(video_url_atual(), chaveLocal);
     if (acao.tem && !scrubbing) {
+      if (acao.temRate && video_velocidade_suportada() && !video_velocidade_bloqueada()) {
+        int cent = (int)(acao.rate * 100.0 + 0.5);
+        int alvoVel = VEL_LISTA[vel_indice(cent)];
+        if (alvoVel != video_velocidade_atual())
+          video_velocidade(alvoVel);
+      }
       if (acao.buscar && comVideo)
         video_buscar(acao.posMs > 0 ? acao.posMs / 1000.0 : 0.0);
       if (acao.pausado && tocando) {

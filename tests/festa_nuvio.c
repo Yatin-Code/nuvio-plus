@@ -300,7 +300,7 @@ int main(void) {
     FestaAcao acao;
     assert(rp && rp->seq == 9 && rp->paused);
     rpcResposta = SNAP; rpcStatus = 200;
-    acao = festa_passo_player(0, 0, 7200000, "movie|tt0111161||", 0, 6000);
+    acao = festa_passo_player(0, 0, 7200000, "movie|tt0111161||", 0, 1.0, 6000);
     assert(acao.tem && acao.pausado && acao.buscar && acao.posMs == 120000);
     esperarTrabalho();
     festa_atualizar(.016f, 0);
@@ -315,6 +315,85 @@ int main(void) {
   rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"presence_diff\",\"ref\":null,"
            "\"payload\":{\"joins\":{},\"leaves\":{\"m-host\":{\"metas\":[{\"member_id\":\"m-host\",\"phx_ref\":\"1\"}]}}}}");
   assert(festa_presenca_de("m-host") == NULL);
+  // ---- Nudge: drift pequeno vira rate 0.95x/1.05x na acao -----------------------
+  { unsigned base = (unsigned)SDL_GetTicks();
+    FestaAcao a2;
+    festa_relogio_reset();
+    festa_relogio_amostrar(1000000, base);
+    rtResumiuEmMs = 0; rtEsperaDesdeMs = 0; rtCoordProxMs = 0; rtNudging = 0;
+    rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+             "\"payload\":{\"type\":\"broadcast\",\"event\":\"state\","
+             "\"payload\":{\"seq\":11,\"member_id\":\"m-host\",\"paused\":false,\"position_ms\":100000,\"rate\":1,\"at\":1000000,\"media_key\":\"movie|tt0111161||\"}}}");
+    assert(festa_playback_remoto() && festa_playback_remoto()->seq == 11);
+    a2 = festa_passo_player(0, 100400, 7200000, "movie|tt0111161||", 0, 1.0, base + 10);
+    assert(a2.tem && a2.temRate && a2.rate > 0.94 && a2.rate < 0.96 && !a2.buscar);
+    esperarTrabalho();
+    festa_atualizar(.016f, 0);
+  }
+  // ---- Coordenador: espera quem carrega, retoma quando chega --------------------
+  { unsigned base = (unsigned)SDL_GetTicks();
+    FestaAcao a3;
+    rtResumiuEmMs = 0; rtEsperaDesdeMs = 0; rtCoordProxMs = 0;
+    rtAssinado = 1;
+    snprintf(sessaoAtual.memberId, sizeof sessaoAtual.memberId, "m-host");
+    festa_relogio_amostrar(2000000, base);
+    rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+             "\"payload\":{\"type\":\"broadcast\",\"event\":\"state\","
+             "\"payload\":{\"seq\":12,\"member_id\":\"m-host\",\"paused\":false,\"position_ms\":200000,\"rate\":1,\"at\":2000000,\"media_key\":\"movie|tt0111161||\"}}}");
+    assert(festa_playback_remoto() && festa_playback_remoto()->seq == 12);
+    rtResumiuEmMs = 0;   // accept() carimbou a retomada; aqui o teste forca a graca vencida
+    rtGuardarPresenca(&(FestaPresenca){ "m-host", FESTA_ST_LOADING, "movie|tt0111161||", 0, 0 });
+    assert(rtEsperando(NULL, 0, 1) == 1);
+    a3 = festa_passo_player(0, 200000, 7200000, "movie|tt0111161||", 0, 1.0, base + 20);
+    assert(a3.tem && a3.pausado);   // coordenador publicou pausa-espera
+    esperarTrabalho();
+    festa_atualizar(.016f, 0);
+    // Ana chega (Ready): a presenca sai da espera e o tick retoma.
+    rtGuardarPresenca(&(FestaPresenca){ "m-host", FESTA_ST_READY, "movie|tt0111161||", 0, 0 });
+    assert(rtEsperando(NULL, 0, 1) == 0);
+    a3 = festa_passo_player(1, 200000, 7200000, "movie|tt0111161||", 0, 1.0, base + 700);
+    assert(a3.tem && !a3.pausado);
+    esperarTrabalho();
+    festa_atualizar(.016f, 0);
+    rtAssinado = 0;
+    snprintf(sessaoAtual.memberId, sizeof sessaoAtual.memberId, "m-me");
+  }
+  // ---- Fonte compartilhada: recebe so do host, so URL publica -------------------
+  assert(festa_url_partilhavel("https://cdn.example.com/v.mp4"));
+  assert(!festa_url_partilhavel("http://127.0.0.1/v.mp4"));
+  assert(!festa_url_partilhavel("https://localhost/v.mp4"));
+  assert(!festa_url_partilhavel("magnet:?xt=urn:btih:x"));
+  assert(!festa_definir_partilha(1));   // nao sou host
+  rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+           "\"payload\":{\"type\":\"broadcast\",\"event\":\"stream\","
+           "\"payload\":{\"member_id\":\"m-host\",\"stream\":{\"media_key\":\"movie|tt0111161||\",\"url\":\"https://cdn.example.com/filme.mp4\"}}}}");
+  { const FestaStream *fs = festa_stream_recebido();
+    char url[4096], host[128];
+    assert(fs && !strcmp(fs->url, "https://cdn.example.com/filme.mp4"));
+    assert(festa_stream_para("tt0111161", 0, 0, url, sizeof url, host, sizeof host));
+    assert(!strcmp(url, "https://cdn.example.com/filme.mp4") && !strcmp(host, "Ana"));
+    assert(!festa_stream_para("tt0111161", 2, 3, url, sizeof url, host, sizeof host));
+    assert(!festa_stream_para("tt9999999", 0, 0, url, sizeof url, host, sizeof host));
+  }
+  rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+           "\"payload\":{\"type\":\"broadcast\",\"event\":\"stream\","
+           "\"payload\":{\"member_id\":\"m-x\",\"stream\":{\"media_key\":\"movie|tt0111161||\",\"url\":\"https://cdn.example.com/outro.mp4\"}}}}");
+  assert(festa_stream_recebido() && strstr(festa_stream_recebido()->url, "filme.mp4"));
+  rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"broadcast\",\"ref\":null,"
+           "\"payload\":{\"type\":\"broadcast\",\"event\":\"stream\","
+           "\"payload\":{\"member_id\":\"m-host\",\"stream\":null}}}");
+  assert(festa_stream_recebido() == NULL);
+  // Como host: partilha liga, URL publica e enviada (dedup), desligar limpa.
+  snprintf(sessaoAtual.memberId, sizeof sessaoAtual.memberId, "m-host");
+  assert(festa_definir_partilha(1) && festa_compartilhando());
+  festa_partilhar_stream("https://cdn.example.com/filme.mp4", "movie|tt0111161||");
+  assert(rtSharedEnviado && strstr(rtSharedUrlEnviada, "filme.mp4"));
+  festa_partilhar_stream("https://cdn.example.com/filme.mp4", "movie|tt0111161||");
+  assert(rtSharedEnviado);
+  festa_partilhar_stream("http://127.0.0.1/filme.mp4", "movie|tt0111161||");
+  assert(strstr(rtSharedUrlEnviada, "filme.mp4") && !strstr(rtSharedUrlEnviada, "127.0.0.1"));
+  assert(festa_definir_partilha(0) && !festa_compartilhando() && !rtSharedEnviado);
+  snprintf(sessaoAtual.memberId, sizeof sessaoAtual.memberId, "m-me");
   // Participante: sair com confirmacao (padrao Cancelar).
   // Paradas: assistir(0), sair(1).
   tecla(SDLK_DOWN);

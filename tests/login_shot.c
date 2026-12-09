@@ -187,6 +187,14 @@ static void cenasFesta(void) {
   festa_shot_presenca("m-me", FESTA_ST_BEHIND, "movie|tt0111161||", 65000, 1);
   capturar("festa-presencas", NULL, deFesta, 45);
 
+  // Visao do host: linhas de configuracao (so eu controlo + partilha).
+  { FestaSnapshot host = snap;
+    snprintf(host.memberId, sizeof host.memberId, "m-host");
+    festa_shot_sessao(&host);
+    festa_shot_tela(2, "", FESTA_OK, 0);
+    capturar("festa-host", NULL, deFesta, 45);
+  }
+
   festa_shot_tela(2, "", FESTA_OK, 1);
   capturar("festa-desconectado", NULL, deFesta, 45);
 }

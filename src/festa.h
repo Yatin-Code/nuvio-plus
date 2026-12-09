@@ -141,9 +141,29 @@ typedef struct {
   int  pausado;        // estado desejado (play/pause do grupo)
   int  buscar;         // ir para posMs
   long long posMs;
+  int  temRate;        // aplicar rate (nudge do grupo ou rate do playback)
+  double rate;
 } FestaAcao;
 FestaAcao festa_passo_player(int pausadoLocal, long long posLocalMs, long long durMs,
-                             const char *mediaKeyLocal, int esperando, unsigned agoraMs);
+                             const char *mediaKeyLocal, int esperando, double rateLocal,
+                             unsigned agoraMs);
+
+// Fonte compartilhada do host (broadcast "stream"): o host liga a
+// partilha na visao geral e o player publica a URL corrente; membros
+// recebem e a folha de fontes injeta como entrada do host.
+typedef struct {
+  char url[4096];
+  char mediaKey[128];
+  char hostNome[128];
+} FestaStream;
+int  festa_definir_partilha(int ligada);   // so host; 0 se nao for
+int  festa_compartilhando(void);
+int  festa_url_partilhavel(const char *url);
+void festa_partilhar_stream(const char *url, const char *mediaKey);
+const FestaStream *festa_stream_recebido(void);
+// 1 com a URL/nome do host para esta media (id tt..., temporada/episodio).
+int  festa_stream_para(const char *metaId, int season, int episode,
+                       char *url, unsigned tamUrl, char *hostNome, unsigned tamNome);
 // Publica um estado proprio ja montado (testes/integracao fina).
 void festa_publicar_playback(int pausado, long long posMs, double rate, int esperando,
                              const char *mediaKey, unsigned agoraMs);

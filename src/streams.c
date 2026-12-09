@@ -1,4 +1,7 @@
 #include "streams.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "festa.h"
+#endif
 #include "plrui.h"
 #include "ondever.h"
 #include "naovideo.h"
@@ -217,6 +220,11 @@ static char contexto[320];
 // 64 e o mesmo tamanho que app.c usa para montar "tt1234567:99:99" e para os
 // ids de canal do stalker/xtream, que sao os maiores que passam por aqui.
 static char alvoPedido[64], alvoLista[64];
+#ifdef NV_TPK_NUVIO_HOME
+// URL da fonte compartilhada da festa ja injetada na lista corrente
+// (Watch Party): limpa quando a lista e substituida.
+static char festaSharedInjetada[4096];
+#endif
 static pthread_mutex_t fitMetaTrava = PTHREAD_MUTEX_INITIALIZER;
 // RUNTIME PER EXACT TARGET (F03). A few recent targets, each with its two
 // provenances kept apart: metadata (TMDB/Cinemeta/addon runtime) and the
@@ -721,6 +729,9 @@ static int selosPacoteDa(Stream *s);
 static void selosAgendar(int ini, int qtd);
 static void textoAddonLimpar(void);
 void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
+#ifdef NV_TPK_NUVIO_HOME
+  festaSharedInjetada[0] = 0;
+#endif
   int i, k = 0;
   Stream *nova = l && qtd > 0 ? malloc(sizeof(Stream) * (size_t)qtd) : NULL;
   if (l && qtd > 0 && !nova) return;
@@ -4591,6 +4602,35 @@ static int nuvioProvedorDe(const char *chave, const char *nome) {
 }
 #endif
 
+#ifdef NV_TPK_NUVIO_HOME
+// Watch Party: a fonte que o host compartilhou entra na folha como a
+// primeira linha do proprio grupo (ordemAddon -1), marcada com o nome
+// dele — o mesmo papel do cartao partyShared do oficial.
+static void injetarCompartilhadaFesta(void) {
+  char url[4096], host[128], id[64];
+  char *sep;
+  int season = 0, episode = 0;
+  Stream sh;
+  if (!alvoLista[0]) return;
+  snprintf(id, sizeof id, "%s", alvoLista);
+  sep = strchr(id, ':');
+  if (sep) {
+    *sep = 0;
+    season = atoi(sep + 1);
+    sep = strchr(sep + 1, ':');
+    if (sep) episode = atoi(sep + 1);
+  }
+  if (!festa_stream_para(id, season, episode, url, sizeof url, host, sizeof host)) return;
+  if (!strcmp(url, festaSharedInjetada)) return;
+  memset(&sh, 0, sizeof sh);
+  snprintf(sh.rotulo, sizeof sh.rotulo, i18n("Compartilhada por %s"), host);
+  snprintf(sh.provedor, sizeof sh.provedor, "%s", host[0] ? host : "Watch Party");
+  snprintf(sh.url, sizeof sh.url, "%s", url);
+  stream_lista_acrescentar(&sh, 1, -1);
+  snprintf(festaSharedInjetada, sizeof festaSharedInjetada, "%s", url);
+}
+#endif
+
 void stream_folha_abrir(void) {
   // A busca nova pode estar na fila enquanto a lista ainda e do episodio
   // anterior. A folha fica vazia ate chegarem fontes do alvo pedido (#513).
@@ -4619,6 +4659,9 @@ void stream_folha_abrir(void) {
   // Segurar OK numa fonte le a lista da conta TorBox: ela ja sai agora.
   if (!canalFolha) partes_aquecer();
   folhaGeometria();
+#ifdef NV_TPK_NUVIO_HOME
+  injetarCompartilhadaFesta();
+#endif
   atualizarProvedores();
 #ifdef NV_TPK_NUVIO_HOME
   // 04.7: restore only a reopen over playback of the SAME list. `alvoLista`

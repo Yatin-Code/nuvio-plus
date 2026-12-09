@@ -682,6 +682,18 @@ static long long rtSeqPropria;
 static int pubTem, pubPausado, pubEsperando;
 static long long pubPosMs;
 static char pubMediaKey[128];
+static double pubRate;
+// Coordenador (coordinatorTick oficial): quem espera os outros carregarem.
+static char rtIgnorados[FESTA_MEMBROS_MAX][96];
+static int rtNIgnorados;
+static unsigned rtResumiuEmMs, rtEsperaDesdeMs, rtCoordProxMs;
+static int rtNudging;
+// Fonte compartilhada do host (broadcast "stream").
+static int rtSharing;
+static FestaStream rtShared;
+static int rtSharedTem, rtSharedEnviado;
+static char rtSharedUrlEnviada[4096];
+static char rtSharedKeyEnviada[128];
 
 static void rtMediaKeySessao(char *dst, unsigned tam) {
   festa_media_key(sessaoAtual.mediaTipo, sessaoAtual.mediaId, sessaoAtual.season,
@@ -690,9 +702,11 @@ static void rtMediaKeySessao(char *dst, unsigned tam) {
 static int rtEhControlavel(void) {
   return !sessaoAtual.hostOnly || festa_eh_host();
 }
+static void rtIgnorarRemover(const char *memberId);
 static void rtGuardarPresenca(const FestaPresenca *p) {
   int i;
   if (!p || !p->memberId[0]) return;
+  if (p->status == FESTA_ST_READY) rtIgnorarRemover(p->memberId);
   for (i = 0; i < rtNPresencas; i++)
     if (!strcmp(rtPresencas[i].memberId, p->memberId)) { rtPresencas[i] = *p; return; }
   if (rtNPresencas < FESTA_MEMBROS_MAX) rtPresencas[rtNPresencas++] = *p;
@@ -718,6 +732,45 @@ const FestaPresenca *festa_presenca_de(const char *memberId) {
 int festa_conectado(void) { return rtAssinado; }
 const FestaPlayback *festa_playback_remoto(void) { return rtTemRemoto ? &rtRemoto : NULL; }
 
+static void rtIgnorarAdicionar(const char *memberId) {
+  int i;
+  if (!memberId || !memberId[0]) return;
+  for (i = 0; i < rtNIgnorados; i++)
+    if (!strcmp(rtIgnorados[i], memberId)) return;
+  if (rtNIgnorados < FESTA_MEMBROS_MAX)
+    snprintf(rtIgnorados[rtNIgnorados++], 96, "%s", memberId);
+}
+static void rtIgnorarRemover(const char *memberId) {
+  int i;
+  for (i = 0; i < rtNIgnorados; i++)
+    if (!strcmp(rtIgnorados[i], memberId)) {
+      memmove(&rtIgnorados[i], &rtIgnorados[i + 1],
+              (size_t)(rtNIgnorados - i - 1) * sizeof rtIgnorados[0]);
+      rtNIgnorados--;
+      return;
+    }
+}
+static int rtIgnorado(const char *memberId) {
+  int i;
+  for (i = 0; i < rtNIgnorados; i++)
+    if (!strcmp(rtIgnorados[i], memberId)) return 1;
+  return 0;
+}
+/* Membros carregando/bufferando a media da festa (waitingMemberIds). */
+static int rtEsperando(char ids[][96], int maxIds, int comIgnorados) {
+  char chave[128];
+  int i, n = 0;
+  rtMediaKeySessao(chave, sizeof chave);
+  for (i = 0; i < rtNPresencas; i++) {
+    const FestaPresenca *p = &rtPresencas[i];
+    if (strcmp(p->mediaKey, chave)) continue;
+    if (p->status != FESTA_ST_LOADING && p->status != FESTA_ST_BUFFERING) continue;
+    if (comIgnorados && rtIgnorado(p->memberId)) continue;
+    if (ids && n < maxIds) snprintf(ids[n], 96, "%s", p->memberId);
+    n++;
+  }
+  return n;
+}
 /* Aceita o playback remoto pelas mesmas portas do oficial (media da festa,
    host-only, seq mais novo). 1 se guardou. */
 static int rtAceitarPlayback(const FestaPlayback *cand) {
@@ -727,6 +780,15 @@ static int rtAceitarPlayback(const FestaPlayback *cand) {
   if (cand->mediaKey[0] && strcmp(cand->mediaKey, chave)) return 0;
   if (sessaoAtual.hostOnly && strcmp(cand->memberId, sessaoAtual.hostMemberId)) return 0;
   if (!festa_sync_mais_novo(cand, rtTemRemoto ? &rtRemoto : NULL)) return 0;
+  if (rtTemRemoto && rtRemoto.paused && !cand->paused) {
+    char ids[FESTA_MEMBROS_MAX][96];
+    int i, n;
+    rtResumiuEmMs = (unsigned)SDL_GetTicks();
+    if (rtRemoto.waiting) {
+      n = rtEsperando(ids, FESTA_MEMBROS_MAX, 0);
+      for (i = 0; i < n && i < FESTA_MEMBROS_MAX; i++) rtIgnorarAdicionar(ids[i]);
+    }
+  }
   rtRemoto = *cand;
   rtTemRemoto = 1;
   return 1;
@@ -740,6 +802,7 @@ static int rtEnviar(const char *json) {
 }
 static void rtPush(const char *topico, const char *evento, const char *payloadJson,
                    const char *ref, const char *joinRef);
+static void rtBroadcastStream(const char *url, const char *mediaKey);
 static void rtPushPayload(const char *topico, const char *evento, Jsw *payload,
                           const char *ref, const char *joinRef) {
   Jsw w;
@@ -882,6 +945,7 @@ static void rtAoAssinar(void) {
   rtGuardarPresenca(&p);
   rtEnviarPresenca(&p);
   if (rtTemPropria) rtEnviarPlayback(&rtPropria);
+  if (rtSharing && rtSharedEnviado) rtBroadcastStream(rtSharedUrlEnviada, rtSharedKeyEnviada);
   jsw_iniciar(&req);
   jsw_obj_ini(&req);
   jsw_cs(&req, "member_id", sessaoAtual.memberId);
@@ -909,6 +973,16 @@ static void rtParar(void) {
   memset(&rtPropria, 0, sizeof rtPropria);
   rtSeqPropria = 0;
   pubTem = 0;
+  rtSharing = 0;
+  rtSharedTem = 0;
+  memset(&rtShared, 0, sizeof rtShared);
+  rtSharedEnviado = 0;
+  rtSharedUrlEnviada[0] = 0;
+  rtSharedKeyEnviada[0] = 0;
+  rtNIgnorados = 0;
+  rtResumiuEmMs = 0;
+  rtEsperaDesdeMs = 0;
+  rtNudging = 0;
   festa_relogio_reset();
 }
 static int rtAbrirWs(void) {
@@ -1025,17 +1099,28 @@ static void rtTratarBroadcast(const char *nome, const char *corpoSpan) {
   } else if (!strcmp(nome, "media")) {
     char media[4096];
     if (js_bruto(corpoSpan, NULL, "media", media, sizeof media)) {
-      char titulo[192], mid[96], tipo[16];
+      char titulo[192], mid[96], tipo[16], chaveAntes[128], chaveDepois[128];
       double season = js_num(media, NULL, "season", 0.0), ep = js_num(media, NULL, "episode", 0.0);
       textoSpan(media, "title", titulo, sizeof titulo);
       textoSpan(media, "meta_id", mid, sizeof mid);
       textoSpan(media, "meta_type", tipo, sizeof tipo);
       if (titulo[0] || mid[0]) {
+        rtMediaKeySessao(chaveAntes, sizeof chaveAntes);
         snprintf(sessaoAtual.mediaTitulo, sizeof sessaoAtual.mediaTitulo, "%s", titulo);
         snprintf(sessaoAtual.mediaId, sizeof sessaoAtual.mediaId, "%s", mid);
         snprintf(sessaoAtual.mediaTipo, sizeof sessaoAtual.mediaTipo, "%s", tipo);
         sessaoAtual.season = (int)season;
         sessaoAtual.episode = (int)ep;
+        festa_media_key(tipo, mid, (int)season, (int)ep, chaveDepois, sizeof chaveDepois);
+        if (strcmp(chaveAntes, chaveDepois)) {
+          /* Media nova (applyMedia oficial): zera esperas e fonte antiga. */
+          rtNIgnorados = 0;
+          rtEsperaDesdeMs = 0;
+          if (rtSharedTem && strcmp(rtShared.mediaKey, chaveDepois)) {
+            rtSharedTem = 0;
+            memset(&rtShared, 0, sizeof rtShared);
+          }
+        }
         pedidoMedia = 1;
       }
     }
@@ -1075,6 +1160,35 @@ static void rtTratarBroadcast(const char *nome, const char *corpoSpan) {
     rtParar();
     feModo = FE_JOIN;
     feFoco = 0;
+  } else if (!strcmp(nome, "stream")) {
+    char sender[96], span[8192];
+    if (festa_eh_host()) return;
+    textoSpan(corpoSpan, "member_id", sender, sizeof sender);
+    if (strcmp(sender, sessaoAtual.hostMemberId)) return;
+    if (!js_bruto(corpoSpan, NULL, "stream", span, sizeof span) || !strcmp(span, "null")) {
+      rtSharedTem = 0;
+      memset(&rtShared, 0, sizeof rtShared);
+      return;
+    }
+    { char url[4096], chave[128];
+      textoSpan(span, "url", url, sizeof url);
+      textoSpan(span, "media_key", chave, sizeof chave);
+      if (!chave[0] || !festa_url_partilhavel(url)) {
+        rtSharedTem = 0;
+        memset(&rtShared, 0, sizeof rtShared);
+        return;
+      }
+      memset(&rtShared, 0, sizeof rtShared);
+      snprintf(rtShared.url, sizeof rtShared.url, "%s", url);
+      snprintf(rtShared.mediaKey, sizeof rtShared.mediaKey, "%s", chave);
+      { int i;
+        for (i = 0; i < sessaoAtual.nMembros; i++)
+          if (!strcmp(sessaoAtual.membros[i].id, sessaoAtual.hostMemberId)) {
+            snprintf(rtShared.hostNome, sizeof rtShared.hostNome, "%s", sessaoAtual.membros[i].nome);
+            break;
+          } }
+      rtSharedTem = 1;
+    }
   } else if (!strcmp(nome, "state_request")) {
     char alvo[96];
     textoSpan(corpoSpan, "member_id", alvo, sizeof alvo);
@@ -1212,37 +1326,188 @@ void festa_publicar_playback(int pausado, long long posMs, double rate, int espe
   pb.at = festa_agora_servidor(agoraMs);
   snprintf(pb.mediaKey, sizeof pb.mediaKey, "%s", mediaKey ? mediaKey : "");
   pb.waiting = esperando;
+  if (rtTemPropria && rtPropria.paused && !pb.paused) {
+    char ids[FESTA_MEMBROS_MAX][96];
+    int i, n;
+    rtResumiuEmMs = agoraMs;
+    if (rtPropria.waiting) {
+      n = rtEsperando(ids, FESTA_MEMBROS_MAX, 0);
+      for (i = 0; i < n && i < FESTA_MEMBROS_MAX; i++) rtIgnorarAdicionar(ids[i]);
+    }
+  }
   rtPropria = pb;
   rtTemPropria = 1;
+  pubTem = 1;
+  pubPausado = pausado;
+  pubEsperando = esperando;
+  pubPosMs = pb.positionMs;
+  pubRate = pb.rate;
+  snprintf(pubMediaKey, sizeof pubMediaKey, "%s", pb.mediaKey);
   rtEnviarPlayback(&pb);
   festa_job_publicar(&pb);
 }
+/* Coordenador do grupo (coordinatorTick oficial, a cada 500 ms): se sou
+   eu e ha gente carregando a media da festa, o grupo pausa esperando;
+   quem nao chega em 15 s e ignorado e o grupo segue. */
+static const char *rtCoordenador(void) {
+  const char *host = sessaoAtual.hostMemberId;
+  int i;
+  if (host[0] && (!strcmp(host, sessaoAtual.memberId) || festa_presenca_de(host)))
+    return host;
+  if (sessaoAtual.hostOnly && host[0]) return host;
+  for (i = 0; i < sessaoAtual.nMembros; i++)
+    if (festa_presenca_de(sessaoAtual.membros[i].id)) return sessaoAtual.membros[i].id;
+  return sessaoAtual.memberId;
+}
+static int rtTickCoordenador(unsigned agoraMs, FestaPlayback *latestOut) {
+  const FestaPlayback *latest;
+  char chave[128];
+  char ids[FESTA_MEMBROS_MAX][96];
+  int n, i;
+  if (!rtAssinado || !emSessao) return 0;
+  if (strcmp(rtCoordenador(), sessaoAtual.memberId)) { rtEsperaDesdeMs = 0; return 0; }
+  if (rtTemPropria && (!rtTemRemoto || festa_sync_mais_novo(&rtPropria, &rtRemoto)))
+    latest = &rtPropria;
+  else if (rtTemRemoto) latest = &rtRemoto;
+  else return 0;
+  *latestOut = *latest;
+  rtMediaKeySessao(chave, sizeof chave);
+  if (latest->mediaKey[0] && strcmp(latest->mediaKey, chave)) return 0;
+  n = rtEsperando(ids, FESTA_MEMBROS_MAX, 1);
+  if (!latest->paused) {
+    int graceOver = !rtResumiuEmMs || (agoraMs - rtResumiuEmMs) > 3000u;
+    if (n > 0 && graceOver) {
+      long long pos = festa_sync_esperado(latest, festa_agora_servidor(agoraMs), 0);
+      festa_publicar_playback(1, pos, latest->rate, 1, chave, agoraMs);
+      rtEsperaDesdeMs = agoraMs;
+      return 1;
+    }
+  } else if (latest->waiting) {
+    if (!rtEsperaDesdeMs) rtEsperaDesdeMs = agoraMs;
+    if (n == 0 || (agoraMs - rtEsperaDesdeMs) > 15000u) {
+      for (i = 0; i < n && i < FESTA_MEMBROS_MAX; i++) rtIgnorarAdicionar(ids[i]);
+      festa_publicar_playback(0, latest->positionMs, latest->rate, 0, chave, agoraMs);
+      return 1;
+    }
+  }
+  return 0;
+}
+int festa_url_partilhavel(const char *url) {
+  const char *p, *fim;
+  size_t n;
+  if (!url) return 0;
+  if (!strncmp(url, "http://", 7)) p = url + 7;
+  else if (!strncmp(url, "https://", 8)) p = url + 8;
+  else return 0;
+  fim = p;
+  while (*fim && *fim != '/' && *fim != ':' && *fim != '?' && *fim != '#') fim++;
+  n = (size_t)(fim - p);
+  if (n == 0) return 0;
+  if ((n == 9 && !strncmp(p, "localhost", 9)) ||
+      (n == 9 && !strncmp(p, "[::1]", 5)) ||
+      (n >= 4 && !strncmp(p, "127.", 4)) ||
+      (n >= 7 && !strncmp(p, "0.0.0.0", 7))) return 0;
+  return 1;
+}
+static void rtBroadcastStream(const char *url, const char *mediaKey) {
+  Jsw corpo, fluxo;
+  if (!rtAssinado) return;
+  jsw_iniciar(&fluxo);
+  jsw_obj_ini(&fluxo);
+  if (mediaKey) jsw_cs(&fluxo, "media_key", mediaKey);
+  if (url) jsw_cs(&fluxo, "url", url);
+  jsw_obj_fim(&fluxo);
+  jsw_iniciar(&corpo);
+  jsw_obj_ini(&corpo);
+  jsw_cs(&corpo, "member_id", sessaoAtual.memberId);
+  jsw_chave(&corpo, "stream");
+  if (url) jsw_bruto(&corpo, jsw_texto_final(&fluxo)); else jsw_nulo(&corpo);
+  jsw_obj_fim(&corpo);
+  rtEnviarBroadcast("stream", &corpo);
+  jsw_livre(&fluxo);
+  jsw_livre(&corpo);
+}
+void festa_partilhar_stream(const char *url, const char *mediaKey) {
+  if (!rtSharing || !emSessao || !festa_eh_host()) return;
+  if (!festa_url_partilhavel(url)) return;
+  if (rtSharedEnviado && !strcmp(url, rtSharedUrlEnviada) &&
+      !strcmp(mediaKey ? mediaKey : "", rtSharedKeyEnviada)) return;
+  snprintf(rtSharedUrlEnviada, sizeof rtSharedUrlEnviada, "%s", url);
+  snprintf(rtSharedKeyEnviada, sizeof rtSharedKeyEnviada, "%s", mediaKey ? mediaKey : "");
+  rtSharedEnviado = 1;
+  rtBroadcastStream(url, mediaKey);
+}
+int festa_definir_partilha(int ligada) {
+  if (!emSessao || !festa_eh_host()) return 0;
+  if (rtSharing == ligada) return 1;
+  rtSharing = ligada;
+  if (!ligada) {
+    rtSharedEnviado = 0;
+    rtSharedUrlEnviada[0] = 0;
+    rtSharedKeyEnviada[0] = 0;
+    rtBroadcastStream(NULL, NULL);
+  } else if (rtSharedEnviado) {
+    rtBroadcastStream(rtSharedUrlEnviada, rtSharedKeyEnviada);
+  }
+  return 1;
+}
+int festa_compartilhando(void) { return rtSharing; }
+const FestaStream *festa_stream_recebido(void) { return rtSharedTem ? &rtShared : NULL; }
+int festa_stream_para(const char *metaId, int season, int episode,
+                      char *url, unsigned tamUrl, char *hostNome, unsigned tamNome) {
+  char tipo[24], mid[96], sTxt[16], eTxt[16];
+  const char *p1, *p2, *p3;
+  if (!rtSharedTem || !metaId) return 0;
+  p1 = strchr(rtShared.mediaKey, '|');
+  if (!p1) return 0;
+  p2 = strchr(p1 + 1, '|');
+  if (!p2) return 0;
+  p3 = strchr(p2 + 1, '|');
+  if (!p3) return 0;
+  snprintf(tipo, sizeof tipo, "%.*s", (int)(p1 - rtShared.mediaKey), rtShared.mediaKey);
+  snprintf(mid, sizeof mid, "%.*s", (int)(p2 - p1 - 1), p1 + 1);
+  snprintf(sTxt, sizeof sTxt, "%.*s", (int)(p3 - p2 - 1), p2 + 1);
+  snprintf(eTxt, sizeof eTxt, "%s", p3 + 1);
+  (void)tipo;
+  if (strcmp(mid, metaId)) return 0;
+  if (atoi(sTxt) != season || atoi(eTxt) != episode) return 0;
+  if (url) snprintf(url, tamUrl, "%s", rtShared.url);
+  if (hostNome) snprintf(hostNome, tamNome, "%s", rtShared.hostNome);
+  return 1;
+}
 FestaAcao festa_passo_player(int pausadoLocal, long long posLocalMs, long long durMs,
-                             const char *mediaKeyLocal, int esperando, unsigned agoraMs) {
+                             const char *mediaKeyLocal, int esperando, double rateLocal,
+                             unsigned agoraMs) {
   FestaAcao acao;
   FestaPresenca minha;
+  FestaPlayback latestCoord;
   char chaveSessao[128];
-  int naMedia = 1, mudou = 0;
+  int naMedia = 1, mudou = 0, coordPublicou = 0;
   memset(&acao, 0, sizeof acao);
   if (!emSessao) return acao;
   rtPasso(agoraMs);
   if (!emSessao) return acao;
   rtMediaKeySessao(chaveSessao, sizeof chaveSessao);
   naMedia = mediaKeyLocal && chaveSessao[0] && !strcmp(mediaKeyLocal, chaveSessao);
-  /* Publica o proprio estado quando muda (pausa, espera, salto de posicao). */
-  if (naMedia && rtEhControlavel()) {
+  /* Coordenador do grupo a cada 500 ms (coordinatorTick oficial). */
+  if ((int)(agoraMs - rtCoordProxMs) >= 0) {
+    rtCoordProxMs = agoraMs + 500;
+    coordPublicou = rtTickCoordenador(agoraMs, &latestCoord);
+  }
+  /* Publica o proprio estado quando muda (pausa, espera, salto, velocidade).
+     No quadro em que o coordenador acabou de publicar, nao republica: o
+     player aplica a acao agora e o estado local converge no proximo. */
+  if (naMedia && rtEhControlavel() && !coordPublicou) {
     long long salto = posLocalMs - pubPosMs;
+    double difRate = rateLocal - pubRate;
     if (salto < 0) salto = -salto;
+    if (difRate < 0) difRate = -difRate;
     mudou = !pubTem || pubPausado != pausadoLocal || pubEsperando != esperando ||
-            salto > 2000;
-    if (mudou) {
-      pubTem = 1;
-      pubPausado = pausadoLocal;
-      pubEsperando = esperando;
-      pubPosMs = posLocalMs;
-      snprintf(pubMediaKey, sizeof pubMediaKey, "%s", mediaKeyLocal);
-      festa_publicar_playback(pausadoLocal, posLocalMs, 1.0, esperando, mediaKeyLocal, agoraMs);
-    }
+            salto > 2000 || difRate > 0.01;
+    if (mudou)
+      festa_publicar_playback(pausadoLocal, posLocalMs,
+                              rateLocal >= 0.25 && rateLocal <= 4.0 ? rateLocal : 1.0,
+                              esperando, mediaKeyLocal, agoraMs);
   }
   /* Presenca propria no canal. */
   if (naMedia) {
@@ -1270,16 +1535,33 @@ FestaAcao festa_passo_player(int pausadoLocal, long long posLocalMs, long long d
     rtGuardarPresenca(&minha);
     rtEnviarPresenca(&minha);
   }
-  if (!naMedia || !rtTemRemoto) return acao;
-  /* Aplica o remoto: pausa combinada e correcao de posicao. */
+  if (!naMedia) return acao;
   {
-    long long esp = festa_sync_esperado(&rtRemoto, festa_agora_servidor(agoraMs), durMs);
-    FestaCorrecao cor = festa_sync_correcao(posLocalMs, esp, rtRemoto.paused, 0);
+    /* Alvo da correcao: o que o coordenador acabou de publicar, senao o
+       playback remoto aceito. */
+    const FestaPlayback *alvo = NULL;
+    long long esp;
+    FestaCorrecao cor;
+    if (coordPublicou && rtTemPropria) alvo = &rtPropria;
+    else if (rtTemRemoto) alvo = &rtRemoto;
+    if (!alvo) return acao;
+    esp = festa_sync_esperado(alvo, festa_agora_servidor(agoraMs), durMs);
+    cor = festa_sync_correcao(posLocalMs, esp, alvo->paused, rtNudging);
     acao.tem = 1;
-    acao.pausado = rtRemoto.paused;
+    acao.pausado = alvo->paused;
+    acao.temRate = 1;
     if (cor.tipo == FESTA_SYNC_BUSCAR) {
       acao.buscar = 1;
       acao.posMs = cor.posMs;
+      acao.rate = alvo->rate > 0 ? alvo->rate : 1.0;   // buscar limpa o nudge
+      rtNudging = 0;
+    } else if (cor.tipo == FESTA_SYNC_ACELERAR) {
+      double r = cor.fator * (alvo->rate > 0 ? alvo->rate : 1.0);
+      acao.rate = r < 0.25 ? 0.25 : r > 4.0 ? 4.0 : r;
+      rtNudging = 1;
+    } else {
+      acao.rate = alvo->rate > 0 ? alvo->rate : 1.0;   // em sincronia: limpa
+      rtNudging = 0;
     }
   }
   return acao;
@@ -1336,7 +1618,8 @@ static int feEHospedeiro(void) { return festa_eh_host(); }
    removiveis quando host), sair, [encerrar se host]. */
 static int feParadasOverview(int *removiveis) {
   int i, n = 1;
-  if (feEHospedeiro()) n++;
+  if (feEHospedeiro()) n++;   /* hostOnly */
+  if (feEHospedeiro()) n++;   /* partilha */
   if (removiveis) *removiveis = 0;
   if (feEHospedeiro()) {
     for (i = 0; i < sessaoAtual.nMembros; i++)
@@ -1380,6 +1663,8 @@ static void feOk(void) {
     if (feFoco == idx) { pedidoMedia = 1; return; }
     idx++;
     if (ehHost && feFoco == idx) { festa_job_hostonly(!sessaoAtual.hostOnly); return; }
+    if (ehHost) idx++;
+    if (ehHost && feFoco == idx) { festa_definir_partilha(!festa_compartilhando()); return; }
     if (ehHost) idx++;
     if (ehHost) {
       for (i = 0; i < sessaoAtual.nMembros; i++) {
@@ -1722,6 +2007,14 @@ static void feDesenharOverview(void) {
     feTexto(TXT_V2_24, i18n("Os outros participantes ainda podem pausar ou voltar o vídeo para si mesmos."), x + 32, y + 56, 179, 179, 179);
     idx++;
     y += 112;
+    feCartao(x, y, w, 112, feFoco == idx && !feConfirm);
+    feTexto(TXT_V2_ROT, i18n("Compartilhar minha fonte"), x + 32, y + 14, 255, 255, 255);
+    txt_bloco_corta(TXT_V2_24, i18n("Seus amigos poderão usar seu link em vez de escolher uma fonte. Atenção: ele pode incluir sua chave de acesso Debrid."),
+                    179, 179, 179, x + 32, y + 52, w - 64, 32, 1, 2);
+    if (festa_compartilhando() && !rtSharedEnviado)
+      feTexto(TXT_V2_24, i18n("Esta fonte não pode ser compartilhada."), x + 32, y + 52 + 64, 255, 200, 140);
+    idx++;
+    y += 128;
   }
   for (i = 0; i < sessaoAtual.nMembros; i++) {
     int eu = !strcmp(sessaoAtual.membros[i].id, sessaoAtual.memberId);
