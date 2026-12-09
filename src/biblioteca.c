@@ -2308,6 +2308,7 @@ static const char *seloCaixaAlta(const char *chave) {
 // util. Uma grade em branco parece tela quebrada.
 static void desenhaVazio(void) {
   const char *l1, *l2, *dica = "↑ Voltar aos filtros   ·   Voltar: menu";
+  int iconeOficial = 0;   // aba Salvos/Nuvem: variante com icone do oficial
   if (estado() == EST_ITENS) {
     // DENTRO DE UMA LISTA o aviso da FONTE nao se aplica: ele fala do pedido
     // que traz as listas, nao dos itens desta. Reusa-lo aqui dizia "conecte sua
@@ -2327,6 +2328,7 @@ static void desenhaVazio(void) {
     else                  { l1 = "Nada para mostrar aqui";
                             l2 = "Escolha outra fonte no seletor acima."; }
   } else {
+    iconeOficial = 1;
     // "Salvos" com o "+" apontado para o Simkl e sem vinculo (issue #110): a
     // aba vazia diz o que falta, e nao "sua proxima sessao comeca aqui".
     const char *semSimkl = modo == MODO_SALVOS && !totalModo
@@ -2346,6 +2348,16 @@ static void desenhaVazio(void) {
     TxtLinha t2 = txt_linha_corta(TXT_CALLOUT, l2, 150, 153, 162, 255, bibW());
     float cx = bibX() + bibW() * 0.5f;
     float y = gradeY() + 190.0f;
+#ifdef NV_TPK_NUVIO_HOME
+    if (iconeOficial)
+      // Oficial (methods-02:220, components-11.css:387-410): bookmark
+      // outline 86px em --text-tertiary #808080 (base.css:24), gap de
+      // 18+28 ate o titulo. As variantes sem icone (itens/servidores)
+      // e o carregando seguem o desenho legado logo abaixo.
+      gfx_icone((GfxRect){cx - 43.0f, y - 132.0f, 86.0f, 86.0f},
+                 "aj_bookmark", 128.0f / 255.0f, 128.0f / 255.0f, 128.0f / 255.0f, 1.0f);
+    else
+#endif
     gfx_icone((GfxRect){cx - 32.0f, y - 100.0f, 64.0f, 64.0f},
                "menu_library", 0.70f, 0.70f, 0.72f, 1.0f);
     txt_desenhar_alpha(t1, cx - t1.w * 0.5f, y, 0.96f);
