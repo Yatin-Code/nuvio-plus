@@ -50,6 +50,10 @@ void ponteiro_teste_toque(int ligado);
 #include <string.h>
 #include <time.h>
 
+#ifndef GL_UNPACK_ROW_LENGTH
+#define GL_UNPACK_ROW_LENGTH 0x0CF2  // desktop GL headers on Linux omit it
+#endif
+
 static GLuint fbo, fboTex;
 static int LW = 1920, LH = 1080;
 static const char *saida, *material;
@@ -57,10 +61,18 @@ static char mock[600];
 
 static void salvar(const char *id) {
   char nome[800];
-  SDL_Surface *s = SDL_CreateRGBSurface(0, LW, LH, 24, 0xff, 0xff00, 0xff0000, 0);
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, LW, LH, 32, SDL_PIXELFORMAT_RGBA32);
   int y; unsigned char *p, *t;
-  glFinish(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(0, 0, LW, LH, GL_RGB, GL_UNSIGNED_BYTE, s->pixels);
+  glFinish();
+#ifdef NV_LINUX_DESKTOP
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);  // window target, as in ajustes_shot.c
+#else
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+#endif
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  // GL_RGBA: GL_RGB readback is GL_INVALID_ENUM in an ES2 context (the TV
+  // dialect), which silently returned an all-black frame on Linux hosts.
+  glReadPixels(0, 0, LW, LH, GL_RGBA, GL_UNSIGNED_BYTE, s->pixels);
   p = s->pixels; t = malloc((size_t)s->pitch);
   for (y = 0; y < LH / 2; y++) {
     memcpy(t, p + y * s->pitch, (size_t)s->pitch);
@@ -96,7 +108,12 @@ static void quadros(int n) {
     player_atualizar(1.f / 60, relogio);
     episodios_atualizar(1.f / 60);
     stream_folha_atualizar(1.f / 60, relogio); faixas_atualizar(1.f / 60, relogio);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, LW, LH);
+#ifdef NV_LINUX_DESKTOP
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);  // window target, as in ajustes_shot.c
+#else
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+#endif
+    glViewport(0, 0, LW, LH);
     glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
     if (fundo) fundo();
     gfx_hdr_ui = player_ui_hdr();   // como app.c: UI em HDR (esmaecer.h)
@@ -344,8 +361,24 @@ int main(int argc, char **argv) {
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef NV_LINUX_DESKTOP
+  // The app code is GLES2 (gl_compat.h); a desktop 2.1 compat context
+  // segfaults llvmpipe here. ES2 context, as in ajustes_shot.c.
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
+#ifdef NV_LINUX_DESKTOP
+  // Hidden window + GL 2.1 compat segfaults llvmpipe on this host (same
+  // workaround as player_pausa_shot.c); a shown window under Xvfb is fine.
+  // Full-size like ajustes_shot.c: gfx_iniciar sizes the internal canvas
+  // from the drawable, so a 64x64 window clips every 1920x1080 draw away.
+  SDL_Window *w = SDL_CreateWindow("Nuvio: player glass", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, LW, LH, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN); assert(w);
+#else
   SDL_Window *w = SDL_CreateWindow("Nuvio: player glass", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN); assert(w);
+#endif
   SDL_GLContext gl = SDL_GL_CreateContext(w); assert(gl); SDL_GL_SetSwapInterval(0);
   glGenTextures(1, &fboTex); glBindTexture(GL_TEXTURE_2D, fboTex);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, LW, LH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);

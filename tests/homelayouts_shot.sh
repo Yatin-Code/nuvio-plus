@@ -29,11 +29,22 @@ audit_flags=()
 if [ -n "${NV_DINPALCO_AUDIT:-}" ]; then audit_flags+=(-DNV_DINPALCO_AUDIT); fi
 # Nunca executar um binario velho se o compilador falhar. O filtro anterior
 # terminava em `|| true` e escondia inclusive erros de link.
-if ! cc "${sources[@]}" "${audit_flags[@]}" tests/homelayouts_shot.c -Isrc -o "$NUVIO_DADOS/shot" \
-  -O1 -g ${NV_CFLAGS:-} -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined \
-  >"$NUVIO_DADOS/build.log" 2>&1; then
+if [ "$(uname -s)" = Darwin ]; then
+  shot_cmd=(cc "${sources[@]}" "${audit_flags[@]}" tests/homelayouts_shot.c -Isrc -o "$NUVIO_DADOS/shot" \
+    -O1 -g ${NV_CFLAGS:-} -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined)
+else
+  # Linux host: ES2 dialect like the TV (NV_LINUX_DESKTOP + NV_CFLAGS may add
+  # -DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME for parity captures).
+  read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a sdlLibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  shot_cmd=(cc "${sources[@]}" "${audit_flags[@]}" tests/homelayouts_shot.c -Isrc -o "$NUVIO_DADOS/shot" \
+    -O1 -g -DNV_LINUX_DESKTOP ${NV_CFLAGS:-} "${sdlCflags[@]}" \
+    -lm -lz -lGLESv2 "${sdlLibs[@]}" -pthread -ldl \
+    -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined)
+fi
+if ! "${shot_cmd[@]}" >"$NUVIO_DADOS/build.log" 2>&1; then
   cat "$NUVIO_DADOS/build.log" >&2
   exit 1
 fi

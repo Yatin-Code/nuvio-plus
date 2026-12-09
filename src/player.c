@@ -1051,7 +1051,10 @@ static void nuvioErroDesenhar(float a) {
               NV_NUVIO_ERRO_MSG_H - NV_NUVIO_ERRO_GAP - NV_NUVIO_ERRO_TITLE_H;
   TxtLinha l;
   gfx_cor(tela, 0, 0, 0, 0, NV_NUVIO_PLR_ERRO_VEIL * a);
-  l = txt_linha_corta(TXT_G28B, "Playback Error", 255, 255, 255, 255, b.w * 4.0f);
+  // Title is clamp(28px,2.2vw,42px)/800 (components-30.css:131): at 1920 the
+  // 42px token, not the old 28px one (measured band was half the official
+  // height in the 2026-12-09 shared capture).
+  l = txt_linha_corta(TXT_V2_INSP, "Playback Error", 255, 255, 255, 255, b.w * 4.0f);
   txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f, top, a);
   if (erroTitulo[0]) {
     l = txt_linha_corta(TXT_V2_24, erroTitulo, 209, 209, 209, 255, b.w * 4.0f);
@@ -1059,7 +1062,8 @@ static void nuvioErroDesenhar(float a) {
                        top + NV_NUVIO_ERRO_TITLE_H + NV_NUVIO_ERRO_GAP, a);
   }
   if (temDica) {
-    l = txt_linha_corta(TXT_G14B, erroDica, 184, 184, 184, 255, b.w * 4.0f);
+    // Details line is clamp(11px,1vw,16px) regular (components-30.css:146).
+    l = txt_linha_corta(TXT_ILHA_APOIO, erroDica, 184, 184, 184, 255, b.w * 4.0f);
     txt_desenhar_alpha(l, (NV_TELA_W - l.w) * 0.5f,
                        top + NV_NUVIO_ERRO_TITLE_H + NV_NUVIO_ERRO_GAP +
                        NV_NUVIO_ERRO_MSG_H + NV_NUVIO_ERRO_GAP, a);
