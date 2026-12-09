@@ -90,9 +90,33 @@ int main(void) {
   // (plus the optional resume row). Production draws through the same helper.
   assert(NV_NUVIO_DET_DIR_LINHA == 0);
   { float yb = 800.0f;
-    assert(fabsf(nuvioSinopseY(yb, 0) - (yb + NV_NUVIO_DET_BTN_H + 30.0f)) < 0.01f);
-    assert(fabsf(nuvioSinopseY(yb, 1) -
+    assert(fabsf(nuvioSinopseY(yb, 0, 0) - (yb + NV_NUVIO_DET_BTN_H + 30.0f)) < 0.01f);
+    assert(fabsf(nuvioSinopseY(yb, 1, 0) -
                  (yb + NV_NUVIO_DET_BTN_H + 30.0f + 42.0f)) < 0.01f);
+  }
+
+  // p20-06: official renderHeroSection order (metaDetailsScreenMethods-07:
+  // 260-263) is actions, resume, credit, external ratings, synopsis, hero
+  // meta rows. The native external-ratings row (notasui plan) therefore
+  // sits in its own slot above the synopsis, not appended to the primary
+  // meta line below it. Pure-helper order checks, both hero kinds share
+  // desenhaHeroNuvio: buttons < resume < ratings centre < synopsis, and
+  // the ratings slot is exactly NV_NUVIO_DET_NOTAS_LINHA tall.
+  assert(fabsf(NV_NUVIO_DET_NOTAS_LINHA - 60.0f) < 0.01f);
+  { float yb = 800.0f;
+    const float base = yb + NV_NUVIO_DET_BTN_H + 30.0f;
+    for (int resumindo = 0; resumindo <= 1; resumindo++) {
+      const float sinSem = nuvioSinopseY(yb, resumindo, 0);
+      const float sinCom = nuvioSinopseY(yb, resumindo, 1);
+      const float notasTopo = base + (resumindo ? 42.0f : 0.0f);
+      const float notasCentro = notasTopo + NV_NUVIO_DET_NOTAS_LINHA * 0.5f;
+      assert(fabsf(sinSem - (base + (resumindo ? 42.0f : 0.0f))) < 0.01f);
+      assert(fabsf(sinCom - (sinSem + NV_NUVIO_DET_NOTAS_LINHA)) < 0.01f);
+      assert(notasCentro > notasTopo && notasCentro < sinCom);
+      assert(resumindo == 0 || notasTopo > base);   // resume precedes ratings
+      assert(sinCom > sinSem);
+    }
+    puts("p20-06 external-ratings row above synopsis (resume<ratings<synopsis): ok");
   }
 
   // 03.3: footer duration/country use the Nuvio Desktop tabular face. Measure
@@ -314,6 +338,10 @@ int main(void) {
     idx = 0; aberto = 1; saindo = 0; nivel = 0; botao = 0;
     foco.fileira = SEC_TEMPORADAS; foco.coluna = 0;
     assert(nuvioSeries() && nuvioHero() && !nuvioMovie());
+    // p20-06: the series hero shares desenhaHeroNuvio, so its ratings row
+    // takes the same slot above the synopsis as the movie hero.
+    assert(fabsf(nuvioSinopseY(800.0f, 1, 1) -
+                 nuvioSinopseY(800.0f, 1, 0) - NV_NUVIO_DET_NOTAS_LINHA) < 0.01f);
     assert(temInicio());                    // resume target, origem 2
     assert(episodioAlvo(&t, &e, &de) && de == 2 && t == 1 && e == 3);
     nuvioRotuloSerie(rot, sizeof rot, de, t, e, 1, 1, 3);

@@ -5285,12 +5285,21 @@ static void nuvioMetaParte(char *linha, size_t tamanho, const char *parte) {
   }
 }
 
+// External-ratings row slot above the synopsis (official
+// renderHeroSection, metaDetailsScreenMethods-07:261: actions, resume,
+// credit line, external ratings, synopsis, hero meta rows). The row is
+// centred in a 60px slot, the same measure as the primary meta row below
+// the synopsis; its icons are at most 40px tall (notasui.c).
+#define NV_NUVIO_DET_NOTAS_LINHA 60.0f
+
 // Synopsis origin relative to the button row. With no Director line on the
-// signed-out 1.4.9 page, only the optional resume row precedes it. Kept as a
-// pure helper so tests/detail_nuvio.c can assert the exact y (03.2).
-static float nuvioSinopseY(float yb, int resumindo) {
+// signed-out 1.4.9 page, only the optional resume row and the optional
+// external-ratings row precede it. Kept as a pure helper so
+// tests/detail_nuvio.c can assert the exact y (03.2, ratings row p20-06).
+static float nuvioSinopseY(float yb, int resumindo, int temNotas) {
   return yb + NV_NUVIO_DET_BTN_H + 30.0f + (resumindo ? 42.0f : 0.0f) +
-         64.0f * NV_NUVIO_DET_DIR_LINHA;
+         64.0f * NV_NUVIO_DET_DIR_LINHA +
+         (temNotas ? NV_NUVIO_DET_NOTAS_LINHA : 0.0f);
 }
 
 // The body is anchored to the bottom of the 1.4.9 hero. Optional rows add
@@ -5342,13 +5351,18 @@ static void desenhaHeroNuvio(float a, float desloc) {
   NotasPlano notas;
   NotasSecao dados = *notasDados();
   if (nuvioFixture()) dados.cru[EX_IMDB] = ci->nota;
-  notasui_planejar(&notas, dados.cru, textoW - meta.w,
-                   primMeta[0] ? 20.0f : 0.0f, NULL);
-  const int metaPrimaria = primMeta[0] || notas.n > 0;
+  // The external-ratings row stands alone above the synopsis (official
+  // renderExternalRatingsRow, methods-08), so it owns the full text width
+  // and starts at the left margin; it is no longer appended to the
+  // primary meta line below the synopsis.
+  notasui_planejar(&notas, dados.cru, textoW, 0.0f, NULL);
+  const int temNotas = notas.n > 0;
+  const int metaPrimaria = primMeta[0];
   const char *dir = ci->direcao;
   const float metaGap = metaPrimaria && secMeta[0] ? 16.0f : 0.0f;
   const float corpo = sinAltura + 54.0f + (resumindo ? 42.0f : 0.0f) +
                      (dir[0] ? 64.0f * NV_NUVIO_DET_DIR_LINHA : 0.0f) +
+                     (temNotas ? NV_NUVIO_DET_NOTAS_LINHA : 0.0f) +
                      (metaPrimaria ? 60.0f : 0.0f) +
                      (secMeta[0] ? 46.0f : 0.0f) + metaGap;
   float yb = (NV_LAYOUT_REAL_H - 32.0f) / escala - corpo - NV_NUVIO_DET_BTN_H +
@@ -5450,18 +5464,19 @@ static void desenhaHeroNuvio(float a, float desloc) {
     y += 64.0f * NV_NUVIO_DET_DIR_LINHA;
   }
 #endif
-  // The synopsis/meta/footer origin is the single helper value; with the
-  // Director slot at zero this equals y and the block sits at the reference y.
-  y = nuvioSinopseY(yb, resumindo);
+  // External ratings above the synopsis, after the resume/credit lines
+  // (official renderHeroSection order). `y` here is the top of the slot;
+  // the synopsis origin below is the single helper value.
+  if (temNotas) {
+    notasui_desenhar_linha(&notas, x, y + NV_NUVIO_DET_NOTAS_LINHA * 0.5f, a);
+    y += NV_NUVIO_DET_NOTAS_LINHA;
+  }
+  y = nuvioSinopseY(yb, resumindo, temNotas);
   txt_bloco_corta(TXT_G28R, sin, 255, 255, 255, x, y, textoW, 40.0f, a, 3);
   y += sinAltura + 24.0f;
   if (metaPrimaria) {
     float centro = y + 30.0f;
     txt_desenhar_alpha(meta, x, centro - meta.h * 0.5f, a);
-    if (notas.n > 0) {
-      if (meta.w > 0) desenhaPonto(x + meta.w + 9.0f, centro, 0.5f, a);
-      notasui_desenhar_linha(&notas, x + meta.w + (meta.w > 0 ? 20.0f : 0.0f), centro, a);
-    }
     y += 60.0f + metaGap;
   }
   if (secMeta[0]) {
