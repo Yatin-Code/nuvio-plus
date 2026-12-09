@@ -1015,6 +1015,24 @@ int main(int argc, char **argv) {
       snprintf(st[i].url, sizeof st[i].url, "http://exemplo/%d.mkv", i);
       st[i].tamanhoMB = mb[i]; st[i].altura = alt[i]; st[i].fileIdx = -1;
     }
+    // Official-frame fields (04-source-picker.png): the addon headline is
+    // its name/title text and the two description lines are the quality
+    // meta line plus the filename — populate so the capture compares the
+    // card text block, not just the frame geometry.
+    snprintf(st[0].rotulo, sizeof st[0].rotulo, "AIOStreams 4K 2160p DV | HDR10+");
+    snprintf(st[0].descricao, sizeof st[0].descricao, "2160p \xe2\x80\xa2 18.4 GB \xe2\x80\xa2 DDP 5.1 Atmos");
+    snprintf(st[0].arquivo, sizeof st[0].arquivo, "Sample.Title.01.2026.2160p.WEB-DL.DDP5.1.Atmos.mkv");
+    snprintf(st[1].rotulo, sizeof st[1].rotulo, "AIOStreams 1080p");
+    snprintf(st[1].descricao, sizeof st[1].descricao, "1080p \xe2\x80\xa2 4.6 GB \xe2\x80\xa2 HEVC MP4");
+    snprintf(st[2].rotulo, sizeof st[2].rotulo, "Torrentio 1080p");
+    snprintf(st[2].descricao, sizeof st[2].descricao, "1080p \xe2\x80\xa2 8.2 GB \xe2\x80\xa2 DTS-HD MA");
+    snprintf(st[2].arquivo, sizeof st[2].arquivo, "Sample.Title.01.2026.1080p.BluRay.x264.mkv");
+    snprintf(st[3].rotulo, sizeof st[3].rotulo, "AIOStreams 1080p");
+    snprintf(st[3].descricao, sizeof st[3].descricao, "1080p \xe2\x80\xa2 2.1 GB \xe2\x80\xa2 DDP 5.1");
+    snprintf(st[3].arquivo, sizeof st[3].arquivo, "Sample.Title.01.2026.1080p.WEB-DL.DDP5.1.mkv");
+    snprintf(st[4].rotulo, sizeof st[4].rotulo, "Torrentio 1080p");
+    snprintf(st[4].descricao, sizeof st[4].descricao, "1080p \xe2\x80\xa2 1.8 GB \xe2\x80\xa2 AAC 2.0");
+    snprintf(st[4].arquivo, sizeof st[4].arquivo, "Sample.Title.01.2026.1080p.WEB.x264.AAC.mkv");
     st[0].badges = badges_bit("r-4k") | badges_bit("v-hdr10") | badges_bit("a-atmos") | badges_bit("q-remux");
     st[1].badges = badges_bit("r-4k") | badges_bit("v-dv") | badges_bit("a-ddp") | badges_bit("q-webdl");
     st[1].mp4 = 1; st[1].dolbyVision = 1;
