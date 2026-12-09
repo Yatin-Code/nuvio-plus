@@ -19,6 +19,8 @@ void (*capmkv_teste_antes_de_publicar)(void);
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned ger;                       // reproducao corrente
 static double nomeado, ultimo;             // regra da LG: nome > ultimo no ultimo quarto
+static MkvCap capsAtual[MKV_MAX_CAPS];     // lista da reproducao corrente (painel)
+static int nCapsAtual;
 
 // URL NO HEAP, do tamanho dela, e nao char[512]: o player guarda ate 4096
 // (video_tpk.c/video_android.c urlAtual) e link assinado de debrid/CDN passa
@@ -101,6 +103,8 @@ static int publicar(const MkvCap *caps, int n, int checa, unsigned g) {
   if (checa && g != ger) { pthread_mutex_unlock(&trava); return 0; }
   nomeado = a = n > 0 ? mkv_creditos_nomeados(caps, n) : 0.0;
   ultimo = b = n > 0 ? mkv_creditos_ultimo(caps, n) : 0.0;
+  nCapsAtual = n > 0 ? (n < MKV_MAX_CAPS ? n : MKV_MAX_CAPS) : 0;
+  if (nCapsAtual > 0) memcpy(capsAtual, caps, (size_t)nCapsAtual * sizeof *caps);
   if (k > 0) intro_definir_capitulos(v, k);
   pthread_mutex_unlock(&trava);
   if (n > 0) {
@@ -111,6 +115,16 @@ static int publicar(const MkvCap *caps, int n, int checa, unsigned g) {
 }
 
 void capmkv_aplicar(const MkvCap *caps, int n) { publicar(caps, n, 0, 0); }
+
+int capmkv_lista_atual(MkvCap *out, int max) {
+  int n;
+  pthread_mutex_lock(&trava);
+  n = nCapsAtual;
+  if (out && max > 0 && n > 0)
+    memcpy(out, capsAtual, (size_t)(n < max ? n : max) * sizeof *out);
+  pthread_mutex_unlock(&trava);
+  return out && max > 0 && n > max ? max : n;
+}
 
 double capmkv_creditos(double dur) {
   double a, b;
@@ -180,7 +194,7 @@ static void *fio(void *arg) {
 
 void capmkv_zerar(void) {
   pthread_mutex_lock(&trava);
-  ger++; nomeado = ultimo = 0.0;
+  ger++; nomeado = ultimo = 0.0; nCapsAtual = 0;
   intro_definir_capitulos(NULL, 0);   // sob a trava: nenhum fio publica no meio
   pthread_mutex_unlock(&trava);
 }

@@ -31,6 +31,10 @@ double capmkv_creditos(double dur);
 // Entrega capitulos ja lidos (LG/.wgt): guarda para capmkv_creditos e alimenta
 // o modulo de intro (abertura/creditos/previa).
 void capmkv_aplicar(const MkvCap *caps, int n);
+// Lista da reproducao corrente (a ultima publicada): copia ate `max` em
+// `out` (NULL so consulta a quantidade) e devolve quantas ha. E a fonte do
+// painel de capitulos do player (playerScreenMethods-76 no oficial).
+int capmkv_lista_atual(MkvCap *out, int max);
 // So a regra, sem estado: capitulos -> trechos de intro.h. Abertura ("Opening"/
 // "OP"), creditos nomeados (ate a previa, se houver) e previa final ("Preview"/
 // "Next Episode"). Devolve quantos preencheu em `out`.

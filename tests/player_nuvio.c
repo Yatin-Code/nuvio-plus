@@ -136,7 +136,52 @@ int main(void) {
     video_velocidade(VEL_NORMAL);
     aberto = 0;
   }
-  puts("PASS player 1.4.9: shell, pause/seek metrics, 4200ms controls, speed list/picker/focus/Back/apply");
+  // Chapters panel (playerScreenMethods-76): button only with 2+ normalized
+  // chapters, focus opens on the current chapter, arrows move focus only,
+  // OK seeks and closes, Back cancels restoring the Chapters button.
+  { MkvCap caps[4]; PlrAcao acoes[PLR_NBTNS]; int n, i, found;
+    MkvCap cru[4] = {{10.0, "B"}, {0.0, "A"}, {10.0, "C"}, {5.0, ""}};
+    assert(nuvioCapitulosNormalizar(cru, 4) == 3);
+    assert(cru[0].inicio == 0.0 && cru[1].inicio == 5.0 && cru[2].inicio == 10.0);
+    assert(!strcmp(cru[2].nome, "B"));
+    { MkvCap um[1] = {{0.0, "Solo"}}; assert(nuvioCapitulosNormalizar(um, 1) == 0); }
+    { char t1[24], t2[24], t3[24];
+      nuvioCapituloTempo(3723.0, t1, sizeof t1); assert(!strcmp(t1, "1:02:03"));
+      nuvioCapituloTempo(754.0, t2, sizeof t2); assert(!strcmp(t2, "12:34"));
+      nuvioCapituloTempo(7.0, t3, sizeof t3); assert(!strcmp(t3, "0:07")); }
+    capmkv_aplicar(NULL, 0);
+    n = transporteAcoes(acoes); found = 0;
+    for (i = 0; i < n; i++) if (acoes[i].id == PLR_CHAPTERS) found = 1;
+    assert(!found);
+    caps[0] = (MkvCap){0.0, "Abertura"}; caps[1] = (MkvCap){30.0, "Meio"}; caps[2] = (MkvCap){90.0, ""};
+    capmkv_aplicar(caps, 3);
+    assert(nuvioCapituloIndice(caps, 3, 45.0) == 1);
+    assert(nuvioCapituloPulo(caps, 3, 45.0, 1) == 90.0);
+    assert(nuvioCapituloPulo(caps, 3, 90.0, 1) < 0.0);
+    assert(nuvioCapituloPulo(caps, 3, 45.0, 0) == 30.0);
+    assert(nuvioCapituloPulo(caps, 3, 32.0, 0) == 0.0);
+    assert(nuvioCapituloPulo(caps, 3, 1.0, 0) == 0.0);
+    n = transporteAcoes(acoes); found = 0;
+    for (i = 0; i < n; i++) if (acoes[i].id == PLR_CHAPTERS) found = 1;
+    assert(found && transporteHabilitado(PLR_CHAPTERS));
+    aberto = 1; saindo = 0; visivel = 1; barraFoco = skipFoco = 0;
+    posSeg = 45.0f; botao = PLR_CHAPTERS;
+    assert(ativarBotao(PLR_CHAPTERS, 0));
+    assert(chaptersPanelVisible && chaptersFocusIndex == 1);
+    speed_key(SDLK_DOWN);
+    assert(chaptersFocusIndex == 2);
+    speed_key(SDLK_UP);
+    assert(chaptersFocusIndex == 1);
+    speed_key(SDLK_ESCAPE);
+    assert(!chaptersPanelVisible && botao == PLR_CHAPTERS);
+    assert(ativarBotao(PLR_CHAPTERS, 0));
+    speed_key(SDLK_DOWN);
+    speed_key(SDLK_RETURN);
+    assert(!chaptersPanelVisible && posSeg == 90.0f);
+    capmkv_aplicar(NULL, 0);
+    aberto = 0;
+  }
+  puts("PASS player 1.4.9: shell, pause/seek metrics, 4200ms controls, speed list/picker/focus/Back/apply, chapters panel");
 #else
   // Flag-off smoke: the legacy helpers are not present; the production file
   // still compiles and the opening state machine starts clean.

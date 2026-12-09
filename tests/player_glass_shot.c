@@ -26,6 +26,7 @@
 #include "plrilha.h"
 #include "intro.h"
 #include "video.h"
+#include "capmkv.h"
 #include "cacheboost.h"
 #include "extras.h"
 #include "badges.h"
@@ -420,6 +421,18 @@ int main(int argc, char **argv) {
     player_shot_estado(relogio, 4360.0f, 9420.0f, 1, 0, 0, 0);
     quadros(60);
     salvar("osd");
+  }
+  // Painel de capitulos (flag): meio da historia em curso, foco no numero 3
+  // (sem nome: rotulo "Capitulo 3"), corrente no numero 2 com progresso.
+  if (quer(argc, argv, "capitulos")) {
+    MkvCap caps[4] = {{0.0, "Abertura"}, {3600.0, "O meio da historia"}, {7200.0, ""}, {9000.0, "Creditos finais"}};
+    abrir(&filme); simular(3840, 1606, "", 1, 1);
+    quadros(10);
+    player_shot_estado(relogio, 4360.0f, 9420.0f, 1, 0, 0, 0);
+    player_shot_capitulos(caps, 4, 4360.0f, 2);
+    quadros(30);
+    salvar("capitulos");
+    player_shot_capitulos(NULL, 0, 0.0f, 0);
   }
   // O OSD sobre video 2.39:1 de verdade (#fpsplayer, S90D): furo alfa 0 com as
   // faixas pretas em cima e embaixo, como o .tpk desenha.

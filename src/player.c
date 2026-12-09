@@ -43,6 +43,7 @@
 #include "posplay.h"
 #include "extras.h"
 #include "video.h"
+#include "capmkv.h"
 #include "seekprobe.h"
 #include "faixas.h"
 #include "gfx.h"
@@ -227,7 +228,7 @@ static void avisarCascaAberto(int v) { (void)v; tex_pressao_reproducao(v); }
 // Na serie, Anterior/Proximo ficam ao lado do Play; o restante conserva a ordem.
 enum { PLR_PLAY, PLR_CC, PLR_AUDIO, PLR_ASPECTO,
 #ifdef NV_TPK_NUVIO_HOME
-       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_SPEED, PLR_NBTNS };
+       PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_SPEED, PLR_CHAPTERS, PLR_NBTNS };
 #else
        PLR_FONTES, PLR_EPISODIOS, PLR_PROXIMO, PLR_REINICIAR, PLR_NBTNS };
 #endif
@@ -436,6 +437,71 @@ static int   pedFaixas = 0;
 #ifdef NV_TPK_NUVIO_HOME
 // Official standalone speed modal (the audio sheet keeps its independent row).
 static int   speedDialogVisible, speedDialogIndex, speedDialogSource = PLR_SPEED;
+#ifdef NV_TPK_NUVIO_HOME
+// PAINEL DE CAPITULOS (playerScreenMethods-76 no oficial): lista lateral dos
+// capitulos do arquivo (capmkv), foco no capitulo corrente, OK salta e fecha.
+static int   chaptersPanelVisible, chaptersFocusIndex;
+static float chaptersScroll;
+
+// Ordena por inicio (estavel), descarta negativos e duplicados de inicio
+// (preferindo o nome quando o primeiro veio sem); capitulo sozinho nao abre
+// painel: devolve 0 com menos de 2 (normalizePlayerChapters no oficial).
+static int nuvioCapitulosNormalizar(MkvCap *v, int n) {
+  int i, j, m = 0;
+  if (!v || n <= 0) return 0;
+  for (i = 1; i < n; i++) {           // insercao estavel (n <= MKV_MAX_CAPS)
+    MkvCap chave = v[i];
+    for (j = i - 1; j >= 0 && v[j].inicio > chave.inicio; j--) v[j + 1] = v[j];
+    v[j + 1] = chave;
+  }
+  for (i = 0; i < n; i++) {
+    if (v[i].inicio < 0.0) continue;
+    if (m > 0 && v[i].inicio == v[m - 1].inicio) {
+      if (!v[m - 1].nome[0] && v[i].nome[0]) snprintf(v[m - 1].nome, sizeof v[m - 1].nome, "%s", v[i].nome);
+      continue;
+    }
+    v[m++] = v[i];
+  }
+  return m >= 2 ? m : 0;
+}
+
+// Ultimo capitulo com inicio <= pos (chapterIndexAt no oficial); 0 sem lista.
+static int nuvioCapituloIndice(const MkvCap *v, int n, double posSeg) {
+  int i, idx = 0;
+  if (!v || n <= 0) return 0;
+  for (i = 0; i < n; i++) if (v[i].inicio <= posSeg) idx = i;
+  return idx;
+}
+
+// hh:mm:ss ou m:ss (formatChapterTime no oficial).
+static void nuvioCapituloTempo(double iniSeg, char *buf, size_t n) {
+  long total = iniSeg > 0.0 ? (long)(iniSeg) : 0, h = total / 3600, mi = (total % 3600) / 60, se = total % 60;
+  if (h > 0) snprintf(buf, n, "%ld:%02ld:%02ld", h, mi, se);
+  else snprintf(buf, n, "%ld:%02ld", mi, se);
+}
+
+// Salto entre capitulos (skipPlayerChapter): frente vai ao proximo inicio;
+// tras volta ao inicio do capitulo se ja passou dele ha mais de 3 s (ou no
+// primeiro). Devolve -1 quando nao ha destino.
+static double nuvioCapituloPulo(const MkvCap *v, int n, double posSeg, int frente) {
+  int i, idx;
+  if (!v || n < 2) return -1.0;
+  if (frente) {
+    for (i = 0; i < n; i++) if (v[i].inicio > posSeg) return v[i].inicio;
+    return -1.0;
+  }
+  idx = nuvioCapituloIndice(v, n, posSeg);
+  if (posSeg - v[idx].inicio > 3.0 || idx == 0) return v[idx].inicio;
+  return v[idx - 1].inicio;
+}
+
+// Copia normalizada dos capitulos da reproducao corrente (capmkv). 0 = sem
+// painel possivel (o botao de capitulos nem entra na fileira).
+static int nuvioCapitulosAtuais(MkvCap *out, int max) {
+  int n = capmkv_lista_atual(out, max);
+  return n > 0 ? nuvioCapitulosNormalizar(out, n) : 0;
+}
+#endif
 static float speedDialogScroll;
 #endif
 static int   esperandoFonte = 0;   // aberto sem URL, esperando o addon responder
@@ -2033,6 +2099,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   botao = PLR_PLAY;
 #ifdef NV_TPK_NUVIO_HOME
   speedDialogVisible = 0; speedDialogIndex = vel_indice(VEL_NORMAL); speedDialogSource = PLR_SPEED;
+  chaptersPanelVisible = 0; chaptersFocusIndex = 0; chaptersScroll = 0.0f;
 #endif
   memset(focoB, 0, sizeof focoB);
   posSeg = 0.0f; relogio_zerar(&relLeg); velmed_zerar(&velMed);
@@ -3391,6 +3458,11 @@ static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
       player_recarregar_contexto() != 0 && video_duracao() > 0.5};
   a[n++] = (PlrAcao){PLR_CC, 1};
   a[n++] = (PlrAcao){PLR_AUDIO, 1};
+#ifdef NV_TPK_NUVIO_HOME
+  { MkvCap capsTmp[MKV_MAX_CAPS];   // oficial: botao so com 2+ capitulos, fora do ao vivo
+    if (!ehCanal() && nuvioCapitulosAtuais(capsTmp, MKV_MAX_CAPS) >= 2)
+      a[n++] = (PlrAcao){PLR_CHAPTERS, 1}; }
+#endif
   a[n++] = (PlrAcao){PLR_ASPECTO, 1};
   a[n++] = (PlrAcao){PLR_FONTES, 1};
 #ifdef NV_TPK_NUVIO_HOME
@@ -3769,6 +3841,7 @@ static void nuvioSpeedDialogFechar(void) {
 
 static void nuvioSpeedDialogAbrir(void) {
   if (!nuvioSpeedHabilitada()) return;
+  chaptersPanelVisible = 0;   // um painel lateral por vez (Android)
   speedDialogSource = botao;
   speedDialogIndex = vel_indice(video_velocidade_atual());
   speedDialogScroll = 0;
@@ -3793,6 +3866,57 @@ static void nuvioSpeedDialogTecla(SDL_Keycode k) {
   } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     if (nuvioSpeedHabilitada() && speedDialogIndex >= 0 && speedDialogIndex < VEL_N)
       video_velocidade(VEL_LISTA[speedDialogIndex]);
+  }
+  acordar();
+}
+
+// Abre ja no capitulo corrente (openChaptersPanel); fechar sem restaurar e o
+// caminho do OK, que salta e devolve o foco ao transporte (activateChaptersFocus).
+static void nuvioChaptersFechar(int restaurar) {
+  chaptersPanelVisible = 0;
+  if (restaurar) {
+    botao = transporteHabilitado(PLR_CHAPTERS) ? PLR_CHAPTERS : PLR_PLAY;
+    barraFoco = 0; skipFoco = 0;
+  }
+  acordar();
+}
+
+static void nuvioChaptersAbrir(void) {
+  MkvCap caps[MKV_MAX_CAPS];
+  int n;
+  if (ehCanal()) return;   // ao vivo nao tem capitulos (oficial)
+  n = nuvioCapitulosAtuais(caps, MKV_MAX_CAPS);
+  if (n < 2) return;
+  speedDialogVisible = 0;
+  chaptersFocusIndex = nuvioCapituloIndice(caps, n, posSeg);
+  chaptersScroll = 0.0f;
+  chaptersPanelVisible = 1;
+  barraFoco = 0; skipFoco = 0;
+  acordar();
+}
+
+// Cima/Baixo movem o foco; OK salta para o inicio do capitulo e fecha;
+// Voltar fecha restaurando o foco no botao de capitulos.
+static void nuvioChaptersTecla(SDL_Keycode k) {
+  MkvCap caps[MKV_MAX_CAPS];
+  int n;
+  if (!chaptersPanelVisible) return;
+  pausao_activity();
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
+    nuvioChaptersFechar(1);
+    return;
+  }
+  n = nuvioCapitulosAtuais(caps, MKV_MAX_CAPS);
+  if (n < 2) { chaptersPanelVisible = 0; acordar(); return; }
+  if (k == SDLK_UP) {
+    if (chaptersFocusIndex > 0) chaptersFocusIndex--;
+  } else if (k == SDLK_DOWN) {
+    if (chaptersFocusIndex < n - 1) chaptersFocusIndex++;
+  } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+    double alvo = caps[chaptersFocusIndex < 0 ? 0 : chaptersFocusIndex >= n ? n - 1 : chaptersFocusIndex].inicio;
+    nuvioChaptersFechar(0);
+    pularTrecho(alvo);
+    video_buscar(posSeg);
   }
   acordar();
 }
@@ -4283,6 +4407,7 @@ static int ativarBotao(int i, int repetiu) {
     case PLR_FONTES: pedFontes = 1; break;
 #ifdef NV_TPK_NUVIO_HOME
     case PLR_SPEED: nuvioSpeedDialogAbrir(); break;
+    case PLR_CHAPTERS: nuvioChaptersAbrir(); break;
 #endif
     case PLR_EPISODIOS:
       if (ehCanal()) pedGuia = 1;
@@ -4299,6 +4424,17 @@ void player_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN ||
       e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SPACE))
     confirmacaoTransporteRetida = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (chaptersPanelVisible && !dvtela_ativa()) {
+    if (e->type == SDL_KEYDOWN) {
+      SDL_Keycode k = e->key.keysym.sym;
+      if (e->key.keysym.scancode == NV_SCANCODE_BACK) k = SDLK_AC_BACK;
+      int ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
+      if (!e->key.repeat || !ok) nuvioChaptersTecla(k);
+    }
+    return;
+  }
+#endif
 #ifdef NV_TPK_NUVIO_HOME
   // A modal owns every key while open, including Back, before pause/reaction and
   // player navigation can consume it.
@@ -5167,7 +5303,7 @@ void player_atualizar(float dt, Uint32 agora) {
       && !vooAtivo   // the bar stays while the TV is still seeking
 #endif
 #ifdef NV_TPK_NUVIO_HOME
-      && !speedDialogVisible
+      && !speedDialogVisible && !chaptersPanelVisible
 #endif
       ) visivel = 0;
   if (epE > 0 && !strstr(linhaEp, " · ")) player_definir_episodio(epT, epE);
@@ -5198,7 +5334,7 @@ void player_atualizar(float dt, Uint32 agora) {
                    !video_iniciando() && !dvtela_visivel() &&
                    !episodios_aberto() && !stream_folha_aberta() &&
 #ifdef NV_TPK_NUVIO_HOME
-                   !speedDialogVisible &&
+                   !speedDialogVisible && !chaptersPanelVisible &&
 #endif
                    !faixas_aberta() && !player_janela_proximo(0) && !posplay_visivel(),
                    idxAtual(), item() ? item()->imdb : "", linhaEp);
@@ -5445,6 +5581,7 @@ static const char *iconeBotao(int i) {
     case PLR_PLAY:      return tocando ? "pl_pause-f" : "pl_play-f";
 #ifdef NV_TPK_NUVIO_HOME
     case PLR_SPEED:     return "aj_gauge";
+    case PLR_CHAPTERS:  return "pl_list";
 #endif
     case PLR_CC:        return "pl_captions";
     case PLR_AUDIO:     return "pl_audio-lines";
@@ -5467,6 +5604,7 @@ static const char *rotuloBotao(int i) {
       // native settings decimal-localizer.
       return rotulo;
     }
+    case PLR_CHAPTERS:  return "Capítulos";
 #endif
     case PLR_CC:        return "Legendas";
     case PLR_AUDIO:     return "\xc3\x81udio";
@@ -6544,6 +6682,104 @@ static void nuvioSpeedPonteiroAplicar(int i, int b) {
   nuvioSpeedDialogTecla(SDLK_RETURN);
 }
 
+static void nuvioChaptersPonteiroFoco(int i, int b) {
+  (void)b;
+  if (chaptersPanelVisible && i >= 0) chaptersFocusIndex = i;
+}
+static void nuvioChaptersPonteiroAplicar(int i, int b) {
+  if (!chaptersPanelVisible || i < 0) return;
+  nuvioChaptersPonteiroFoco(i, b);
+  nuvioChaptersTecla(SDLK_RETURN);
+}
+
+// Painel lateral direito (components-34/37: width min(54.17vw,1040px),
+// radius esquerdo 32px; itens de components-35: padding 24/28, radius 32,
+// numero 56px, titulo 32px, tempo 28px, progresso so no capitulo corrente).
+static void nuvioChaptersDesenhar(void) {
+  MkvCap caps[MKV_MAX_CAPS];
+  float s, x, w, h, pad, rowH, stride, contentX, contentW, topo, fim;
+  int n, atual, i;
+  if (!chaptersPanelVisible || dvtela_ativa()) return;
+  n = nuvioCapitulosAtuais(caps, MKV_MAX_CAPS);
+  if (n < 2) { chaptersPanelVisible = 0; return; }
+  atual = nuvioCapituloIndice(caps, n, posSeg);
+  if (chaptersFocusIndex < 0) chaptersFocusIndex = 0;
+  if (chaptersFocusIndex > n - 1) chaptersFocusIndex = n - 1;
+  ESCALA_INI();
+  s = fminf(NV_VTELA_W / 1920.0f, NV_VTELA_H / 1080.0f);
+  if (s <= 0.0f) s = 1.0f;
+  w = fminf(1040.0f * s, NV_VTELA_W - 48.0f * s);
+  h = NV_VTELA_H;
+  x = NV_VTELA_W - w;
+  pad = 48.0f * s;
+  rowH = 96.0f * s;
+  stride = 112.0f * s;
+  GfxRect tela = { 0, 0, NV_VTELA_W, NV_VTELA_H };
+  gfx_veu_css_base(tela, 2, 1.0f, 1.0f, .88f, .34f);
+  gfx_veu_css(tela, 1, 1.13f, 1.0f, .60f);
+  gfx_cor((GfxRect){x, 0, w + 32.0f * s, h}, 32.0f * s / h, .102f, .102f, .102f, 1.0f);
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, tela.w, tela.h, NULL, ponteiroBotaoInativo, 0, 0);
+  contentX = x + pad; contentW = w - pad * 2.0f;
+  { char hdr[64];
+    snprintf(hdr, sizeof hdr, "%s (%d)", i18n("Capítulos"), n);
+    TxtLinha title = txt_linha_corta(TXT_G28B, hdr, 255, 255, 255, 255, contentW);
+    txt_desenhar(title, contentX, pad); }
+  // Sem botao Fechar desenhado: o relogio do OSD mora no canto superior
+  // direito e o cobriria; Voltar fecha (mesmo padrao do dialogo de velocidade).
+  topo = pad + 44.0f * s + 32.0f * s; fim = h - 8.0f * s;
+  { float focoY = (float)chaptersFocusIndex * stride, janela = (fim - topo) / s;
+    chaptersScroll = fmaxf(focoY + rowH / s - janela, fminf(focoY, chaptersScroll)); }
+  float y = topo - chaptersScroll * s;
+  gfx_recorte(contentX, topo, contentW, fim - topo);
+  for (i = 0; i < n; i++) {
+    GfxRect r = { contentX, y, contentW, rowH };
+    char rotulo[72], tempo[24];
+    TxtLinha main, tim;
+    int ehAtual = i == atual;
+    float raio = 32.0f * s / rowH;
+    y += stride;
+    if (r.y + rowH <= topo || r.y >= fim) continue;
+    nuvioCapituloTempo(caps[i].inicio, tempo, sizeof tempo);
+    tim = txt_linha(TXT_G28R, tempo, 179, 179, 179, 255);
+    if (caps[i].nome[0]) snprintf(rotulo, sizeof rotulo, "%s", caps[i].nome);
+    else snprintf(rotulo, sizeof rotulo, i18n("Capítulo %d"), i + 1);
+    main = txt_linha_corta(TXT_G30B, rotulo, ehAtual ? 255 : 210, ehAtual ? 255 : 210, ehAtual ? 255 : 210, 255,
+                           contentW - 108.0f * s - (float)(tim.tex ? tim.w : 0) - 24.0f * s);
+    gfx_cor(r, raio, .16f, .16f, .16f, 1.0f);
+    if (i == chaptersFocusIndex) gfx_anel(r, raio, 4.0f * s, 1, 1, 1, 1);
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, fim, nuvioChaptersPonteiroFoco,
+                        nuvioChaptersPonteiroAplicar, i, 0);
+    { float textH = main.tex ? (float)main.h : 28.0f * s;
+      float textY = r.y + (rowH - textH) * 0.5f;
+      if (ehAtual) {
+        float ic = 40.0f * s;
+        gfx_icone((GfxRect){ contentX + 28.0f * s + (56.0f * s - ic) * 0.5f, r.y + (rowH - ic) * 0.5f, ic, ic },
+                  "pl_play-f", 1, 1, 1, 1);
+      } else {
+        char num[8];
+        TxtLinha tn;
+        snprintf(num, sizeof num, "%d", i + 1);
+        tn = txt_linha(TXT_G28B, num, 179, 179, 179, 255);
+        if (tn.tex) txt_desenhar(tn, contentX + 28.0f * s + (56.0f * s - (float)tn.w) * 0.5f, r.y + (rowH - (float)tn.h) * 0.5f);
+      }
+      if (main.tex) txt_desenhar(main, contentX + 108.0f * s, textY);
+      if (ehAtual && main.tex) {
+        double ini = caps[i].inicio, fimC = i + 1 < n ? caps[i + 1].inicio : duracaoSeg;
+        if (fimC > ini && duracaoSeg > ini) {
+          float fx = fminf(1.0f, fmaxf(0.0f, (float)((posSeg - ini) / (fimC - ini))));
+          float tx = contentX + 108.0f * s, tw2 = (float)main.w, ty = textY + (float)main.h + 8.0f * s;
+          gfx_cor((GfxRect){ tx, ty, tw2, 8.0f * s }, 4.0f * s / (8.0f * s), .2f, .2f, .2f, 1.0f);
+          gfx_cor((GfxRect){ tx, ty, tw2 * fx, 8.0f * s }, 4.0f * s / (8.0f * s), .96f, .96f, .96f, 1.0f);
+        }
+      }
+      if (tim.tex) txt_desenhar(tim, contentX + contentW - 28.0f * s - (float)tim.w, r.y + (rowH - (float)tim.h) * 0.5f);
+    }
+  }
+  gfx_sem_recorte();
+  ESCALA_FIM();
+}
+
 static void nuvioSpeedDialogDesenhar(void) {
   float s, x, y, w, h, pad, rowH, gap, contentX, contentW;
   int selecionado, i;
@@ -7155,7 +7391,7 @@ void player_desenhar(Uint32 agora) {
     desenharLegendaExterna();
 #ifdef NV_TPK_NUVIO_HOME
     desenharAcoesEpisodio();
-    nuvioSpeedDialogDesenhar();
+    nuvioSpeedDialogDesenhar(); nuvioChaptersDesenhar();
     return;
 #else
     desenharAcoesEpisodio(); return;
@@ -7195,7 +7431,7 @@ void player_desenhar(Uint32 agora) {
   desenharLegendaExterna();
   desenharOsd(agora, a, ac, c);
 #ifdef NV_TPK_NUVIO_HOME
-  nuvioSpeedDialogDesenhar();
+  nuvioSpeedDialogDesenhar(); nuvioChaptersDesenhar();
 #endif
 }
 
@@ -7684,7 +7920,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   desenharAcoesEpisodio();
 #ifdef NV_TPK_NUVIO_HOME
   // The picker is the top layer; it owns focus until OK is applied or Back cancels.
-  nuvioSpeedDialogDesenhar();
+  nuvioSpeedDialogDesenhar(); nuvioChaptersDesenhar();
 #endif
 }
 
@@ -7721,6 +7957,18 @@ void player_shot_toast(Uint32 agora, const char *texto, const char *icone, int a
   visivel = 0; anim = 0.0f; ultimoInput = agora;
 }
 void player_shot_esconder(void) { visivel = 0; anim = 0.0f; }
+// Painel de capitulos (flag): semeia a lista do capmkv e abre o painel.
+void player_shot_capitulos(const void *caps, int n, float pos, int foco) {
+#ifdef NV_TPK_NUVIO_HOME
+  capmkv_aplicar((const MkvCap *)caps, n);
+  posSeg = pos;
+  chaptersFocusIndex = foco;
+  chaptersPanelVisible = 1;
+  visivel = 1;
+#else
+  (void)caps; (void)n; (void)pos; (void)foco;
+#endif
+}
 // O aviso da ilha que esta no ar ("" sem aviso): a nota do HDR10 (dvtela.h).
 const char *player_shot_toast_texto(Uint32 agora) { return toastAte > agora ? toastTexto : ""; }
 void player_shot_carregando(int sim) { esperandoFonte = sim; erroFonte = 0; }
