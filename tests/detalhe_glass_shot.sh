@@ -22,7 +22,16 @@ mkdir -p "$OBJ" "$1"
 NUVIO_DADOS=$(mktemp -d ${TMPDIR:-/tmp}/nuvio-detglass-dados.XXXXXX)
 export NUVIO_DADOS
 trap 'rm -rf "$NUVIO_DADOS"' EXIT
-FL="-O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined"
+if [ "$(uname -s)" = Darwin ]; then
+  FL="-O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined"
+else
+  # Linux host: ES2 dialect; NUVIO_FLAG=1 adds the parity branch (use a
+  # fresh OBJ dir, objects are cached by timestamp only).
+  # _FORTIFY_SOURCE off: gcc fortify aborts this harness spuriously on
+  # Linux (ASan build runs clean, no overflow found 2026-12-09).
+  FL="-O1 -g -Isrc -DNV_LINUX_DESKTOP -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 $(pkg-config --cflags sdl2 SDL2_image SDL2_ttf) -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined"
+fi
+if [ -n "${NUVIO_FLAG:-}" ]; then FL="$FL -DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME"; fi
 if [ -n "${NUVIO_C9_CACHE:-}" ]; then FL="$FL -DNV_SHOT_HOOKS"; fi
 objs=()
 pids=()
@@ -63,6 +72,11 @@ shot_extra=()
 if [ -n "${NUVIO_DETAIL_SOURCE:-}" ]; then
   shot_extra+=("-DNV_DETAIL_SOURCE=\"$NUVIO_DETAIL_SOURCE\"")
 fi
-cc $FL "${shot_extra[@]}" tests/detalhe_glass_shot.c "${objs[@]}" -o "$OBJ/shot" \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+if [ "$(uname -s)" = Darwin ]; then
+  cc $FL "${shot_extra[@]}" tests/detalhe_glass_shot.c "${objs[@]}" -o "$OBJ/shot" \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+else
+  cc $FL "${shot_extra[@]}" tests/detalhe_glass_shot.c "${objs[@]}" -o "$OBJ/shot" \
+    -lm -lz -lGLESv2 $(pkg-config --libs sdl2 SDL2_image SDL2_ttf) -pthread -ldl
+fi
 "$OBJ/shot" "$@"
