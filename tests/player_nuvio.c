@@ -204,6 +204,34 @@ int main(void) {
     speed_key(SDLK_DOWN);
     speed_key(SDLK_RETURN);
     assert(!chaptersPanelVisible && posSeg == 90.0f);
+    // Seek-bar chapter marks + current-chapter title (methods-76:58-105,
+    // components-35:552-602): interior fractions only, the official % left
+    // rounding (2dp of percent), trimmed title with the panel's fallback,
+    // and the CSS metrics min(0.104vw,4px) / min(0.417vw,8px) at 1920.
+    assert(fabsf(nuvioCapituloMarcaFrac(30.0, 120.0) - 0.25f) < 0.001f);
+    assert(fabsf(nuvioCapituloMarcaFrac(90.0, 120.0) - 0.75f) < 0.001f);
+    assert(fabsf(nuvioCapituloMarcaFrac(40.0, 120.0) - 0.3333f) < 0.0001f);
+    assert(nuvioCapituloMarcaFrac(0.0, 120.0) < 0.0f);
+    assert(nuvioCapituloMarcaFrac(120.0, 120.0) < 0.0f);
+    assert(nuvioCapituloMarcaFrac(150.0, 120.0) < 0.0f);
+    assert(nuvioCapituloMarcaFrac(30.0, 0.0) < 0.0f);
+    assert(fabsf(nuvioCapituloMarcaW(1920.0f) - 1.9968f) < 0.001f);
+    assert(fabsf(nuvioCapituloMarcaW(3840.0f) - 3.9936f) < 0.001f);
+    assert(nuvioCapituloMarcaW(7680.0f) == 4.0f);
+    assert(nuvioCapituloMarcaW(0.0f) == 0.0f);
+    assert(fabsf(nuvioCapituloTituloGap(1920.0f) - 8.0f) < 0.001f);
+    assert(nuvioCapituloTituloGap(960.0f) > 4.0f && nuvioCapituloTituloGap(960.0f) < 4.01f);
+    { char rot[96], espRot[96];
+      nuvioCapituloTitulo(caps, 3, 45.0, rot, sizeof rot); assert(!strcmp(rot, "Meio"));
+      snprintf(espRot, sizeof espRot, i18n("Capítulo %d"), 3);
+      nuvioCapituloTitulo(caps, 3, 95.0, rot, sizeof rot); assert(!strcmp(rot, espRot));
+      nuvioCapituloTitulo(caps, 3, 0.0, rot, sizeof rot); assert(!strcmp(rot, "Abertura"));
+      nuvioCapituloTitulo(caps, 1, 0.0, rot, sizeof rot); assert(!strcmp(rot, ""));
+      nuvioCapituloTitulo(NULL, 0, 0.0, rot, sizeof rot); assert(!strcmp(rot, ""));
+      { MkvCap esp[3] = {{0.0, "  Intro  "}, {10.0, "   "}, {20.0, "Fim"}};
+        nuvioCapituloTitulo(esp, 3, 1.0, rot, sizeof rot); assert(!strcmp(rot, "Intro"));
+        snprintf(espRot, sizeof espRot, i18n("Capítulo %d"), 2);
+        nuvioCapituloTitulo(esp, 3, 15.0, rot, sizeof rot); assert(!strcmp(rot, espRot)); } }
     // Media-key chapter skip (official MediaTrackNext/Previous 176/177,
     // resolveMediaAction -> skipPlayerChapter): PgDn/PgUp and SDL
     // AUDIONEXT/AUDIOPREV jump between chapters in VOD; held-key repeat and
@@ -222,7 +250,7 @@ int main(void) {
     capmkv_aplicar(NULL, 0);
     aberto = 0;
   }
-  puts("PASS player 1.4.9: shell, pause/seek metrics, 4200ms controls, speed list/picker/focus/Back/apply, chapters panel");
+  puts("PASS player 1.4.9: shell, pause/seek metrics, 4200ms controls, speed list/picker/focus/Back/apply, chapters panel, seek-bar marks/title");
 #else
   // Flag-off smoke: the legacy helpers are not present; the production file
   // still compiles and the opening state machine starts clean.
