@@ -3418,6 +3418,24 @@ void addons_shot_fontes_falharam(int semResposta, int extraIncompleta) {
 void addons_shot_buscando(int ligado) {
   atomic_store(&estado, ligado ? ADD_BUSCANDO : ADD_VAZIO);
 }
+// Row 4 captures: mark `nome` pending on the extra progress slots (name-keyed,
+// manifest-independent) and hold the partial-search state open.
+void addons_shot_pendente(const char *nome, int ligado) {
+  int i;
+  fioVivo = ligado;
+  progLigado = ligado;
+  if (ligado) atomic_store(&estado, ADD_BUSCANDO);
+  pthread_mutex_lock(&progTrava);
+  for (i = 0; i < ADD_EXTRA_MAX; i++) {
+    if (!strcasecmp(progNomeEx[i], nome)) { progEstadoEx[i] = ligado ? 1 : 0; break; }
+    if (!progNomeEx[i][0]) {
+      snprintf(progNomeEx[i], sizeof progNomeEx[i], "%s", nome);
+      progEstadoEx[i] = ligado ? 1 : 0;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&progTrava);
+}
 #endif
 
 typedef struct {

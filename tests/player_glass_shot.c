@@ -42,7 +42,9 @@
 #include "ilha.h"
 #include "ondever.h"
 #include "estatvivoui.h"
+#include "addons.h"
 void ponteiro_teste_toque(int ligado);
+void stream_folha_auto_teste(int indice, int segundos, Uint32 agora);
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -1009,6 +1011,35 @@ int main(int argc, char **argv) {
     stream_folha_abrir();
     quadros(90);
     salvar("fontes");
+    // Row 4: reopening the sheet over playback (mid-episode) shows the
+    // resume pill above the tabs.
+    player_shot_estado(relogio, 754.0f, 3360.0f, 1, 0, 0, 0);
+    stream_folha_item(0);
+    stream_folha_abrir();
+    quadros(90);
+    salvar("fontes-retomada");
+    // Row 4: provider still loading — its tab spins and one skeleton card
+    // trails the loaded rows (partial load).
+    addons_shot_pendente("Torrentio", 1);
+    stream_folha_abrir();
+    quadros(90);
+    // Scroll to the tail: the partial-load skeleton card is appended after
+    // the loaded rows, below the fold at the top of this 5-row fixture.
+    { int k; for (k = 0; k < 8; k++) stream_folha_evento(&(SDL_Event){ .key = { .type = SDL_KEYDOWN, .keysym = { .sym = SDLK_DOWN } } }); }
+    quadros(90);
+    salvar("fontes-parcial");
+    addons_shot_pendente("Torrentio", 0);
+    addons_shot_buscando(0);
+#ifdef NV_TPK_NUVIO_HOME
+    // Row 4: auto-play countdown card armed by the shot hook (the official
+    // starter has no live caller; see streams.c). 30s keeps the capture
+    // frame well inside the window; arm AFTER open (open cancels it).
+    stream_folha_abrir();
+    stream_folha_auto_teste(0, 30, relogio);
+    quadros(30);
+    salvar("fontes-contagem");
+    stream_folha_auto_teste(-1, 30, relogio);
+#endif
   }
   // ABRINDO COMO NO APP (dono, 03/10: "so mostrar o componente de carregando
   // sem mostrar o player"): player_abrir sem o atalho de erro que `abrir()`

@@ -111,8 +111,13 @@ static int folhaRelogio; // Latched at opening, retained through closing.
 // titulo com TODOS os botoes a direita (nunca mais desce uma linha, ver
 // medirCabecalho) e as abas de addon. A lista comeca logo abaixo das abas.
 #ifdef NV_TPK_NUVIO_HOME
+// Row 4 resume pill (components-44.css:163-180): 72px pill + 16px margin
+// below the meta line pushes the filter row down. Latched at sheet open
+// (folhaRetomadaLigar): 61px = meta line box (142+40) + 16 gap + 72 pill +
+// 16 margin - 225 measured filter top. 0 with no in-progress resume.
+static float folhaRetomaH;
 #define FOLHA_CAB_Y     48.0f  // .player-sources-header row, top = panel padding
-#define FOLHA_ABAS_Y   225.0f  // measured 1.4.9 filter top on a 1080p canvas
+#define FOLHA_ABAS_Y   (225.0f + folhaRetomaH)  // measured 1.4.9 filter top on a 1080p canvas
 #define FOLHA_ABAS_H    88.0f  // .player-sources-filter height
 #define FOLHA_ABA_H     88.0f
 #define FOLHA_ABA_GAP   32.0f  // .player-sources-filters gap
@@ -159,6 +164,66 @@ static void folhaCartaoNuvio(GfxRect r, int foco, int emJogo, float a) {
   if (foco) gfx_anel(r, raio, FOLHA_ANEL_FOCO, 1.0f, 1.0f, 1.0f, a);
   else if (emJogo) gfx_anel(r, raio, 2.0f, 158.0f / 255.0f, 158.0f / 255.0f, 158.0f / 255.0f, .65f * a);
 }
+// Row 4 skeleton card height: the real card box (alturaLinhaNuvio), same
+// derivation as the loading-state cards below.
+#define FOLHA_ESQUELETO_H (32.0f + 38.0f + 8.0f + 2.0f * 34.0f + 12.0f + 40.0f + 32.0f)
+
+// Row 4 resume pill (official stream route, getHeaderMeta
+// streamScreenMethods-07:163-187): shown when watch progress is in progress
+// and the open did not start over; a known position wins the time form
+// ("Resume from m:ss"), else the percent form. Pure, for the unit check.
+static void nuvioHoraRetomada(char *buf, size_t tam, float posSeg) {
+  int total = posSeg > 0.0f ? (int)posSeg : 0;
+  int h = total / 3600, m = (total % 3600) / 60, s = total % 60;
+  if (h > 0) snprintf(buf, tam, "%d:%02d:%02d", h, m, s);
+  else snprintf(buf, tam, "%d:%02d", m, s);
+}
+static int nuvioRetomadaRotulo(char *rot, size_t tam, float posSeg,
+                               float durSeg, int pctProgresso, int concluido,
+                               int semRetomada) {
+  const int en = ajustes_idioma() == IDIOMA_EN;
+  if (semRetomada) return 0;
+  // The time form needs a real position: a just-started player reports a
+  // sub-second live position that would format as "0:00" (official reads
+  // saved progress, which does not exist yet at that point).
+  if (posSeg >= 1.0f && durSeg > 0.0f) {
+    float frac = posSeg / durSeg;
+    if (frac * 100.0f >= (float)concluido) return 0;  // completed: no resume
+    char hora[24];
+    nuvioHoraRetomada(hora, sizeof hora, posSeg);
+    snprintf(rot, tam, en ? "Resume from %s" : i18n("Continuar a partir de %s"), hora);
+    return 1;
+  }
+  if (pctProgresso > 0 && pctProgresso < concluido) {
+    snprintf(rot, tam, en ? "Resume from %d%%" : i18n("Continuar a partir de %d%%"),
+             pctProgresso);
+    return 1;
+  }
+  return 0;
+}
+
+// Row 4 auto-play countdown (official stream route, startAutoPlayCountdown +
+// renderAutoPlayOverlay streamScreenMethods-05:174-231, card CSS
+// components-43.css:418-466): the chosen stream is focused, a bottom card
+// counts down ("Starting in Ns") and any key cancels back to manual choice
+// (streamScreenMethods-10:178-188). NOTE: in the official refs that starter
+// has no caller (maybeAutoPlayStream plays at once, methods-05:164-166), and
+// every native sheet open is a manual choice, so no live trigger is wired
+// here either — only the shot hook below arms it, for capture. Pure helpers:
+// seconds left from the deadline (ceil, as the 1s interval shows the full
+// starting second), and the count line in EN/PT.
+static int nuvioAutoSegundos(Uint32 agora, Uint32 fim) {
+  if ((int32_t)(fim - agora) <= 0) return 0;
+  return (int)((fim - agora + 999u) / 1000u);
+}
+static void nuvioAutoContagem(char *buf, size_t tam, int seg) {
+  if (ajustes_idioma() == IDIOMA_EN) snprintf(buf, tam, "Starting in %ds", seg);
+  else snprintf(buf, tam, i18n("Começando em %ds"), seg);
+}
+static int folhaAutoIdx = -1;        // stream index the countdown will play
+static Uint32 folhaAutoFim;          // deadline on the sheet's clock (agora)
+static char folhaAutoRot[256];       // its headline (card title fallback chain)
+static void folhaAutoCancelar(void) { folhaAutoIdx = -1; folhaAutoRot[0] = 0; }
 #endif
 // Canal 0..255 saturado: as tintas secundarias somam um degrau ao canal, e
 // sobre realce escuro a principal ja e 255.
@@ -4377,6 +4442,17 @@ static float medirDicaTorrents(void) {
       FOLHA_W-FOLHA_PAD_E-FOLHA_PAD_D-2*FOLHA_TXT,28,0,0);
   return dicaTorrentsAltura;
 }
+#ifdef NV_TPK_NUVIO_HOME
+// Row 4 partial-load skeleton (render streamScreenMethods-09:110-120): with
+// rows already on screen and the filter still pending, ONE skeleton card is
+// appended after the list. Pending means the whole search for "All", or this
+// provider's own load for its tab (hasPendingSourceLoads, methods-05:293-304).
+static int folhaEsqueletoParcial(void) {
+  if (canalFolha || nOrdem <= 0 || filtro == -1) return 0;
+  if (filtro == 0) return addons_estado() == ADD_BUSCANDO;
+  return filtro < nProvedores && addons_pendente_nome(provedores[filtro]);
+}
+#endif
 static void montar(int automatica) {
 #ifdef NV_TPK_NUVIO_HOME
   // 1.4.9: one flat list in addon order (ORD), no best-pick promotion and no
@@ -4403,6 +4479,7 @@ static void montar(int automatica) {
     porLinha(i, &y, automatica);
   }
   alturaTotal = y;
+  if (folhaEsqueletoParcial()) alturaTotal += FOLHA_LINHA_GAP + FOLHA_ESQUELETO_H;
   return;
 #else
   float y = 0;
@@ -4505,6 +4582,42 @@ static int linhaDe(int indice) {
   for (int r = 0; r < nOrdem; r++) if (ordem[r] == indice) return r;
   return -1;
 }
+#ifdef NV_TPK_NUVIO_HOME
+// Row 4 countdown start (startAutoPlayCountdown, methods-05:174-206): focus
+// the chosen row so cancelling leaves the user on it, and arm the deadline.
+// The label is the card headline, falling back to the provider then "stream"
+// (getStreamHeadline streamScreenHelpers-02:231-238; methods-05:189). No
+// live caller: see the note by nuvioAutoSegundos — the shot hook is the only
+// armer, mirroring the official starter's own (dead) reachability.
+static void folhaAutoLigar(int indice, int segundos, Uint32 agora) {
+  folhaAutoCancelar();
+  if (indice < 0 || indice >= n || segundos <= 0) return;
+  tituloCartaoNuvio(&lista[indice], folhaAutoRot, sizeof folhaAutoRot);
+  if (!folhaAutoRot[0] || !strcmp(folhaAutoRot, "Stream"))
+    snprintf(folhaAutoRot, sizeof folhaAutoRot, "%s",
+             lista[indice].provedor[0] ? lista[indice].provedor : "stream");
+  folhaAutoIdx = indice;
+  folhaAutoFim = agora + (Uint32)segundos * 1000u;
+  montar(automaticaDaFolha());
+  { int r = linhaDe(indice);
+    if (r >= 0) { grupo = 1; foco = r; focoVisto = r; } }
+}
+#ifdef NV_SHOT_HOOKS
+void stream_folha_auto_teste(int indice, int segundos, Uint32 agora) {
+  folhaAutoLigar(indice, segundos, agora);
+}
+#endif
+// Countdown tick (methods-05:193-205): past the deadline, play the armed
+// stream through the sheet's normal choice path (okNaLinha's escolha).
+static void folhaAutoPasso(Uint32 agora) {
+  int idx;
+  if (!aberta || folhaAutoIdx < 0 || nuvioAutoSegundos(agora, folhaAutoFim) > 0) return;
+  idx = folhaAutoIdx;
+  folhaAutoCancelar();
+  if (idx >= n) return;
+  escolha = idx; escolhaGeracao = listaGeracao; aberta = 0;
+}
+#endif
 static int folhaIlha(void) {
 #ifdef NV_TPK_NUVIO_HOME
   return 0;
@@ -4631,6 +4744,38 @@ static void injetarCompartilhadaFesta(void) {
 }
 #endif
 
+#ifdef NV_TPK_NUVIO_HOME
+// Latched at sheet open (official reads it from the route params, fixed for
+// the open): player position when reopened over playback, else the item's
+// saved percent when it targets this title/episode.
+static char folhaRetomaRot[64];
+static int folhaRetomaVisivel;
+static void folhaRetomadaLigar(void) {
+  float pos = 0.0f, dur = 0.0f;
+  int pct = 0, sem = 0;
+  folhaRetomaVisivel = 0; folhaRetomaRot[0] = 0; folhaRetomaH = 0.0f;
+  if (canalFolha) return;
+  if (player_aberto()) {
+    pos = player_posicao_seg(); dur = player_duracao_seg();
+    sem = player_sem_retomada();
+  }
+  if (pos <= 0.0f && itemFolha >= 0) {
+    const CatItem *ci = cat_item(itemFolha);
+    const char *c1 = strchr(alvoLista, ':'), *c2 = c1 ? strchr(c1 + 1, ':') : NULL;
+    if (ci && ci->progresso > 0 && ci->progresso < ajustes_cw_concluido()) {
+      int casa = 1;
+      if (c1 && c2 && ci->episodio > 0)
+        casa = ci->temporada == atoi(c1 + 1) + 1 && ci->episodio == atoi(c2 + 1) + 1;
+      if (casa) pct = ci->progresso;
+    }
+  }
+  if (nuvioRetomadaRotulo(folhaRetomaRot, sizeof folhaRetomaRot, pos, dur, pct,
+                          ajustes_cw_concluido(), sem)) {
+    folhaRetomaVisivel = 1;
+    folhaRetomaH = 61.0f;
+  }
+}
+#endif
 void stream_folha_abrir(void) {
   // A busca nova pode estar na fila enquanto a lista ainda e do episodio
   // anterior. A folha fica vazia ate chegarem fontes do alvo pedido (#513).
@@ -4644,6 +4789,10 @@ void stream_folha_abrir(void) {
   int voltaPlayer;
 #endif
   fitAbrir();
+#ifdef NV_TPK_NUVIO_HOME
+  folhaRetomadaLigar();
+  folhaAutoCancelar();   // official mount cancelAutoPlayCountdown (methods-03:75)
+#endif
   aberta=1; escolha=-1; grupo=1; filtro=0; filtroVisto=-2; pillW=-1.0f; trocaDesde=0; soMp4=0; soCache=0; soDub=0; recarregar=0;
   { float ix, iy, iw, ih;
 #ifdef NV_TPK_NUVIO_HOME
@@ -5077,6 +5226,15 @@ void stream_folha_evento(const SDL_Event *e) {
 #endif
   if(!aberta || e->type!=SDL_KEYDOWN) return;
   SDL_Keycode k=e->key.keysym.sym;
+#ifdef NV_TPK_NUVIO_HOME
+  // Any key during the countdown hands control back (methods-10:178-188):
+  // Back only cancels and stays on the picker; other keys then do their
+  // normal thing (OK on the focused chosen stream plays it right away).
+  if (folhaAutoIdx >= 0) {
+    folhaAutoCancelar();
+    if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) return;
+  }
+#endif
   if (recarregarFonteConfirmacao && k != recarregarFonteConfirmacao)
     recarregarFonteConfirmacao = 0;
   if(k==SDLK_ESCAPE || k==SDLK_AC_BACK || k==SDLK_BACKSPACE || k==SDLK_DELETE) {aberta=0;return;}
@@ -5162,6 +5320,9 @@ void stream_folha_evento(const SDL_Event *e) {
 }
 void stream_folha_atualizar(float dt, Uint32 agora) {
   int nf;
+#ifdef NV_TPK_NUVIO_HOME
+  folhaAutoPasso(agora);
+#endif
   medirCabecalho();
   if (aberta || anim > 0.001f) folhaGeometria();
   anim=anim_mola(anim,aberta?1:0,dt,NV_MOLA_TELA);
@@ -5958,6 +6119,61 @@ static float trocaEase(Uint32 agora) {
   if(ajustes_animacoes_reduzidas()||t>=1.0f) return 1.0f;
   t=1.0f-t; return 1.0f-t*t*t;
 }
+#ifdef NV_TPK_NUVIO_HOME
+// One 1.4.9 loading skeleton card (renderLoadingCards, components-51.css:215):
+// the real card geometry with shimmer bars 34%/12%/100%/56%.
+static void desenhaEsqueletoFolha(float lx, float by, float rw, Uint32 agora, float anim) {
+  float pulso = .5f + .5f * sinf((float)agora * .00285f);  // ~2.2s cycle
+  float cinza = 76.0f / 255.0f, aBar = anim * (.45f + .35f * pulso);
+  float bx = lx + 32.0f, bw = rw - 64.0f, yy = by + 32.0f;
+  folhaCartaoNuvio((GfxRect){ lx, by, rw, FOLHA_ESQUELETO_H }, 0, 0, anim);
+  gfx_cor((GfxRect){ bx, yy, bw * .34f, 22.0f }, .5f, cinza, cinza, cinza, aBar); yy += 22.0f + 14.0f;
+  gfx_cor((GfxRect){ bx, yy, bw * .12f, 18.0f }, .5f, cinza, cinza, cinza, aBar); yy += 18.0f + 12.0f;
+  gfx_cor((GfxRect){ bx, yy, bw, 16.0f }, .5f, cinza, cinza, cinza, aBar);       yy += 16.0f + 12.0f;
+  gfx_cor((GfxRect){ bx, yy, bw * .56f, 16.0f }, .5f, cinza, cinza, cinza, aBar);
+}
+// Row 4 auto-play countdown card (renderAutoPlayOverlay methods-05:217-231;
+// components-43.css:418-466): bottom-centre of the screen (64px up), card
+// min 520px / max 70% wide, 24x36 padding, 18px radius, dark fill + 1px
+// secondary border; title 20px secondary, stream name 26px/600, count
+// 30px/700 in the secondary (accent) ink, hint 18px secondary.
+static void desenhaAutoFolha(float anim, Uint32 agora) {
+  float ar, ag, ab, cardW, cardH, y, cx;
+  TxtLinha lt, ln, lc, ld;
+  GfxRect card;
+  char contagem[96];
+  int seg, en = ajustes_idioma() == IDIOMA_EN;
+  if (!aberta || folhaAutoIdx < 0 || anim <= 0.01f) return;
+  seg = nuvioAutoSegundos(agora, folhaAutoFim);
+  if (seg <= 0) return;
+  ajustes_acento(&ar, &ag, &ab);
+  nuvioAutoContagem(contagem, sizeof contagem, seg);
+  lt = txt_linha(TXT_PG_FIM, en ? "Auto-playing" : i18n("Reprodução automática"), 179, 179, 179, 255);
+  ln = txt_linha(TXT_G26B, folhaAutoRot, 255, 255, 255, 255);
+  lc = txt_linha(TXT_G30B, contagem, (int)(ar * 255.0f + .5f), (int)(ag * 255.0f + .5f),
+                 (int)(ab * 255.0f + .5f), 255);
+  ld = txt_linha(TXT_G18R, en ? "Press OK to play now, or any key to choose manually"
+                              : i18n("Aperte OK para reproduzir agora, ou qualquer tecla para escolher manualmente"),
+                 179, 179, 179, 255);
+  cardW = fmaxf(520.0f, fmaxf(fmaxf((float)ln.w, (float)ld.w),
+                              fmaxf((float)lt.w, (float)lc.w)) + 72.0f);
+  cardW = fminf(cardW, NV_TELA_W * 0.70f);
+  ln = txt_linha_corta(TXT_G26B, folhaAutoRot, 255, 255, 255, 255, (int)(cardW - 72.0f));
+  ld = txt_linha_corta(TXT_G18R, en ? "Press OK to play now, or any key to choose manually"
+                                    : i18n("Aperte OK para reproduzir agora, ou qualquer tecla para escolher manualmente"),
+                       179, 179, 179, 255, (int)(cardW - 72.0f));
+  cardH = 24.0f + (float)lt.h + 6.0f + (float)ln.h + 12.0f + (float)lc.h + 10.0f + (float)ld.h + 24.0f;
+  card = (GfxRect){ NV_TELA_W * 0.5f - cardW * 0.5f, NV_TELA_H - 64.0f - cardH, cardW, cardH };
+  gfx_cor(card, 18.0f / cardH, 26.0f / 255.0f, 26.0f / 255.0f, 26.0f / 255.0f, .96f * anim);
+  gfx_anel(card, 18.0f / cardH, 1.0f, ar, ag, ab, anim);
+  cx = card.x + cardW * 0.5f;
+  y = card.y + 24.0f;
+  txt_desenhar_alpha(lt, cx - (float)lt.w * 0.5f, y, anim); y += (float)lt.h + 6.0f;
+  txt_desenhar_alpha(ln, cx - (float)ln.w * 0.5f, y, anim); y += (float)ln.h + 12.0f;
+  txt_desenhar_alpha(lc, cx - (float)lc.w * 0.5f, y, anim); y += (float)lc.h + 10.0f;
+  txt_desenhar_alpha(ld, cx - (float)ld.w * 0.5f, y, anim);
+}
+#endif
 static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   float ar, ag, ab;
   int ai, nf, automatica, melhor;
@@ -6020,8 +6236,22 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   { TxtLinha tl = txt_linha_corta(FOLHA_TIT_ESTILO,tituloFolhaTexto(),255,255,255,255,titMaxCab);
     txt_desenhar_alpha(tl,lx,oy+FOLHA_CAB_Y+(FOLHA_CHIP_H-tl.h)*.5f,anim); }
   { const char *meta = contexto[0] ? contexto : nomeFolha;
-    if (meta[0])
-      txt_desenhar_alpha(txt_linha_corta(TXT_PLR_CORPO,meta,179,179,179,255,rw),lx,oy+142.0f,anim); }
+    float metaH = 40.0f;
+    if (meta[0]) {
+      TxtLinha lm = txt_linha_corta(TXT_PLR_CORPO,meta,179,179,179,255,rw);
+      metaH = lm.h > 0.0f ? lm.h : metaH;
+      txt_desenhar_alpha(lm,lx,oy+142.0f,anim);
+    }
+    // Row 4 resume pill (components-44.css:163-180): 72px tall, 999 radius,
+    // 32px side padding, 28px/600 label, dark card + 1px border. It reserves
+    // its row via folhaRetomaH (latched at open), below the meta line.
+    if (folhaRetomaVisivel) {
+      TxtLinha l = txt_linha(TXT_G28B, folhaRetomaRot, 255, 255, 255, 255);
+      GfxRect pr = { lx, oy + 142.0f + metaH + 16.0f, l.w + 64.0f, 72.0f };
+      gfx_cor(pr, 0.5f, 26.0f / 255.0f, 26.0f / 255.0f, 26.0f / 255.0f, anim);
+      gfx_anel(pr, 0.5f, 1.0f, 51.0f / 255.0f, 51.0f / 255.0f, 51.0f / 255.0f, anim);
+      txt_desenhar_alpha(l, pr.x + 32.0f, pr.y + (72.0f - l.h) * 0.5f, anim);
+    } }
 #else
   if (ajuda) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,ajuda,160,160,158,255,rw-FOLHA_TXT),tx,oy+70,anim);
   else { float cw = 0, ch = 0;
@@ -6073,6 +6303,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     int abaIni = -1;
 #ifdef NV_TPK_NUVIO_HOME
     abaIni = 0;
+    int pend[14] = {0};
 #endif
     for(int i=abaIni;i<nProvedores;i++){
       int qidx=i+1;
@@ -6089,6 +6320,12 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       // face (official "All" 116px, "AIOStreams" 243px). Keep the 40px inner
       // padding and widen the label's share, then centre the text.
       iw[qidx]=nome[qidx].w * 1.07f + 80.0f;
+      // Row 4 chip loading spinner (components-44.css:206-209 +
+      // renderChip methods-08:181-193): a provider still answering gets a
+      // 42px spinner before its label (10px gap, inline-flex). The All chip
+      // never spins in the official (hardcoded "success").
+      pend[qidx] = i > 0 && addons_pendente_nome(provedores[i]);
+      if (pend[qidx]) iw[qidx] += 52.0f;
 #else
       char q[16]; snprintf(q,sizeof q,"%d",i<0?ondever_n(alvoPedido):cnt[i]);
       int c=foc?ajustes_tinta_foco():sel?250:150;
@@ -6167,6 +6404,21 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ponteiroFolhaFiltro, i, 0);
       }
 #ifdef NV_TPK_NUVIO_HOME
+      if (pend[qidx]) {
+        float gx = r.x + (r.w - nome[qidx].w - 52.0f) * 0.5f;
+        float scx = gx + 21.0f, scy = r.y + r.h * 0.5f;
+        txt_desenhar_alpha(nome[qidx],gx + 52.0f,r.y+(FOLHA_ABA_H-nome[qidx].h)*.5f,anim);
+        if (sel) {
+          // White selected pill (any focus): the ring takes the on-secondary
+          // ink (components-44.css:182-194) at the official phase and scale —
+          // the 42px box carries the arc in its central 75% with a 4.5px
+          // stroke, exactly as plrui_anel_nuvio/loadingIndicator.js:228 do.
+          float ini, frac;
+          plrui_giro_fase(agora, &ini, &frac);
+          gfx_arco((GfxRect){ scx - 15.75f, scy - 15.75f, 31.5f, 31.5f }, 4.5f,
+                   ini, frac, 17.0f / 255.0f, 17.0f / 255.0f, 17.0f / 255.0f, anim);
+        } else plrui_anel_nuvio(scx, scy, 42.0f, agora, anim);
+      } else
       txt_desenhar_alpha(nome[qidx],r.x+(r.w-nome[qidx].w)*.5f,r.y+(FOLHA_ABA_H-nome[qidx].h)*.5f,anim);
 #else
       txt_desenhar_alpha(nome[qidx],r.x+22,r.y+(FOLHA_ABA_H-nome[qidx].h)*.5f,anim);
@@ -6584,6 +6836,15 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     const char *message=state==ONDE_BUSCANDO ? "Buscando onde assistir…" : state==ONDE_FALHOU ? "Não foi possível consultar a disponibilidade." : "Nenhum serviço informado para esta região.";
     txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,message,160,164,172,255,rw),lx,FOLHA_TOPO+36,anim);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  // Row 4 partial load: one skeleton card appended after the loaded rows
+  // while the filter is still pending (renderLoadingCards(1)).
+  if (folhaEsqueletoParcial()) {
+    float by = FOLHA_TOPO + alturaTotal - rolagem - FOLHA_ESQUELETO_H;
+    if (by + FOLHA_ESQUELETO_H > FOLHA_TOPO && by < NV_TELA_H)
+      desenhaEsqueletoFolha(lx, by, rw, agora, anim);
+  }
+#endif
   if (nf && filtro != -1 && dicaTorrentsAltura > 0) {
     char texto[1536];
     if (dicaTorrents(texto, sizeof texto))
@@ -6673,21 +6934,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       txt_desenhar_alpha(subtitulo, centro - subtitulo.w * 0.5f, FOLHA_TOPO + 110.0f, anim);
     } else if (buscando) {
       // 1.4.9 loading skeleton (renderLoadingCards, components-51.css:215):
-      // three placeholder cards in the real card geometry (alturaLinhaNuvio
-      // with two description lines), shimmer bars instead of the text line.
-      float pulso = .5f + .5f * sinf((float)agora * .00285f);  // ~2.2s cycle
-      float cinza = 76.0f / 255.0f, aBar = anim * (.45f + .35f * pulso);
-      float chSK = 32.0f + 38.0f + 8.0f + 2.0f * 34.0f + 12.0f + 40.0f + 32.0f;
+      // three placeholder cards in the real card geometry.
       float by = FOLHA_TOPO + 8.0f;
       for (int k = 0; k < 3; k++) {
-        GfxRect rsk = { lx, by, rw, chSK };
-        float bx = lx + 32.0f, bw = rw - 64.0f, yy = by + 32.0f;
-        folhaCartaoNuvio(rsk, 0, 0, anim);
-        gfx_cor((GfxRect){ bx, yy, bw * .34f, 22.0f }, .5f, cinza, cinza, cinza, aBar); yy += 22.0f + 14.0f;
-        gfx_cor((GfxRect){ bx, yy, bw * .12f, 18.0f }, .5f, cinza, cinza, cinza, aBar); yy += 18.0f + 12.0f;
-        gfx_cor((GfxRect){ bx, yy, bw, 16.0f }, .5f, cinza, cinza, cinza, aBar);       yy += 16.0f + 12.0f;
-        gfx_cor((GfxRect){ bx, yy, bw * .56f, 16.0f }, .5f, cinza, cinza, cinza, aBar);
-        by += chSK + FOLHA_LINHA_GAP;
+        desenhaEsqueletoFolha(lx, by, rw, agora, anim);
+        by += FOLHA_ESQUELETO_H + FOLHA_LINHA_GAP;
       }
     } else
 #endif
@@ -6706,6 +6957,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     desenhaPartes(x,w,ptr && ptAberto,agora);
     if (ilha) gfx_recorte(ilhaR.x,ilhaR.y,ilhaR.w,ilhaR.h);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (!ilha) desenhaAutoFolha(anim, agora);   // overlay is last (z-top), unclipped
+#endif
 }
 
 // A MEDIDA DE REDE DA FONTE QUE ESTA ABRINDO (o player expande o cartao de

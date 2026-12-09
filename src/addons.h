@@ -275,6 +275,9 @@ void addons_shot_fontes_falharam(int semResposta, int extraIncompleta);
 // Forces the search state for host captures of the stream sheet's
 // loading/empty states (no network): 1 = still searching, 0 = finished empty.
 void addons_shot_buscando(int ligado);
+// Row 4 captures: fake one provider still answering (its tab spinner and the
+// partial-load skeleton) without a live search thread.
+void addons_shot_pendente(const char *nome, int ligado);
 #endif
 
 
