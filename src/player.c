@@ -5889,6 +5889,38 @@ static void desenharAcoesEpisodioCorpo(void){
     // sobe para a direita, acima da barra, e so e cheia com o foco nela.
     const char *rot=tipo==INTRO_RESUMO?"Pular resumo":
                     tipo==INTRO_CREDITOS?"Pular cr\xc3\xa9" "ditos":"Pular abertura";
+#ifdef NV_TPK_NUVIO_HOME
+    // 1.4.9 skip button (components-33.css:120-174, components-38.css):
+    // dark pill always (resting rgba(30,30,30,.85), focused #303030
+    // --focus-bg), radius 24, padding 24/36, 40px icon, 28px label, left
+    // min(3.33vw,64), bottom 60 raised to clamp(224px,28vh,300px) with
+    // controls open, plus the 4px countdown-progress bar at the bottom.
+    {
+      int foc = skipFoco && visivel;
+      TxtLinha t = txt_linha(TXT_G28R,rot,255,255,255,255);
+      const float h = 88.0f, pxp = 36.0f, ig = 40.0f, gap = 16.0f;
+      float w = pxp + ig + gap + (float)t.w + pxp;
+      float k = anim;
+      float levanta = fminf(300.0f, fmaxf(224.0f, NV_VTELA_H * .28f));
+      float xa = PLR_MARGEM, ya = NV_VTELA_H - 60.0f - h;
+      float xb = PLR_MARGEM, yb = NV_VTELA_H - levanta - h;
+      GfxRect p = { xa + (xb - xa) * k, ya + (yb - ya) * k, w, h };
+      float raio = 24.0f / h;
+      if (ponteiroNoPlayer()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
+      if (!visivel) gfx_veu_css((GfxRect){0,NV_VTELA_H-300.0f,NV_VTELA_W,300.0f},0,1.0f,1.0f,0.60f*entrada*(1.0f-anim));
+      if (foc) gfx_cor(p, raio, 48.0f/255.0f, 48.0f/255.0f, 48.0f/255.0f, entrada);
+      else     gfx_cor(p, raio, 30.0f/255.0f, 30.0f/255.0f, 30.0f/255.0f, .85f * entrada);
+      gfx_icone((GfxRect){p.x + pxp, p.y + (h - ig) * .5f, ig, ig}, "pl_skip-forward", 1.0f, 1.0f, 1.0f, entrada);
+      txt_desenhar_alpha(t, p.x + pxp + ig + gap, p.y + (h - (float)t.h) * .5f, entrada);
+      if (!visivel) {
+        float prog = (float)intro_botao_progresso(monoSeg());
+        gfx_cor((GfxRect){p.x, p.y + h - 4.0f, p.w, 4.0f}, 0, 1.0f, 1.0f, 1.0f, .15f * entrada);
+        if (prog > 0.0f)
+          gfx_cor((GfxRect){p.x, p.y + h - 4.0f, p.w * prog, 4.0f}, 0,
+                  30.0f/255.0f, 30.0f/255.0f, 30.0f/255.0f, .85f * entrada);
+      }
+    }
+#else
     int sel=(skipFoco&&visivel)||!visivel;
     TxtLinha t=txt_linha(TXT_G21B,rot,255,255,255,255);
     const float h=64.0f;
@@ -5905,6 +5937,7 @@ static void desenharAcoesEpisodioCorpo(void){
     gfx_icone((GfxRect){p.x+22.0f,p.y+(h-26.0f)*0.5f,26.0f,26.0f},"pl_skip-forward",kt,kt,kt,entrada);
     t=txt_linha(TXT_G21B,rot,tinta,tinta,tinta,255);
     txt_desenhar_alpha(t,p.x+22.0f+26.0f+12.0f,p.y+(h-(float)t.h)*0.5f,entrada);
+#endif
   }
 }
 

@@ -750,6 +750,13 @@ int intro_botao(double pos,double agora,int osd,int focado,double*fim,int*tipo){
 }
 
 // O que o ultimo intro_botao decidiu: as teclas pulam so o que esta na tela.
+double intro_botao_progresso(double agora){
+  double f=0.0;
+  pthread_mutex_lock(&trava);
+  if (botaoVis && botaoIdx>=0) f=(agora-botaoDesde)/INTRO_BOTAO_SEG;
+  pthread_mutex_unlock(&trava);
+  return f<0.0?0.0:(f>1.0?1.0:f);
+}
 int intro_botao_visivel(double*fim,int*tipo){
   int v;pthread_mutex_lock(&trava);v=botaoVis;
   if(v){if(fim)*fim=botaoFim;if(tipo)*tipo=botaoTipo;}

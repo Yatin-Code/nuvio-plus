@@ -130,6 +130,9 @@ int  intro_resposta_confere(const char *json,int temporada,int episodio);
 // automatica por trecho, volta so com os controles (osd) de pe.
 #define INTRO_BOTAO_SEG 10.0
 int  intro_botao(double posSeg,double agora,int osd,int focado,double *fim,int *tipo);
+// 0..1 countdown fraction of the skip button's INTRO_BOTAO_SEG window
+// (the official 10s SKIP_INTRO_COUNTDOWN_MS bar).
+double intro_botao_progresso(double agora);
 int  intro_botao_visivel(double *fim,int *tipo);
 void intro_botao_esconder(double agora);
 // #329/#331: o trecho (tipo, fim) deve ser pulado sozinho? Abertura/resumo: ajuste ligado e
