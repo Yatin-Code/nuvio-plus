@@ -501,6 +501,49 @@ static int nuvioCapitulosAtuais(MkvCap *out, int max) {
   int n = capmkv_lista_atual(out, max);
   return n > 0 ? nuvioCapitulosNormalizar(out, n) : 0;
 }
+
+// Marcas de capitulo na barra (renderPlayerChapterMarks, methods-76:58-81):
+// fracao inicio/duracao filtrada para (0,1) e arredondada como o left:% do
+// oficial (2 casas de %); -1 sem duracao ou fora do intervalo — o capitulo
+// da origem e o que comeca no fim nao ganham marca.
+static float nuvioCapituloMarcaFrac(double inicioSeg, double durSeg) {
+  double f;
+  if (!(durSeg > 0.0) || !(inicioSeg > 0.0) || inicioSeg >= durSeg) return -1.0f;
+  f = inicioSeg / durSeg;
+  return (float)(floor(f * 10000.0 + 0.5) / 10000.0);
+}
+
+// Nome do capitulo corrente para a linha acima da barra
+// (syncPlayerChapterTitle, methods-76:83-105): titulo aparado, ou o reserva
+// "Capitulo N" do painel quando o arquivo nao nomeia. "" sem lista (2+).
+static void nuvioCapituloTitulo(const MkvCap *v, int n, double posSeg, char *buf, size_t tam) {
+  int idx;
+  const char *ini, *fim;
+  if (!buf || !tam) return;
+  buf[0] = 0;
+  if (!v || n < 2) return;
+  idx = nuvioCapituloIndice(v, n, posSeg);
+  ini = v[idx].nome;
+  while (*ini == ' ' || *ini == '\t' || *ini == '\r' || *ini == '\n') ini++;
+  fim = ini + strlen(ini);
+  while (fim > ini && (fim[-1] == ' ' || fim[-1] == '\t' || fim[-1] == '\r' || fim[-1] == '\n')) fim--;
+  if (fim > ini) {
+    size_t c = (size_t)(fim - ini);
+    if (c >= tam) c = tam - 1;
+    memcpy(buf, ini, c);
+    buf[c] = 0;
+  } else snprintf(buf, tam, i18n("Capítulo %d"), idx + 1);
+}
+
+// Metricas das marcas e do titulo (components-35:563-586): marca
+// min(0.104vw, 4px) e folga do titulo min(0.417vw, 8px), em unidades da tela
+// virtual (1920 de projeto -> marca ~2px, folga 8px).
+static float nuvioCapituloMarcaW(float larguraVirtual) {
+  return larguraVirtual > 0.0f ? fminf(0.00104f * larguraVirtual, 4.0f) : 0.0f;
+}
+static float nuvioCapituloTituloGap(float larguraVirtual) {
+  return larguraVirtual > 0.0f ? fminf(0.00417f * larguraVirtual, 8.0f) : 0.0f;
+}
 #endif
 static float speedDialogScroll;
 #endif
@@ -7801,6 +7844,28 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   float frac = ehCanal()
              ? fracCanal()
              : (duracaoSeg > 0.0f ? anim_clamp(posVis / duracaoSeg, 0.0f, 1.0f) : 0.0f);
+  float capReserva = 0.0f;   // altura do titulo do capitulo corrente (0 no Legacy)
+#ifdef NV_TPK_NUVIO_HOME
+  // CAPITULOS NA BARRA (methods-76:58-105, components-35:552-602): a lista
+  // normalizada alimenta as marcas sobre o trilho e o nome do capitulo logo
+  // acima dele (8px de padding-bottom oficial; 28px = TXT_G28R, branco 90%).
+  // O nome segue a posicao da BUSCA, como os tempos abaixo e o oficial
+  // (seekPreviewSeconds ?? current, update-ui-tick:192-195). Sem lista, sem
+  // duracao ou no canal ao vivo: nada (showTitle/marksFor do oficial).
+  MkvCap capBarra[MKV_MAX_CAPS];
+  int nCapBarra = (!ehCanal() && duracaoSeg > 0.0f) ? nuvioCapitulosAtuais(capBarra, MKV_MAX_CAPS) : 0;
+  char capTitulo[96];
+  TxtLinha capTxt = { 0 };
+  float capGap = nuvioCapituloTituloGap(NV_VTELA_W);
+  if (nCapBarra >= 2) {
+    nuvioCapituloTitulo(capBarra, nCapBarra, (double)(posVisSolto ? posVis : posSeg),
+                        capTitulo, sizeof capTitulo);
+    if (capTitulo[0]) {
+      capTxt = txt_linha_corta(TXT_G28R, capTitulo, 255, 255, 255, 230, cw);
+      if (capTxt.tex) capReserva = (float)capTxt.h + capGap;
+    }
+  }
+#endif
 
   // --- barra de progresso: a MESMA de todo o player (plrui_barra) -----------
   barraPtrX = bx; barraPtrW = bw;
@@ -7834,7 +7899,29 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
                 bw * frac >= h ? 3.0f / h : 0.0f, ar, ag, ab, a);
     } else
 #endif
-    plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a); }
+    plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a);
+#ifdef NV_TPK_NUVIO_HOME
+    // MARCAS DE CAPITULO (components-35:563-570): ~2px escuros (0,0,0,0.6)
+    // centrados em cada inicio interior, na altura do trilho desenhado (6px,
+    // 10 focado — as alturas do plrui_barra — ou 8 na busca). Sobre o
+    // preenchimento; sob a cabeca focada, que no oficial fica por cima.
+    if (nCapBarra >= 2 && a > 0.002f) {
+      float mw = nuvioCapituloMarcaW(NV_VTELA_W);
+      int busca = scrubbing && !ehCanal();
+      float my = busca ? yBarra - 1.0f : barraFoco ? yBarra - 2.0f : yBarra;
+      float mh = busca ? nuvioSeekH() : barraFoco ? NV_NUVIO_PROGRESS_FOCUS : NV_NUVIO_PROGRESS_H;
+      int ci;
+      for (ci = 0; ci < nCapBarra && mw > 0.0f; ci++) {
+        float f = nuvioCapituloMarcaFrac(capBarra[ci].inicio, (double)duracaoSeg);
+        float mx;
+        if (f <= 0.0f || f >= 1.0f) continue;
+        mx = bx + bw * f;
+        if (barraFoco && fabsf(mx - (bx + bw * frac)) < 13.0f) continue;
+        gfx_cor((GfxRect){ mx - mw * 0.5f, my, mw, mh }, 0.0f, 0.0f, 0.0f, 0.0f, 0.60f * a);
+      }
+    }
+#endif
+  }
 
   // --- O TITULO: o LOGO, e o texto so na falta dele -------------------------
   // (O dono tinha pedido texto em 2026-09; o mockup aprovado em 03/10 volta ao
@@ -7842,7 +7929,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   // claro, GFX_MARCA, como no detalhe.) Embaixo do logo, a linha do episodio
   // ("T1E3 · The Head", o codigo em negrito e o nome apagado) ou, num filme,
   // a meta do catalogo com pontos entre os campos.
-  { float yBase = yBarra - 36.0f;
+  { float yBase = yBarra - 36.0f - capReserva;
     const char *marca = (!canalSessao && c) ? artehero_logo_sessao(c) : NULL;
     GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
     if (!canalSessao && linhaEp[0]) {
@@ -7898,6 +7985,14 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
         txt_desenhar_alpha(lt, cx, yBase - (float)lt.h, ac);
       }
     } }
+#ifdef NV_TPK_NUVIO_HOME
+  // TITULO DO CAPITULO CORRENTE (components-35:577-586): branco 90%, 28px,
+  // cortado com reticencias na largura da barra, a folga oficial acima do
+  // trilho. O bloco do titulo subiu capReserva para nao colidir; o relogio
+  // da ilha mora no alto da tela e nao e alcancado.
+  if (capTxt.tex)
+    txt_desenhar_alpha(capTxt, cx, yBarra - capGap - (float)capTxt.h, a);
+#endif
   // Depois do titulo: a miniatura fica POR CIMA dele enquanto a pessoa procura.
   seekrMiniatura(bx, bw, frac, yBarra, a);
 
