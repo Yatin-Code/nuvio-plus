@@ -1,0 +1,181 @@
+// Flag-on captures of the per-screen error/retry frames (PARITY-PLAN:969).
+//   bash tests/retry_shot.sh <output-directory>
+// Screens driven through their public entry points with the network stubbed
+// to fail where the screen allows it:
+//   tmdb-browse-erro  tmdb_browse_abrir + tmdb_browse_erro_carregar
+//   pessoa-erro       detail_abrir + detail_mostrar_pessoa, pessoa.c compiled
+//                     with rede_baixar -> fx_rede_null (always NULL)
+//   home-vazio        homevazio_desenhar (the no-catalog Home panel)
+// The streams failed-request panel is captured by fontes_cabecalho_shot.
+// Not in the suite (*_shot.sh): needs a GL window and a human eye.
+#include "catalogo.h"
+#include "nvtmp.h"
+#include "gfx.h"
+#include "text.h"
+#include "tex_cache.h"
+#include "ajustes.h"
+#include "tmdb_browse.h"
+#include "detail.h"
+#include "pessoa.h"
+#include "homevazio.h"
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Stub for pessoa.c only (renamed at compile time by retry_shot.sh):
+// every TMDB answer fails, so pessoa_falhou() rises like on a dead network.
+char *fx_rede_null(const char *url, int segundos) {
+  (void)url; (void)segundos;
+  return NULL;
+}
+
+static SDL_Window *janela;
+
+static void salvar(const char *nome) {
+  unsigned char *pix = malloc(1920 * 1080 * 4);
+  SDL_Surface *s;
+  int y;
+  assert(pix);
+  glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, pix);
+  s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(s);
+  for (y = 0; y < 1080; y++)
+    memcpy((char *)s->pixels + y * s->pitch, pix + (1079 - y) * 1920 * 4, 1920 * 4);
+  assert(IMG_SavePNG(s, nome) == 0);
+  SDL_FreeSurface(s); free(pix);
+  printf("captura: %s\n", nome);
+}
+
+static void fundo(void) {
+  glClearColor(0.051f, 0.051f, 0.051f, 1.0f);   // official --bg-color #0d0d0d
+  glClear(GL_COLOR_BUFFER_BIT);
+  gfx_cor((GfxRect){0, 0, 1920, 1080}, 0, 0.051f, 0.051f, 0.051f, 1.0f);
+}
+
+static void tecla(void (*evento)(const SDL_Event *), SDL_Keycode k) {
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
+  evento(&e);
+  e.type = SDL_KEYUP; e.key.keysym.sym = k;
+  evento(&e);
+}
+
+static void capturaTmdb(const char *saida) {
+  TmdbBrowseParams p;
+  char nome[600];
+  int i;
+  memset(&p, 0, sizeof p);
+  snprintf(p.tipoEntidade, sizeof p.tipoEntidade, "%s", "company");
+  snprintf(p.idEntidade, sizeof p.idEntidade, "%s", "123");
+  snprintf(p.fonte, sizeof p.fonte, "%s", "movie");
+  snprintf(p.nome, sizeof p.nome, "%s", "Sample Studio");
+  tmdb_browse_abrir(&p); tmdb_browse_erro_carregar("Could not load Sample Studio"); assert(tmdb_browse_estado() == TMB_ERRO);
+  for (i = 0; i < 30; i++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    tmdb_browse_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    gfx_novo_quadro(); fundo();
+    if(i==0) tmdb_browse_desenhar(SDL_GetTicks()); if(i==0) SDL_GL_SwapWindow(janela);
+  }
+  snprintf(nome, sizeof nome, "%s/tmdb-browse-erro.png", saida);
+  salvar(nome);
+  // Key contract: OK on the error screen re-issues the load (action "retry").
+  tecla(tmdb_browse_evento, SDLK_RETURN);
+  printf("tmdb-browse-erro: retry pedido pelo OK = %d (esperado 1)\n",
+         tmdb_browse_pediu_retry());
+}
+
+static void capturaPessoa(const char *saida) {
+  CatItem c;
+  HomeItem it;
+  char nome[600];
+  int i, frames = 0;
+  memset(&c, 0, sizeof c);
+  memset(&it, 0, sizeof it);
+  snprintf(c.titulo, sizeof c.titulo, "%s", "Sample title 01");
+  snprintf(c.tipo, sizeof c.tipo, "%s", "movie");
+  snprintf(c.origem, sizeof c.origem, "%s", "home-test-preview");
+  snprintf(c.meta, sizeof c.meta, "%s", "2026 · 1m");
+  snprintf(c.sinopse, sizeof c.sinopse, "%s", "Select Play to try the bundled test clip.");
+  c.progresso = 30; c.restanteMin = 1;
+  cat_definir_tudo(&c, 1, NULL, 0);
+  it.indice = 0;
+  it.rect = (GfxRect){96, 720, 212, 318};
+  detail_abrir(&it);
+  detail_mostrar_pessoa(77, "Sample Actor", "");
+  while (!pessoa_falhou() && frames < 600) {
+    detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    SDL_Delay(2);
+    frames++;
+  }
+  printf("pessoa-erro: falhou=%d apos %d quadros de espera\n", pessoa_falhou(), frames);
+  assert(pessoa_falhou());
+  for (i = 0; i < 15; i++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    gfx_novo_quadro(); fundo();
+    detail_desenhar(SDL_GetTicks());
+    SDL_GL_SwapWindow(janela);
+  }
+  snprintf(nome, sizeof nome, "%s/pessoa-erro.png", saida);
+  salvar(nome);
+  // Key contract: OK on the error screen re-issues the request (retryLoad).
+  tecla(detail_evento, SDLK_RETURN);
+  detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+  printf("pessoa-erro: carregando apos OK (retry) = %d (esperado 1)\n",
+         pessoa_carregando());
+}
+
+static void capturaHomeVazio(const char *saida) {
+  char nome[600];
+  int i;
+  for (i = 0; i < 15; i++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    gfx_novo_quadro(); fundo();
+    homevazio_desenhar(1.0f);
+    SDL_GL_SwapWindow(janela);
+  }
+  snprintf(nome, sizeof nome, "%s/home-vazio.png", saida);
+  salvar(nome);
+}
+
+int main(int argc, char **argv) {
+  const char *saida = argc > 1 ? argv[1] : ".";
+  setbuf(stdout, NULL);
+  SDL_GLContext gl;
+  { const char *dir = getenv("NUVIO_DADOS");
+    if (dir && *dir) {
+      char caminho[700]; FILE *f;
+      const char *li = getenv("NUVIO_SHOT_IDIOMA");
+      snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dir);
+      f = fopen(caminho, "w"); assert(f);
+      fprintf(f, "idioma %d\n", li && *li ? atoi(li) : 1);
+      fclose(f);
+      ajustes_dir(dir);
+    } }
+  assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0); IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  // GLES2 dialect like the TV; desktop 2.1 compat segfaults llvmpipe here
+  // (same note as fontes_cabecalho_shot.c).
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#endif
+  janela = SDL_CreateWindow("Nuvio: retry frames", SDL_WINDOWPOS_CENTERED,
+                            SDL_WINDOWPOS_CENTERED, 1920, 1080,
+                            SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+  assert(janela);
+  gl = SDL_GL_CreateContext(janela); assert(gl); SDL_GL_SetSwapInterval(0);
+  glViewport(0, 0, 1920, 1080);
+  gfx_tamanho_alvo(1920, 1080);
+  assert(gfx_iniciar());
+  assert(txt_iniciar("deploy/app", 1)); tex_iniciar(64); gfx_icones_dir("deploy/app/art"); capturaTmdb(saida);
+  capturaHomeVazio(saida);
+  capturaPessoa(saida);
+  return 0;
+}

@@ -2964,7 +2964,7 @@ static void themeHeader(float a,float x0) {
     snprintf(caption,sizeof caption,"%s",
       mensagemSemFonte(collection&&source<collection->nSources?&collection->sources[source]:NULL));
   }
-  else if(desc_vertudo_erro())snprintf(caption,sizeof caption,"Não foi possível carregar. OK para tentar novamente.");
+  else if(desc_vertudo_erro())snprintf(caption,sizeof caption,"%s",i18n("Não foi possível carregar. OK para tentar novamente."));
   else if(!n)snprintf(caption,sizeof caption,"%s",desc_vertudo_carregando()?"Carregando títulos…":"Nenhum título nesta lista.");
   else snprintf(caption,sizeof caption,i18n("%d títulos%s  ·  %s"),n,"",i18n(legendaGrupo()));
   // SAGA: quanto da franquia ja foi visto, na mesma linha.
@@ -3764,7 +3764,7 @@ static void vitDesenhar(float a, float x0) {
   if (!vitN) {   // nada para repartir em fileiras ainda: diz por que
     const char *msg = semFonte
       ? mensagemSemFonte(collection && source < collection->nSources ? &collection->sources[source] : NULL)
-      : desc_vertudo_erro() ? "Não foi possível carregar. OK para tentar novamente."
+      : desc_vertudo_erro() ? i18n("Não foi possível carregar. OK para tentar novamente.")
       : desc_vertudo_carregando() ? "Carregando títulos…" : "Nenhum título nesta lista.";
     txt_desenhar_alpha(txt_linha_corta(TXT_DET_META2, msg, 196, 202, 213, 255, 1200),
                        x0, topo + 20.0f, a);

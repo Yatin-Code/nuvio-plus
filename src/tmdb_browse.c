@@ -598,14 +598,21 @@ static void desenharEstado(void) {
     return;
   }
   if (estado == TMB_ERRO) {
-    TxtLinha t = txt_linha(TXT_HEADLINE, erro, 246, 246, 248, 255);
-    txt_desenhar(t, (TMB_TELA_W - t.w) * 0.5f, cy - 60.0f);
-    const char *rot = i18n("Retry");
-    TxtLinha b = txt_linha(TXT_BODY, rot, 240, 241, 245, 255);
-    GfxRect p = { (TMB_TELA_W - (b.w + 64.0f)) * 0.5f, cy + 28.0f, b.w + 64.0f, 64.0f };
-    // .tmdb-entity-retry.focused: contorno do foco e fundo do cartao.
-    gfx_anel_fora(p, 32.0f / p.h, 3.0f, 2.0f, 0.55f, 0.55f, 0.60f, 1.0f);
-    gfx_cor(p, 32.0f / p.h, 0.14f, 0.15f, 0.17f, 0.96f);
+    // .tmdb-entity-state-title (components-55.css:282-288, max-width 900) over
+    // the always-focused .tmdb-entity-retry (components-55.css:298-313, renderError
+    // puts initial focus on it): min-height 64, margin-top 28, padding 0 32,
+    // radius 999, focused = 1px white border + 3px ring rgba(255,255,255,.22)
+    // over --focus-bg #303030. The flex column is centered as one block.
+    TxtLinha t = txt_linha_corta(TXT_HEADLINE, erro, 255, 255, 255, 255, 900.0f);
+    const char *rot = ajustes_idioma_ingles() ? "Retry" : i18n("Tentar novamente");
+    TxtLinha b = txt_linha(TXT_BODY, rot, 255, 255, 255, 255);
+    GfxRect p = { (TMB_TELA_W - (b.w + 64.0f)) * 0.5f,
+                  cy - ((float)t.h + 28.0f + 64.0f) * 0.5f + (float)t.h + 28.0f,
+                  b.w + 64.0f, 64.0f };
+    txt_desenhar(t, (TMB_TELA_W - t.w) * 0.5f, p.y - 28.0f - (float)t.h);
+    gfx_anel_fora(p, 32.0f / p.h, 0.0f, 3.0f, 1.0f, 1.0f, 1.0f, 0.22f);
+    gfx_cor(p, 32.0f / p.h, 0.188f, 0.188f, 0.188f, 1.0f);
+    gfx_anel(p, 32.0f / p.h, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
     txt_desenhar(b, p.x + (p.w - b.w) * 0.5f, p.y + (p.h - b.h) * 0.5f);
     return;
   }
