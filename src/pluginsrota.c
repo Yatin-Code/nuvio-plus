@@ -1,0 +1,521 @@
+// Rota oficial `plugins` (checkpoint 29). Ver pluginsrota.h.
+// A vista segue pluginsScreen.js: aviso de runtime, adicionar repositorio,
+// os dois cartoes globais, Repositorios (N) com cartoes por repositorio e
+// os provedores do repositorio expandido. O grafo de foco achata os botoes
+// de acao do cartao do repositorio em Left/Right sobre o cabecalho (o mesmo
+// padrao de acoes de cartao do colecoesui.c), porque o controle nativo e
+// uma lista de paradas, nao botoes 2D. Sem teste por provedor: nao existe
+// API por scraper no backend (plugins_consultar roda o conjunto ligado), e
+// o diagnostico mostra os dados locais do manifesto. Registrado no plano.
+#ifdef NV_TPK_NUVIO_HOME
+#include "pluginsrota.h"
+#include "plugins.h"
+#include "teclado.h"
+#include "registro.h"
+#include "idioma.h"
+#include "gfx.h"
+#include "text.h"
+#include "layout.h"
+#include <string.h>
+#include <stdio.h>
+#include <strings.h>
+
+#define PR_X       96.0f
+#define PR_W       (NV_TELA_W - 192.0f)
+#define PR_TOPO    168.0f
+#define PR_CARD    .133f
+#define PR_FOCO    .188f
+#define PR_FUNDO   .051f
+#define PR_ALT_ADD 150.0f
+#define PR_ALT_TOG 118.0f
+#define PR_ALT_REPO 156.0f
+#define PR_ALT_PROV 112.0f
+#define PR_ALT_DIAG 118.0f
+
+enum { PR_ACAO_ABRIR = 0, PR_ACAO_TODOS, PR_ACAO_ATUALIZAR, PR_ACAO_REMOVER, PR_ACAO_N };
+enum { PR_P_ACAO_TOGGLE = 0, PR_P_ACAO_DIAG, PR_P_ACAO_N };
+
+static int aberto, sair, foco, expandido, acaoRepo, acaoProv;
+static int confirmando;          // 0 = nao; senao repo+1 aguardando confirmacao
+static int confirmarFoco;        // 0 = Nao (padrao oficial), 1 = Sim
+static int diagRepo, diagProv;   // provedor com diagnostico aberto (-1 = nenhum)
+static char status[192];
+static int statusClasse;         // 0 neutro, 1 sucesso, 2 erro (pluginsScreen.js)
+static float statusTtl;
+static char rascunho[600];
+static int pediuRelogio, estavaAtualizando;
+static float rolagem;
+
+static const char *ALFA_URL_PR =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_?=&%#+~@";
+
+static void definirStatus(const char *msg, int classe) {
+  snprintf(status, sizeof status, "%s", msg ? msg : "");
+  statusClasse = classe;
+  statusTtl = classe == 1 ? 3.0f : classe == 2 ? 5.0f : 0.0f;  // setStatus oficial
+}
+
+int pluginsrota_runtime(void) { return plugins_disponivel() ? 0 : 2; }
+
+// strcasestr e extensao GNU que a toolchain webOS/Tizen nao declara (app.c:3137).
+static int contemSemCaixa(const char *s, const char *busca) {
+  size_t n = strlen(busca), i;
+  if (!s || !*s || !n) return 0;
+  for (; *s; s++) {
+    for (i = 0; i < n && s[i]; i++) {
+      char a = s[i], b = busca[i];
+      if (a >= 'a' && a <= 'z') a = (char)(a - 'a' + 'A');
+      if (b >= 'a' && b <= 'z') b = (char)(b - 'a' + 'A');
+      if (a != b) break;
+    }
+    if (i == n) return 1;
+  }
+  return 0;
+}
+
+const char *pluginsrota_tipo_repo(const char *tipo) {
+  if (!tipo || !*tipo || !strcasecmp(tipo, "NUVIO_JS") || !strcasecmp(tipo, "JS"))
+    return i18n("Nuvio JS · executável");
+  if (contemSemCaixa(tipo, "DEX")) return i18n("CloudStream DEX · apenas metadados");
+  if (contemSemCaixa(tipo, "LEGAC") || contemSemCaixa(tipo, "URL"))
+    return i18n("Modelo de URL legado · apenas preservado");
+  return i18n("Tipo desconhecido · desativado");
+}
+
+static int provedoresDoRepo(int repo) {
+  int n = plugins_repo_scrapers(repo, NULL);
+  return n > 0 ? n : 0;
+}
+
+// Descreve a parada `stop`: tipo 0 add, 1 global, 2 agrupar, 3 repo, 4 provedor.
+static void paradaInfo(int stop, int *tipo, int *repo, int *prov) {
+  int i, n;
+  *repo = -1; *prov = -1;
+  if (stop < 3) { *tipo = stop; return; }
+  stop -= 3;
+  n = plugins_n_repos();
+  for (i = 0; i < n; i++) {
+    if (stop == 0) { *tipo = 3; *repo = i; return; }
+    stop--;
+    if (expandido == i) {
+      int m = provedoresDoRepo(i);
+      if (stop < m) { *tipo = 4; *repo = i; *prov = stop; return; }
+      stop -= m;
+    }
+  }
+  *tipo = -1;
+}
+
+int pluginsrota_paradas(void) {
+  int i, n = plugins_disponivel() ? 3 : 1;
+  if (!plugins_disponivel()) return 1;
+  for (i = 0; i < plugins_n_repos(); i++) {
+    n += 1;
+    if (expandido == i) n += provedoresDoRepo(i);
+  }
+  return n;
+}
+
+int pluginsrota_foco(void) { return foco; }
+int pluginsrota_expandido(void) { return expandido; }
+int pluginsrota_acao(void) { return acaoRepo; }
+int pluginsrota_confirmando(void) { return confirmando != 0; }
+int pluginsrota_confirmar_foco(void) { return confirmarFoco; }
+int pluginsrota_diag_foco(void) {
+  int tipo, repo, prov;
+  paradaInfo(foco, &tipo, &repo, &prov);
+  return tipo == 4 && diagRepo == repo && diagProv == prov;
+}
+const char *pluginsrota_status(void) { return status; }
+int pluginsrota_status_classe(void) { return statusClasse; }
+int pluginsrota_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
+
+// Y/altura da parada no desenho (mesmas constantes do desenhar, para a
+// rolagem manter a parada focada visivel como no colecoesui).
+static void paradaLayout(int stop, float *yy, float *hh) {
+  int tipo, repo, prov, i;
+  float y = PR_TOPO;
+  *yy = y; *hh = PR_ALT_ADD;
+  if (pluginsrota_runtime() == 2) y += 132.0f;
+  if (!plugins_disponivel()) { *yy = y; *hh = 132.0f; return; }
+  paradaInfo(stop, &tipo, &repo, &prov);
+  if (tipo == 0) { *yy = y; *hh = PR_ALT_ADD; return; }
+  y += PR_ALT_ADD + 20.0f;
+  if (tipo == 1) { *yy = y; *hh = PR_ALT_TOG; return; }
+  y += PR_ALT_TOG + 20.0f;
+  if (tipo == 2) { *yy = y; *hh = PR_ALT_TOG; return; }
+  y += PR_ALT_TOG + 44.0f;   // titulo "Repositorios (N)"
+  if (!plugins_n_repos()) y += 104.0f;
+  for (i = 0; i < plugins_n_repos(); i++) {
+    if (i == repo && tipo == 3) { *yy = y; *hh = PR_ALT_REPO; return; }
+    y += PR_ALT_REPO + 16.0f;
+    if (expandido == i) {
+      if (i == repo && tipo == 4) {
+        y += prov * (PR_ALT_PROV + 12.0f);
+        *yy = y;
+        *hh = PR_ALT_PROV + (diagRepo == i && diagProv == prov ? PR_ALT_DIAG : 0.0f);
+        return;
+      }
+      y += provedoresDoRepo(i) * (PR_ALT_PROV + 12.0f);
+    }
+  }
+  *yy = y; *hh = PR_ALT_REPO;
+}
+
+static void manterVisivel(void) {
+  float y, h, base = PR_TOPO, fim = NV_TELA_H - 48.0f;
+  paradaLayout(foco, &y, &h);
+  if (y - rolagem < base) rolagem = y - base;
+  else if (y + h - rolagem > fim) rolagem = y + h - fim;
+  if (rolagem < 0) rolagem = 0;
+}
+
+static void limitarFoco(void) {
+  int n = pluginsrota_paradas();
+  if (foco >= n) foco = n - 1;
+  if (foco < 0) foco = 0;
+  if (expandido >= plugins_n_repos()) { expandido = -1; diagRepo = -1; }
+  if (confirmando && confirmando - 1 >= plugins_n_repos()) confirmando = 0;
+}
+
+static void alternarTodos(int repo) {
+  int lig = 0, tot = provedoresDoRepo(repo), j, alvo;
+  plugins_repo_scrapers(repo, &lig);
+  alvo = lig < tot ? 1 : 0;
+  for (j = 0; j < tot; j++) {
+    PlugScraper sc;
+    if (plugins_scraper(repo, j, &sc) && sc.ativo != alvo)
+      plugins_alternar_scraper(repo, j);
+  }
+}
+
+static void abrirTecladoAdd(void) {
+  if (plugins_atualizando()) return;
+  teclado_contexto("Plugins");
+  teclado_abrir_com(i18n("Adicionar repositório"), i18n("URL ou código curto"),
+                    TECLADO_LONGO, ALFA_URL_PR, rascunho);
+  teclado_tipo(TECLADO_TIPO_TEXTO);
+}
+
+static void executarOk(void) {
+  int tipo, repo, prov;
+  if (!plugins_disponivel()) return;
+  paradaInfo(foco, &tipo, &repo, &prov);
+  if (tipo == 0) { abrirTecladoAdd(); return; }
+  if (tipo == 1) { plugins_definir_ligado(!plugins_ligado()); return; }
+  if (tipo == 2) { plugins_definir_agrupar(!plugins_agrupar()); return; }
+  if (tipo == 3) {
+    if (acaoRepo == PR_ACAO_ABRIR) {
+      expandido = expandido == repo ? -1 : repo;
+      diagRepo = -1;
+    } else if (acaoRepo == PR_ACAO_TODOS) {
+      alternarTodos(repo);
+    } else if (acaoRepo == PR_ACAO_ATUALIZAR) {
+      definirStatus(i18n("Atualizando…"), 0);
+      plugins_atualizar();
+    } else if (acaoRepo == PR_ACAO_REMOVER) {
+      confirmando = repo + 1;
+      confirmarFoco = 0;   // o dialog oficial foca "Nao" primeiro
+    }
+    acaoRepo = PR_ACAO_ABRIR;
+    return;
+  }
+  if (tipo == 4) {
+    if (acaoProv == PR_P_ACAO_DIAG) {
+      if (diagRepo == repo && diagProv == prov) { diagRepo = -1; }
+      else { diagRepo = repo; diagProv = prov; }
+    } else {
+      plugins_alternar_scraper(repo, prov);
+    }
+    acaoProv = PR_P_ACAO_TOGGLE;
+  }
+}
+
+int pluginsrota_abrir(void) {
+  aberto = 1; sair = 0; foco = 0;   // foco inicial: o botao Adicionar (methods-01)
+  expandido = -1; acaoRepo = PR_ACAO_ABRIR; acaoProv = PR_P_ACAO_TOGGLE;
+  confirmando = 0; confirmarFoco = 0; diagRepo = -1; diagProv = -1;
+  status[0] = 0; statusClasse = 0; statusTtl = 0;
+  pediuRelogio = 0; estavaAtualizando = 0; rolagem = 0;
+  if (plugins_disponivel()) plugins_atualizar();
+  limitarFoco();
+  manterVisivel();
+  return aberto;
+}
+
+int pluginsrota_quer_sair(void) { int v = sair; sair = 0; return v; }
+
+void pluginsrota_evento(const SDL_Event *e) {
+  int tipo, repo, prov, n;
+  pediuRelogio = 0;
+  if (!aberto || e->type != SDL_KEYDOWN) return;
+  if (teclado_aberto()) { teclado_evento(e); return; }
+  limitarFoco();
+  if (confirmando) {
+    switch (e->key.keysym.sym) {
+      case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE:
+        confirmando = 0; break;
+      case SDLK_LEFT: case SDLK_UP:
+        confirmarFoco = 0; break;
+      case SDLK_RIGHT: case SDLK_DOWN:
+        confirmarFoco = 1; break;
+      case SDLK_RETURN: case SDLK_KP_ENTER: {
+        int r = confirmando - 1;
+        confirmando = 0;
+        if (confirmarFoco == 1 && plugins_remover_repo(r)) {
+          definirStatus(i18n("Repositório removido"), 1);
+          if (expandido == r) expandido = -1;
+          limitarFoco();
+        }
+        break;
+      }
+      default: break;
+    }
+    return;
+  }
+  n = pluginsrota_paradas();
+  switch (e->key.keysym.sym) {
+    case SDLK_UP:
+      if (foco > 0) { foco--; acaoRepo = PR_ACAO_ABRIR; acaoProv = PR_P_ACAO_TOGGLE; }
+      else pediuRelogio = 1;
+      break;
+    case SDLK_DOWN:
+      if (foco + 1 < n) { foco++; acaoRepo = PR_ACAO_ABRIR; acaoProv = PR_P_ACAO_TOGGLE; }
+      break;
+    case SDLK_LEFT:
+      paradaInfo(foco, &tipo, &repo, &prov);
+      if (tipo == 3 && acaoRepo > PR_ACAO_ABRIR) acaoRepo--;
+      else if (tipo == 4 && acaoProv > PR_P_ACAO_TOGGLE) acaoProv--;
+      break;
+    case SDLK_RIGHT:
+      paradaInfo(foco, &tipo, &repo, &prov);
+      if (tipo == 3 && acaoRepo < PR_ACAO_N - 1) acaoRepo++;
+      else if (tipo == 4 && acaoProv < PR_P_ACAO_N - 1) acaoProv++;
+      break;
+    case SDLK_RETURN: case SDLK_KP_ENTER:
+      if (!e->key.repeat) executarOk();
+      break;
+    case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE:
+      sair = 1; break;
+    default: break;
+  }
+  limitarFoco();
+  manterVisivel();
+}
+
+void pluginsrota_atualizar(float dt, Uint32 agora) {
+  int rodando = plugins_disponivel() && plugins_atualizando();
+  if (teclado_aberto()) teclado_atualizar(dt, agora);
+  if (teclado_resultado() == TECLADO_PRONTO) {
+    int r;
+    snprintf(rascunho, sizeof rascunho, "%s", teclado_texto());
+    r = plugins_adicionar_repo(teclado_texto());
+    if (r == 1) {
+      definirStatus(i18n("Repositório adicionado"), 1);
+      registro_aviso_legal();
+    } else if (r == -1) definirStatus(i18n("já está na conta"), 2);
+    else if (r == -2) definirStatus(i18n("Lista cheia (24 repositórios)"), 2);
+    else definirStatus(i18n("Por favor, insira uma URL válida"), 2);
+  }
+  if (estavaAtualizando && !rodando && statusClasse == 0 && status[0])
+    definirStatus(i18n("Repositório atualizado"), 1);
+  estavaAtualizando = rodando;
+  if (statusTtl > 0) {
+    statusTtl -= dt;
+    if (statusTtl <= 0) { status[0] = 0; statusClasse = 0; }
+  }
+  limitarFoco();
+}
+
+static void cartao(float y, float h, int focado) {
+  float bg = focado ? PR_FOCO : PR_CARD;
+  gfx_cor((GfxRect){ PR_X, y, PR_W, h }, 24.0f / (h > 1 ? h : 1), bg, bg, bg, 1);
+  if (focado) gfx_anel((GfxRect){ PR_X, y, PR_W, h }, 24.0f / (h > 1 ? h : 1), 2, 1, 1, 1, 1);
+}
+
+// Toggle oficial: 104x64, thumb 40, checked translateX(40) (components-26/27).
+static void alternador(float x, float y, int ligado) {
+  float bg = ligado ? .35f : .25f;
+  gfx_cor((GfxRect){ x, y, 104, 64 }, 0.5f, bg, bg, bg, 1);
+  gfx_cor((GfxRect){ x + 12 + (ligado ? 40 : 0), y + 12, 40, 40 }, 0.5f,
+          ligado ? 1 : .7f, ligado ? 1 : .7f, ligado ? 1 : .7f, 1);
+}
+
+static const char *rotuloAcaoRepo(int repo) {
+  int lig = 0, tot = provedoresDoRepo(repo);
+  plugins_repo_scrapers(repo, &lig);
+  switch (acaoRepo) {
+    case PR_ACAO_TODOS: return lig < tot ? i18n("Ativar tudo") : i18n("Desativar tudo");
+    case PR_ACAO_ATUALIZAR: return i18n("Atualizar repositório");
+    case PR_ACAO_REMOVER: return i18n("Remover repositório");
+    default: return expandido == repo ? i18n("Fechar provedores") : i18n("Ver provedores");
+  }
+}
+
+static void desenharConfirmacao(void) {
+  float w = 760, h = 300, x = (NV_TELA_W - w) * .5f, y = (NV_TELA_H - h) * .5f;
+  float bw = 260, by = y + h - 104;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .72f);
+  gfx_cor((GfxRect){ x, y, w, h }, 24.0f / h, PR_FOCO, PR_FOCO, PR_FOCO, 1);
+  { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Excluir o repositório?"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x + 40, y + 36, 1); }
+  { TxtLinha t = txt_linha(TXT_V2_24, i18n("Tem certeza de que deseja excluir?"), 179, 179, 179, 255);
+    txt_desenhar_alpha(t, x + 40, y + 116, 1); }
+  {
+    int i;
+    const char *rot[2];
+    rot[0] = i18n("Não"); rot[1] = i18n("Sim");
+    for (i = 0; i < 2; i++) {
+      float bx = x + 40 + i * (bw + 24), foc = (confirmarFoco == i);
+      float bg = foc ? .30f : PR_CARD;
+      gfx_cor((GfxRect){ bx, by, bw, 64 }, 24.0f / 64, bg, bg, bg, 1);
+      if (foc) gfx_anel((GfxRect){ bx, by, bw, 64 }, 24.0f / 64, 2, 1, 1, 1, 1);
+      { TxtLinha t = txt_linha(TXT_V2_ROT, rot[i], 255, 255, 255, 255);
+        txt_desenhar_alpha(t, bx + 32, by + 16, 1); }
+    }
+  }
+}
+
+void pluginsrota_desenhar(Uint32 agora) {
+  float y = PR_TOPO - rolagem, x = PR_X, w = PR_W;
+  int i, nr, focTipo, focRepo, focProv;
+  limitarFoco();
+  paradaInfo(foco, &focTipo, &focRepo, &focProv);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, PR_FUNDO, PR_FUNDO, PR_FUNDO, 1);
+  { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Plugins"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x, 56, 1); }
+  { TxtLinha t = txt_linha(TXT_V2_24, i18n("Gerencie buscadores (scrapers) e provedores locais"), 179, 179, 179, 255);
+    txt_desenhar_alpha(t, x, 124, 1); }
+  gfx_recorte(x, PR_TOPO, w, NV_TELA_H - 48 - PR_TOPO);
+  if (pluginsrota_runtime() == 2) {
+    cartao(y, 120, 0);
+    { TxtLinha t = txt_linha(TXT_V2_ROT, i18n("Runtime de plugins da TV"), 255, 255, 255, 255);
+      txt_desenhar_alpha(t, x + 32, y + 16, 1); }
+    txt_bloco(TXT_V2_24, i18n("A execução não está disponível neste runtime da TV"),
+              255, 200, 140, x + 32, y + 60, w - 64, 30, 1, 0);
+    y += 132;
+  }
+  if (!plugins_disponivel()) {
+    gfx_sem_recorte();
+    if (status[0]) { TxtLinha t = txt_linha(TXT_V2_24, status, 179, 179, 179, 255);
+      txt_desenhar_alpha(t, x, NV_TELA_H - 90, 1); }
+    if (teclado_aberto()) teclado_desenhar(agora);
+    return;
+  }
+  // Adicionar repositorio: input (rascunho) + botao; o teclado e o IME da TV.
+  cartao(y, PR_ALT_ADD, focTipo == 0);
+  { TxtLinha t = txt_linha(TXT_V2_ROT, i18n("Adicionar repositório"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x + 32, y + 16, 1); }
+  {
+    float iy = y + 62, iw = w - 64 - 240;
+    gfx_cor((GfxRect){ x + 32, iy, iw, 64 }, 16.0f / 64, .09f, .09f, .09f, 1);
+    { TxtLinha t = txt_linha(TXT_V2_24, rascunho[0] ? rascunho : i18n("URL ou código curto"),
+                             179, 179, 179, 255);
+      txt_desenhar_alpha(t, x + 52, iy + 18, 1); }
+    gfx_cor((GfxRect){ x + 32 + iw + 24, iy, 216, 64 }, 16.0f / 64,
+            focTipo == 0 ? .30f : PR_CARD, focTipo == 0 ? .30f : PR_CARD,
+            focTipo == 0 ? .30f : PR_CARD, 1);
+    { TxtLinha t = txt_linha(TXT_V2_ROT, plugins_atualizando() ? i18n("Atualizando…") : i18n("Adicionar"),
+                             255, 255, 255, 255);
+      txt_desenhar_alpha(t, x + 32 + iw + 44, iy + 16, 1); }
+  }
+  y += PR_ALT_ADD + 20;
+  // Cartao global.
+  cartao(y, PR_ALT_TOG, focTipo == 1);
+  { TxtLinha t = txt_linha(TXT_V2_ROT, i18n("Ativar provedores de plugin globalmente"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x + 32, y + 14, 1); }
+  { TxtLinha t = txt_linha(TXT_V2_24, i18n("Utilizar provedores de plugin durante a busca de fontes de reprodução."), 179, 179, 179, 255);
+    txt_desenhar_alpha(t, x + 32, y + 58, 1); }
+  alternador(x + w - 136, y + 27, plugins_ligado());
+  y += PR_ALT_TOG + 20;
+  // Cartao agrupar.
+  cartao(y, PR_ALT_TOG, focTipo == 2);
+  { TxtLinha t = txt_linha(TXT_V2_ROT, i18n("Agrupar provedores por repositório"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x + 32, y + 14, 1); }
+  { TxtLinha t = txt_linha(TXT_V2_24, i18n("Na lista de fontes, exibir um provedor por repositório em vez de um por fonte individual."), 179, 179, 179, 255);
+    txt_desenhar_alpha(t, x + 32, y + 58, 1); }
+  alternador(x + w - 136, y + 27, plugins_agrupar());
+  y += PR_ALT_TOG + 44;
+  nr = plugins_n_repos();
+  { char cab[80];
+    TxtLinha t;
+    snprintf(cab, sizeof cab, "%s", i18n("Repositórios (0)"));
+    if (nr > 0) snprintf(cab, sizeof cab, i18n("Repositórios (%d)"), nr);
+    t = txt_linha(TXT_V2_ROT, cab, 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x, y - 36, 1); }
+  if (!nr) {
+    cartao(y, 92, 0);
+    { TxtLinha t = txt_linha(TXT_V2_24, i18n("Nenhum repositório adicionado. Adicione um repositório para começar."), 179, 179, 179, 255);
+      txt_desenhar_alpha(t, x + 32, y + 30, 1); }
+    y += 104;
+  }
+  for (i = 0; i < nr; i++) {
+    PlugRepo rp;
+    int lig = 0, tot = provedoresDoRepo(i), estado = plugins_repo_estado(i);
+    char meta[192];
+    memset(&rp, 0, sizeof rp);
+    plugins_repo(i, &rp);
+    cartao(y, PR_ALT_REPO, focTipo == 3 && focRepo == i);
+    { TxtLinha t = txt_linha(TXT_V2_ROT, rp.nome[0] ? rp.nome : rp.url, 255, 255, 255, 255);
+      txt_desenhar_alpha(t, x + 32, y + 14, 1); }
+    plugins_repo_scrapers(i, &lig);
+    if (tot == 1) snprintf(meta, sizeof meta, "%s · %s", pluginsrota_tipo_repo(rp.tipo), i18n("1 provedor"));
+    else snprintf(meta, sizeof meta, "%s · %d provedores", pluginsrota_tipo_repo(rp.tipo), tot);
+    /* estado do manifesto (0 nao lido, 1 ok, -1 falhou, 2 nao roda aqui) */
+    if (estado == 1) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), " · %s", i18n("Atualizado"));
+    else if (estado == -1) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), " · %s", i18n("Falha ao atualizar"));
+    else if (estado == 2) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), " · %s", i18n("Não executável nesta TV"));
+    { TxtLinha t = txt_linha(TXT_V2_24, meta, 179, 179, 179, 255);
+      txt_desenhar_alpha(t, x + 32, y + 58, 1); }
+    alternador(x + w - 136, y + 20, rp.ativo);
+    if (focTipo == 3 && focRepo == i) {
+      float aw = 340, ax = x + w - 32 - aw;
+      gfx_cor((GfxRect){ ax, y + PR_ALT_REPO - 52, aw, 40 }, 12.0f / 40, .30f, .30f, .30f, 1);
+      { TxtLinha t = txt_linha(TXT_V2_24, rotuloAcaoRepo(i), 255, 255, 255, 255);
+        txt_desenhar_alpha(t, ax + 20, y + PR_ALT_REPO - 44, 1); }
+    }
+    y += PR_ALT_REPO + 16;
+    if (expandido == i) {
+      int j, totP = tot;
+      for (j = 0; j < totP; j++) {
+        PlugScraper sc;
+        int foc = (focTipo == 4 && focRepo == i && focProv == j);
+        float ph = PR_ALT_PROV + (diagRepo == i && diagProv == j ? PR_ALT_DIAG : 0);
+        memset(&sc, 0, sizeof sc);
+        if (!plugins_scraper(i, j, &sc)) continue;
+        cartao(y, ph, foc);
+        { TxtLinha t = txt_linha(TXT_V2_ROT, sc.nome, 255, 255, 255, 255);
+          txt_desenhar_alpha(t, x + 32, y + 12, 1); }
+        { TxtLinha t = txt_linha(TXT_V2_24, i18n(sc.filme && sc.serie ? "Filmes e séries" : sc.filme ? "Filmes" : "Séries"), 179, 179, 179, 255);
+          txt_desenhar_alpha(t, x + 32, y + 54, 1); }
+        alternador(x + w - 136, y + 16, sc.ativo);
+        if (diagRepo == i && diagProv == j) {
+          char diag[256];
+          snprintf(diag, sizeof diag, "id: %s · %s · %s", sc.id,
+                   i18n(sc.filme && sc.serie ? "Filmes e séries" : sc.filme ? "Filmes" : "Séries"),
+                   i18n(sc.ativo ? "Ativado" : "Desativado"));
+          { TxtLinha t = txt_linha(TXT_V2_24, diag, 150, 190, 220, 255);
+            txt_desenhar_alpha(t, x + 32, y + PR_ALT_PROV + 6, 1); }
+          { TxtLinha t = txt_linha(TXT_V2_24, rp.url, 120, 140, 160, 255);
+            txt_desenhar_alpha(t, x + 32, y + PR_ALT_PROV + 40, 1); }
+        }
+        y += ph + 12;
+      }
+    }
+  }
+  gfx_sem_recorte();
+  /* Overlay de status no rodape (pluginsScreen.js: statusMessage success/error). */
+  if (status[0] && statusClasse != 0) {
+    float sw = 900, sx = (NV_TELA_W - sw) * .5f, sy = NV_TELA_H - 130;
+    int r = statusClasse == 1 ? 70 : 220, g = statusClasse == 1 ? 190 : 90;
+    gfx_cor((GfxRect){ sx, sy, sw, 72 }, 36.0f / 72, .12f, .12f, .12f, .96f);
+    { TxtLinha t = txt_linha(TXT_V2_ROT, status, r, g, r == 70 ? 110 : 90, 255);
+      txt_desenhar_alpha(t, sx + 36, sy + 20, 1); }
+  } else if (status[0]) {
+    TxtLinha t = txt_linha(TXT_V2_24, status, 179, 179, 179, 255);
+    txt_desenhar_alpha(t, x, NV_TELA_H - 90, 1);
+  }
+  if (confirmando) desenharConfirmacao();
+  if (teclado_aberto()) { teclado_atualizar(0, agora); teclado_desenhar(agora); }
+}
+#endif

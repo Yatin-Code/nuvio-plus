@@ -375,6 +375,36 @@ int main(void) {
     assert(!nomesGravados[1] || !strstr(nomesGravados[1], "c1\t"));
     puts("ok  nome local: aplica, sobrevive ao sync, isola por perfil, restaura o original"); }
 
+  { // Forma local do bloco (25): override por colecao vence a maioria da conta.
+    const char *contaF =
+      "{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"folders\":["
+      "{\"id\":\"f1\",\"title\":\"Netflix\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+    char chave[192];
+    unsigned rev;
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaF) == 1);
+    col_chave_pasta(col_folder(0), chave, sizeof chave);
+    assert(!col_forma_local_tem("c1") && col_forma_local("c1") == -1);
+    assert(col_grupo_forma_chave(chave) == COL_FORMA_QUADRADO);
+    rev = col_revisao();
+    assert(col_forma_local_definir("c1", COL_FORMA_POSTER));
+    assert(col_revisao() != rev);
+    assert(col_forma_local_tem("c1") && col_forma_local("c1") == COL_FORMA_POSTER);
+    assert(col_grupo_forma_chave(chave) == COL_FORMA_POSTER);
+    assert(!col_forma_local_definir("c1", 99));
+    perfilTeste = 2;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaF) == 1);
+    assert(col_forma_local("c1") == -1);
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaF) == 1);
+    assert(col_forma_local("c1") == COL_FORMA_POSTER);
+    assert(col_forma_local_definir("c1", -1));
+    assert(col_forma_local("c1") == -1 && col_grupo_forma_chave(chave) == COL_FORMA_QUADRADO);
+    puts("ok  forma local: override vence a maioria, isola por perfil, limpa com -1"); }
+
   puts("colecoes: tudo ok");
   return 0;
 }

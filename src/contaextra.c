@@ -1,0 +1,751 @@
+// Ver contaextra.h. So existe com NV_TPK_NUVIO_HOME.
+// A descoberta roda num fio proprio (rede_baixar bloqueia); o HTTP bruto nao
+// expoe o status, entao http_error detalhado nao tem como ser reproduzido
+// aqui — qualquer falha de transporte vira o erro oficial de conexao.
+#ifdef NV_TPK_NUVIO_HOME
+#include "contaextra.h"
+#include "dados.h"
+#include "idioma.h"
+#include "js.h"
+#include "nuvem.h"
+#include "sessao.h"
+#include "rede.h"
+#include "teclado.h"
+#include "gfx.h"
+#include "text.h"
+#include "layout.h"
+#include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <pthread.h>
+#include <ctype.h>
+
+// ------------------------------------------------------------ URLs (puras)
+static void aparar(char *s) {
+  char *p = s;
+  size_t n;
+  while (*p && isspace((unsigned char)*p)) p++;
+  if (p != s) memmove(s, p, strlen(p) + 1);
+  n = strlen(s);
+  while (n > 0 && isspace((unsigned char)s[n - 1])) s[--n] = 0;
+}
+
+// Esquema/host/porta de uma URL absoluta http(s). 1 se valida nas regras de
+// parseServerUrl: esquema http/https, host presente, sem userinfo, sem
+// busca/hash, sem espaco. `host` sai sem colchetes (forma ::1 ok).
+static int urlPartes(const char *s, char *esquema, unsigned tamE,
+                     char *host, unsigned tamH, char *porta, unsigned tamP) {
+  const char *p, *fimAuth, *dois = strstr(s, "://");
+  size_t n;
+  if (!dois) return 0;
+  n = (size_t)(dois - s);
+  if (n == 0 || n >= tamE) return 0;
+  memcpy(esquema, s, n); esquema[n] = 0;
+  if (strcasecmp(esquema, "http") && strcasecmp(esquema, "https")) return 0;
+  for (p = s; *p; p++) if (isspace((unsigned char)*p)) return 0;
+  if (strchr(s, '?') || strchr(s, '#')) return 0;
+  p = dois + 3;
+  fimAuth = p;
+  while (*fimAuth && *fimAuth != '/') fimAuth++;
+  /* '@' dentro da authority = userinfo: invalido (parseServerUrl). */
+  if (memchr(p, '@', (size_t)(fimAuth - p))) return 0;
+  if (porta) porta[0] = 0;
+  if (*p == '[') {   /* IPv6 literal */
+    const char *fecha = strchr(p, ']');
+    size_t hn;
+    if (!fecha || fecha <= p + 1) return 0;
+    hn = (size_t)(fecha - (p + 1));
+    if (hn >= tamH) return 0;
+    memcpy(host, p + 1, hn); host[hn] = 0;
+    p = fecha + 1;
+  } else {
+    const char *d = p;
+    size_t hn;
+    while (d < fimAuth && *d != ':') d++;
+    hn = (size_t)(d - p);
+    if (hn == 0 || hn >= tamH) return 0;
+    memcpy(host, p, hn); host[hn] = 0;
+    p = d;
+  }
+  if (*p == ':') {
+    const char *d = p + 1;
+    size_t pn = 0;
+    while (d < fimAuth && isdigit((unsigned char)*d)) d++;
+    if (d == p + 1 || d != fimAuth) return 0;
+    pn = (size_t)(d - (p + 1));
+    if (porta) {
+      if (pn >= tamP) return 0;
+      memcpy(porta, p + 1, pn); porta[pn] = 0;
+    }
+  } else if (*p && *p != '/') return 0;
+  return host[0] != 0;
+}
+
+int contaextra_url_valida(const char *s) {
+  char e[8], h[300], po[16];
+  char buf[900];
+  if (!s) return 0;
+  snprintf(buf, sizeof buf, "%s", s);
+  aparar(buf);
+  return urlPartes(buf, e, sizeof e, h, sizeof h, po, sizeof po);
+}
+
+static int hostPrivado(const char *hostBruto) {
+  char h[300];
+  size_t n;
+  int a, b, c, d;
+  snprintf(h, sizeof h, "%s", hostBruto ? hostBruto : "");
+  n = strlen(h);
+  if (n >= 2 && h[0] == '[' && h[n - 1] == ']') { memmove(h, h + 1, n - 2); h[n - 2] = 0; n -= 2; }
+  for (size_t i = 0; i < n; i++) h[i] = (char)tolower((unsigned char)h[i]);
+  if (!strcmp(h, "localhost") || !strcmp(h, "::1")) return 1;
+  if (n > 6 && !strcmp(h + n - 6, ".local")) return 1;
+  if (!strncmp(h, "127.", 4) || !strncmp(h, "10.", 3) || !strncmp(h, "192.168.", 8)) return 1;
+  if (sscanf(h, "%d.%d.%d.%d", &a, &b, &c, &d) == 4) {
+    if (a == 172 && b >= 16 && b <= 31) return 1;
+    if (a == 169 && b == 254) return 1;
+  }
+  return 0;
+}
+
+int contaextra_privado(const char *hostOuUrl) {
+  char e[8], h[300], po[16], buf[900];
+  if (!hostOuUrl) return 0;
+  snprintf(buf, sizeof buf, "%s", hostOuUrl);
+  aparar(buf);
+  if (strstr(buf, "://") && urlPartes(buf, e, sizeof e, h, sizeof h, po, sizeof po))
+    return hostPrivado(h);
+  return hostPrivado(buf);
+}
+
+int contaextra_seguro(const char *url) {
+  char e[8], h[300], po[16], buf[900];
+  if (!url) return 0;
+  snprintf(buf, sizeof buf, "%s", url);
+  aparar(buf);
+  return urlPartes(buf, e, sizeof e, h, sizeof h, po, sizeof po) && !strcasecmp(e, "https");
+}
+
+int contaextra_publico(const char *url) {
+  char e[8], h[300], po[16], buf[900];
+  if (!url) return 0;
+  snprintf(buf, sizeof buf, "%s", url);
+  aparar(buf);
+  return urlPartes(buf, e, sizeof e, h, sizeof h, po, sizeof po) && !hostPrivado(h);
+}
+
+int contaextra_mesmo(const char *a, const char *b) {
+  char ea[8], ha[300], pa[16], eb[8], hb[300], pb[16], ba[900], bb[900];
+  long portaA, portaB;
+  if (!a || !b) return 0;
+  snprintf(ba, sizeof ba, "%s", a); aparar(ba);
+  snprintf(bb, sizeof bb, "%s", b); aparar(bb);
+  if (!urlPartes(ba, ea, sizeof ea, ha, sizeof ha, pa, sizeof pa)) return 0;
+  if (!urlPartes(bb, eb, sizeof eb, hb, sizeof hb, pb, sizeof pb)) return 0;
+  if (strcasecmp(ha, hb)) return 0;
+  portaA = pa[0] ? atol(pa) : (!strcasecmp(ea, "https") ? 443 : 80);
+  portaB = pb[0] ? atol(pb) : (!strcasecmp(eb, "https") ? 443 : 80);
+  return portaA == portaB;
+}
+
+int contaextra_url_descoberta(const char *entrada, char *dst, unsigned tam) {
+  char buf[900], e[8], h[300], po[16];
+  size_t n;
+  const char *corte;
+  if (!entrada || !dst || tam < 16) return 0;
+  snprintf(buf, sizeof buf, "%s", entrada);
+  aparar(buf);
+  if (!buf[0]) return 0;
+  corte = strpbrk(buf, "?#");
+  if (corte) buf[corte - buf] = 0;
+  if (!strstr(buf, "://")) {
+    char com[916];
+    snprintf(com, sizeof com, "https://%s", buf);
+    snprintf(buf, sizeof buf, "%s", com);
+  }
+  if (!urlPartes(buf, e, sizeof e, h, sizeof h, po, sizeof po)) return 0;
+  n = strlen(buf);
+  while (n > 0 && buf[n - 1] == '/') buf[--n] = 0;
+  if (n > 18 && !strcmp(buf + n - 18, "/.well-known/nuvio")) buf[n - 18] = 0;
+  while (n > 0 && buf[strlen(buf) - 1] == '/') buf[strlen(buf) - 1] = 0;
+  if (snprintf(dst, tam, "%s/.well-known/nuvio", buf) >= (int)tam) return 0;
+  return 1;
+}
+
+static int boolJson(const char *doc, const char *chave) {
+  char bruto[64], *p = bruto;
+  if (!js_bruto(doc, NULL, chave, bruto, sizeof bruto)) return 0;
+  while (*p == ' ' || *p == '\t') p++;
+  return !strncmp(p, "true", 4) && (p[4] == 0 || p[4] == ',' || p[4] == '}' ||
+                                    p[4] == ' ' || p[4] == '\n');
+}
+
+int contaextra_analisar(const char *doc, const char *urlDescoberta, ContaServidor *out) {
+  char texto[1200], backend[300];
+  double versao;
+  size_t n;
+  if (!doc || !out) return CONTA_ERRO_DOC;
+  n = strlen(doc);
+  if (n > CONTA_DOC_MAX) return CONTA_ERRO_GRANDE;
+  if (!strchr(doc, '{')) return CONTA_ERRO_DOC;
+  versao = js_num(doc, NULL, "version", -1.0);
+  if (versao != 1.0) return CONTA_ERRO_VERSAO;
+  if (!js_texto(doc, NULL, "service", texto, sizeof texto) || strcasecmp(texto, "nuvio"))
+    return CONTA_ERRO_SERVICO;
+  if (!boolJson(doc, "self_hosted")) return CONTA_ERRO_NAOSELF;
+  if (!js_texto(doc, NULL, "backend_url", backend, sizeof backend)) return CONTA_ERRO_CONFIG;
+  aparar(backend);
+  n = strlen(backend);
+  if (!n || !contaextra_url_valida(backend)) return CONTA_ERRO_CONFIG;
+  while (n > 0 && backend[n - 1] == '/') backend[--n] = 0;
+  if (!js_texto(doc, NULL, "publishable_key", texto, sizeof texto)) return CONTA_ERRO_CONFIG;
+  aparar(texto);
+  if (!texto[0]) return CONTA_ERRO_CONFIG;
+  memset(out, 0, sizeof *out);
+  snprintf(out->backend, sizeof out->backend, "%s", backend);
+  snprintf(out->chave, sizeof out->chave, "%s", texto);
+  snprintf(out->descoberta, sizeof out->descoberta, "%s", urlDescoberta ? urlDescoberta : "");
+  out->capEmail = boolJson(doc, "email_password_auth");
+  out->capTv = boolJson(doc, "tv_login");
+  out->capParty = boolJson(doc, "watch_party");
+  if (!out->capEmail && !out->capTv) { memset(out, 0, sizeof *out); return CONTA_ERRO_AUTH; }
+  return CONTA_OK;
+}
+
+const char *contaextra_erro_texto(int erro, int status) {
+  static char httpBuf[160];
+  switch (erro) {
+    case CONTA_ERRO_URL: return i18n("Digite uma URL de Backend válida em HTTP ou HTTPS.");
+    case CONTA_ERRO_OFICIAL:
+      return contaextra_personalizado()
+        ? i18n("api.nuvio.tv é o servidor oficial. Feche este diálogo e escolha “Usar servidor oficial” para voltar.")
+        : i18n("api.nuvio.tv é o servidor oficial e já está selecionado.");
+    case CONTA_ERRO_HTTP:
+      snprintf(httpBuf, sizeof httpBuf, i18n("O endpoint de descoberta retornou HTTP %d."), status);
+      return httpBuf;
+    case CONTA_ERRO_GRANDE: return i18n("O documento de descoberta é maior do que o permitido.");
+    case CONTA_ERRO_DOC: return i18n("O servidor retornou um documento de descoberta inválido.");
+    case CONTA_ERRO_VERSAO: return i18n("Esta versão do documento de descoberta não é suportada.");
+    case CONTA_ERRO_SERVICO: return i18n("O documento de descoberta não é para este app.");
+    case CONTA_ERRO_NAOSELF: return i18n("O documento de descoberta não identifica um servidor self-hosted.");
+    case CONTA_ERRO_CONFIG: return i18n("O documento de descoberta não contém uma URL de Backend ou chave publicável válida.");
+    case CONTA_ERRO_AUTH: return i18n("O servidor não anuncia um método de login compatível.");
+    default: return i18n("Não foi possível alcançar o endpoint de descoberta. Verifique a URL e a disponibilidade do servidor.");
+  }
+}
+
+// ------------------------------------------------------------ estado e disco
+static int cfgCarregado, cfgCustom;
+static ContaServidor cfgAtual;
+#define CONTA_ARQ "servidorcfg.txt"
+
+static void cfgGravar(void) {
+  char corpo[2600];
+  if (!cfgCustom) { dados_apagar(CONTA_ARQ); return; }
+  snprintf(corpo, sizeof corpo,
+           "custom\t1\nbackend\t%s\nchave\t%s\ndescoberta\t%s\ncaps\t%d%d%d\n",
+           cfgAtual.backend, cfgAtual.chave, cfgAtual.descoberta,
+           cfgAtual.capEmail, cfgAtual.capTv, cfgAtual.capParty);
+  dados_gravar(CONTA_ARQ, corpo);
+}
+
+void contaextra_carregar(void) {
+  char *t, *salva = NULL, *l;
+  if (cfgCarregado) return;
+  cfgCarregado = 1;
+  cfgCustom = 0;
+  memset(&cfgAtual, 0, sizeof cfgAtual);
+  t = dados_ler(CONTA_ARQ);
+  if (!t) return;
+  for (l = strtok_r(t, "\n", &salva); l; l = strtok_r(NULL, "\n", &salva)) {
+    if (!strncmp(l, "custom\t", 7)) cfgCustom = atoi(l + 7) != 0;
+    else if (!strncmp(l, "backend\t", 8)) snprintf(cfgAtual.backend, sizeof cfgAtual.backend, "%s", l + 8);
+    else if (!strncmp(l, "chave\t", 6)) snprintf(cfgAtual.chave, sizeof cfgAtual.chave, "%s", l + 6);
+    else if (!strncmp(l, "descoberta\t", 11)) snprintf(cfgAtual.descoberta, sizeof cfgAtual.descoberta, "%s", l + 11);
+    else if (!strncmp(l, "caps\t", 5)) {
+      cfgAtual.capEmail = l[5] == '1';
+      cfgAtual.capTv = l[6] == '1';
+      cfgAtual.capParty = l[7] == '1';
+    }
+  }
+  if (!cfgCustom || !cfgAtual.backend[0] || !cfgAtual.chave[0]) {
+    cfgCustom = 0;
+    memset(&cfgAtual, 0, sizeof cfgAtual);
+  }
+}
+
+int contaextra_personalizado(void) { contaextra_carregar(); return cfgCustom; }
+const ContaServidor *contaextra_atual(void) {
+  contaextra_carregar();
+  return cfgCustom ? &cfgAtual : NULL;
+}
+
+static void tvLoginBase(const ContaServidor *cfg, char *dst, unsigned tam) {
+  snprintf(dst, tam, "%s/tv-login", cfg->backend);
+}
+
+void contaextra_aplicar_salvo(void) {
+  char base[400];
+  contaextra_carregar();
+  if (!cfgCustom) return;
+  tvLoginBase(&cfgAtual, base, sizeof base);
+  nuvem_definir_servidor(cfgAtual.backend, cfgAtual.chave, base);
+}
+
+void contaextra_aplicar(const ContaServidor *cfg) {
+  char base[400];
+  if (!cfg) return;
+  contaextra_carregar();
+  cfgAtual = *cfg;
+  cfgCustom = 1;
+  cfgGravar();
+  tvLoginBase(&cfgAtual, base, sizeof base);
+  nuvem_definir_servidor(cfgAtual.backend, cfgAtual.chave, base);
+  sessao_sair();   // oficial: a troca encerra a sessao (e reinicia o app)
+}
+
+void contaextra_usar_oficial(void) {
+  contaextra_carregar();
+  cfgCustom = 0;
+  memset(&cfgAtual, 0, sizeof cfgAtual);
+  cfgGravar();
+  nuvem_restaurar_padrao();
+  sessao_sair();
+}
+
+// ------------------------------------------------------------ descoberta async
+static pthread_t descFio;
+static int descRodando, descEstado;   // 0 pendente, 1 ok, -1 erro
+static int descErro, descGeracao;
+static ContaServidor descResultado;
+static char descUrl[600];
+
+static void *descobrirFio(void *arg) {
+  int ger = *(int *)arg;
+  char *corpo = rede_baixar(descUrl, 15);
+  int erro = CONTA_OK;
+  ContaServidor cfg;
+  memset(&cfg, 0, sizeof cfg);
+  if (!corpo) erro = CONTA_ERRO_CONEXAO;
+  else {
+    erro = contaextra_analisar(corpo, descUrl, &cfg);
+    free(corpo);
+  }
+  if (ger == descGeracao) {
+    descResultado = cfg;
+    descErro = erro;
+    descEstado = erro == CONTA_OK ? 1 : -1;
+  }
+  descRodando = 0;
+  return NULL;
+}
+
+void contaextra_descobrir(const char *entrada) {
+  static int ger;
+  char url[600];
+  contaextra_carregar();
+  descEstado = 0; descErro = CONTA_OK;
+  memset(&descResultado, 0, sizeof descResultado);
+  if (!contaextra_url_descoberta(entrada, url, sizeof url)) {
+    descEstado = -1; descErro = CONTA_ERRO_URL; descRodando = 0;
+    return;
+  }
+  if (contaextra_mesmo(url, nuvem_servidor_padrao())) {
+    descEstado = -1; descErro = CONTA_ERRO_OFICIAL; descRodando = 0;
+    return;
+  }
+  snprintf(descUrl, sizeof descUrl, "%s", url);
+  ger++;
+  descGeracao = ger;
+  descRodando = 1;
+  if (pthread_create(&descFio, NULL, descobrirFio, &descGeracao) != 0) {
+    descRodando = 0; descEstado = -1; descErro = CONTA_ERRO_CONEXAO;
+  }
+}
+
+int contaextra_descobrindo(void) { return descRodando; }
+int contaextra_resultado(ContaServidor *out, int *erro) {
+  if (descEstado == 0) return 0;
+  if (descEstado > 0) { if (out) *out = descResultado; return 1; }
+  if (erro) *erro = descErro;
+  return -1;
+}
+void contaextra_cancelar_descoberta(void) {
+  descGeracao++;
+  descRodando = 0;
+  descEstado = 0;
+}
+
+// ------------------------------------------------------------ sync code (09)
+static int syncCarregado;
+static char syncCodigo[512];
+#define SYNCODE_ARQ "syncode.txt"
+
+void syncode_carregar(void) {
+  char *t;
+  if (syncCarregado) return;
+  syncCarregado = 1;
+  syncCodigo[0] = 0;
+  t = dados_ler(SYNCODE_ARQ);
+  if (t) {
+    snprintf(syncCodigo, sizeof syncCodigo, "%s", t);
+    aparar(syncCodigo);
+  }
+}
+const char *syncode_codigo(void) { syncode_carregar(); return syncCodigo; }
+void syncode_definir(const char *codigo) {
+  syncode_carregar();
+  snprintf(syncCodigo, sizeof syncCodigo, "%s", codigo ? codigo : "");
+  aparar(syncCodigo);
+  if (syncCodigo[0]) dados_gravar(SYNCODE_ARQ, syncCodigo);
+  else dados_apagar(SYNCODE_ARQ);
+}
+void syncode_limpar(void) {
+  syncode_carregar();
+  syncCodigo[0] = 0;
+  dados_apagar(SYNCODE_ARQ);
+}
+
+// ------------------------------------------------------------ UI
+enum { CE_LISTA = 0, CE_ENTRADA, CE_REVISAO, CE_OFICIAL };
+static int ceAberto, ceTela /*0 servidor, 1 sync*/, ceModo, ceFoco;
+static char ceEntrada[600], ceErroTxt[256];
+static int ceErro;
+static ContaServidor ceDescoberto;
+static int ceDescobertaAtiva;
+
+static int ceItens(void) {
+  if (ceTela == 1) return ceModo == CE_ENTRADA ? 3 : 3;
+  if (ceModo == CE_LISTA) return contaextra_personalizado() ? 3 : 2;
+  if (ceModo == CE_ENTRADA) return 3;      /* input, cancelar, verificar */
+  return 2;                                /* cancelar, primario */
+}
+
+static void ceLimitar(void) {
+  int n = ceItens();
+  if (ceFoco >= n) ceFoco = n - 1;
+  if (ceFoco < 0) ceFoco = 0;
+}
+
+static void cePreencherEntrada(void) {
+  const ContaServidor *c = contaextra_atual();
+  const char *fonte = c ? (c->descoberta[0] ? c->descoberta : c->backend) : nuvem_url();
+  size_t n = strlen(fonte);
+  snprintf(ceEntrada, sizeof ceEntrada, "%s", fonte ? fonte : "");
+  if (n > 18 && !strcmp(ceEntrada + n - 18, "/.well-known/nuvio")) ceEntrada[n - 18] = 0;
+}
+
+int contaextra_abrir(int tela) {
+  contaextra_carregar();
+  syncode_carregar();
+  ceAberto = 1;
+  ceTela = tela == 1 ? 1 : 0;
+  ceModo = CE_LISTA;
+  ceFoco = 0;
+  ceErro = CONTA_OK;
+  ceErroTxt[0] = 0;
+  ceDescobertaAtiva = 0;
+  memset(&ceDescoberto, 0, sizeof ceDescoberto);
+  cePreencherEntrada();
+  return ceAberto;
+}
+int contaextra_aberto(void) { return ceAberto; }
+int contaextra_tela(void) { return ceTela; }
+int contaextra_modo(void) { return ceModo; }
+void contaextra_ir_oficial(void) {
+  if (!ceAberto || ceTela != 0) return;
+  ceModo = CE_OFICIAL;
+  ceFoco = 0;
+  ceErroTxt[0] = 0;
+}
+int contaextra_foco(void) { return ceFoco; }
+static void ceFechar(void) {
+  ceAberto = 0;
+  if (contaextra_descobrindo()) contaextra_cancelar_descoberta();
+  ceDescobertaAtiva = 0;
+}
+
+static void cePoluirDescoberta(void) {
+  ContaServidor cfg;
+  int erro = CONTA_OK, r;
+  if (!ceDescobertaAtiva) return;
+  r = contaextra_resultado(&cfg, &erro);
+  if (r == 0) return;
+  ceDescobertaAtiva = 0;
+  ceFoco = 0;
+  if (r > 0) {
+    ceDescoberto = cfg;
+    ceErro = CONTA_OK;
+    ceModo = CE_REVISAO;
+  } else {
+    ceErro = erro;
+    snprintf(ceErroTxt, sizeof ceErroTxt, "%s", contaextra_erro_texto(erro, 0));
+    ceModo = CE_ENTRADA;
+  }
+}
+
+static void ceCancelarDialogo(void) {
+  contaextra_cancelar_descoberta();
+  ceDescobertaAtiva = 0;
+  ceErro = CONTA_OK;
+  ceErroTxt[0] = 0;
+  ceModo = CE_LISTA;
+  ceFoco = 0;
+}
+
+static void ceAbrirTecladoEntrada(void) {
+  teclado_contexto(i18n("Conectar a servidor personalizado"));
+  teclado_abrir_com(i18n("Conectar a servidor personalizado"), i18n("https://backend.example.com"),
+                    599, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_?=&%#+~@", ceEntrada);
+  teclado_tipo(TECLADO_TIPO_TEXTO);
+}
+static void ceAbrirTecladoSync(void) {
+  teclado_abrir_com(i18n("Código de Sincronia"), i18n("Insira o código de sincronização"),
+                    511, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", syncode_codigo());
+  teclado_tipo(TECLADO_TIPO_TEXTO);
+}
+
+static void ceVerificar(void) {
+  if (contaextra_descobrindo()) return;
+  contaextra_descobrir(ceEntrada);
+  ceDescobertaAtiva = 1;
+  ceErroTxt[0] = 0;
+}
+
+static void ceOk(void) {
+  if (ceTela == 1) {
+    if (ceModo == CE_LISTA) {
+      if (ceFoco == 0) ceAbrirTecladoSync();
+      else if (ceFoco == 1) syncode_limpar();
+      else ceFechar();
+    }
+    return;
+  }
+  if (ceModo == CE_LISTA) {
+    int n = contaextra_personalizado() ? 3 : 2;
+    if (ceFoco == 0) {
+      cePreencherEntrada();
+      ceErro = CONTA_OK; ceErroTxt[0] = 0;
+      ceModo = CE_ENTRADA; ceFoco = 0;
+    } else if (contaextra_personalizado() && ceFoco == 1 && n == 3) {
+      ceModo = CE_OFICIAL; ceFoco = 0;
+    } else ceFechar();
+    return;
+  }
+  if (ceModo == CE_ENTRADA) {
+    if (ceFoco == 0) ceAbrirTecladoEntrada();
+    else if (ceFoco == 1) ceCancelarDialogo();
+    else ceVerificar();
+    return;
+  }
+  if (ceModo == CE_REVISAO) {
+    if (ceFoco == 1) {
+      contaextra_aplicar(&ceDescoberto);
+      ceFechar();
+    } else ceCancelarDialogo();
+    return;
+  }
+  if (ceModo == CE_OFICIAL) {
+    if (ceFoco == 1) {
+      contaextra_usar_oficial();
+      ceFechar();
+    } else ceCancelarDialogo();
+  }
+}
+
+void contaextra_evento(const SDL_Event *e) {
+  SDL_Keycode k;
+  int ok, voltar;
+  if (!ceAberto || e->type != SDL_KEYDOWN) return;
+  if (teclado_aberto()) { teclado_evento(e); return; }
+  k = e->key.keysym.sym;
+  ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
+  voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE;
+  cePoluirDescoberta();
+  if (voltar) {
+    if (ceModo == CE_ENTRADA || ceModo == CE_REVISAO || ceModo == CE_OFICIAL) ceCancelarDialogo();
+    else ceFechar();
+    return;
+  }
+  if (k == SDLK_UP || k == SDLK_LEFT) ceFoco--;
+  else if (k == SDLK_DOWN || k == SDLK_RIGHT) ceFoco++;
+  else if (ok) ceOk();
+  ceLimitar();
+}
+
+void contaextra_atualizar(float dt, Uint32 agora) {
+  (void)dt; (void)agora;
+  if (!ceAberto) return;
+  if (teclado_aberto()) teclado_atualizar(dt, agora);
+  if (teclado_resultado() == TECLADO_PRONTO) {
+    if (ceTela == 1) syncode_definir(teclado_texto());
+    else {
+      snprintf(ceEntrada, sizeof ceEntrada, "%s", teclado_texto());
+      ceVerificar();   /* IME Done no Tizen dispara a verificacao (methods-04) */
+    }
+  }
+  cePoluirDescoberta();
+}
+
+// ---- desenho ---------------------------------------------------------------
+#define CE_X 440.0f
+#define CE_W (NV_TELA_W - 880.0f)
+#define CE_FUNDO .051f
+#define CE_CARD .133f
+#define CE_FOCO .188f
+
+static void ceCartao(float y, float h, int focado) {
+  float bg = focado ? CE_FOCO : CE_CARD;
+  gfx_cor((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), bg, bg, bg, 1);
+  if (focado) gfx_anel((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), 2, 1, 1, 1, 1);
+}
+static void ceTitulo(const char *t, float y) {
+  TxtLinha l = txt_linha(TXT_V2_TIT, t, 255, 255, 255, 255);
+  txt_desenhar_alpha(l, CE_X + (CE_W - l.w) * .5f, y, 1);
+}
+static void ceSub(const char *t, float y) {
+  TxtLinha l = txt_linha_corta(TXT_V2_24, t, 179, 179, 179, 255, (int)CE_W);
+  txt_desenhar_alpha(l, CE_X + (CE_W - l.w) * .5f, y, 1);
+}
+static void ceAcao(float y, const char *rot, int focado) {
+  ceCartao(y, 96, focado);
+  { TxtLinha t = txt_linha(TXT_V2_ROT, rot, 255, 255, 255, 255);
+    float tw = t.w;
+    txt_desenhar_alpha(t, CE_X + (CE_W - tw) * .5f, y + 30, 1); }
+}
+static void ceVeu(void) {
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .72f);
+}
+static void cePainel(float h, float *yy) {
+  float y = (NV_TELA_H - h) * .5f;
+  gfx_cor((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), .09f, .09f, .11f, 1);
+  gfx_anel((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), 2, .3f, .3f, .3f, 1);
+  *yy = y;
+}
+static void ceBotoesDialogo(float y, const char *cancelar, const char *primario, int focado, int primarioDesab) {
+  float bw = (CE_W - 80 - 24) * .5f, bx = CE_X + 40;
+  int i;
+  const char *rot[2];
+  rot[0] = cancelar; rot[1] = primario;
+  for (i = 0; i < 2; i++) {
+    float foc = (focado == i) && !(i == 1 && primarioDesab);
+    float bg = foc ? .30f : .16f;
+    gfx_cor((GfxRect){ bx, y, bw, 64 }, 24.0f / 64, bg, bg, bg, primarioDesab && i == 1 ? .5f : 1);
+    if (foc) gfx_anel((GfxRect){ bx, y, bw, 64 }, 24.0f / 64, 2, 1, 1, 1, 1);
+    { TxtLinha t = txt_linha(TXT_V2_ROT, rot[i], 255, 255, 255, 255);
+      txt_desenhar_alpha(t, bx + (bw - t.w) * .5f, y + 16, 1); }
+    bx += bw + 24;
+  }
+}
+
+static const char *ceAvisoSeguranca(const ContaServidor *cfg) {
+  int seguro = contaextra_seguro(cfg->backend);
+  int pub = contaextra_publico(cfg->backend);
+  if (!seguro && pub) return i18n("Este servidor usa um hostname público e HTTP sem criptografia. Credenciais e dados sincronizados podem ser expostos durante a transmissão.");
+  if (!seguro) return i18n("Este servidor está em uma rede privada, mas o tráfego HTTP não é criptografado. Outros dispositivos na rede podem conseguir lê-lo.");
+  if (pub) return i18n("Este servidor usa um hostname público. O app não pode verificar quem o possui ou opera.");
+  return i18n("Este parece ser um servidor de rede privada, mas o app ainda não pode verificar quem o controla.");
+}
+
+static void ceDesenharServidor(void) {
+  float y = 120;
+  int custom = contaextra_personalizado();
+  ceTitulo(i18n("Conectar a servidor personalizado"), y); y += 84;
+  ceSub(custom ? i18n("Conectado a um servidor auto-hospedado") : i18n("Utilizando o servidor oficial do Nuvio"), y); y += 40;
+  ceSub(nuvem_url(), y); y += 76;
+  ceAcao(y, custom ? i18n("Conectar a outro servidor") : i18n("Conectar a servidor personalizado"), ceFoco == 0 && ceModo == CE_LISTA); y += 116;
+  if (custom) {
+    ceAcao(y, i18n("Usar servidor oficial"), ceFoco == 1 && ceModo == CE_LISTA); y += 116;
+  }
+  ceAcao(y, i18n("Voltar"), ceFoco == (custom ? 2 : 1) && ceModo == CE_LISTA);
+  if (ceModo == CE_LISTA) return;
+  if (ceModo == CE_ENTRADA) {
+    float py;
+    ceVeu();
+    cePainel(430, &py);
+    { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Conectar a servidor personalizado"), 255, 255, 255, 255);
+      txt_desenhar_alpha(t, CE_X + 40, py + 28, 1); }
+    txt_bloco_corta(TXT_V2_24, i18n("Digite a URL do Backend fornecida pelo administrador do servidor."),
+                    179, 179, 179, CE_X + 40, py + 96, CE_W - 80, 32, 1, 2);
+    gfx_cor((GfxRect){ CE_X + 40, py + 170, CE_W - 80, 72 }, 16.0f / 72, .16f, .16f, .16f, 1);
+    if (ceFoco == 0) gfx_anel((GfxRect){ CE_X + 40, py + 170, CE_W - 80, 72 }, 16.0f / 72, 2, 1, 1, 1, 1);
+    { const char *mostra = ceEntrada[0] ? ceEntrada : i18n("https://backend.example.com");
+      TxtLinha t = txt_linha_corta(TXT_V2_24, mostra, 255, 255, 255, 255, (int)CE_W - 120);
+      txt_desenhar_alpha(t, CE_X + 64, py + 192, 1); }
+    if (ceErroTxt[0]) {
+      TxtLinha t = txt_linha_corta(TXT_V2_24, ceErroTxt, 235, 120, 110, 255, (int)CE_W - 80);
+      txt_desenhar_alpha(t, CE_X + 40, py + 260, 1);
+    }
+    ceBotoesDialogo(py + 430 - 104, i18n("Cancelar"),
+                    contaextra_descobrindo() ? i18n("Verificando…") : i18n("Verificar servidor"),
+                    ceFoco - 1, contaextra_descobrindo());
+  } else if (ceModo == CE_REVISAO) {
+    float py;
+    char caps[128];
+    caps[0] = 0;
+    if (ceDescoberto.capEmail) snprintf(caps, sizeof caps, "%s", i18n("E-mail e senha"));
+    if (ceDescoberto.capTv) {
+      if (caps[0]) strncat(caps, " / ", sizeof caps - strlen(caps) - 1);
+      strncat(caps, i18n("Login por TV/QR"), sizeof caps - strlen(caps) - 1);
+    }
+    ceVeu();
+    cePainel(660, &py);
+    { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Revisar servidor personalizado"), 255, 255, 255, 255);
+      txt_desenhar_alpha(t, CE_X + 40, py + 28, 1); }
+    txt_bloco_corta(TXT_V2_24, i18n("O documento de descoberta é válido. A conexão encerrará sua sessão no servidor atual e reiniciará o app. Confirme que este é um servidor que você possui ou confia."),
+                    179, 179, 179, CE_X + 40, py + 96, CE_W - 80, 32, 1, 0);
+    { float cy = py + 210;
+      gfx_cor((GfxRect){ CE_X + 40, cy, CE_W - 80, 88 }, 16.0f / 88, .16f, .16f, .16f, 1);
+      { TxtLinha t = txt_linha_corta(TXT_V2_ROT, ceDescoberto.backend, 255, 255, 255, 255, (int)CE_W - 120);
+        txt_desenhar_alpha(t, CE_X + 64, cy + 12, 1); }
+      { TxtLinha t = txt_linha(TXT_V2_24, i18n("Backend descoberto"), 150, 190, 220, 255);
+        txt_desenhar_alpha(t, CE_X + 64, cy + 52, 1); }
+      cy += 104;
+      gfx_cor((GfxRect){ CE_X + 40, cy, CE_W - 80, 88 }, 16.0f / 88, .16f, .16f, .16f, 1);
+      { TxtLinha t = txt_linha(TXT_V2_ROT, i18n("Chave publicável descoberta automaticamente"), 255, 255, 255, 255);
+        txt_desenhar_alpha(t, CE_X + 64, cy + 12, 1); }
+      { TxtLinha t = txt_linha(TXT_V2_24, caps, 150, 190, 220, 255);
+        txt_desenhar_alpha(t, CE_X + 64, cy + 52, 1); }
+      cy += 104;
+      { TxtLinha t = txt_linha(TXT_V2_ROT, i18n("Conecte-se apenas a servidores confiáveis"), 255, 214, 150, 255);
+        txt_desenhar_alpha(t, CE_X + 40, cy, 1); }
+      txt_bloco_corta(TXT_V2_24, ceAvisoSeguranca(&ceDescoberto), 255, 200, 140,
+                      CE_X + 40, cy + 44, CE_W - 80, 32, 1, 0);
+      txt_bloco_corta(TXT_V2_24, i18n("O operador do servidor pode receber suas credenciais de conta e acessar os dados que você sincronizar através deste servidor."),
+                      255, 200, 140, CE_X + 40, cy + 140, CE_W - 80, 32, 1, 0);
+    }
+    ceBotoesDialogo(py + 660 - 104, i18n("Cancelar"), i18n("Confio neste servidor"), ceFoco, 0);
+  } else if (ceModo == CE_OFICIAL) {
+    float py;
+    ceVeu();
+    cePainel(360, &py);
+    { TxtLinha t = txt_linha(TXT_V2_TIT, i18n("Usar servidor oficial?"), 255, 255, 255, 255);
+      txt_desenhar_alpha(t, CE_X + 40, py + 28, 1); }
+    txt_bloco_corta(TXT_V2_24, i18n("Você será desconectado do servidor personalizado e o app será reiniciado com o serviço oficial."),
+                    179, 179, 179, CE_X + 40, py + 96, CE_W - 80, 32, 1, 0);
+    ceBotoesDialogo(py + 360 - 104, i18n("Cancelar"), i18n("Usar servidor oficial"), ceFoco, 0);
+  }
+}
+
+static void ceDesenharSync(void) {
+  float y = 120;
+  const char *cod = syncode_codigo();
+  char atual[600];
+  ceTitulo(i18n("Código de Sincronia"), y); y += 84;
+  snprintf(atual, sizeof atual, i18n("Código atual: %s"), cod[0] ? cod : i18n("(vazio)"));
+  ceSub(atual, y); y += 76;
+  ceAcao(y, i18n("Definir código"), ceFoco == 0); y += 116;
+  ceAcao(y, i18n("Limpar código"), ceFoco == 1); y += 116;
+  ceAcao(y, i18n("Voltar"), ceFoco == 2);
+}
+
+void contaextra_desenhar(Uint32 agora) {
+  if (!ceAberto) return;
+  contaextra_atualizar(0, agora);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, CE_FUNDO, CE_FUNDO, CE_FUNDO, 1);
+  if (ceTela == 1) ceDesenharSync();
+  else ceDesenharServidor();
+  if (teclado_aberto()) teclado_desenhar(agora);
+}
+#endif

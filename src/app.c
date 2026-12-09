@@ -50,6 +50,7 @@
 #include "catalogos.h"     // reordenar catalogos da home (etapa 14)
 #include "ordemaddons.h"   // ordem dos addons (etapa 15)
 #include "colecoesui.h"    // colecoes da conta (etapa 23)
+#include "festa.h"         // assistir juntos (etapa 30)
 #endif
 #include "perfisessao.h"
 #include "sync.h"
@@ -1103,6 +1104,7 @@ static void trocarTela(Tela nova) {
     case TELA_BIBLIOTECA: biblioteca_iniciar(); break;
 #ifdef NV_TPK_NUVIO_HOME
     case TELA_COLECOES: colecoesui_iniciar(); break;
+    case TELA_FESTA: festa_abrir(); break;
 #endif
     case TELA_AGENDA:     agendaui_iniciar();   break;
     case TELA_PERFIL:     perfil_abrir(); pedirPerfil(); break;
@@ -4890,6 +4892,7 @@ void app_evento(const SDL_Event *e) {
     case TELA_BIBLIOTECA: biblioteca_evento(e); break;
 #ifdef NV_TPK_NUVIO_HOME
     case TELA_COLECOES: colecoesui_evento(e); break;
+    case TELA_FESTA: festa_evento(e); break;
 #endif
     case TELA_AGENDA:     agendaui_evento(e);   break;
     case TELA_PERFIL:     perfil_evento(e);     break;
@@ -5864,6 +5867,20 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_COLECOES && colecoesui_quer_sair()) {
     addonsui_abrir();
     trocarTela(TELA_ADDONS);
+  }
+  if (tela == TELA_AJUSTES && ajustes_pediu_festa()) {
+    trocarTela(TELA_FESTA);
+  }
+  if (tela == TELA_FESTA && festa_quer_sair()) {
+    saiuPorEsquerda = saiuPorCima = 0;
+    ajustes_voltar_de_lista(1);
+    trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+  }
+  if (tela == TELA_FESTA) {
+    char mid[96];
+    int fs = 0, fe = 0;
+    if (festa_pedido_media(mid, sizeof mid, &fs, &fe) && mid[0] && strncmp(mid, "tt", 2) == 0)
+      app_abrir_titulo(mid);
   }
 #endif
   if (tela == TELA_AJUSTES) {
@@ -7342,6 +7359,7 @@ void app_atualizar(float dt, Uint32 agora) {
     case TELA_BIBLIOTECA: biblioteca_atualizar(dt, agora); break;
 #ifdef NV_TPK_NUVIO_HOME
     case TELA_COLECOES: break;
+    case TELA_FESTA: festa_atualizar(dt, agora); break;
 #endif
     case TELA_AGENDA:     agendaui_atualizar(dt, agora);   break;
     case TELA_PERFIL:     break;
@@ -7457,6 +7475,7 @@ static void desenharAtrasDoPainel(void *ctx) {
       case TELA_BIBLIOTECA: biblioteca_desenhar(agora); break;
 #ifdef NV_TPK_NUVIO_HOME
       case TELA_COLECOES: colecoesui_desenhar(agora); break;
+      case TELA_FESTA: festa_desenhar(agora); break;
 #endif
       case TELA_AGENDA:     agendaui_desenhar(agora);   break;
       case TELA_PERFIL:     perfil_desenhar(agora);     break;

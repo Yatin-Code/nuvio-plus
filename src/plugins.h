@@ -26,6 +26,11 @@ void plugins_perfil_mudou(void);         // relê para o perfil novo (avanca a g
 int  plugins_disponivel(void);           // motor + transporte neste alvo
 int  plugins_ligado(void);
 void plugins_definir_ligado(int ligado);
+// plugin_group_by_repository (pluginsScreen.js:281-291): mostrar um provedor
+// por repositorio na lista de fontes. Padrao desligado; persiste junto do
+// estado (linha "agrupar" do arquivo por conta/perfil, ignorada pelo Legacy).
+int  plugins_agrupar(void);
+void plugins_definir_agrupar(int agrupar);
 unsigned plugins_geracao(void);          // muda a cada troca de conta/perfil
 // Current target's last foreground round. Cut counts include unstarted scrapers.
 typedef struct { int enfileirados, terminados, cortados; } PlugResumo;

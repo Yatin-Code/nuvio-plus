@@ -14,7 +14,7 @@ static void key(SDL_Keycode sym) {
 
 int main(void) {
   static const char *const expected[] = {
-    "Account", "Profiles", "Appearance", "Ambient Mode", "Layout",
+    "Account", "Profiles", "Watch party", "Appearance", "Ambient Mode", "Layout",
     "Content & Discovery", "Integration", "Streams", "Playback", "Tracking",
     "Advanced", "About"
   };
@@ -28,14 +28,14 @@ int main(void) {
   experiencia_perfil_carregar(perfis_ativo());
   experiencia_conta_aplicar(EXP_MODO_AVANCADO, 1, 0, 0, 0, 0, 0, 0);
   clone02Reiniciar();
-  assert(CLONE02_N == 13 && clone02SecoesN() == 12);
+  assert(CLONE02_N == 13 && clone02SecoesN() == 13);
   for (i = 0; i < clone02SecoesN(); i++) {
     assert(!strcmp(clone02Entrada(i), expected[i]));
-    assert(strcmp(clone02Entrada(i), "Watch party"));
+    assert(strcmp(clone02Entrada(i), "Watch party") || i == 2);
   }
-  assert(!clone02Entrada(12)[0]);
-  assert(!strcmp(clone02TituloSecao(11), "About"));
-  assert(!strcmp(clone02Subtitulo(5), "Add-ons, plugins, catalogs, and discovery sources"));
+  assert(!clone02Entrada(13)[0]);
+  assert(!strcmp(clone02TituloSecao(12), "About"));
+  assert(!strcmp(clone02Subtitulo(6), "Add-ons, plugins, catalogs, and discovery sources"));
 
   // The shell canvas is authored at the standard 100% Settings scale.
   gfx_escala_ui_definir(1.0f); gfx_escala_txt_definir(1.0f);
@@ -46,12 +46,12 @@ int main(void) {
   // focus order while Watch party is conditionally omitted.
   clone02Reiniciar();
   clone02Estado(&index, &zone, &ok, &sidebar);
-  assert(index == 2 && zone == 0);
+  assert(index == 3 && zone == 0);
   key(SDLK_UP); key(SDLK_UP); key(SDLK_UP);
   clone02Estado(&index, &zone, NULL, NULL); assert(index == 0);
   for (i = 0; i < 30; i++) key(SDLK_DOWN);
-  clone02Estado(&index, &zone, NULL, NULL); assert(index == 11);
-  key(SDLK_DOWN); clone02Estado(&index, &zone, NULL, NULL); assert(index == 11);
+  clone02Estado(&index, &zone, NULL, NULL); assert(index == 12);
+  key(SDLK_DOWN); clone02Estado(&index, &zone, NULL, NULL); assert(index == 12);
 
   // Shell focus enters content and returns to the nav rail; Back from either
   // zone requests the app sidebar once.
@@ -71,9 +71,9 @@ int main(void) {
   clone02Indice = 0; clone02Zona = 1; clone02Ok = clone02PediuSidebar = 1;
   ajustes_iniciar();
   clone02Estado(&index, &zone, &ok, &sidebar);
-  assert(index == 2 && zone == 0 && ok == 0 && sidebar == 0);
+  assert(index == 3 && zone == 0 && ok == 0 && sidebar == 0);
 
-  puts("PASS CLONE-02 Settings sections, conditional Watch party, 100% scale");
+  puts("PASS CLONE-02 Settings sections, Watch party section present, 100% scale");
   puts("PASS CLONE-03 shell focus, end clamping and sidebar Back route");
   return 0;
 }

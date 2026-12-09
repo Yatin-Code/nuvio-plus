@@ -318,6 +318,111 @@ int col_nome_restaurar(const char *groupId) {
 }
 
 
+// ------------------------------------------------------- formas locais (25)
+// Mesmo desenho dos nomes locais, arquivo proprio por perfil.
+typedef struct { char chave[COL_NOME_MAX]; int forma; } ColFormaLocal;
+static ColFormaLocal formasLocais[COL_NOMES_MAX];
+static int nFormasLocais, formasLidas, formasPerfil;
+
+static void arquivoFormas(char *dst, size_t n) {
+  snprintf(dst, n, "colecoes-formas-p%d.txt", perfilNomes());
+}
+static int acharFormaLocal(const char *chave) {
+  for (int i = 0; i < nFormasLocais; i++) if (!strcmp(formasLocais[i].chave, chave)) return i;
+  return -1;
+}
+static void lerFormas(void) {
+  int p = perfilNomes();
+  char arq[96];
+  if (formasLidas && formasPerfil == p) return;
+  nFormasLocais = 0;
+  formasPerfil = p;
+  formasLidas = 1;
+  if (!dados_ler) return;
+  arquivoFormas(arq, sizeof arq);
+  { char *b = dados_ler(arq), *linha;
+    if (!b) return;
+    for (linha = b; *linha; ) {
+      char *fim = strchr(linha, '\n'), *tab;
+      if (fim) *fim++ = 0; else fim = linha + strlen(linha);
+      if (linha[0] && linha[0] != '#' && (tab = strchr(linha, '\t')) != NULL) {
+        int f = atoi(tab + 1);
+        *tab = 0;
+        if (chaveValida(linha) && f >= 0 && f < COL_FORMA_N) {
+          int j = acharFormaLocal(linha);
+          if (j < 0 && nFormasLocais < COL_NOMES_MAX) {
+            j = nFormasLocais++;
+            memset(&formasLocais[j], 0, sizeof formasLocais[j]);
+            snprintf(formasLocais[j].chave, sizeof formasLocais[j].chave, "%s", linha);
+          }
+          if (j >= 0) formasLocais[j].forma = f;
+        }
+      }
+      linha = fim;
+    }
+    free(b); }
+}
+static int gravarFormas(void) {
+  char arq[96], txt[COL_NOMES_MAX * (COL_NOME_MAX + 6) + 160];
+  size_t k = 0;
+  if (!dados_gravar) return 0;
+  arquivoFormas(arq, sizeof arq);
+  k += (size_t)snprintf(txt + k, sizeof txt - k,
+      "# Formas locais de colecoes neste perfil.\n# groupId\\tforma\n");
+  for (int i = 0; i < nFormasLocais && k + COL_NOME_MAX + 6 < sizeof txt; i++)
+    k += (size_t)snprintf(txt + k, sizeof txt - k, "%s\t%d\n",
+                          formasLocais[i].chave, formasLocais[i].forma);
+  return dados_gravar(arq, txt);
+}
+int col_forma_local_tem(const char *groupId) {
+  int tem;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerFormas();
+  tem = acharFormaLocal(groupId) >= 0;
+  pthread_mutex_unlock(&colTrava);
+  return tem;
+}
+int col_forma_local(const char *groupId) {
+  int f = -1, j;
+  if (!chaveValida(groupId)) return -1;
+  pthread_mutex_lock(&colTrava);
+  lerFormas();
+  j = acharFormaLocal(groupId);
+  if (j >= 0) f = formasLocais[j].forma;
+  pthread_mutex_unlock(&colTrava);
+  return f;
+}
+int col_forma_local_definir(const char *groupId, int forma) {
+  int j, mudou = 0;
+  if (!chaveValida(groupId)) return 0;
+  if (forma >= COL_FORMA_N) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerFormas();
+  j = acharFormaLocal(groupId);
+  if (forma < 0) {
+    if (j < 0) { pthread_mutex_unlock(&colTrava); return 0; }
+    memmove(&formasLocais[j], &formasLocais[j + 1],
+            sizeof formasLocais[0] * (size_t)(nFormasLocais - j - 1));
+    nFormasLocais--;
+    mudou = 1;
+  } else if (j < 0) {
+    if (nFormasLocais >= COL_NOMES_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+    j = nFormasLocais++;
+    memset(&formasLocais[j], 0, sizeof formasLocais[j]);
+    snprintf(formasLocais[j].chave, sizeof formasLocais[j].chave, "%s", groupId);
+    formasLocais[j].forma = forma;
+    mudou = 1;
+  } else if (formasLocais[j].forma != forma) {
+    formasLocais[j].forma = forma;
+    mudou = 1;
+  }
+  if (mudou) revisao++;
+  gravarFormas();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
+}
+
 static int fontesValidas(const ColFolder *v) {
   return v->nSources < 0 ? 0 : (v->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : v->nSources);
 }
@@ -1429,6 +1534,22 @@ int col_grupo_chave(const char *chave, int *indices, int max) {
 
 int col_grupo_forma_chave(const char *chave) {
   int conta[COL_FORMA_N] = {0}, primeiro = -1, melhor;
+  /* Override local (25): so vale para a colecao dona da chave (groupId bate
+     com o sufixo collection_<id>), nunca para chave por titulo. */
+#ifdef NV_TPK_NUVIO_HOME
+  if (chave && !strncmp(chave, "collection_", 11)) {
+    const char *id = chave + 11;
+    int i;
+    for (i = 0; i < count; i++) {
+      char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
+      if (!strcmp(k, chave) && PASTA(i).groupId[0] && !strcmp(PASTA(i).groupId, id)) {
+        int f = col_forma_local(id);
+        if (f >= 0) return f;
+        break;
+      }
+    }
+  }
+#endif
   for (int i = 0; i < count; i++) {
     char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
     int f = PASTA(i).forma;

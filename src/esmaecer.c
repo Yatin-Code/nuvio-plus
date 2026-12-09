@@ -34,6 +34,12 @@ static int   avisoEscuro = -1;   // -1 nada pendente; 0/1 = novo valor
 
 unsigned esmaecer_ms(int escolha) {
   static const unsigned S[ESM_ESCOLHAS] = { 0, 30, 60, 120, 300, 600 };
+#ifdef NV_TPK_NUVIO_HOME
+  // Opcoes oficiais do Modo Ambiente que nao cabem na tabela do Legacy
+  // (ambientModeStore.js: [1,2,5,10,15,30] min): 15 -> 6, 30 -> 7.
+  if (escolha == 6) return 900u * 1000u;
+  if (escolha == 7) return 1800u * 1000u;
+#endif
   return escolha >= 0 && escolha < ESM_ESCOLHAS ? S[escolha] * 1000u : 0u;
 }
 
@@ -60,7 +66,11 @@ void esmaecer_reiniciar(void) {
 }
 
 void esmaecer_escolha(int escolha) {
+#ifdef NV_TPK_NUVIO_HOME
+  escolhaAtual = escolha >= 0 && escolha < 8 ? escolha : ESM_PADRAO;
+#else
   escolhaAtual = escolha >= 0 && escolha < ESM_ESCOLHAS ? escolha : ESM_PADRAO;
+#endif
   protetorPublicar();
 }
 void esmaecer_estilo(int estilo) {

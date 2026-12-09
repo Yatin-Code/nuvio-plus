@@ -76,6 +76,7 @@
 #include <stdatomic.h>
 #include <time.h>
 #include "nuvem.h"
+#include "contaextra.h"   // checkpoint 08: reaplica o servidor personalizado salvo (so com a flag)
 #ifdef NV_ANDROID
 #include <sys/system_properties.h>
 #endif
@@ -1695,6 +1696,9 @@ int main(int argc, char **argv) {
   // ja rodou la em cima, antes da janela — ver a nota do 4K.)
   NV_ETAPA("conta");
   nuvem_configurar(dirArte);
+#ifdef NV_TPK_NUVIO_HOME
+  contaextra_aplicar_salvo();   // no-op sem servidor personalizado salvo
+#endif
   sessao_iniciar();
   perfis_carregar_ativo();
   // Vinculos feitos NESTA TV. Vem antes de trakt_carregar (que le o arquivo do

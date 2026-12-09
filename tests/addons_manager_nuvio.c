@@ -83,17 +83,19 @@ int main(void) {
   // A URL do QR (PHONE_MANAGER_URL, pluginScreen.js:26)
   assert(!strcmp(addonsui_url_celular(), "https://nuvio.tv/account?tab=addons"));
 
-  // A copia oficial, variante avancada (fallbacks de pluginScreen.js:288-297,
+  // A copia oficial via i18n (a chave e o PT-BR; o perfil do teste roda EN,
+  // entao os acessores devolvem o EN oficial de idioma_tab.h), variante avancada
+  // (fallbacks de pluginScreen.js:288-297,
   // :303-316, :326-342). Collections is the fourth action; refresh is last.
   assert(!strcmp(addonsui_linha_titulo(0), "Manage from phone"));
   assert(!strcmp(addonsui_linha_sub(0),
                  "Scan a QR code to manage addons, catalogs, and collections from your phone"));
   assert(!strcmp(addonsui_linha_titulo(1), "Reorder home catalogs"));
-  assert(!strcmp(addonsui_linha_sub(1), "Controls catalog and collection row order on Home"));
+  assert(!strcmp(addonsui_linha_sub(1), "Controls catalog and collection row order on Home (Classic + Modern + Grid)"));
   assert(!strcmp(addonsui_linha_titulo(2), "Add-on order"));
   assert(!strcmp(addonsui_linha_sub(2), "Controls which add-on is asked for sources first."));
   assert(!strcmp(addonsui_linha_titulo(3), "Collections"));
-  assert(!strcmp(addonsui_linha_sub(3), "Create custom collections and arrange your folders"));
+  assert(!strcmp(addonsui_linha_sub(3), "Group catalogs into folders on your home screen"));
   assert(!strcmp(addonsui_linha_titulo(4), "Refresh Addons"));
   assert(!strcmp(addonsui_linha_sub(4), "Pull latest addon changes for current profile"));
   assert(!strcmp(addonsui_qr_instrucao(),

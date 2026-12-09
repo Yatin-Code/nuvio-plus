@@ -14,7 +14,11 @@
 #ifndef NV_DESCANSO_H
 #define NV_DESCANSO_H
 
+#ifdef NV_TPK_NUVIO_HOME
+#define DESC_ITEM_S      13.25f  // oficial: timer de 13,25 s por slide (ambientMode.js)
+#else
 #define DESC_ITEM_S      20.0f   // quanto cada titulo fica na vitrine
+#endif
 #define DESC_ENTRA_S      2.2f   // a arte sai do preto
 #define DESC_SAI_S        1.6f   // e volta ao preto no fim
 #define DESC_FILA_MAX      48    // titulos sorteados por sessao de descanso

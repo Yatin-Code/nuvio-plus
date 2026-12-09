@@ -29,6 +29,13 @@ int col_nome_tem(const char *groupId);
 int col_nome_editar(const char *groupId, const char *titulo);
 // Volta ao nome que a conta/pacote mandou e apaga o nome local. 0 se nao havia.
 int col_nome_restaurar(const char *groupId);
+/* FORMA LOCAL DO BLOCO (checkpoint 25, collections_editor_tile_shape). O
+   formato vem por pasta da conta; o override local por colecao (groupId)
+   segue o mesmo padrao do nome local: arquivo do perfil, sem escrita na
+   conta. col_grupo_forma_chave consulta o override antes da maioria. */
+int col_forma_local_tem(const char *groupId);
+int col_forma_local(const char *groupId);   // COL_FORMA_* ou -1 sem override
+int col_forma_local_definir(const char *groupId, int forma);  // forma<0 limpa
 typedef struct {
   char title[128], base[600], type[8], catId[96], genre[96]; char addonId[96];
   // PROVEDOR NAO-ADDON (issue #44). Vazio = catalogo de addon, identificado por

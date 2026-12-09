@@ -17,15 +17,15 @@ int main(void) {
   int i, zona, ok, sidebar, themeSaved, fontSaved, languageSaved;
   char dir[1024];
   static const char *const expected[] = {
-    "Account", "Profiles", "Appearance", "Ambient Mode", "Layout",
+    "Account", "Profiles", "Watch party", "Appearance", "Ambient Mode", "Layout",
     "Content & Discovery", "Integration", "Streams", "Playback", "Tracking",
     "Advanced", "About"
   };
-  assert(CLONE02_META_N == 14 && CLONE02_N == 13 && clone02SecoesN() == 12);
+  assert(CLONE02_META_N == 14 && CLONE02_N == 13 && clone02SecoesN() == 13);
   for (i = 0; i < clone02SecoesN(); i++) assert(!strcmp(clone02Entrada(i), expected[i]));
   assert(clone02TemaAlvo(0) == -1); // Custom remains preview-only without a native custom-color preference.
-  assert(!strcmp(clone02Subtitulo(5), "Add-ons, plugins, catalogs, and discovery sources"));
-  assert(!strcmp(clone02TituloSecao(11), "About"));
+  assert(!strcmp(clone02Subtitulo(6), "Add-ons, plugins, catalogs, and discovery sources"));
+  assert(!strcmp(clone02TituloSecao(12), "About"));
 
   // Use a disposable native settings directory for persisted preference tests.
   snprintf(dir, sizeof dir, "%s/settings", getenv("NUVIO_DADOS"));
@@ -37,8 +37,8 @@ int main(void) {
   ajustes_iniciar(); assert(gravar());
   clone02Reiniciar();
   clone02Estado(&i, &zona, NULL, NULL);
-  assert(i == 2 && zona == 0); // Appearance is the official initial section.
-  key(SDLK_RIGHT); clone02Estado(&i, &zona, NULL, NULL); assert(i == 2 && zona == 1);
+  assert(i == 3 && zona == 0); // Appearance is the official initial section (Watch party precedes it).
+  key(SDLK_RIGHT); clone02Estado(&i, &zona, NULL, NULL); assert(i == 3 && zona == 1);
   { int before = valor[AJ_TEMA];
     app_key(SDLK_RIGHT);
     assert(clone02TemaFoco == 3 && valor[AJ_TEMA] == before); // Custom-first rail: theme 0 starts at focus 2
@@ -84,20 +84,20 @@ int main(void) {
   experiencia_perfil_carregar(1);
   assert(experiencia_conta_aplicar(EXP_MODO_ESSENCIAL, 1, 0, 0, 0, 0, 0, 0) == 1);
   clone02Reiniciar();
-  assert(clone02SecoesN() == 11);
-  assert(!strcmp(clone02Entrada(7), "Playback") && !strcmp(clone02Entrada(10), "About"));
-  assert(!clone02Entrada(11)[0]);
+  assert(clone02SecoesN() == 12);
+  assert(!strcmp(clone02Entrada(8), "Playback") && !strcmp(clone02Entrada(11), "About"));
+  assert(!clone02Entrada(12)[0]);
   for (i = 0; i < 8; i++) key(SDLK_DOWN);
-  clone02Estado(&i, &zona, NULL, NULL); assert(i == 10 && !strcmp(clone02Entrada(i), "About"));
+  clone02Estado(&i, &zona, NULL, NULL); assert(i == 11 && !strcmp(clone02Entrada(i), "About"));
   assert(experiencia_conta_aplicar(EXP_MODO_AVANCADO, 1, 0, 0, 0, 0, 0, 0) == 1);
   clone02Reiniciar();
   for (i = 0; i < 12; i++) key(SDLK_DOWN);
   clone02Estado(&i, &zona, &ok, &sidebar);
-  assert(i == 11 && zona == 0);
-  key(SDLK_DOWN); clone02Estado(&i, &zona, NULL, NULL); assert(i == 11);
-  key(SDLK_RIGHT); clone02Estado(&i, &zona, NULL, NULL); assert(i == 11 && zona == 1);
+  assert(i == 12 && zona == 0);
+  key(SDLK_DOWN); clone02Estado(&i, &zona, NULL, NULL); assert(i == 12);
+  key(SDLK_RIGHT); clone02Estado(&i, &zona, NULL, NULL); assert(i == 12 && zona == 1);
   key(SDLK_LEFT); clone02Estado(&i, &zona, NULL, NULL);
-  assert(i == 11 && zona == 0); // Left returns from content to the nav rail.
+  assert(i == 12 && zona == 0); // Left returns from content to the nav rail.
 
   // Layout section opens the existing Home layout editor and persists through
   // the profile-backed official layout API without changing Experience state.
@@ -127,7 +127,7 @@ int main(void) {
     assert(valor[AJ_HOME_LAYOUT] == HOME_LAYOUT_MODERNA);
     { int saved = valor[AJ_HOME_LAYOUT];
       app_key(SDLK_ESCAPE); app_key(SDLK_ESCAPE);
-      assert(!clone02Native && clone02Indice == 4 && clone02Zona == 0);
+      assert(!clone02Native && clone02Indice == 5 && clone02Zona == 0);
       ajustes_encerrar(); ajustes_iniciar();
       assert(valor[AJ_HOME_LAYOUT] == saved);
       assert(valor[AJ_TEMA] == themeSaved);
@@ -143,12 +143,12 @@ int main(void) {
   perfis_definir_ativo(2);
   experiencia_perfil_carregar(2);
   clone02Reiniciar();
-  assert(clone02SecoesN() == 10 && !strcmp(clone02Entrada(0), "Appearance"));
-  assert(!strcmp(clone02Entrada(5), "Streams") && !strcmp(clone02Entrada(6), "Playback"));
+  assert(clone02SecoesN() == 11 && !strcmp(clone02Entrada(0), "Watch party") && !strcmp(clone02Entrada(1), "Appearance"));
+  assert(!strcmp(clone02Entrada(6), "Streams") && !strcmp(clone02Entrada(7), "Playback"));
   assert(experiencia_conta_aplicar(EXP_MODO_ESSENCIAL, 1, 0, 0, 0, 0, 0, 0) == 1);
   clone02Reiniciar();
-  assert(clone02SecoesN() == 9 && !strcmp(clone02Entrada(5), "Playback"));
-  assert(!strcmp(clone02Entrada(8), "About") && !clone02Entrada(9)[0]);
+  assert(clone02SecoesN() == 10 && !strcmp(clone02Entrada(6), "Playback"));
+  assert(!strcmp(clone02Entrada(9), "About") && !clone02Entrada(10)[0]);
   assert(experiencia_conta_aplicar(EXP_MODO_AVANCADO, 1, 0, 0, 0, 0, 0, 0) == 1);
   perfis_definir_ativo(1);
   experiencia_perfil_carregar(1);

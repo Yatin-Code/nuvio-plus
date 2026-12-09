@@ -3,6 +3,7 @@
 #include "logoapp.h"
 #include "sessao.h"
 #include "nuvem.h"
+#include "contaextra.h"   // checkpoints 08/09: servidor personalizado + codigo de sincronia (so com a flag)
 #include "qrtex.h"
 #include "gfx.h"
 #include "text.h"
@@ -420,6 +421,23 @@ static void gerarTexQr(const char *texto) {
   snprintf(qrDe, sizeof qrDe, "%s", texto);
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+/* Itens do menu de servidor (methods-01:94-104): modo de login, conectar
+   (ou trocar) servidor, usar oficial quando personalizado, e o codigo de
+   sincronia (09) — a rota syncCode existe no router oficial sem item de
+   menu; a entrada nativa e este menu. */
+static int nvLoginServerItens(void) {
+  return 3 + (contaextra_personalizado() ? 1 : 0);
+}
+static const char *nvLoginServerRotulo(int i) {
+  int custom = contaextra_personalizado();
+  if (i == 0) return modo == LG_EMAIL ? "Entrar com QR Code" : "Faça login com seu e-mail";
+  if (i == 1) return custom ? "Conectar a outro servidor" : "Conectar a servidor personalizado";
+  if (custom && i == 2) return "Usar servidor oficial";
+  return "Código de Sincronia";
+}
+#endif
+
 void login_iniciar(void) {
 #ifdef NV_TPK_NUVIO_HOME
   animBotao = 0.0f;
@@ -452,28 +470,43 @@ void login_evento(const SDL_Event *e) {
 #ifdef NV_TPK_NUVIO_HOME
   SDL_Keycode k;
   int ok, voltar;
+  if (contaextra_aberto()) { contaextra_evento(e); return; }
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK;
 
-  // The server menu is deliberately limited to the auth-mode switch in this
-  // checkpoint; server settings/profiles remain owned by their existing routes.
+  // Checkpoint 08/09: o menu de servidor tambem abre a rota serverConnection
+  // e o codigo de sincronia (contaextra.c). O item de modo segue como antes.
   if (nvLoginServerAberto) {
+    int itens = nvLoginServerItens(), custom = contaextra_personalizado();
     if (voltar) { nvLoginServerAberto = 0; nvLoginZona = NV_LOGIN_Z_MAIN; nvLoginFocarTipo(NV_LOGIN_F_SERVER); return; }
-    if (k == SDLK_UP) nvLoginServerFoco = 0;
-    else if (k == SDLK_DOWN) nvLoginServerFoco = 0;
-    else if (ok && nvLoginServerFoco == 0) {
+    if (k == SDLK_UP) { if (nvLoginServerFoco > 0) nvLoginServerFoco--; }
+    else if (k == SDLK_DOWN) { if (nvLoginServerFoco + 1 < itens) nvLoginServerFoco++; }
+    else if (ok) {
+      int item = nvLoginServerFoco;
       nvLoginServerAberto = 0;
       nvLoginZona = NV_LOGIN_Z_MAIN;
-      if (modo == LG_EMAIL) {
-        nvLoginVoltarQr();
-        nvLoginFocarTipo(NV_LOGIN_F_REFRESH);
-      } else if (nuvem_pronta()) {
-        abrirEmail();
-        nvLoginFocarTipo(NV_LOGIN_F_EMAIL);
+      if (item == 0) {
+        if (modo == LG_EMAIL) {
+          nvLoginVoltarQr();
+          nvLoginFocarTipo(NV_LOGIN_F_REFRESH);
+        } else if (nuvem_pronta()) {
+          abrirEmail();
+          nvLoginFocarTipo(NV_LOGIN_F_EMAIL);
+        } else {
+          nvLoginFocarTipo(NV_LOGIN_F_SERVER);
+        }
+      } else if (item == 1) {
+        contaextra_abrir(0);
+        nvLoginFocarTipo(NV_LOGIN_F_SERVER);
+      } else if (custom && item == 2) {
+        contaextra_abrir(0);
+        contaextra_ir_oficial();
+        nvLoginFocarTipo(NV_LOGIN_F_SERVER);
       } else {
+        contaextra_abrir(1);
         nvLoginFocarTipo(NV_LOGIN_F_SERVER);
       }
     }
@@ -577,6 +610,9 @@ void login_evento(const SDL_Event *e) {
 
 void login_atualizar(float dt, Uint32 agora) {
   int i, r;
+#ifdef NV_TPK_NUVIO_HOME
+  if (contaextra_aberto()) { contaextra_atualizar(dt, agora); return; }
+#endif
   sessao_passo((unsigned)agora);
   animBotao = anim_mola(animBotao, 1.0f, dt, NV_MOLA_FOCO);
   pulso += dt;
@@ -932,9 +968,8 @@ static void nvLoginServidorMenu(void) {
   const float pad = 14.0f;
   TxtLinha titulo = txt_linha(TXT_G18R, "Opções de servidor", 179, 179, 179, 255);
   float tituloH = 21.6f;
-  float mh = pad + 8.0f + tituloH + 12.0f + 64.0f + pad;
-  int focado = nvLoginZona == NV_LOGIN_Z_SERVER && nvLoginServerFoco == 0;
-  GfxRect item;
+  int n = nvLoginServerItens(), i;
+  float mh = pad + 8.0f + tituloH + 12.0f + n * 64.0f + (n - 1) * 8.0f + pad;
   gfx_cor((GfxRect){ mx - 1.0f, my - 1.0f, mw + 2.0f, mh + 2.0f },
           nvLoginRaio(19.0f, mh + 2.0f), NV_LOGIN_BORDER, NV_LOGIN_BORDER,
           NV_LOGIN_BORDER, 1.0f);
@@ -942,13 +977,16 @@ static void nvLoginServidorMenu(void) {
           26.0f / 255.0f, 26.0f / 255.0f, 26.0f / 255.0f, 1.0f);
   txt_desenhar_alpha(titulo, mx + pad + 14.0f,
                      my + pad + 8.0f + (tituloH - titulo.h) * 0.5f, 1.0f);
-  item = (GfxRect){ mx + pad, my + pad + 8.0f + tituloH + 12.0f,
-                    mw - 2.0f * pad, 64.0f };
-  if (focado) gfx_cor(item, nvLoginRaio(12.0f, 64.0f), 1.0f, 1.0f, 1.0f, 1.0f);
-  { TxtLinha t = txt_linha_corta(TXT_CAPTION2,
-      modo == LG_EMAIL ? "Entrar com QR Code" : "Faça login com seu e-mail",
-      focado ? 17 : 255, focado ? 17 : 255, focado ? 17 : 255, 255, item.w - 32.0f);
-    txt_desenhar_alpha(t, item.x + 16.0f, item.y + (64.0f - t.h) * 0.5f, 1.0f); }
+  for (i = 0; i < n; i++) {
+    GfxRect item = { mx + pad, my + pad + 8.0f + tituloH + 12.0f + i * 72.0f,
+                     mw - 2.0f * pad, 64.0f };
+    int focado = nvLoginZona == NV_LOGIN_Z_SERVER && nvLoginServerFoco == i;
+    if (focado) gfx_cor(item, nvLoginRaio(12.0f, 64.0f), 1.0f, 1.0f, 1.0f, 1.0f);
+    { TxtLinha t = txt_linha_corta(TXT_CAPTION2,
+        nvLoginServerRotulo(i),
+        focado ? 17 : 255, focado ? 17 : 255, focado ? 17 : 255, 255, item.w - 32.0f);
+      txt_desenhar_alpha(t, item.x + 16.0f, item.y + (64.0f - t.h) * 0.5f, 1.0f); }
+  }
 }
 static void loginNuvioDesenhar(Uint32 agora) {
   SesEstado st = sessao_estado();
@@ -1128,6 +1166,7 @@ static void loginNuvioDesenhar(Uint32 agora) {
 
 void login_desenhar(Uint32 agora) {
 #ifdef NV_TPK_NUVIO_HOME
+  if (contaextra_aberto()) { contaextra_desenhar(agora); return; }
   loginNuvioDesenhar(agora);
   if (modo == LG_EMAIL) teclado_desenhar(agora);
   return;

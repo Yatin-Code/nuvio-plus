@@ -2,10 +2,12 @@
 // Visual measurements follow collectionsScreen.js and components-63.css.
 //
 // MANAGEMENT SLICE (checkpoint 25): the native store has no account write, so
-// the supported edit is a LOCAL DISPLAY NAME per collection (colecoes.c
-// col_nome_*), persisted in the active profile. OK still opens the folders;
-// LEFT/RIGHT on a row selects Rename / Use original, exactly the card actions
-// the official screen puts beside each collection.
+// the supported edits are LOCAL per collection, persisted in the active
+// profile: display name (colecoes.c col_nome_*) and tile shape
+// (col_forma_local_*). OK still opens the folders; LEFT/RIGHT on a row
+// selects Rename / Use original, exactly the card actions the official
+// screen puts beside each collection. Account fields with no local store
+// (artwork URLs, sources, pin, delete) stay recorded gaps in PARITY-PLAN.
 #ifdef NV_TPK_NUVIO_HOME
 #include "colecoesui.h"
 #include "colecoes.h"
@@ -39,8 +41,21 @@ static int actionSel;
 /* Name editor. `editorKey` is the collection groupId, the same identity the
    store uses, so a sync that rebuilds the snapshot keeps the edit on the same
    collection. */
-static int editorMode, editorFocus;
+static int editorMode, editorFocus, editorForma;
 static char editorKey[COL_NOME_MAX], editorBuf[COL_NOME_MAX];
+/* Ordem oficial do seletor de formato (Poster/Wide/Square); Left/Right e o
+   OK sobre o campo ciclam nela. */
+static const int FORMA_ORDEM[3] = { COL_FORMA_POSTER, COL_FORMA_PAISAGEM, COL_FORMA_QUADRADO };
+static const char *formaNomeEditor(int f) {
+  return f == COL_FORMA_POSTER ? "Poster" : f == COL_FORMA_QUADRADO ? "Square" : "Wide";
+}
+static void cicloFormaEditor(int delta) {
+  int i;
+  for (i = 0; i < 3; i++) if (FORMA_ORDEM[i] == editorForma) break;
+  if (i == 3) i = 1;
+  i = (i + delta + 3) % 3;
+  editorForma = FORMA_ORDEM[i];
+}
 static void keepVisible(int row, int n);
 
 static void build(void) {
@@ -123,6 +138,8 @@ static void abrirEditor(void) {
   f = col_folder(groups[focus]);
   snprintf(editorKey, sizeof editorKey, "%s", chave);
   snprintf(editorBuf, sizeof editorBuf, "%s", f ? f->group : "");
+  editorForma = col_forma_local(chave);
+  if (editorForma < 0) editorForma = col_grupo_forma_chave(keys[focus]);
   editorFocus = 0;
   editorMode = 1;
 }
@@ -145,7 +162,7 @@ static void lerTecladoEditor(void) {
   r = teclado_resultado();
   if (r == TECLADO_PRONTO) {
     snprintf(editorBuf, sizeof editorBuf, "%s", teclado_texto());
-    editorFocus = 1;   // land on Save, as the official editor submits from there
+    editorFocus = 2;   // land on Save, as the official editor submits from there
   } else if (r == TECLADO_CANCELOU) {
     editorFocus = 0;   // keep the previous name; Back still cancels the editor
   }
@@ -153,6 +170,7 @@ static void lerTecladoEditor(void) {
 static void salvarEditor(void) {
   if (!editorBuf[0]) { editorFocus = 0; return; }
   if (!col_nome_editar(editorKey, editorBuf)) { editorFocus = 0; return; }
+  col_forma_local_definir(editorKey, editorForma);   // formato do bloco (25)
   editorMode = 0;
   actionSel = ACAO_ABRIR;
 }
@@ -169,16 +187,25 @@ void colecoesui_evento(const SDL_Event *e) {
     switch (e->key.keysym.sym) {
       case SDLK_AC_BACK: case SDLK_ESCAPE: case SDLK_BACKSPACE:
         editorMode = 0; editorFocus = 0; break;
-      case SDLK_UP: case SDLK_LEFT:
+      case SDLK_UP:
         if (editorFocus > 0) editorFocus--;
         break;
-      case SDLK_DOWN: case SDLK_RIGHT:
-        if (editorFocus < 2) editorFocus++;
+      case SDLK_DOWN:
+        if (editorFocus < 3) editorFocus++;
+        break;
+      case SDLK_LEFT:
+        if (editorFocus == 1) cicloFormaEditor(-1);
+        else if (editorFocus > 0) editorFocus--;
+        break;
+      case SDLK_RIGHT:
+        if (editorFocus == 1) cicloFormaEditor(1);
+        else if (editorFocus < 3) editorFocus++;
         break;
       case SDLK_RETURN: case SDLK_KP_ENTER:
         if (e->key.repeat) break;
         if (editorFocus == 0) abrirTeclado();
-        else if (editorFocus == 1) salvarEditor();
+        else if (editorFocus == 1) cicloFormaEditor(1);
+        else if (editorFocus == 2) salvarEditor();
         else { editorMode = 0; editorFocus = 0; }
         break;
       default: break;
@@ -229,19 +256,24 @@ static void desenharEditor(Uint32 agora, float dt) {
   float x=96, y=48, w=NV_TELA_W-192;
   gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,C_BG,C_BG,C_BG,1);
   { TxtLinha t=txt_linha(TXT_V2_TIT,"Edit collection",255,255,255,255); txt_desenhar_alpha(t,x,y,1); }
-  { TxtLinha t=txt_linha(TXT_V2_24,"This name stays on this TV and this profile",179,179,179,255); txt_desenhar_alpha(t,x,y+84,1); }
+  { TxtLinha t=txt_linha(TXT_V2_24,"Name and tile shape stay on this TV and this profile",179,179,179,255); txt_desenhar_alpha(t,x,y+84,1); }
   { float fy=y+168, bg=editorFocus==0?C_FOCUS:C_CARD;
     gfx_cor((GfxRect){x,fy,w,96},24.0f/96.0f,bg,bg,bg,1);
     if(editorFocus==0) gfx_anel((GfxRect){x,fy,w,96},24.0f/96.0f,2,1,1,1,1);
     { TxtLinha t=txt_linha(TXT_V2_ROT,editorBuf[0]?editorBuf:"Collection name",255,255,255,255); txt_desenhar_alpha(t,x+32,fy+30,1); } }
-  { float by=y+312, bw=260, gap=24;
-    gfx_cor((GfxRect){x,by,bw,72},24.0f/72.0f,editorFocus==1?C_FOCUS:C_CARD,editorFocus==1?C_FOCUS:C_CARD,editorFocus==1?C_FOCUS:C_CARD,1);
-    if(editorFocus==1) gfx_anel((GfxRect){x,by,bw,72},24.0f/72.0f,2,1,1,1,1);
+  { float fy=y+280, bg=editorFocus==1?C_FOCUS:C_CARD;
+    gfx_cor((GfxRect){x,fy,w,72},24.0f/72.0f,bg,bg,bg,1);
+    if(editorFocus==1) gfx_anel((GfxRect){x,fy,w,72},24.0f/72.0f,2,1,1,1,1);
+    { TxtLinha t=txt_linha(TXT_V2_ROT,"Tile Shape",255,255,255,255); txt_desenhar_alpha(t,x+32,fy+20,1); }
+    { TxtLinha t=txt_linha(TXT_V2_ROT,formaNomeEditor(editorForma),200,200,200,255); txt_desenhar_alpha(t,x+w-220,fy+20,1); } }
+  { float by=y+368, bw=260, gap=24;
+    gfx_cor((GfxRect){x,by,bw,72},24.0f/72.0f,editorFocus==2?C_FOCUS:C_CARD,editorFocus==2?C_FOCUS:C_CARD,editorFocus==2?C_FOCUS:C_CARD,1);
+    if(editorFocus==2) gfx_anel((GfxRect){x,by,bw,72},24.0f/72.0f,2,1,1,1,1);
     { TxtLinha t=txt_linha(TXT_V2_ROT,"Save",255,255,255,255); txt_desenhar_alpha(t,x+80,by+20,1); }
-    gfx_cor((GfxRect){x+bw+gap,by,bw,72},24.0f/72.0f,editorFocus==2?C_FOCUS:C_CARD,editorFocus==2?C_FOCUS:C_CARD,editorFocus==2?C_FOCUS:C_CARD,1);
-    if(editorFocus==2) gfx_anel((GfxRect){x+bw+gap,by,bw,72},24.0f/72.0f,2,1,1,1,1);
+    gfx_cor((GfxRect){x+bw+gap,by,bw,72},24.0f/72.0f,editorFocus==3?C_FOCUS:C_CARD,editorFocus==3?C_FOCUS:C_CARD,editorFocus==3?C_FOCUS:C_CARD,1);
+    if(editorFocus==3) gfx_anel((GfxRect){x+bw+gap,by,bw,72},24.0f/72.0f,2,1,1,1,1);
     { TxtLinha t=txt_linha(TXT_V2_ROT,"Cancel",255,255,255,255); txt_desenhar_alpha(t,x+bw+gap+62,by+20,1); } }
-  { TxtLinha t=txt_linha(TXT_V2_24,"OK on the name opens the keyboard · Back cancels",179,179,179,255); txt_desenhar_alpha(t,x,y+424,1); }
+  { TxtLinha t=txt_linha(TXT_V2_24,"OK on the name opens the keyboard · Left/Right changes shape · Back cancels",179,179,179,255); txt_desenhar_alpha(t,x,y+464,1); }
   if (teclado_aberto()) { teclado_atualizar(dt, agora); teclado_desenhar(agora); }
 }
 

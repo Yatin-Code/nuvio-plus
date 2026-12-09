@@ -2427,8 +2427,9 @@ void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
   for (i = 0; i < linhas; i++) {   // .addons-large-row-centered: 880px, topo 28
     GfxRect b = { cx - 440.0f, y + 28.0f, 880.0f, 144.0f };
     int f = i == linha;
-    const char *ic = i == 0 ? "aj_puzzle" : (rodando ? "aj_loader" : "aj_rotate-cw");
-    const char *tail = i == 0 ? "aj_smartphone" : "aj_rotate-cw";
+    const char *ic = addonsui_linha_icone(i);
+    const char *tail = addonsui_linha_tail(i);
+    (void)rodando;   // o icone do refresh (loader/track) sai do acessor
     if (f) {   // .focused: scale(1.01) do centro
       b.w *= 1.01f; b.h *= 1.01f;
       b.x -= (b.w - 880.0f) * 0.5f;
@@ -2467,7 +2468,7 @@ void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
     t = txt_linha(TXT_V2_28, url ? url : "", 128, 128, 128, 255);
     txt_desenhar_alpha(t, cx - t.w * 0.5f, dy + 60.0f + 440.0f + 14.0f, 1.0f);
     { // .addons-qr-close: a pilula em foco (applyFocus oficial foca ela sozinha)
-      const char *rotulo = "Close";
+      const char *rotulo = i18n("Fechar");
       TxtLinha l = txt_linha(TXT_V2_LN, rotulo, 255, 255, 255, 255);
       float w = 32.0f + 12.0f + l.w + 64.0f, bx = cx - w * 0.5f;
       float by = dy + 60.0f + 440.0f + 14.0f + 40.0f + 22.0f;

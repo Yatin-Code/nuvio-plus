@@ -11,6 +11,9 @@
 #include "teclado.h"
 #include "idioma.h"
 #include <stdio.h>
+#ifdef NV_TPK_NUVIO_HOME
+#include "pluginsrota.h"   // checkpoint 29: a rota oficial substitui a lista Glass
+#endif
 #include <string.h>
 
 static int nivel, foco, repo, armado, sair, focoSalvo, pediuRelogio;
@@ -26,13 +29,29 @@ static int linhas(void) {
 }
 
 void pluginsui_abrir(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  pluginsrota_abrir();
+  return;
+#endif
   nivel = 0; foco = 0; repo = 0; armado = 0; sair = 0; pediuRelogio = 0; aviso[0] = 0;
   // Os manifestos se conferem ao abrir (cache de 6 h; fio proprio).
   if (plugins_disponivel()) plugins_atualizar();
 }
 
-int pluginsui_quer_sair(void) { int v = sair; sair = 0; return v; }
-int pluginsui_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
+int pluginsui_quer_sair(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return pluginsrota_quer_sair();
+#else
+  int v = sair; sair = 0; return v;
+#endif
+}
+int pluginsui_pediu_relogio(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return pluginsrota_pediu_relogio();
+#else
+  int v = pediuRelogio; pediuRelogio = 0; return v;
+#endif
+}
 
 static void voltar(void) {
   armado = 0; aviso[0] = 0;
@@ -79,6 +98,10 @@ void pluginsui_detalhes(int i, int b) {
 #endif
 
 void pluginsui_evento(const SDL_Event *e) {
+#ifdef NV_TPK_NUVIO_HOME
+  pluginsrota_evento(e);
+  return;
+#endif
   int n;
   pediuRelogio = 0;
   if (teclado_aberto()) { teclado_evento(e); return; }
@@ -104,9 +127,19 @@ void pluginsui_ponteiro(int i, int b) {
   if (sair || teclado_aberto() || i < 0 || i >= linhas() || i == foco) return;
   foco = i; armado = 0;
 }
-int pluginsui_foco(void) { return foco; }
+int pluginsui_foco(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return pluginsrota_foco();
+#else
+  return foco;
+#endif
+}
 
 void pluginsui_atualizar(float dt, Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  pluginsrota_atualizar(dt, agora);
+  return;
+#endif
   int n;
   if (teclado_aberto()) teclado_atualizar(dt, agora);
   if (teclado_resultado() == TECLADO_PRONTO) {
@@ -124,6 +157,10 @@ void pluginsui_atualizar(float dt, Uint32 agora) {
 }
 
 void pluginsui_desenhar(Uint32 agora) {
+#ifdef NV_TPK_NUVIO_HOME
+  pluginsrota_desenhar(agora);
+  return;
+#endif
   AjPluginsVista v;
   v.nivel = nivel; v.foco = foco; v.repo = repo; v.armado = armado; v.aviso = aviso;
   ajustes_desenhar_plugins(&v);

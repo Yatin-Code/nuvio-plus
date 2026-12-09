@@ -56,7 +56,7 @@ typedef struct {
   Repo repos[PLUG_REPOS_MAX]; int nRepos;
   Scraper scr[PLUG_SCRAPERS_MAX]; int nScr;
   Escolha esc[PLUG_ESCOLHAS_MAX]; int nEsc;
-  int ligado, pendente;
+  int ligado, agrupar, pendente;
   unsigned rev;
 } Estado;
 
@@ -68,7 +68,7 @@ static unsigned resumoGeracao;
 static char ctxUsuario[80];            // dono do estado carregado (sob trava)
 static int ctxPerfil = -1;
 static unsigned geracao = 1;           // atomico
-static int ligadoAt;                   // espelho atomico de E.ligado
+static int ligadoAt, agruparAt;        // espelhos atomicos de E.ligado/E.agrupar
 static int atualizando;                // atomico
 static RedeGrupo *grupo;
 static pthread_once_t grupoUma = PTHREAD_ONCE_INIT;
@@ -180,7 +180,7 @@ static char *serializar(char *nome, size_t tamNome, unsigned *seq) {
   char *buf = malloc(cap);
   int i;
   if (!buf) return NULL;
-  u += (size_t)snprintf(buf + u, cap - u, "ligado\t%d\nrev\t%u\t%d\n", E.ligado, E.rev, E.pendente);
+  u += (size_t)snprintf(buf + u, cap - u, "ligado\t%d\nagrupar\t%d\nrev\t%u\t%d\n", E.ligado, E.agrupar, E.rev, E.pendente);
   for (i = 0; i < E.nRepos; i++) {
     char nomeR[96], *q;
     snprintf(nomeR, sizeof nomeR, "%s", E.repos[i].r.nome);
@@ -314,6 +314,7 @@ static void carregar(void) {
   t = dados_ler(nome);
   for (l = t ? strtok_r(t, "\n", &salva) : NULL; l; l = strtok_r(NULL, "\n", &salva)) {
     if (!strncmp(l, "ligado\t", 7)) n->ligado = atoi(l + 7) != 0;
+    else if (!strncmp(l, "agrupar\t", 8)) n->agrupar = atoi(l + 8) != 0;
     else if (!strncmp(l, "rev\t", 4)) {
       char *q = strchr(l + 4, '\t');
       n->rev = (unsigned)strtoul(l + 4, NULL, 10);
@@ -358,6 +359,7 @@ static void carregar(void) {
   snprintf(ctxUsuario, sizeof ctxUsuario, "%s", usuario);
   ctxPerfil = perfil;
   __atomic_store_n(&ligadoAt, E.ligado, __ATOMIC_RELEASE);
+  __atomic_store_n(&agruparAt, E.agrupar, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&trava);
   free(n);
 }
@@ -390,6 +392,13 @@ void plugins_definir_ligado(int l) {
   precisa = E.ligado && E.nRepos > 0;
   soltarEGravar();
   if (precisa && plugins_disponivel()) plugins_atualizar();
+}
+int plugins_agrupar(void) { return __atomic_load_n(&agruparAt, __ATOMIC_ACQUIRE); }
+void plugins_definir_agrupar(int a) {
+  pthread_mutex_lock(&trava);
+  E.agrupar = a ? 1 : 0;
+  __atomic_store_n(&agruparAt, E.agrupar, __ATOMIC_RELEASE);
+  soltarEGravar();
 }
 
 // ------------------------------------------------------------ atualizar
@@ -649,6 +658,7 @@ void plugins_esquecer(void) {
   memset(&E, 0, sizeof E);
   ctxPerfil = -1; ctxUsuario[0] = 0;
   __atomic_store_n(&ligadoAt, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&agruparAt, 0, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&trava);
   // O estado era da conta que saiu: apaga o de todos os perfis dela.
   if (usuario[0])

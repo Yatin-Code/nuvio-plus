@@ -21,6 +21,11 @@ static char editChave[64], editTexto[64];
 int col_nome_tem(const char *g){return !strcmp(g,"g2")&&nomeTemG2;}
 int col_nome_editar(const char *g,const char *t){editChamadas++;snprintf(editChave,sizeof editChave,"%s",g);snprintf(editTexto,sizeof editTexto,"%s",t);if(!strcmp(g,"g2"))nomeTemG2=1;return 1;}
 int col_nome_restaurar(const char *g){(void)g;restChamadas++;nomeTemG2=0;return 1;}
+static int formaTem, formaValor=-1, formaChamadas, formaSalva=-99; static char formaChave[64];
+int col_forma_local_tem(const char *g){(void)g;return formaTem;}
+int col_forma_local(const char *g){(void)g;return formaTem?formaValor:-1;}
+int col_forma_local_definir(const char *g,int f){formaChamadas++;snprintf(formaChave,sizeof formaChave,"%s",g);formaSalva=f;if(f<0)formaTem=0;else{formaTem=1;formaValor=f;}return 1;}
+int col_grupo_forma_chave(const char *k){(void)k;return COL_FORMA_PAISAGEM;}
 // Teclado compartilhado (teclado.h): o teste fecha a modal na mao e injeta o
 // valor inteiro que ela devolveria.
 static int kbAberto, kbResultado; static char kbTexto[64];
@@ -110,8 +115,13 @@ int main(void){int i;
   snprintf(kbTexto,sizeof kbTexto,"My B");
   kbAberto=0; kbResultado=TECLADO_PRONTO;             // modal Concluir
   colecoesui_desenhar(0);                             // no update hook in app.c
+  event(SDLK_UP);                                     // Save -> Tile Shape
+  event(SDLK_RIGHT);                                  // Wide -> Square (ordem oficial)
+  colecoesui_desenhar(0);
+  event(SDLK_DOWN);                                   // Tile Shape -> Save
   event(SDLK_RETURN);                                 // Save
   assert(!colecoesui_editando() && editChamadas==1);
+  assert(formaChamadas==1 && !strcmp(formaChave,"g2") && formaSalva==COL_FORMA_QUADRADO);
   assert(!strcmp(editChave,"g2") && !strcmp(editTexto,"My B") && colecoesui_acao()==0);
   event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
   event(SDLK_AC_BACK); assert(!colecoesui_editando() && editChamadas==1);

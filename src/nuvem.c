@@ -48,6 +48,8 @@ static void tiraFim(char *s) {
   while (f > s && (f[-1] == '\n' || f[-1] == '\r' || f[-1] == ' ' || f[-1] == '\t')) *--f = 0;
 }
 
+static void padraoFotografar(void);
+
 int nuvem_configurar(const char *dirArte) {
   char caminho[600], linha[1200];
   FILE *f;
@@ -74,11 +76,45 @@ int nuvem_configurar(const char *dirArte) {
     // fica sem LOGIN, e a tela vai parecer quebrada sem explicar por que.
     printf("[nuvem] SEM CONFIGURACAO (url=%s chave=%s): login e sync desligados\n",
            url[0] ? "ok" : "vazia", anon[0] ? "ok" : "vazia");
+    padraoFotografar();
     return 0;
   }
+  padraoFotografar();
   printf("[nuvem] %s\n", url);
   return 1;
 }
+
+static void tiraBarraFinal(char *s) {
+  char *fim = s + strlen(s);
+  while (fim > s && fim[-1] == '/') *--fim = 0;
+}
+
+void nuvem_definir_servidor(const char *u, const char *a, const char *b) {
+  if (u) snprintf(url, sizeof url, "%s", u);
+  if (a) snprintf(anon, sizeof anon, "%s", a);
+  if (b) snprintf(baseLogin, sizeof baseLogin, "%s", b);
+  tiraBarraFinal(url);
+  tiraBarraFinal(baseLogin);
+  freioAte = 0; falhas = 0;
+  printf("[nuvem] servidor definido em runtime: %s\n", url);
+}
+
+/* O "servidor oficial" e o que o arranque configurou (macros de compilacao
+   e/ou art/nuvem.txt do pacote), fotografado no fim de nuvem_configurar. */
+static char padraoUrl[300] = NV_SUPABASE_URL;
+static char padraoAnon[1200] = NV_SUPABASE_ANON_KEY;
+static char padraoBase[300] = NV_TV_LOGIN_BASE;
+static void padraoFotografar(void) {
+  snprintf(padraoUrl, sizeof padraoUrl, "%s", url);
+  snprintf(padraoAnon, sizeof padraoAnon, "%s", anon);
+  snprintf(padraoBase, sizeof padraoBase, "%s", baseLogin);
+}
+
+void nuvem_restaurar_padrao(void) {
+  nuvem_definir_servidor(padraoUrl, padraoAnon, padraoBase);
+}
+
+const char *nuvem_servidor_padrao(void) { return padraoUrl; }
 
 const char *nuvem_ultimo_erro(void) { return rede_ultimo_erro(); }
 int         nuvem_pronta(void)     { return url[0] && anon[0]; }

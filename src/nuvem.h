@@ -23,6 +23,11 @@
 int nuvem_configurar(const char *dirArte);
 
 int         nuvem_pronta(void);
+// Checkpoint 08: troca o servidor da conta em runtime (a rota oficial
+// serverConnection). So a camada flag-on chama; o Legacy nunca chama.
+void        nuvem_definir_servidor(const char *url, const char *anon, const char *baseLogin);
+void        nuvem_restaurar_padrao(void);   // volta aos macros de compilacao
+const char *nuvem_servidor_padrao(void);    // URL oficial fotografada no arranque
 const char *nuvem_url(void);
 const char *nuvem_anon(void);
 // Base da pagina web que a pessoa abre no celular para autorizar a TV

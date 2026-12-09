@@ -30,8 +30,10 @@
 // QR, saida (Router.back = voltar a Ajustes, caminho de app.c:5637) e o
 // refresh inicial agendado (scheduleInitialRefresh, 350+80 ms).
 //
-// A COPIA e a oficial em ingles (os fallbacks do proprio arquivo; regra
-// CLONE-01: nenhum destes textos tem chave em idioma_tab.h).
+// A COPIA das linhas e a oficial PT-BR via i18n() (P12/P13 do audit de
+// 2026-12-09; EN em idioma_tab.h). Status e "Add-on order" ficam em ingles:
+// o proprio oficial os tem so em ingles (pluginScreen.js:76-91,
+// values/strings.xml:1386-1388).
 #include "experiencia.h"
 
 #define ADD_URL_CELULAR   "https://nuvio.tv/account?tab=addons"
@@ -103,31 +105,31 @@ const char *addonsui_status_texto(void) {
 const char *addonsui_linha_titulo(int i) {
   int refresh = addonsui_linhas() - 1;
   if (i < 0 || i >= addonsui_linhas()) return NULL;
-  if (i == 0) return "Manage from phone";
-  if (i == 1 && i != refresh) return "Reorder home catalogs";
+  if (i == 0) return i18n("Gerenciar pelo celular");
+  if (i == 1 && i != refresh) return i18n("Reordenar Tela inicial");
   if (i == 2 && i != refresh) return "Add-on order";
-  if (i == 3 && i != refresh) return "Collections";
-  if (i == refresh) return sync_manual_addons_rodando() ? "Refreshing…" : "Refresh Addons";
+  if (i == 3 && i != refresh) return i18n("Coleções");
+  if (i == refresh) return sync_manual_addons_rodando() ? i18n("Atualizando…") : i18n("Atualizar addons");
   return NULL;
 }
 const char *addonsui_linha_sub(int i) {
   int refresh = addonsui_linhas() - 1;
   if (i < 0 || i >= addonsui_linhas()) return NULL;
   if (i == 0) return ofEssencial()
-    ? "Scan a QR code to install or remove add-ons from your phone"
-    : "Scan a QR code to manage addons, catalogs, and collections from your phone";
+    ? i18n("Leia o código QR para gerenciar addons pelo celular")
+    : i18n("Escaneie um QR para gerenciar addons, catálogos e coleções pelo celular");
   if (i == 1 && i != refresh)
-    return "Controls catalog and collection row order on Home";
+    return i18n("Controla a ordem dos catálogos e coleções na Tela inicial (Clássico + Moderno + Grade)");
   if (i == 2 && i != refresh)
     return "Controls which add-on is asked for sources first.";
-  if (i == 3 && i != refresh) return "Create custom collections and arrange your folders";
-  if (i == refresh) return "Pull latest addon changes for current profile";
+  if (i == 3 && i != refresh) return i18n("Agrupe catálogos em pastas na tela inicial");
+  if (i == refresh) return i18n("Busca mudanças recentes para este perfil");
   return NULL;
 }
 const char *addonsui_qr_instrucao(void) {
   return ofEssencial()
-    ? "Scan with your phone to install or remove add-ons"
-    : "Scan with your phone to manage addons, catalogs, and collections";
+    ? i18n("Leia com o celular para gerenciar Addons")
+    : i18n("Escaneie com seu celular para gerenciar addons, catálogos e coleções");
 }
 
 // OS ICONES de cada linha, no padrao da substituicao registrada do 12.1

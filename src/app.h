@@ -30,6 +30,7 @@ typedef enum {
   ,TELA_CATALOGOS            // reordenar catalogos da home (catalogos.c, 14)
   ,TELA_ORDEMADDONS          // ordem dos addons (ordemaddons.c, 15)
   ,TELA_COLECOES             // colecoes da conta (colecoesui.c, 23)
+  ,TELA_FESTA                // assistir juntos (festa.c, 30)
 #endif
 } Tela;
 
