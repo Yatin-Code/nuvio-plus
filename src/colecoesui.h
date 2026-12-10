@@ -7,7 +7,10 @@ void colecoesui_evento(const SDL_Event *e);
 void colecoesui_desenhar(Uint32 agora);
 int colecoesui_quer_sair(void);
 int colecoesui_grupos_n(void);
-int colecoesui_foco(void);
+int colecoesui_foco(void);              // -1 quando o foco esta em "+ New Collection"
+int colecoesui_foco_novo(void);         // 1 = foco no botao New
+int colecoesui_reordenando(void);       // 1 = sessao de reorder aberta
+int colecoesui_apagando(void);          // 1 = dialogo de apacao aberto
 int colecoesui_modo_pastas(void);
 int colecoesui_pastas_n(void);
 int colecoesui_foco_pasta(void);

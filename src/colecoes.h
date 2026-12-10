@@ -118,6 +118,17 @@ int col_local_restaurar(const char *groupId);  // desfaz col_local_apagar
 int col_local_apagado(const char *groupId);    // 1 quando a lapide existe
 int col_local_pin_definir(const char *groupId, int pin);  // pin local (pinToTop)
 int col_local_pin(const char *groupId);                  // 1 com pin local
+/* Ordem LOCAL das colecoes (#23, reorder oficial): posicao gravada por
+   chave (groupId, ou a chave da tela quando a pasta nao tem id). Sem
+   registro a colecao fica na ordem em que ja estava (estavel). */
+int col_local_ordem_pos(const char *chave);              // 1<<28 sem registro
+void col_local_ordem_definir(const char **chaves, int n); // substitui o conjunto
+/* Colecoes criadas NESTE perfil (col_local_criar), na ordem do registro.
+   Uma colecao local ainda sem pasta nao aparece em col_folder(); a lista
+   de colecoes a completa por aqui (0 pastas ate o editor #25 lhe dar uma). */
+int col_local_n(void);
+const char *col_local_id(int i);      // NULL fora do intervalo
+const char *col_local_titulo(int i);  // NULL fora do intervalo
 // Acrescenta uma pasta LOCAL (copia a estrutura e as fontes do modelo).
 // Exige groupId, id, titulo e ao menos uma fonte — a mesma regra de descarte
 // do snapshot. Cria a colecao local se ela ainda nao existir (titulo do

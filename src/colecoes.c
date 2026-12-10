@@ -1509,6 +1509,7 @@ void col_arte_conta(int sim) {
 typedef struct { char grupoId[COL_NOME_MAX]; char titulo[COL_NOME_MAX]; } ColLocalColecao;
 typedef struct { char grupoId[COL_NOME_MAX]; char pastaId[96]; } ColLocalRef;
 typedef struct { char grupoId[COL_NOME_MAX]; int pin; } ColLocalPin;
+typedef struct { char chave[COL_NOME_MAX]; int pos; } ColLocalOrdemCol;
 typedef struct { char grupoId[COL_NOME_MAX]; char pastaId[96]; int pos; } ColLocalOrdemItem;
 // pasta.sources fica NULL no registro: as fontes moram em fonteStore, em
 // [fonteOff, fonteOff+nFontes). A injecao em folders[] copia tudo de novo.
@@ -1523,6 +1524,9 @@ static ColLocalPin pinsLocais[COL_LOCAL_PIN_MAX];
 static int nPinsLocais;
 static ColLocalOrdemItem ordensLocais[COL_LOCAL_ORDEM_MAX];
 static int nOrdensLocais;
+#define COL_LOCAL_ORDEMC_MAX 128
+static ColLocalOrdemCol ordensCol[COL_LOCAL_ORDEMC_MAX];
+static int nOrdensCol;
 static ColLocalPasta pastasLocais[COL_LOCAL_PASTAS_MAX];
 static int nPastasLocais;
 static ColSource *fonteStoreLocais, *blocoInjetadoLocal;
@@ -1551,6 +1555,10 @@ static int acharPastaLocal(const char *gid, const char *fid) {
 }
 static int acharPinLocal(const char *gid) {
   for (int i = 0; i < nPinsLocais; i++) if (!strcmp(pinsLocais[i].grupoId, gid)) return i;
+  return -1;
+}
+static int acharOrdemCol(const char *chave) {
+  for (int i = 0; i < nOrdensCol; i++) if (!strcmp(ordensCol[i].chave, chave)) return i;
   return -1;
 }
 static int posOrdemLocal(const char *gid, const char *fid) {
@@ -1588,7 +1596,7 @@ static void lerLocal(void) {
   int p = perfilNomes();
   char arq[96];
   if (locaisLidas && locaisPerfil == p) return;
-  nColsLocais = nColsExcluidas = nPastasExcluidas = nPinsLocais = nOrdensLocais = 0;
+  nColsLocais = nColsExcluidas = nPastasExcluidas = nPinsLocais = nOrdensLocais = nOrdensCol = 0;
   nPastasLocais = nPastasInjetadas = 0;
   free(fonteStoreLocais); fonteStoreLocais = NULL;
   nFontesStoreLocais = capFontesStoreLocais = 0;
@@ -1625,6 +1633,11 @@ static void lerLocal(void) {
           snprintf(pinsLocais[j].grupoId, sizeof pinsLocais[j].grupoId, "%s", campos[1]);
         }
         if (j >= 0) pinsLocais[j].pin = atoi(campos[2]) ? 1 : 0;
+      } else if (nf >= 3 && !strcmp(campos[0], "ordc") && chaveValida(campos[2]) &&
+                 nOrdensCol < COL_LOCAL_ORDEMC_MAX && acharOrdemCol(campos[2]) < 0) {
+        int j = nOrdensCol++;
+        snprintf(ordensCol[j].chave, sizeof ordensCol[j].chave, "%s", campos[2]);
+        ordensCol[j].pos = atoi(campos[1]);
       } else if (nf >= 4 && !strcmp(campos[0], "ord") && chaveValida(campos[1]) && campos[3][0] &&
                  nOrdensLocais < COL_LOCAL_ORDEM_MAX) {
         int j = nOrdensLocais++;
@@ -1731,6 +1744,11 @@ static int gravarLocal(void) {
   for (i = 0; i < nOrdensLocais; i++) {
     snprintf(linha, sizeof linha, "ord\t%.63s\t%d\t%.95s\n",
              ordensLocais[i].grupoId, ordensLocais[i].pos, ordensLocais[i].pastaId);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nOrdensCol; i++) {
+    snprintf(linha, sizeof linha, "ordc\t%d\t%.63s\n",
+             ordensCol[i].pos, ordensCol[i].chave);
     ok &= txtLocalAdd(&t, linha);
   }
   for (i = 0; i < nPastasLocais; i++) {
@@ -1864,6 +1882,61 @@ int col_local_pin(const char *groupId) {
   pthread_mutex_unlock(&colTrava);
   return pin;
 }
+int col_local_ordem_pos(const char *chave) {
+  int j, pos = 1 << 28;
+  if (!chaveValida(chave)) return pos;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharOrdemCol(chave);
+  if (j >= 0) pos = ordensCol[j].pos;
+  pthread_mutex_unlock(&colTrava);
+  return pos;
+}
+void col_local_ordem_definir(const char **chaves, int n) {
+  int i, mudou = 0;
+  if (!chaves || n <= 0) return;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  if (n > COL_LOCAL_ORDEMC_MAX) n = COL_LOCAL_ORDEMC_MAX;
+  if (n != nOrdensCol) mudou = 1;
+  nOrdensCol = 0;
+  for (i = 0; i < n; i++) {
+    if (!chaveValida(chaves[i]) || acharOrdemCol(chaves[i]) >= 0) continue;
+    snprintf(ordensCol[nOrdensCol].chave, sizeof ordensCol[nOrdensCol].chave, "%s", chaves[i]);
+    ordensCol[nOrdensCol].pos = i;
+    nOrdensCol++;
+  }
+  if (nOrdensCol) mudou = 1;
+  pthread_mutex_unlock(&colTrava);
+  if (mudou) {
+    pthread_mutex_lock(&colTrava);
+    revisao++;
+    gravarLocal();
+    pthread_mutex_unlock(&colTrava);
+  }
+}
+int col_local_n(void) {
+  int n;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  n = nColsLocais;
+  pthread_mutex_unlock(&colTrava);
+  return n;
+}
+const char *col_local_id(int i) {
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  if (i < 0 || i >= nColsLocais) { pthread_mutex_unlock(&colTrava); return NULL; }
+  pthread_mutex_unlock(&colTrava);
+  return colsLocais[i].grupoId;
+}
+const char *col_local_titulo(int i) {
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  if (i < 0 || i >= nColsLocais) { pthread_mutex_unlock(&colTrava); return NULL; }
+  pthread_mutex_unlock(&colTrava);
+  return colsLocais[i].titulo;
+}
 int col_local_criar(const char *groupId, const char *titulo) {
   char nome[COL_NOME_MAX];
   int j;
@@ -1878,6 +1951,7 @@ int col_local_criar(const char *groupId, const char *titulo) {
   memset(&colsLocais[j], 0, sizeof colsLocais[j]);
   snprintf(colsLocais[j].grupoId, sizeof colsLocais[j].grupoId, "%s", groupId);
   snprintf(colsLocais[j].titulo, sizeof colsLocais[j].titulo, "%s", nome);
+  revisao++;   // a enumeracao local mudou: quem lista por col_local_n remonta
   gravarLocal();
   pthread_mutex_unlock(&colTrava);
   return 1;
@@ -1944,6 +2018,7 @@ int col_local_apagar(const char *groupId) {
   lerLocal();
   if (acharExcluida(groupId) >= 0) { pthread_mutex_unlock(&colTrava); return 0; }
   if (nColsExcluidas >= COL_LOCAL_EXCLUIDAS_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+  if (acharColecaoLocal(groupId) >= 0) existe = 1;  // colecao local vazia (#23)
   for (i = 0; i < nPastasLocais && !existe; i++)
     if (!strcmp(pastasLocais[i].pasta.groupId, groupId)) existe = 1;
   for (i = 0; i < count && !existe; i++)
