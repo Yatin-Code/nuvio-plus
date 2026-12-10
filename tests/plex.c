@@ -434,6 +434,10 @@ static void integracao(void) {
 
 #ifdef NV_TPK_NUVIO_HOME
   {
+    PxBiblioteca libs[PX_FIL_MAX];
+    char server[48], name[96];
+    assert(plex_bibliotecas_copiar(libs, PX_FIL_MAX, server, name) == 2);
+    assert(!strcmp(name, "Home PMS") && !strcmp(libs[1].nome, "TV Shows"));
     CatItem page[1];
     int total = 0;
     assert(plex_biblioteca_pagina(itens[0].imdb, "1", 1, page, 1, &total) == 1);

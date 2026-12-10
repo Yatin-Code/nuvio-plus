@@ -236,11 +236,17 @@ static void testarIntegracao(void) {
   assert(jellyfin_chave_fileira(fils[0].chave) && !fils[0].base[0] && strstr(fils[0].titulo, "Jellyfin"));
 #ifdef NV_TPK_NUVIO_HOME
   {
+    JfBiblioteca libs[JF_FIL_MAX];
+    char server[40], name[96];
+    int count = jf_bibliotecas_copiar(JF_TIPO_JELLYFIN, libs, JF_FIL_MAX, server, name);
+    assert(count == 11 && !strcmp(name, "Home Server") && !strcmp(libs[2].nome, "Catalog 0"));
     CatItem page[2];
     int total = 0;
     assert(jf_biblioteca_pagina(JF_TIPO_JELLYFIN, itens[0].imdb,
                                fils[0].chave + sizeof "jellyfin_" - 1, 48, page, 2, &total) == 2);
     assert(total > 50 && strcmp(page[0].imdb, itens[0].imdb));
+    assert(jf_biblioteca_pagina(JF_TIPO_JELLYFIN, itens[0].imdb, libs[2].id,
+                               0, page, 2, &total) == 0 && total == 0);
     assert(jf_biblioteca_pagina(JF_TIPO_JELLYFIN, "jf:deadbeef.c0ffee001",
                                fils[0].chave + sizeof "jellyfin_" - 1, 0, page, 2, &total) < 0);
   }

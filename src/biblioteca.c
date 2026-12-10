@@ -1576,69 +1576,58 @@ static void eventoAberta(SDL_Keycode k) {
 
 #ifdef NV_TPK_NUVIO_HOME
 static const char *const srvRotulos[] = { "Jellyfin", "Emby", "Plex" };
+static SrvBiblioteca srvBibliotecas[SRV_FIL_MAX];
+static char srvNomes[SRV_N_PROVEDORES][96];
 static struct {
-  char chave[96], nome[96];
-  int grupo, linha;
+  int linha;
   GfxRect rect;
-} srvBibliotecas[SRV_FIL_MAX];
+} srvLayout[SRV_FIL_MAX];
 static int srvN, srvFoco;
 static float srvScroll;
 
-// Use the active server rows already published by Discovery. They carry the
-// selected library IDs and do not require a second list request on tab open.
 static void bibliotecaServidoresAtualizar(void) {
-  static unsigned revisao = (unsigned)-1;
-  static const char *const sufixos[] = { " · Jellyfin", " · Emby", " · Plex" };
-  unsigned atual = cat_revisao();
-  char focoSalvo[96] = "";
-  if (revisao == atual) return;
+  static unsigned revisao;
+  static int ligado = -1;
+  int ativo = ajustes_jellyfin_ligado();
+  unsigned atual = servidores_fileiras_versao();
+  char focoSalvo[JFID_MAX] = "";
+  if (ligado == ativo && revisao == atual) return;
+  ligado = ativo;
   revisao = atual;
   if (srvFoco < srvN)
-    snprintf(focoSalvo, sizeof focoSalvo, "%s", srvBibliotecas[srvFoco].chave);
-  srvN = srvFoco = 0;
-  for (int grupo = 0; grupo < 3; grupo++) {
-    for (int i = 0; i < cat_n_fileiras() && srvN < SRV_FIL_MAX; i++) {
-      const CatFileira *f = cat_fileira(i);
-      if (!f || !f->n) continue;
-      int prov = jellyfin_chave_fileira(f->chave) ? 0 : emby_chave_fileira(f->chave) ? 1
-               : plex_chave_fileira(f->chave) ? 2 : -1;
-      if (prov != grupo || strlen(f->chave) >= sizeof srvBibliotecas[0].chave) continue;
-      snprintf(srvBibliotecas[srvN].chave, sizeof srvBibliotecas[srvN].chave, "%s", f->chave);
-      snprintf(srvBibliotecas[srvN].nome, sizeof srvBibliotecas[srvN].nome, "%s", f->titulo);
-      char *fim = strstr(srvBibliotecas[srvN].nome, sufixos[grupo]);
-      if (fim && !strcmp(fim, sufixos[grupo])) *fim = '\0';
-      srvBibliotecas[srvN].grupo = grupo;
-      if (!strcmp(focoSalvo, f->chave)) srvFoco = srvN;
-      srvN++;
-    }
+    snprintf(focoSalvo, sizeof focoSalvo, "%s", srvBibliotecas[srvFoco].ref);
+  srvN = servidores_bibliotecas_copiar(srvBibliotecas, srvNomes);
+  srvFoco = 0;
+  for (int i = 0; i < srvN; i++)
+    if (!strcmp(focoSalvo, srvBibliotecas[i].ref)) { srvFoco = i; break; }
+  if (!srvN && modo == MODO_SERVIDORES) {
+    foco.fileira = BIB_FIL_MODO;
+    srvScroll = 0.0f;
   }
-  if (!srvN && modo == MODO_SERVIDORES) foco.fileira = BIB_FIL_MODO;
 }
 
 static void bibliotecaServidorAbrir(void) {
-  CatFileira fila;
-  CatItem item;
   char base[sizeof SRV_CATALOGO_BASE + JFID_MAX];
   bibliotecaServidoresAtualizar();
-  if (srvFoco >= srvN || !cat_copiar_fileira(srvBibliotecas[srvFoco].chave, &item, 1, &fila))
-    return;
-  snprintf(base, sizeof base, "%s%s", SRV_CATALOGO_BASE, item.imdb);
-  vertudo_abrir(base, fila.tipo, fila.chave, srvBibliotecas[srvFoco].nome);
+  if (srvFoco >= srvN) return;
+  const SrvBiblioteca *lib = &srvBibliotecas[srvFoco];
+  snprintf(base, sizeof base, "%s%s", SRV_CATALOGO_BASE, lib->ref);
+  vertudo_abrir(base, lib->tipo, lib->chave, lib->nome);
 }
 
 static void bibliotecaServidoresEvento(SDL_Keycode k) {
   int linha;
   if (!srvN) return;
-  linha = srvBibliotecas[srvFoco].linha;
+  linha = srvLayout[srvFoco].linha;
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { bibliotecaServidorAbrir(); return; }
-  if (k == SDLK_LEFT && srvFoco > 0 && srvBibliotecas[srvFoco - 1].linha == linha) srvFoco--;
-  if (k == SDLK_RIGHT && srvFoco + 1 < srvN && srvBibliotecas[srvFoco + 1].linha == linha) srvFoco++;
+  if (k == SDLK_LEFT && srvFoco > 0 && srvLayout[srvFoco - 1].linha == linha) srvFoco--;
+  if (k == SDLK_RIGHT && srvFoco + 1 < srvN && srvLayout[srvFoco + 1].linha == linha) srvFoco++;
   if (k == SDLK_UP || k == SDLK_DOWN) {
     int destino = linha + (k == SDLK_UP ? -1 : 1), melhor = -1;
-    float x = srvBibliotecas[srvFoco].rect.x, distancia = 1e6f;
+    float x = srvLayout[srvFoco].rect.x, distancia = 1e6f;
     for (int i = 0; i < srvN; i++) {
-      float d = fabsf(srvBibliotecas[i].rect.x - x);
-      if (srvBibliotecas[i].linha == destino && d < distancia) { melhor = i; distancia = d; }
+      float d = fabsf(srvLayout[i].rect.x - x);
+      if (srvLayout[i].linha == destino && d < distancia) { melhor = i; distancia = d; }
     }
     if (melhor >= 0) srvFoco = melhor;
     else if (k == SDLK_UP) { foco.fileira = BIB_FIL_MODO; foco.coluna = abaDoModo(modo); srvScroll = 0.0f; }
@@ -2110,11 +2099,14 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
 // (24v measured ink), tab 21px (17.5v) — components-11/24.css.
 #define BIB_ESC_ROT  (15.83f / NV_FT_CAPTION2)
 #define BIB_ESC_VAL  (24.0f / NV_FT_HERO_SEC)
-#define BIB_ESC_MODO (17.5f / NV_FT_ROW_TITULO)
+// Official pill text is 21px regular at the 1.2x header scale.
+#define BIB_ESC_MODO (17.5f / NV_FT_PG_FIM)
+#define BIB_FONTE_MODO TXT_PG_FIM
 #else
 #define BIB_ESC_ROT  (18.5f / NV_FT_CAPTION2)
 #define BIB_ESC_VAL  1.0f   /* TXT_HERO_SEC, 18 bold */
 #define BIB_ESC_MODO (20.5f / NV_FT_ROW_TITULO)
+#define BIB_FONTE_MODO TXT_ROW_TITULO
 #endif
 #define BIB_ESC_N    (17.5f / NV_FT_CAPTION2)
 #define BIB_ESC_TIT  (19.5f / NV_FT_HERO_META)
@@ -2145,7 +2137,7 @@ static const char *rotuloAba(int a) {
 }
 static float larguraModo(int a) {
   char num[16];
-  float w = (float)txt_linha(TXT_ROW_TITULO, rotuloAba(a), 140, 140, 140, 255).w * BIB_ESC_MODO;
+  float w = (float)txt_linha(BIB_FONTE_MODO, rotuloAba(a), 140, 140, 140, 255).w * BIB_ESC_MODO;
   textoModo(a, num, sizeof num);
   if (num[0]) w += 9.0f + (float)txt_linha(TXT_CAPTION2, num, 93, 93, 93, 255).w * BIB_ESC_N;
   w += BIB_SEG_ITEM_PADX * 2.0f;
@@ -2205,7 +2197,7 @@ static void ponteiroCelula(int i, int b) {
 #ifdef NV_TPK_NUVIO_HOME
 static void desenhaAba(GfxRect r, const char *rotulo, int selecionada, float focoAba) {
   int cor = focoAba > 0.5f ? 17 : 255;
-  TxtLinha l = txt_linha_corta(TXT_ROW_TITULO, rotulo, cor, cor, cor, 255,
+  TxtLinha l = txt_linha_corta(BIB_FONTE_MODO, rotulo, cor, cor, cor, 255,
                                (r.w - 20.0f) / BIB_ESC_MODO);
   float fundo = selecionada ? .1882f : .1333f;
   gfx_cor(r, 0.5f, fundo, fundo, fundo, 1.0f);
@@ -2229,7 +2221,7 @@ static void desenhaServidores(void) {
   const float alturaBotao = 56.0f / 1.2f;
   const float escalaTitulo = (26.3f / 1.2f) / NV_FT_ROW_TITULO;
   float x = hdrX(), direita = hdrDir(), y = 218.3f / 1.2f;
-  float titY[3] = { -1.0f, -1.0f, -1.0f };
+  float titY[SRV_N_PROVEDORES] = { -1.0f, -1.0f, -1.0f };
   int grupo = -1, linha = -1;
   if (!srvN) {
     int en = ajustes_idioma_ingles();
@@ -2243,36 +2235,38 @@ static void desenhaServidores(void) {
     return;
   }
   for (int i = 0; i < srvN; i++) {
-    float w = (float)txt_largura(TXT_ROW_TITULO, srvBibliotecas[i].nome) * BIB_ESC_MODO;
+    float w = (float)txt_largura(BIB_FONTE_MODO, srvBibliotecas[i].nome) * BIB_ESC_MODO;
     w = fminf(hdrW(), fmaxf(125.0f, w + 40.0f));
-    if (srvBibliotecas[i].grupo != grupo) {
+    if (srvBibliotecas[i].provedor != grupo) {
       // Official fixture at 1080p: 57.3px between heading and button,
       // then 62.3px from the bottom of the button to the next heading.
       if (grupo >= 0) y += alturaBotao + 62.3f / 1.2f;
-      grupo = srvBibliotecas[i].grupo;
+      grupo = srvBibliotecas[i].provedor;
       titY[grupo] = y;
       x = hdrX(); y += 57.3f / 1.2f; linha++;
     } else if (x + w > direita) {
       x = hdrX(); y += alturaBotao + gap; linha++;
     }
-    srvBibliotecas[i].rect = (GfxRect){ x, y, w, alturaBotao };
-    srvBibliotecas[i].linha = linha;
+    srvLayout[i].rect = (GfxRect){ x, y, w, alturaBotao };
+    srvLayout[i].linha = linha;
     x += w + gap;
   }
   if (foco.fileira != BIB_FIL_MODO) {
-    float fy = srvBibliotecas[srvFoco].rect.y;
+    float fy = srvLayout[srvFoco].rect.y;
     float altura = NV_TELA_H - 24.0f;
     srvScroll = fmaxf(fy + alturaBotao - altura, fminf(srvScroll, fy - topo));
   }
   gfx_recorte(hdrX(), topo, hdrW(), NV_TELA_H - topo);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < SRV_N_PROVEDORES; i++) {
     if (titY[i] >= 0.0f) {
-      TxtLinha tit = txt_linha(TXT_ROW_TITULO, srvRotulos[i], 255, 255, 255, 255);
+      const char *nome = srvNomes[i][0] ? srvNomes[i] : srvRotulos[i];
+      TxtLinha tit = txt_linha_corta(TXT_ROW_TITULO, nome, 255, 255, 255, 255,
+                                     hdrW() / escalaTitulo);
       txtEsc(tit, hdrX(), titY[i] - srvScroll, escalaTitulo, 1.0f);
     }
   }
   for (int i = 0; i < srvN; i++) {
-    GfxRect r = srvBibliotecas[i].rect;
+    GfxRect r = srvLayout[i].rect;
     r.y -= srvScroll;
     ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, NV_TELA_H, ponteiroServidor, NULL, i, 0);
     desenhaAba(r, srvBibliotecas[i].nome, 0, foco.fileira != BIB_FIL_MODO && i == srvFoco ? 1.0f : 0.0f);
@@ -3170,9 +3164,17 @@ static void desenhaCabecalho(void) {
         txt_desenhar(t, x0, py + (ph - t.h) * 0.5f);
       }
     } else {
+#ifdef NV_TPK_NUVIO_HOME
+      // Match the official 56px title when there is no sidebar pill.
+      const float escala = (56.0f / 1.2f) / NV_FT_TITULO2;
+      TxtLinha t = txt_linha_corta(TXT_TITULO2, tit, 255, 255, 255, 255,
+                                   (hdrW() - 320.0f) / escala);
+      txtEsc(t, hdrX(), 42.0f / 1.2f, escala, 1.0f);
+#else
       TxtLinha t = txt_linha_corta(TXT_TITULO2, tit,
                                    245, 245, 243, 255, hdrW() - 320.0f);
       txt_desenhar(t, hdrX(), BIB_TOPO);
+#endif
     } }
 
   // Selo de origem, alinhado a direita da area util. Espacado de proposito: no

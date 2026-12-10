@@ -932,6 +932,8 @@ typedef struct JfInst {
   // Persisted per-provider Media Servers toggle. It only gates Home rows,
   // metadata and sources; the account stays connected and manageable.
   int ativo;
+  JfBiblioteca snapBibliotecas[JF_FIL_MAX];
+  int nSnapBibliotecas;
 #endif
   int perfilLido;
   JfEstado estado;
@@ -1245,6 +1247,9 @@ static void carregarLocked(JfInst *I) {
 static void soltarSnapshotLocked(JfInst *I) {
   int i;
   I->nSnapFils = I->nSnapItens = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  I->nSnapBibliotecas = 0;
+#endif
   I->snapVersao++;
   free(I->fontesLista); I->fontesLista = NULL; I->nFontes = 0;
   I->fontesAlvo[0] = 0; I->fontesEstado = JF_FONTES_NADA;
@@ -1887,6 +1892,13 @@ static void tarefaBibliotecas(JfInst *I, const Tarefa *t) {
   }
   pthread_mutex_lock(&I->trava);
   if (aindaVale(I, t, j)) {
+#ifdef NV_TPK_NUVIO_HOME
+    if (nl >= 0 && e != JF_ERR_AUTH) {
+      memcpy(I->snapBibliotecas, libs, (size_t)nl * sizeof *libs);
+      I->nSnapBibliotecas = nl;
+      if (e != JF_OK) I->snapVersao++;
+    }
+#endif
     if (e == JF_ERR_AUTH) expirouLocked(I);
     else if (e == JF_OK) {
       free(I->snapItens);
@@ -2175,6 +2187,24 @@ static int jfi_fontes_colher(JfInst *I, const char *alvo, Stream **lista, int *n
 }
 
 #ifdef NV_TPK_NUVIO_HOME
+int jf_bibliotecas_copiar(int tipo, JfBiblioteca *bibliotecas, int max,
+                         char servidorId[40], char servidorNome[96]) {
+  JfInst *I = tipo == JF_TIPO_EMBY ? &instEm : &instJf;
+  int n = 0;
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  if (I->ativo && I->estado == JF_EST_CONECTADO) {
+    n = I->nSnapBibliotecas < max ? I->nSnapBibliotecas : max;
+    if (n > 0) {
+      memcpy(bibliotecas, I->snapBibliotecas, (size_t)n * sizeof *bibliotecas);
+      copiar(servidorId, 40, I->conta.servidorId);
+      copiar(servidorNome, 96, I->conta.servidorNome);
+    }
+  }
+  pthread_mutex_unlock(&I->trava);
+  return n;
+}
+
 // Called from the catalogue worker. Use the same authenticated request and
 // cancellation group as title details.
 int jf_biblioteca_pagina(int tipo, const char *itemReferencia, const char *biblioteca,

@@ -26,7 +26,18 @@ int  servidores_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, 
                                 int *nItens);
 int  servidores_ficha(CatItem *item, CatEp *eps, int maxEps);
 #ifdef NV_TPK_NUVIO_HOME
-// The catalogue pager uses the reference title’s provider and server identity.
+enum { SRV_JELLYFIN, SRV_EMBY, SRV_PLEX, SRV_N_PROVEDORES };
+
+typedef struct {
+  char ref[JFID_MAX], chave[48], nome[96], tipo[16];
+  int provedor;
+} SrvBiblioteca;
+
+// Copies cached provider libraries, including empty ones. No network request.
+int servidores_bibliotecas_copiar(SrvBiblioteca saida[SRV_FIL_MAX],
+                                  char nomes[SRV_N_PROVEDORES][96]);
+
+// The catalogue pager uses the library reference's provider and server identity.
 // 0 means a valid empty page; a negative result means unavailable or cancelled.
 #define SRV_CATALOGO_BASE "nuvio-server://"
 int  servidores_biblioteca_pagina(const char *itemReferencia, const char *chave,

@@ -232,6 +232,8 @@ int  plex_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, int ma
 int  plex_chave_fileira(const char *chave);   // "plex_<section>"
 void plex_recarregar_bibliotecas(void);
 #ifdef NV_TPK_NUVIO_HOME
+int  plex_bibliotecas_copiar(PxBiblioteca *bibliotecas, int max,
+                            char servidorId[48], char servidorNome[96]);
 int  plex_biblioteca_pagina(const char *itemReferencia, const char *biblioteca,
                            int inicio, CatItem *itens, int limite, int *total);
 #endif
