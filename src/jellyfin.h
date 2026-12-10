@@ -208,6 +208,8 @@ int  jellyfin_media_ativo(void);
 int  emby_media_ativo(void);
 int  jellyfin_media_definir_ativo(int ativo);
 int  emby_media_definir_ativo(int ativo);
+int  jf_bibliotecas_copiar(int tipo, JfBiblioteca *bibliotecas, int max,
+                          char servidorId[40], char servidorNome[96]);
 int  jf_biblioteca_pagina(int tipo, const char *itemReferencia, const char *biblioteca,
                          int inicio, CatItem *itens, int limite, int *total);
 #endif

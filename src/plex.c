@@ -1063,6 +1063,10 @@ static int ultimoErro, nServ, reresolveu;
 
 static CatItem *snapItens;
 static CatFileira snapFils[PX_FIL_MAX];
+#ifdef NV_TPK_NUVIO_HOME
+static PxBiblioteca snapBibliotecas[PX_FIL_MAX];
+static int nSnapBibliotecas;
+#endif
 static int nSnapFils, nSnapItens;
 static unsigned snapVersao;
 static PxIdx *indice;
@@ -1193,6 +1197,9 @@ static void carregarLocked(void) {
 static void soltarSnapshotLocked(void) {
   int i;
   nSnapFils = nSnapItens = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  nSnapBibliotecas = 0;
+#endif
   snapVersao++;
   free(indice); indice = NULL; nIndice = 0;
   indiceVersao++;
@@ -1668,6 +1675,13 @@ static void tarefaBibliotecas(const Tarefa *t) {
   }
   pthread_mutex_lock(&trava);
   if (aindaVale(t, j)) {
+#ifdef NV_TPK_NUVIO_HOME
+    if (nl >= 0 && e != PX_ERR_AUTH) {
+      memcpy(snapBibliotecas, libs, (size_t)nl * sizeof *libs);
+      nSnapBibliotecas = nl;
+      if (e != PX_OK) snapVersao++;
+    }
+#endif
     if (e == PX_OK) {
       free(snapItens);
       snapItens = itens; itens = NULL;
@@ -2191,6 +2205,23 @@ int plex_consultar(const char *id, const char *tipo, int (*cancelado)(void *), v
 
 // ---------------------------------------------------------- title page
 #ifdef NV_TPK_NUVIO_HOME
+int plex_bibliotecas_copiar(PxBiblioteca *bibliotecas, int max,
+                           char servidorId[48], char servidorNome[96]) {
+  int n = 0;
+  pthread_mutex_lock(&trava);
+  conferirPerfilLocked();
+  if (estado == PX_EST_CONECTADO) {
+    n = nSnapBibliotecas < max ? nSnapBibliotecas : max;
+    if (n > 0) {
+      memcpy(bibliotecas, snapBibliotecas, (size_t)n * sizeof *bibliotecas);
+      copiar(servidorId, 48, conta.servidorId);
+      copiar(servidorNome, 96, conta.servidorNome);
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
 int plex_biblioteca_pagina(const char *itemReferencia, const char *biblioteca,
                           int inicio, CatItem *itens, int limite, int *total) {
   char tag[JFID_TAG + 1], item[JFID_ITEM + 1];

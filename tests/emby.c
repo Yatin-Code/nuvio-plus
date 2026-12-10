@@ -304,6 +304,14 @@ static void integracao(void) {
     free(x); }
 
 #ifdef NV_TPK_NUVIO_HOME
+  {
+    SrvBiblioteca libs[SRV_FIL_MAX];
+    char names[SRV_N_PROVEDORES][96];
+    assert(servidores_bibliotecas_copiar(libs, names) == 2);
+    assert(!strcmp(names[SRV_EMBY], "Emby Home"));
+    assert(libs[0].provedor == SRV_EMBY && !strcmp(libs[0].ref, "em:9f8e7d6c.11"));
+    assert(!strcmp(libs[1].chave, "emby_22"));
+  }
   // PER-PROVIDER ENABLED: the persisted Emby toggle removes Emby from the
   // catalog/meta/source fan-out and refresh while keeping the account.
   assert(emby_media_ativo());

@@ -1,5 +1,6 @@
 #include "servidores.h"
 #include "ajustes.h"
+#include <stdio.h>
 #include <string.h>
 
 void servidores_carregar(void) {
@@ -54,6 +55,38 @@ int servidores_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, i
 }
 
 #ifdef NV_TPK_NUVIO_HOME
+static int copiarBiblioteca(SrvBiblioteca *out, int provedor, const char *servidor,
+                            const char *id, const char *nome, const char *tipo) {
+  static const char *const prefixoId[] = { JFID_PREFIXO, JFID_PREFIXO_EMBY, JFID_PREFIXO_PLEX };
+  static const char *const prefixoFila[] = { "jellyfin_", "emby_", "plex_" };
+  if (!jfid_montar_p(prefixoId[provedor], out->ref, sizeof out->ref, servidor, id)) return 0;
+  snprintf(out->chave, sizeof out->chave, "%s%s", prefixoFila[provedor], id);
+  snprintf(out->nome, sizeof out->nome, "%s", nome);
+  snprintf(out->tipo, sizeof out->tipo, "%s", tipo);
+  out->provedor = provedor;
+  return 1;
+}
+
+int servidores_bibliotecas_copiar(SrvBiblioteca saida[SRV_FIL_MAX],
+                                  char nomes[SRV_N_PROVEDORES][96]) {
+  JfBiblioteca jf[JF_FIL_MAX];
+  PxBiblioteca px[PX_FIL_MAX];
+  char servidor[48];
+  int n = 0;
+  memset(nomes, 0, SRV_N_PROVEDORES * sizeof *nomes);
+  if (!ajustes_jellyfin_ligado()) return 0;
+  for (int p = SRV_JELLYFIN; p <= SRV_EMBY; p++) {
+    int nf = jf_bibliotecas_copiar(p == SRV_JELLYFIN ? JF_TIPO_JELLYFIN : JF_TIPO_EMBY,
+                                   jf, JF_FIL_MAX, servidor, nomes[p]);
+    for (int i = 0; i < nf; i++)
+      n += copiarBiblioteca(&saida[n], p, servidor, jf[i].id, jf[i].nome, jf[i].tipo);
+  }
+  int nf = plex_bibliotecas_copiar(px, PX_FIL_MAX, servidor, nomes[SRV_PLEX]);
+  for (int i = 0; i < nf; i++)
+    n += copiarBiblioteca(&saida[n], SRV_PLEX, servidor, px[i].id, px[i].nome, px[i].tipo);
+  return n;
+}
+
 int servidores_biblioteca_pagina(const char *itemReferencia, const char *chave,
                                  int inicio, CatItem *itens, int limite, int *total) {
   if (!itemReferencia || strlen(itemReferencia) < 4 + JFID_TAG + 1 ||
