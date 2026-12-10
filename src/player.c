@@ -6943,6 +6943,12 @@ static void nuvioChaptersDesenhar(void) {
   ESCALA_FIM();
 }
 
+// Official speed list starts right under the title block: padding 48 +
+// title 56 + margin 16 = 120 (components-34.css:121-171 at TV scale; list
+// max-height calc(100vh-228px) in components-35.css:233). At 143 the last
+// visible row's sub-label clipped at the panel bottom in the comparison.
+static float nuvioSpeedTopo(void) { return 120.0f; }
+
 static void nuvioSpeedDialogDesenhar(void) {
   float s, x, y, w, h, pad, rowH, gap, contentX, contentW;
   int selecionado, i;
@@ -6966,7 +6972,7 @@ static void nuvioSpeedDialogDesenhar(void) {
   contentX = x + pad; contentW = w - pad * 2.0f;
   { TxtLinha title = txt_linha_corta(TXT_TITULO2, "Velocidade de reprodução", 255, 255, 255, 255, contentW);
     txt_desenhar(title, contentX, y + pad); }
-  float topo = y + 143.0f * s, fim = y + h - 8.0f * s;
+  float topo = y + nuvioSpeedTopo() * s, fim = y + h - 8.0f * s;
   float focoY = speedDialogIndex * 120.0f, janela = (fim - topo) / s;
   speedDialogScroll = fmaxf(focoY + 114.0f - janela, fminf(focoY, speedDialogScroll));
   y = topo - speedDialogScroll * s;

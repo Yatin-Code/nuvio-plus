@@ -205,6 +205,7 @@ typedef enum {
   TXT_G34R,       // Search placeholder, 34/400; parity-only style
   TXT_G40B,       // cast filmography title, 40/600 light-on-dark; parity-only style
   TXT_G24M,       // cast filmography count badge, 24/500; parity-only style
+  TXT_G34M,       // search input text/placeholder, 34/500; parity-only style
 #endif
   TXT_NFONTES
 } TxtEstilo;

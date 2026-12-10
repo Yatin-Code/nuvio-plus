@@ -92,8 +92,14 @@ void marco(const char *s) { (void)s; }
 int homevazio_ativo(int n) { (void)n; return 0; }
 int homevazio_evento(const SDL_Event *e) { (void)e; return 0; }
 void vertudo_colecao(const ColFolder *f) { (void)f; }
+static int vertudoTesteChamadas;
+static char vertudoTesteBase[256], vertudoTesteTipo[16], vertudoTesteId[96], vertudoTesteTitulo[96];
 void vertudo_abrir(const char *a, const char *b, const char *c, const char *d) {
-  (void)a; (void)b; (void)c; (void)d;
+  vertudoTesteChamadas++;
+  snprintf(vertudoTesteBase, sizeof vertudoTesteBase, "%s", a ? a : "");
+  snprintf(vertudoTesteTipo, sizeof vertudoTesteTipo, "%s", b ? b : "");
+  snprintf(vertudoTesteId, sizeof vertudoTesteId, "%s", c ? c : "");
+  snprintf(vertudoTesteTitulo, sizeof vertudoTesteTitulo, "%s", d ? d : "");
 }
 
 void cachearte_marcar_grupo(int grupo, const char *url, int variante, int essencial, int emUso) {
@@ -1374,6 +1380,31 @@ int main(void) {
     assert(foco.fileira == 0 && foco.coluna == 2);
     ticksTeste = 0;
     puts("home 1.4.9 hold opens focused poster menu, focus returns: ok");
+  }
+
+  // 19: See All (catalogSeeAll) opens from the verTudo card past the last
+  // poster with the catalog identity, and the open path never writes Home
+  // foco (app.c routes events to vertudo while it is open), so the
+  // originating card is still focused when Back closes the overlay.
+  {
+    fileiras[0] = (Fileira){.tipo = FILEIRA_NORMAL, .n = 6, .ini = 0, .escala = 1.0f, .verTudo = 1};
+    snprintf(fileiras[0].titulo, sizeof fileiras[0].titulo, "Sample catalog 1");
+    snprintf(fileiras[0].catId, sizeof fileiras[0].catId, "catalog-1");
+    snprintf(fileiras[0].catTipo, sizeof fileiras[0].catTipo, "movie");
+    nFileiras = 1;
+    foco.fileira = 0; foco.coluna = 6;
+    vertudoTesteChamadas = 0;
+    ticksTeste = 1000;
+    { SDL_Event e = {0};
+      e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; home_evento(&e);
+      e.type = SDL_KEYUP; home_evento(&e); }
+    assert(vertudoTesteChamadas == 1);
+    assert(!strcmp(vertudoTesteTitulo, "Sample catalog 1"));
+    assert(!strcmp(vertudoTesteId, "catalog-1"));
+    assert(!strcmp(vertudoTesteTipo, "movie"));
+    assert(foco.fileira == 0 && foco.coluna == 6);
+    ticksTeste = 0;
+    puts("19 see-all opens from verTudo card, Home focus intact on return: ok");
   }
 #endif
 

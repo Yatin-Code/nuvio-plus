@@ -456,6 +456,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 34, PESO_REGULAR }, // TXT_G34R
   { 40, PESO_BOLD    }, // TXT_G40B (600 light-on-dark -> Bold, rule above)
   { 24, PESO_MEDIUM  }, // TXT_G24M
+  { 34, PESO_MEDIUM  }, // TXT_G34M
 #endif
 };
 

@@ -606,14 +606,19 @@ static void pessoaNascimentoLinha(char *linha, size_t cap, time_t agora) {
   if (temFim)
     idioma_data_curta(idioma, fim.tm_mday, idioma_mes_curto(idioma, fim.tm_mon),
                       fim.tm_year + 1900, fal, sizeof fal);
-  int n = snprintf(linha, cap, "%s: %s%s%s", idioma == IDIOMA_EN ? "Born" : "Nascido",
+  // Official cast_detail_born/cast_detail_age (strings.xml): PT-BR label is
+  // "Nascimento", age is "age %d" / "%d anos", localized in every table.
+  int n = snprintf(linha, cap, "%s: %s%s%s", idioma == IDIOMA_EN ? "Born" : i18n("Nascimento"),
                    nasc, fal[0] ? " — †" : "", fal);
   if (temInicio && (temFim || localtime_r(&agora, &fim)) && n > 0 && (size_t)n < cap) {
     int idade = fim.tm_year - inicio.tm_year;
     if (fim.tm_mon < inicio.tm_mon ||
         (fim.tm_mon == inicio.tm_mon && fim.tm_mday < inicio.tm_mday)) idade--;
-    if (idade >= 0)
-      snprintf(linha + n, cap - (size_t)n, idioma == IDIOMA_EN ? " (age %d)" : " (%d anos)", idade);
+    if (idade >= 0) {
+      char idadeTxt[64];
+      snprintf(idadeTxt, sizeof idadeTxt, idioma == IDIOMA_EN ? "age %d" : i18n("%d anos"), idade);
+      snprintf(linha + n, cap - (size_t)n, " (%s)", idadeTxt);
+    }
   }
 }
 #endif

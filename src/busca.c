@@ -2108,13 +2108,16 @@ static void desenhaInicioNuvio(void) {
   const GfxRect botao = { x, y, tam, tam };
   const GfxRect campo = { xCampo, y, NV_TELA_W - xCampo - x - 14.0f, tam };
   const float meio = (NV_TELA_W - 16.0f) * 0.5f;
-  TxtLinha texto = txt_linha(TXT_G34R, nConsulta ? consulta : "Search movies & series",
-                              nConsulta ? 244 : 140, nConsulta ? 244 : 140,
-                              nConsulta ? 244 : 140, 255);
+  // Official .search-input-field (components-09.css:182-205): 34/500,
+  // placeholder --text-tertiary #808080, typed text --text-color. Empty-state
+  // h2 is 56/600 (TXT_TITULO2) and p is 24 secondary (:225-238).
+  TxtLinha texto = txt_linha(TXT_G34M, nConsulta ? consulta : "Search movies & series",
+                              nConsulta ? 255 : 128, nConsulta ? 255 : 128,
+                              nConsulta ? 255 : 128, 255);
   TxtLinha titulo = txt_linha(TXT_TITULO2, "Start Searching", 255, 255, 255, 255);
-  TxtLinha dica = txt_linha(TXT_BODY, discover ? "Enter at least 2 characters"
+  TxtLinha dica = txt_linha(TXT_V2_24, discover ? "Enter at least 2 characters"
                               : "Discover is disabled. Enter at least 2 characters",
-                            170, 170, 170, 255);
+                            179, 179, 179, 255);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 1);
   if (discover) {
     gfx_cor(botao, 0.2f, 0.13f, 0.13f, 0.13f, 1);

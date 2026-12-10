@@ -129,6 +129,9 @@ int main(void) {
     canalSessao = 0;
   }
   { int i;
+    // Speed list top: padding 48 + title 56 + margin 16 (components-34/35);
+    // at 143 the last row sub-label clipped in the official comparison.
+    assert(fabsf(nuvioSpeedTopo() - 120.0f) < 0.01f);
     aberto = 1; saindo = 0; visivel = 1; barraFoco = skipFoco = 0;
     video_velocidade(VEL_NORMAL); botao = PLR_SPEED;
     assert(ativarBotao(PLR_SPEED, 0));

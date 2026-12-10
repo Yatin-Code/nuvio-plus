@@ -181,6 +181,14 @@ int main(void) {
   // Filmography count badge (components-51.css:441-451, 24/32 500 tertiary).
   assert(NV_NUVIO_PESSOA_CONTAGEM == TXT_G24M);
   puts("20 person count-badge token (24/500): ok");
+  // Born/age copy (cast_detail_born/cast_detail_age): PT-BR "Nascimento" /
+  // "%d anos", EN "Born" / "age %d"; harness locale picks one of the pair.
+  { const char *rot = i18n("Nascimento");
+    char idtxt[64];
+    snprintf(idtxt, sizeof idtxt, i18n("%d anos"), 46);
+    assert(!strcmp(rot, "Nascimento") || !strcmp(rot, "Born"));
+    assert(!strcmp(idtxt, "46 anos") || !strcmp(idtxt, "age 46")); }
+  puts("20 person born/age copy keys: ok");
 
   // 03.5: the r4 official frames (official-resume.png, official-play.png)
   // show only the hero actions — Play/Resume, Play from Beginning, + and the
