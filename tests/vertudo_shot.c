@@ -114,7 +114,15 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  // GLES2 dialect like the TV; desktop 2.1 compat segfaults llvmpipe here
+  // (same note as busca_shot.c / retry_shot.c).
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#endif
   w = SDL_CreateWindow("Nuvio: abas da colecao", SDL_WINDOWPOS_CENTERED,
                        SDL_WINDOWPOS_CENTERED, 1920, 1080,
                        SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
@@ -254,6 +262,17 @@ int main(int argc, char **argv) {
   shotGrade = 12; tabFocus = 0; tabCursor = 0; foco = 0;
   snprintf(nome, sizeof nome, "%s-grade-painel.bmp", saida);
   captura(nome, w);
+#ifdef NV_TPK_NUVIO_HOME
+  // folderDetail TABBED_GRID: pasta Grade comum entra no molde oficial
+  // (topo da grade 233.48 com abas; 167.88 com uma fonte so).
+  assert(folderNuvio());
+  assert(fabsf(folderTopo() - 233.48f) < 0.01f);
+  pasta.nSources = 1;
+  assert(fabsf(folderTopo() - 167.88f) < 0.01f);
+  pasta.nSources = 2;
+#else
+  assert(!folderNuvio());
+#endif
   shotGrade = 0;
 
   // FILMOGRAFIA DE DIRETOR (205): retrato do pacote, retrato menor ("so TMDB",
@@ -294,11 +313,18 @@ int main(int argc, char **argv) {
       pasta.nSources = 1;
       if (fotos[k]) {
         snprintf(pasta.frameDir, sizeof pasta.frameDir, "%s/dir%d", getenv("NUVIO_DADOS"), k);
-        snprintf(cmd, sizeof cmd, "mkdir -p '%s' && cp '%s' '%s/portrait%s'", pasta.frameDir, fotos[k],
-                 pasta.frameDir, strstr(fotos[k], ".png") ? ".png" : ".jpg");
+        if (access(fotos[k], R_OK) == 0) {
+          snprintf(cmd, sizeof cmd, "mkdir -p '%s' && cp '%s' '%s/portrait%s'", pasta.frameDir, fotos[k],
+                   pasta.frameDir, strstr(fotos[k], ".png") ? ".png" : ".jpg");
+        } else {
+          // O retrato do pacote pode nao vir no checkout (arvore Linux):
+          // sem o arquivo a cena roda como a variante sem foto, sem abortar.
+          snprintf(cmd, sizeof cmd, "mkdir -p '%s'", pasta.frameDir);
+        }
         assert(system(cmd) == 0);
       }
       snprintf(titulo, sizeof titulo, "%s", pasta.title);
+      assert(!folderNuvio());   // diretor e filmografia, fora do folderDetail
       shotGrade = 8; tabFocus = 0; tabCursor = 0; foco = 0;
       snprintf(nome, sizeof nome, "%s-diretor-%s.bmp", saida, rot[k]);
       captura(nome, w);

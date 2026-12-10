@@ -18,6 +18,7 @@
 // o numero de retangulos do quadro — o que da para medir no Mac do custo de
 // desenho; o custo em ms de GPU so existe na TV.
 #include "ajustes.h"
+#include "experiencia.h"
 #include "nvtmp.h"
 #include "artehero.h"
 #include "catalogo.h"
@@ -194,6 +195,15 @@ static void ajusta(int layout, int vidro) {
   if (getenv("NV_AJ")) fprintf(a, "%s\n", getenv("NV_AJ"));   // ex.: "heroSectionEnabled 1"
   fclose(a);
   ajustes_dir(dirDados);
+  // Layout oficial (paridade): NV_HOME_EXP=1/2/3 (Moderno/Grid/Classico) grava
+  // a escolha do perfil que o renderer flag-on le (homeLayoutLocal nao basta).
+  { const char *exp = getenv("NV_HOME_EXP");
+    if (exp && *exp) {
+      int esc = atoi(exp);
+      experiencia_perfil_carregar(1);
+      assert(experiencia_layout_definir_settings(esc));
+      assert(experiencia_layout_oficial() == esc);
+    } }
   gfx_escala_txt_definir(getenv("NV_STAGE_SCALE") ? (float)atof(getenv("NV_STAGE_SCALE")) : ajustes_escala_texto());
   ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_OPAC / _FOSCO
   // O roteamento de app.c (app_atualizar), que este teste nao roda.

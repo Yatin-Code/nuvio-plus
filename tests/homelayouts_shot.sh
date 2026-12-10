@@ -71,3 +71,10 @@ for f in "$saida"/h-*.bmp; do
   [ -e "$f" ] || continue
   sips -s format png "$f" --out "${f%.bmp}.png" >/dev/null 2>&1 && rm -f "$f"
 done
+# Linux: sem sips, PNG ao lado do BMP via ffmpeg (mesma leitura do busca_shot).
+if [ "$(uname -s)" = Linux ] && command -v ffmpeg >/dev/null 2>&1; then
+  for f in "$saida"/h-*.bmp; do
+    [ -e "$f" ] || continue
+    ffmpeg -y -v error -i "$f" "${f%.bmp}.png" && rm -f "$f"
+  done
+fi

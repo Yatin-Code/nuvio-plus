@@ -7,6 +7,7 @@
 # humano.
 #
 #   bash tests/explorar_shot.sh /tmp/nuvio-explorar
+#   NUVIO_FLAG=1 bash tests/explorar_shot.sh <prefixo>  (branch de paridade)
 set -eu
 cd "$(dirname "$0")/.."
 out="${1:-${TMPDIR:-/tmp}/nuvio-explorar}"
@@ -18,11 +19,27 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   [ "$source" != src/main.c ] && sources+=("$source")
 done
-cc "${sources[@]}" tests/explorar_shot.c -Isrc -o "$tmp/shot" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -DNV_SUPABASE_URL='""' -DNV_SUPABASE_ANON_KEY='""' -DNV_TV_LOGIN_BASE='""' \
-  -DNV_TRAKT_CLIENT_ID='""' -DNV_TRAKT_CLIENT_SECRET='""' \
-  -DNV_SIMKL_CLIENT_ID='""' -DNV_SIMKL_APP='""' -DNV_TMDB_API_KEY='""' \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wno-deprecated-declarations -Wno-macro-redefined
+extra=()
+if [ -n "${NUVIO_FLAG:-}" ]; then extra+=(-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME); fi
+if [ "$(uname -s)" = Linux ]; then
+  # Linux host, offscreen como tests/busca_shot.sh / colecoesui_shot.sh.
+  export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}" LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
+  cc "${sources[@]}" tests/explorar_shot.c -Isrc -o "$tmp/shot" \
+    -O1 -g -DNV_LINUX_DESKTOP "${extra[@]}" \
+    -DNV_SUPABASE_URL='""' -DNV_SUPABASE_ANON_KEY='""' -DNV_TV_LOGIN_BASE='""' \
+    -DNV_TRAKT_CLIENT_ID='""' -DNV_TRAKT_CLIENT_SECRET='""' \
+    -DNV_SIMKL_CLIENT_ID='""' -DNV_SIMKL_APP='""' -DNV_TMDB_API_KEY='""' \
+    $(pkg-config --cflags sdl2 SDL2_image SDL2_ttf) \
+    -lGLESv2 $(pkg-config --libs sdl2 SDL2_image SDL2_ttf) -lz -pthread -lm \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  cc "${sources[@]}" tests/explorar_shot.c -Isrc -o "$tmp/shot" \
+    -O1 -g "${extra[@]}" \
+    -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -DNV_SUPABASE_URL='""' -DNV_SUPABASE_ANON_KEY='""' -DNV_TV_LOGIN_BASE='""' \
+    -DNV_TRAKT_CLIENT_ID='""' -DNV_TRAKT_CLIENT_SECRET='""' \
+    -DNV_SIMKL_CLIENT_ID='""' -DNV_SIMKL_APP='""' -DNV_TMDB_API_KEY='""' \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wno-deprecated-declarations -Wno-macro-redefined
+fi
 "$tmp/shot" "$out"

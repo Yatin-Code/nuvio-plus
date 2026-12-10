@@ -25,6 +25,7 @@
 #include "ajustes.h"
 #include "rail_shot.h"
 #include "dados.h"
+#include "descoberta.h"
 #include "vidro_telas.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -137,6 +138,40 @@ static void semearCatalogo(void) {
   cat_definir_tudo(itens, NCAT, NULL, 0);
 }
 
+// Modo Discover (paridade, #18): duas fileiras de addon. Com base em host
+// que nao responde, a tela fica no carregando; com base invalida (.invalid,
+// DNS falha na hora), assenta no estado vazio/erro oficial.
+static void semearDiscover(const char *base) {
+  static CatItem itens[12];
+  static CatFileira fils[2];
+  int i;
+  memset(itens, 0, sizeof itens);
+  memset(fils, 0, sizeof fils);
+  for (i = 0; i < 12; i++) {
+    CatItem *c = &itens[i];
+    snprintf(c->imdb, sizeof c->imdb, "tt-disc-%02d", i);
+    snprintf(c->tipo, sizeof c->tipo, "%s", CAT[i].tipo);
+    snprintf(c->titulo, sizeof c->titulo, "%s", CAT[i].titulo);
+    snprintf(c->genero, sizeof c->genero, "%s", CAT[i].genero);
+    snprintf(c->meta, sizeof c->meta, "%s", CAT[i].meta);
+    snprintf(c->poster, sizeof c->poster, "deploy/app/art/poster/%s.jpg", CAT[i].poster);
+    c->nota = CAT[i].nota;
+  }
+  snprintf(fils[0].chave, sizeof fils[0].chave, "xperience_movie_movies");
+  snprintf(fils[0].titulo, sizeof fils[0].titulo, "Movies");
+  snprintf(fils[0].tipo, sizeof fils[0].tipo, "movie");
+  snprintf(fils[0].base, sizeof fils[0].base, "%s", base);
+  snprintf(fils[0].catId, sizeof fils[0].catId, "movies");
+  fils[0].ini = 0; fils[0].n = 8;
+  snprintf(fils[1].chave, sizeof fils[1].chave, "xperience_series_series");
+  snprintf(fils[1].titulo, sizeof fils[1].titulo, "Series");
+  snprintf(fils[1].tipo, sizeof fils[1].tipo, "series");
+  snprintf(fils[1].base, sizeof fils[1].base, "%s", base);
+  snprintf(fils[1].catId, sizeof fils[1].catId, "series");
+  fils[1].ini = 8; fils[1].n = 4;
+  cat_definir_tudo(itens, 12, fils, 2);
+}
+
 static void focoPublicado(char *dst, size_t n, int *grupos) {
   static MapaVizinhos v;
   unsigned rev = 0;
@@ -172,7 +207,15 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  // GLES2 dialect like the TV; desktop 2.1 compat segfaults llvmpipe here
+  // (same note as busca_shot.c / retry_shot.c).
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#endif
   win = SDL_CreateWindow("explorar-shot", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(win);
   gl = SDL_GL_CreateContext(win);
@@ -248,6 +291,30 @@ int main(int argc, char **argv) {
   tecla(SDLK_ESCAPE);
   { int idx = -1;
     assert(explorar_pediu_abrir(&idx) && idx == 2); }
+
+#ifdef NV_TPK_NUVIO_HOME
+  // Discover (modo da paridade): filtros Type/Catalog/Genre sobre a grade.
+  // Host mudo segura o carregando para o quadro 7; base .invalid falha na
+  // hora e assenta no estado vazio/erro oficial do quadro 8.
+  semearDiscover("http://10.255.255.1:9/xperience");
+  assert(cat_n_fileiras() == 2);
+  explorar_abrir_discover(1);
+  quadros(10, NULL);
+  assert(desc_vertudo_carregando());
+  quadros(80, "7-discover-carregando");
+  semearDiscover("https://addon.invalid/xperience");
+  desc_vertudo_fechar();
+  explorar_abrir_discover(1);
+  { int i;
+    for (i = 0; i < 120 && desc_vertudo_carregando(); i++) {
+      quadros(10, NULL);
+      SDL_Delay(50);
+    }
+    assert(!desc_vertudo_carregando());
+    assert(desc_vertudo_n() == 0);
+  }
+  quadros(70, "8-discover-estado");
+#endif
 
   printf("explorar_shot: raiz=%s -> %s -> %s; capturas gravadas\n", raiz, passo1, passo2);
   explorar_encerrar();
