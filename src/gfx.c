@@ -1093,6 +1093,15 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
+#ifdef NV_TPK_NUVIO_HOME
+  // Continue Watching da Grade: rampa linear do components-14.css.
+  "  if (uPar.x > 0.5) {\n"
+  "    float a = 0.70 * clamp((vUv.y - 0.45) / 0.33, 0.0, 1.0);\n"
+  "    a += 0.25 * clamp((vUv.y - 0.78) / 0.22, 0.0, 1.0);\n"
+  "    gl_FragColor = vec4(uCor.rgb, uCor.a * a * m);\n"
+  "    return;\n"
+  "  }\n"
+#endif
   "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
   "  highp float t = clamp(vUv.y, 0.0, 1.0);\n"
   "  highp float g = mix(0.06, 0.18, smoothstep(0.00, 0.22, t));\n"
@@ -1131,7 +1140,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
+#ifdef NV_TPK_NUVIO_HOME
+  // Discover opta pelo mesmo object-fit: cover dos posteres no web.
+  "  vec4 t = texture2D(uTex, uPar.y < 0.0 ? cover(vUv) : vUv);\n"
+#else
   "  vec4 t = texture2D(uTex, vUv);\n"
+#endif
   // uFoco > 0 = ARTE DE TELA CHEIA COM O VEU DOS AJUSTES NA MESMA PASSADA (so
   // com arte opaca e alfa 1, ver gfx_arte_veu): preto de alfa V(x), V = uFoco
   // no meio, subindo ate uFoco + (1-uFoco)*uPar.x na borda esquerda e
@@ -1335,6 +1349,17 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
   "  }\n"
   "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+#ifdef NV_TPK_NUVIO_HOME
+  // Grade: imagem a 96% sobre --bg-color, com o gradiente preto do hero.
+  "  if (uPar.y < 0.0) {\n"
+  "    float y = vUv.y;\n"
+  "    float a = 0.04 + 0.06 * clamp(y / 0.48, 0.0, 1.0);\n"
+  "    a += 0.76 * clamp((y - 0.48) / 0.52, 0.0, 1.0);\n"
+  "    c = mix(uFundo, c, 0.96) * (1.0 - a);\n"
+  "    gl_FragColor = vec4(c, uCor.a * m * dentro);\n"
+  "    return;\n"
+  "  }\n"
+#endif
   "  float ge = smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
   "  float gb = smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
   "  c *= 1.0 - clamp(ge + gb - ge * gb, 0.0, 1.0);\n"
@@ -1748,7 +1773,11 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_EDITORIAL */
   {1,0},   /* GFX_VEU_CARD — precisa do SDF: o veu segue os cantos do card */
   {1,0},   /* GFX_BRILHO_TOPO — idem, e pelo mesmo motivo */
+#ifdef NV_TPK_NUVIO_HOME
+  {1,1},   /* GFX_ARTE — SDF para os cantos e cover opcional */
+#else
   {1,0},   /* GFX_ARTE — SDF para os cantos; sem cover, a arte nao e recortada */
+#endif
   {1,0},   /* GFX_LUZ — SDF para os cantos do painel */
   {0,0},   /* GFX_SINO — glifo vetorial, sem textura nem SDF de retangulo */
   {1,0}    /* GFX_ESQUELETO — SDF para os cantos do card */,
@@ -2565,7 +2594,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // fim deste desenho. Qualquer outro primeiro desenho pinta o fundo antes,
   // como sempre.
   if (dinPendente) {
-    if (modo == GFX_VITRINE && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
+    if (modo == GFX_VITRINE && pary >= 0.0f && tex && !giroOn && !snapAtivo && !miniAtiva && !recorteAtivo &&
         raio <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f &&
         progs[GFX_VITRINE_DIN].din >= 0 && !((gfx_modos_desligados >> (unsigned)GFX_FUNDO_DIN) & 1ull)) {
       float rx = r.x, ry = r.y, rw = r.w, rh = r.h;   // r ja em coordenadas de tela

@@ -48,8 +48,9 @@ static ColSource pastaFontes[COL_SOURCE_MAX];   // a pasta so aponta (#255)
 
 static void captura(const char *nome, SDL_Window *win) {
   int i;
+  const int quadros = shotGrade && getenv("NUVIO_FOLDER_SETTLED") ? 220 : 90;
   rail_shot_aplicar();
-  for (i = 0; i < 90; i++) {
+  for (i = 0; i < quadros; i++) {
     SDL_PumpEvents();
     txt_novo_quadro();
     tex_novo_quadro();
@@ -60,7 +61,13 @@ static void captura(const char *nome, SDL_Window *win) {
     vertudo_atualizar(1.0f / 60.0f, SDL_GetTicks());
     vertudo_desenhar(SDL_GetTicks());
     rail_shot_desenhar(MENU_INICIO);
-    if (i == 89) {
+    if (i == quadros - 1) {
+      if (quadros > 90)
+        for (int k = 0; k < shotGrade; k++) {
+          CatItem item;
+          assert(shot_vertudo_item(k, &item));
+          assert(tex_aspecto(item.poster) > 0.0f);
+        }
       unsigned char *pix = malloc(1920 * 1080 * 4);
       SDL_Surface *s;
       int y;
@@ -75,6 +82,7 @@ static void captura(const char *nome, SDL_Window *win) {
       free(pix);
     }
     SDL_GL_SwapWindow(win);
+    if (quadros > 90) SDL_Delay(8);
   }
   printf("captura: %s\n", nome);
 }

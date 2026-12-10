@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Discover reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  #root { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  #root .discover-shell { width: 100%; height: 100%; }
+</style>
+<div id="root"></div>
+<script type="module">
+import { DiscoverScreen, I18n, LayoutPreferences } from "./js/ui/screens/search/discoverScreen.js";
+
+await I18n.init("en");
+const response = await fetch("./populated/catalog/movie/movies.json");
+if (!response.ok) throw new Error("The shared Discover catalog fixture is required");
+const { metas } = await response.json();
+const showPosters = new URLSearchParams(location.search).get("art") !== "placeholder";
+const items = showPosters ? metas : metas.map(item => ({ ...item, poster: "" }));
+const catalog = { key: "fixture", catalogName: "Movies", addonName: "Xperience", type: "movie" };
+const root = document.getElementById("root");
+const settings = LayoutPreferences.get;
+LayoutPreferences.get = () => ({
+  ...settings.call(LayoutPreferences), discoverLocation: "in_search", posterLabelsEnabled: false
+});
+try {
+  const screen = Object.assign(Object.create(DiscoverScreen), {
+    container: root, items, typeOptions: ["movie", "series"], selectedType: "movie",
+    catalogOptions: [catalog], selectedCatalogKey: catalog.key,
+    genreOptions: ["Default"], selectedGenre: "Default",
+    watchedTitleIds: new Set(metas.slice(2, 5).map(item => item.id)),
+    buildNavigationModel() {}, bindCardEvents() {}, bindShellEvents() {}, bindPointerEvents() {},
+    restoreContentFocus() {}, scheduleDiscoverPosterHydration() {}
+  });
+  screen.render();
+} finally {
+  LayoutPreferences.get = settings;
+}
+root.querySelector('[data-picker="type"].library-picker-anchor').classList.add("focused");
+const posters = [...root.querySelectorAll(".discover-card img[data-src]")];
+await Promise.all(posters.map(async poster => {
+  poster.loading = "eager";
+  poster.src = poster.dataset.src;
+  await poster.decode();
+}));
+if (showPosters && posters.length !== items.length) throw new Error("The reference must show every fixture poster");
+if (!(await document.fonts.load("600 24px Inter")).length) throw new Error("Inter is required");
+document.title = "Discover reference ready";
+</script>
+</html>

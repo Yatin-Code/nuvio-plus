@@ -191,6 +191,8 @@ static int vzLinha = -1, vzCol;       // -1 = botao "Abrir titulo"
 #define EX_DISC_POSTER_H 372.0f
 #define EX_DISC_TOPO 269.0f
 #define EX_DISC_PICKER_VIS 7
+#define EX_DISC_SIDE_PAD 48.0f
+#define EX_DISC_BG (13.0f / 255.0f)
 static int discTipos[2], discNTipos, discTipo;
 static int discCatalogos[EX_DISC_CAT_MAX], discNCatalogos, discCatalogo;
 static char discCatalogoChave[192];
@@ -205,15 +207,14 @@ static float discScroll;
 // Official Discover shell geometry: .discover-main padding 24/48
 // (components-09.css:377), legacy sidebar rail margin on the root route
 // (components-09.css:380-383). Native rail comes from ajustes.
-static float discContentW(void) {
+static float discInicio(void) {
   float rail = discSemSidebar ? 0.0f : ajustes_rail_largura_fixa();
   if (!discSemSidebar && rail < 1.0f && menu_visivel() && !menu_nuvio_sidebar())
     rail = 144.0f;
-  // Right padding 64, not 48: measured on the official 1080p frame the
-  // filter row ends at x=1856 with xMain=48 (content 1808), and the card
-  // tracks pitch at 304px ((1808+16)/6) — seeall-grid gap 20/16
-  // (components-52.css:38-45) on a 1808 container.
-  return NV_TELA_W - (48.0f + rail) - 64.0f;
+  return EX_DISC_SIDE_PAD + rail;
+}
+static float discContentW(void) {
+  return NV_TELA_W - discInicio() - EX_DISC_SIDE_PAD;
 }
 
 // .seeall-grid repeat(auto-fill, minmax(248px, 1fr)) gap 20px 16px
@@ -553,7 +554,7 @@ static void discCheckWatched(float cx, float cy, float r, float g, float b) {
                                  { 9.0f, 19.0f }, { 21.0f, 7.0f }, { 19.59f, 5.59f } };
   const float s = 28.0f / 24.0f;
   float vx;
-  // Fatias de 0.25 do viewBox (0.29 px) com 0.64 px de largura e raio 0:
+  // Fatias de 0.25 do viewBox (0.29 px) com 0.93 px de largura e raio 0:
   // cada pixel do traco e coberto por ~2 fatias quadradas e o nucleo sai
   // cheio (medido no frame oficial: nucleo #111; pilula de raio 0.5 deixava
   // o miolo em cinza ~66 e 175 px escuros contra 270).
@@ -572,7 +573,7 @@ static void discCheckWatched(float cx, float cy, float r, float g, float b) {
     for (e = 0; e + 1 < ny; e += 2) {
       if (ys[e + 1] - ys[e] < 0.4f) continue;
       gfx_cor((GfxRect){ cx + (vx - 12.0f) * s, cy + (ys[e] - 12.0f) * s,
-                         s * 0.55f, (ys[e + 1] - ys[e]) * s },
+                         s * 0.8f, (ys[e + 1] - ys[e]) * s },
               0, r, g, b, 1.0f);
     }
   }
@@ -581,18 +582,15 @@ static void discCheckWatched(float cx, float cy, float r, float g, float b) {
 static void discDesenhar(Uint32 agora) {
   int n = desc_vertudo_n();
   const CatFileira *f = discCatalogoIndice() >= 0 ? cat_fileira(discCatalogoIndice()) : NULL;
-  float rail = discSemSidebar ? 0.0f : ajustes_rail_largura_fixa();
-  if (!discSemSidebar && rail < 1.0f && menu_visivel() && !menu_nuvio_sidebar()) rail = 144.0f;
-  float xMain = 48.0f + rail;
-  float contentW = NV_TELA_W - xMain - 64.0f;
+  float xMain = discInicio();
+  float contentW = discContentW();
   float filterGap = 24.0f;
-  // Flex 1 1 0 nos tres filtros: (1808-48)/3 = 586.67, comecos em
-  // 48/659/1270 no frame oficial (medido).
+  // Flex 1 1 0: 592px em x48/664/1280 na referencia de largura cheia.
   float filterW = (contentW - filterGap * 2.0f) / 3.0f;
   float acR, acG, acB;
   ajustes_acento(&acR, &acG, &acB);
   const int branco = discBranco(acR, acG, acB);
-  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, 1);
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
   // .seeall-title 56px at shell padding 24 (components-52.css:8,24-28);
   // heading copy from discoverScreenMethods-05:249.
   // Glifo da oficial em y=33..74; o nosso em 37..80 na linha de 24 — sobe 4
@@ -655,10 +653,10 @@ static void discDesenhar(Uint32 agora) {
         gfx_cor((GfxRect){ r.x + r.w - 2.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, fc2, fc2, fc2, 1);
       }
     }
-    gfx_cor((GfxRect){ r.x + 40.0f, r.y - 1.0f, r.w - 80.0f, 1.0f }, 0, 0, 0, 0, 1);
-    gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h, r.w - 80.0f, 1.0f }, 0, 0, 0, 0, 1);
-    gfx_cor((GfxRect){ r.x - 1.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, 0, 0, 0, 1);
-    gfx_cor((GfxRect){ r.x + r.w, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, 0, 0, 0, 1);
+    gfx_cor((GfxRect){ r.x + 40.0f, r.y - 1.0f, r.w - 80.0f, 1.0f }, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
+    gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h, r.w - 80.0f, 1.0f }, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
+    gfx_cor((GfxRect){ r.x - 1.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
+    gfx_cor((GfxRect){ r.x + r.w, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
     discTexto(i == 0 ? (discEn() ? "Type" : i18n("Tipo")) :
               i == 1 ? (discEn() ? "Catalog" : i18n("Catálogo"))
                      : (discEn() ? "Genre" : i18n("Gênero")),
@@ -696,9 +694,6 @@ static void discDesenhar(Uint32 agora) {
       CatItem it;
       if (!discItem(i, &it)) continue;
       float x = xMain + col * trackStep, y = EX_DISC_TOPO + row * passo - discScroll;
-      // No frame oficial (contentW 1808) os cartoes comecam em
-      // 48/352/656/960/1265/1569: os dois ultimos deslocam 1 px.
-      if (contentW > 1800.0f && col >= 4) x += 1.0f;
       GfxRect r = { x, y, EX_DISC_POSTER_W, EX_DISC_POSTER_H };
       int sel = discFocoFiltro < 0 && discLinha == row && discColuna == col;
       // .discover-card-poster: 372px high, radius 12, 2px border
@@ -717,10 +712,16 @@ static void discDesenhar(Uint32 agora) {
       }
       gfx_cor(er, 12.0f / er.h, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1);
       const char *art = posterprov_card_addon(it.origem, it.imdb, it.tmdb, it.tipo, it.poster);
-      GLuint tex = art && art[0] ? tex_obter_larg(art, 248) : 0;
-      if (tex)
+      float aspArte = tex_aspecto(art);
+      GLuint tex = art && art[0] ? tex_obter_larg_qualquer(art,
+                                fmaxf(EX_DISC_POSTER_W, EX_DISC_POSTER_H * aspArte)) : 0;
+      if (tex) {
+        float aspectoAnterior = gfx_tex_aspect_atual;
+        gfx_tex_aspect_atual = aspArte > 0.0f ? aspArte : tex_aspecto(art);
         gfx_rect((GfxRect){er.x + 2.0f, er.y + 2.0f, er.w - 4.0f, er.h - 4.0f}, tex,
-                 GFX_ARTE, 0, 0, 0, 10.0f / (er.h - 4.0f), 1, 1, 1, 1);
+                 GFX_ARTE, 0, 0, -1.0f, 10.0f / (er.h - 4.0f), 1, 1, 1, 1);
+        gfx_tex_aspect_atual = aspectoAnterior;
+      }
       if (sel) gfx_anel(er, 12.0f / er.h, 2.0f, secR, secG, secB, 1);
       if (!sel) {
         // Bordas retas do cartao: no frame oficial elas sao cheias (34) por
@@ -732,8 +733,8 @@ static void discDesenhar(Uint32 agora) {
         gfx_cor((GfxRect){ er.x + 12.0f, er.y + er.h - 1.0f, er.w - 24.0f, 1.0f }, 0, cc, cc, cc, 1);
         gfx_cor((GfxRect){ er.x, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, cc, cc, cc, 1);
         gfx_cor((GfxRect){ er.x + er.w - 1.0f, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, cc, cc, cc, 1);
-        gfx_cor((GfxRect){ er.x + er.w, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, 0, 0, 0, 1);
-        gfx_cor((GfxRect){ er.x - 1.0f, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, 0, 0, 0, 1);
+        gfx_cor((GfxRect){ er.x + er.w, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
+        gfx_cor((GfxRect){ er.x - 1.0f, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, EX_DISC_BG, EX_DISC_BG, EX_DISC_BG, 1);
       }
       // Selo de visto (.title-watched-badge, components-11.css:347-361):
       // disco de 34px a 14px do canto, fundo --secondary-color, check de

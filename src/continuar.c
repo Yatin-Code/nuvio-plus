@@ -92,7 +92,9 @@ static void continuar_grid_oficial(const CatItem *ci, GfxRect r, float raio) {
     snprintf(selo, sizeof selo, "%s", en ? "Continue" : i18n("Continuar"));
   }
 
-  gfx_veu_base(r, raio, NV_CW_VEU_F, NV_CW_VEU_A);
+  // components-14.css: transparent through 45%, background tint at 78%/100%.
+  gfx_rect(r, 0, GFX_VEU_CARD, 0, 1.0f, 0, raio,
+           13.0f / 255.0f, 13.0f / 255.0f, 13.0f / 255.0f, 1.0f);
 
   {
     TxtLinha tb = txt_linha(TXT_CWG_BADGE, selo, 255, 255, 255, 240);

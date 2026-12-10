@@ -2990,26 +2990,30 @@ static void folderHeader(float a, float x0) {
   // Eyebrow oficial: letter-spacing 0.08em (components-52.css:175-181) =
   // 1.44px a 18px — medido no frame: "STREAMING" ocupa 116px, nao ~97.
   // A InterDisplay e mais estreita que a Inter do frame (110 com 1.44):
-  // 2.19 de tracking ate o G final em x=164 como no oficial.
-  float eyebrowW = txt_tracking(TXT_G18R, eyebrowTxt, 179, 179, 179, x0, FD_TOPO_Y, a, 2.19f);
+  // A tinta do frame com Inter comeca em x49/y53, um pixel para dentro e
+  // para baixo da InterDisplay; a caixa navegavel continua no mesmo lugar.
+  float eyebrowW = txt_tracking(TXT_G18R, eyebrowTxt, 179, 179, 179, x0 + 1.0f, FD_TOPO_Y + 1.0f, a, 2.19f);
   cabEb = (GfxRect){x0, FD_TOPO_Y, eyebrowW, eyebrow.h};
   TxtLinha tt = txt_linha_corta(TXT_TITULO2, titulo, 255, 255, 255, 255, NV_TELA_W - 96.0f);
-  // Glifo medido: oficial em y=98..138 (caixa em 89.4); o nosso caia 4px
-  // abaixo (102..144) — mesmo desloco do titulo do Discover. O N oficial
-  // comeca em x=52 (nosso bearing da InterDisplay da 51): +1 no titulo.
-  txt_desenhar_alpha(tt, x0 + 1.0f, FD_TITLE_Y - 4.0f, a);
+  // Alinha a tinta da InterDisplay com a linha do titulo em Inter.
+  txt_desenhar_alpha(tt, x0, FD_TITLE_Y - 5.0f, a);
   cabTt = (GfxRect){x0, FD_TITLE_Y, tt.w, tt.h};
   cabCy = FD_TITLE_Y + 30.0f;
   if (!collection || collection->nSources <= 1) return;
   cabCy = FD_TABS_Y + FD_TAB_H * 0.5f;
-  const float PAD = 22.0f, GAP = 14.0f, W = vtFim() - x0;
+  const float PAD = 22.0f, GAP = 14.0f, TRACKING = 0.62f, TEXT_MAX = 420.0f;
+  const float W = vtFim() - x0;
   float larg[COL_SOURCE_MAX], pos[COL_SOURCE_MAX], px = 0.0f;
+  int comTracking[COL_SOURCE_MAX];
   static char rot[COL_SOURCE_MAX][180];
   int nAbas = collection->nSources;
   if (nAbas > COL_SOURCE_MAX) nAbas = COL_SOURCE_MAX;
   abaRotulos(rot, nAbas);
   for (int i = 0; i < nAbas; i++) {
-    larg[i] = txt_linha_corta(TXT_HERO_SEC, rot[i], 179, 179, 179, 255, 420.0f).w + PAD * 2.0f;
+    TxtLinha t = txt_linha_corta(TXT_HERO_SEC, rot[i], 179, 179, 179, 255, TEXT_MAX);
+    float comEspaco = txt_tracking(TXT_HERO_SEC, rot[i], 179, 179, 179, -1.0f, 0.0f, 0.0f, TRACKING);
+    comTracking[i] = comEspaco <= TEXT_MAX;
+    larg[i] = (comTracking[i] ? comEspaco : t.w) + PAD * 2.0f;
     pos[i] = px; px += larg[i] + GAP;
   }
   int alvo = tabFocus && tabCursor >= 0 && tabCursor < nAbas ? tabCursor : source;
@@ -3042,8 +3046,14 @@ static void folderHeader(float a, float x0) {
       gfx_anel(pill, NV_RAIO_PILL, 1.0f, 1, 1, 1, (sel ? 0.30f : 0.14f) * ah);
     }
     int cor = (f || sel) ? 255 : 179;
-    TxtLinha t = txt_linha_corta(TXT_HERO_SEC, rot[i], cor, cor, cor, 255, 420.0f);
-    txt_desenhar_alpha(t, x + PAD, pill.y + (pill.h - t.h) * 0.5f, ah);
+    TxtLinha t = txt_linha_corta(TXT_HERO_SEC, rot[i], cor, cor, cor, 255, TEXT_MAX);
+    float textoY = pill.y + (pill.h - t.h) * 0.5f;
+    // A InterDisplay e mais estreita que a Inter usada na referencia.
+    // Compensa em rotulos curtos sem perder a elipse dos rotulos longos.
+    if (comTracking[i])
+      txt_tracking(TXT_HERO_SEC, rot[i], cor, cor, cor, x + PAD + 1.0f, textoY, ah, TRACKING);
+    else
+      txt_desenhar_alpha(t, x + PAD, textoY, ah);
   }
   gfx_sem_recorte();
 }
@@ -3347,7 +3357,10 @@ static const char *artePoster(const CatItem *it);
 static void seeAllPoster(int i, const CatItem *it, float x, float y,
                          float w, float h, float alpha, Uint32 agora, int sel) {
   const char *art = artePoster(it);
-  GLuint tex = art && art[0] ? tex_obter_larg(art, w) : 0;
+  float aspArte = tex_aspecto(art);
+  // O recorte de um backdrop precisa da altura inteira, mesmo num cartaz
+  // estreito. Mostra a copia menor ate a promocao do cache terminar.
+  GLuint tex = art && art[0] ? tex_obter_larg_qualquer(art, fmaxf(w, h * aspArte)) : 0;
   float border = 2.0f, cardRadius = 12.0f / h;
   float fundo = (sel ? 48.0f : 34.0f) / 255.0f;
   float acR, acG, acB;
@@ -3378,7 +3391,7 @@ static void seeAllPoster(int i, const CatItem *it, float x, float y,
     gfx_borda_foco_atual = 0.0f;
     gfx_varre_atual = 10000.0f; // move the legacy specular entirely outside the poster
     memset(gfx_card_heroi_veu_atual, 0, sizeof gfx_card_heroi_veu_atual);
-    gfx_tex_aspect_atual = tex_aspecto(art);
+    gfx_tex_aspect_atual = aspArte > 0.0f ? aspArte : tex_aspecto(art);
     gfx_rect(img, tex, GFX_CARD, 1.0f, 0.0f, 0.0f,
              10.0f / img.h, 0, 0, 0, alpha * arteAlpha);
   } else if (i < VT_MAX) {

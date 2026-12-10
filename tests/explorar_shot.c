@@ -238,6 +238,11 @@ int main(int argc, char **argv) {
   assert(txt_iniciar("deploy/app", 1));
   gfx_icones_dir("deploy/app/art");
   tex_iniciar(64);
+  if (getenv("NUVIO_DISCOVER_POPULATED")) {
+    char cache[700];
+    snprintf(cache, sizeof cache, "%s/cache", dados_dir());
+    tex_cache_dir(cache);
+  }
   gfx_tex_esquecer(0);
   semearCatalogo();
 
@@ -343,6 +348,20 @@ int main(int argc, char **argv) {
       }
       assert(!desc_vertudo_carregando());
       assert(desc_vertudo_n() > 0);
+      if (getenv("NUVIO_DISCOVER_POPULATED")) {
+        Uint32 inicio = SDL_GetTicks();
+        int prontos;
+        do {
+          prontos = 0;
+          quadros(6, NULL);
+          for (int k = 0; k < desc_vertudo_n(); k++) {
+            CatItem item;
+            if (desc_vertudo_item(k, &item) && tex_aspecto(item.poster) > 0.0f) prontos++;
+          }
+          SDL_Delay(10);
+        } while (prontos < desc_vertudo_n() && SDL_GetTicks() - inicio < 8000);
+        assert(prontos == desc_vertudo_n());
+      }
       quadros(70, "9-discover-grade");
     } }
 #endif

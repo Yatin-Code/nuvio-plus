@@ -195,6 +195,54 @@ files + subpixel AA), poster resampling and the missing same-fixture
 official Grid frame are the measured remainder. TV remote/live checks
 remain the user's.
 
+### Grid, Discover and Folder capture fixtures (2026-12-10)
+
+- The reference is NuvioTVSmart 1.4.9 at `24f6ad7`. The browser pages use
+  its real render functions with synthetic catalog data and artwork already
+  in the native test resources. The viewport is 1920×1080, device scale 1.
+- The Grid harness `tests/homelayouts_shot.c` exports the rows and playback progress
+  it actually renders when `NV_GRID_FIXTURE` names an output file.
+  Set `NV_HOME_EXP=2 NUVIO_SHOT_EN=1 NV_MENU=1` and compile with
+  `-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME`. Run the reference page
+  `tests/home_grid_reference.html` alongside the exported `grid.tsv`.
+  The second focus state uses `?focus=right` and keeps the hero fixed.
+- The Discover reference `tests/discover_reference.html` reads the same local catalog
+  JSON as `NUVIO_DISCOVER_BASE` in `tests/explorar_shot.c`. The
+  `?art=placeholder` mode shows the same 18 items with blank poster art.
+  Set `NUVIO_DISCOVER_POPULATED=1` for the native capture with real
+  fixture artwork. The capture waits for every poster texture.
+- Serve these fixtures from `build/parity-review/2026-12-10/bytefix5/fixture-inter/`.
+  It maps the release's `css`, `js`, `res` and `assets` plus the native
+  `deploy/app/art`. Its local `inter.css` mirrors the release's Inter
+  variable face so the browser does not capture a fallback font. Use
+  `NUVIO_FOLDER_SETTLED=1` with `vertudo_shot` for a Folder capture
+  that checks the fixture's poster textures before saving.
+
+### 1080p results from matched fixtures
+
+| Screen | Exact RGB pixels | Mean RGB difference | Open items |
+| --- | ---: | ---: | --- |
+| #18 Discover with placeholder art | 98.63% (28,362 differing) | 0.45 / 255 | Text edges, chevrons and watched badge edges |
+| #18 Discover with 18 loaded posters | 55.43% (924,130 differing) | 1.95 / 255 | Poster filtering, text, provider genres and live TV navigation |
+| #24 Collection Folder with 12 loaded posters | 51.27% (1,010,558 differing) | 2.87 / 255 | Poster filtering, typography, `FOLLOW_LAYOUT` and on-TV behavior |
+| #16 Grid with Continue Watching | 20.90% (1,640,138 differing) | 5.61 / 255 | Artwork filtering, headline and progress rendering, Classic and on-TV behavior |
+
+The Discover placeholder comparison improved from 60.54% against this same
+1920px browser reference after the horizontal spacing and background were
+corrected. The earlier 98.73% result used a different, cropped reference.
+Folder moved from 50.14% to 51.27% against the settled Inter reference,
+with the header reaching 98.05%. Grid Right keeps the first hero pixel
+identical to its own pre-press capture and advances focus to episode S1 E4
+without moving the visible shelf. Its full-frame match against the official
+Right state is 20.90%. Side-by-sides and difference maps are in
+`build/parity-review/2026-12-10/bytefix5/deliver/`.
+
+Host checks passed for Home in both modes, the opt-in Continue Watching
+menu suite, Discover in both modes, Folder state and pagination, and final
+Linux C syntax in both modes. All three capture programs rendered with
+GLES. Samsung Tizen runtime, live account data and a fresh GitHub Actions
+package remain open. #16, #18 and #24 remain open.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was
