@@ -471,10 +471,16 @@ int main(void) {
     snprintf(t.id, sizeof t.id, "lf1");
     snprintf(t.title, sizeof t.title, "Local F1");
     snprintf(t.cover, sizeof t.cover, "https://img/lf.jpg");
+    snprintf(t.coverEmoji, sizeof t.coverEmoji, "\xF0\x9F\x8E\xAC");
+    snprintf(t.heroVideo, sizeof t.heroVideo, "https://img/clip.mp4");
+    t.focusGifOn = 0;   // desligado de proposito: o reload nao pode virar 1 sozinho
     t.nSources = 1; t.sources = &src;
     assert(col_local_pasta_adicionar(&t));
     assert(acharCol("minha", "lf1") && !strcmp(acharCol("minha", "lf1")->cover, "https://img/lf.jpg") &&
-           !strcmp(acharCol("minha", "lf1")->sources[0].base, "https://addon/loc"));
+           !strcmp(acharCol("minha", "lf1")->sources[0].base, "https://addon/loc") &&
+           !strcmp(acharCol("minha", "lf1")->coverEmoji, "\xF0\x9F\x8E\xAC") &&
+           !strcmp(acharCol("minha", "lf1")->heroVideo, "https://img/clip.mp4") &&
+           acharCol("minha", "lf1")->focusGifOn == 0);
     assert(!col_local_pasta_adicionar(&t));   // duplicada nao entra duas vezes
     { ColFolder sem = t; snprintf(sem.id, sizeof sem.id, "semfonte"); sem.nSources = 0;
       assert(!col_local_pasta_adicionar(&sem)); }   // sem fonte: regra do snapshot
@@ -512,7 +518,44 @@ int main(void) {
     col_esquecer_perfil();
     assert(col_definir_json(conta2) == 3);
     assert(col_n() == 3 && acharCol("minha", "lf1") && col_local_pin("c1") &&
-           !strcmp(acharCol("c1", "f2")->group, "Streaming TV"));
+           !strcmp(acharCol("c1", "f2")->group, "Streaming TV") &&
+           !strcmp(acharCol("minha", "lf1")->coverEmoji, "\xF0\x9F\x8E\xAC") &&
+           !strcmp(acharCol("minha", "lf1")->heroVideo, "https://img/clip.mp4") &&
+           acharCol("minha", "lf1")->focusGifOn == 0);
+    puts("ok  campos novos da pasta (#25): coverEmoji/heroVideo/focusGifOn persistem no arquivo do perfil");
+    // Substituir (#25 folder Save): edicao da pasta da conta vira registro local que
+    // a SOBPOE com o MESMO id (sem lapide, sem duplicar); segunda edicao troca o registro.
+    { ColFolder e; ColSource s2;
+      assert(acharCol("c1", "f2"));
+      memset(&s2, 0, sizeof s2);
+      snprintf(s2.prov, sizeof s2.prov, "tmdb");
+      snprintf(s2.tmdbTipo, sizeof s2.tmdbTipo, "COMPANY");
+      s2.tmdbId = 420;
+      snprintf(s2.midia, sizeof s2.midia, "MOVIE");
+      snprintf(s2.title, sizeof s2.title, "Marvel Studios");
+      memset(&e, 0, sizeof e);
+      snprintf(e.groupId, sizeof e.groupId, "c1");
+      snprintf(e.group, sizeof e.group, "Streaming TV");
+      snprintf(e.id, sizeof e.id, "f2");
+      snprintf(e.title, sizeof e.title, "Segunda Editada");
+      snprintf(e.coverEmoji, sizeof e.coverEmoji, "\xF0\x9F\x94\xA5");
+      snprintf(e.heroVideo, sizeof e.heroVideo, "https://img/clip2.mp4");
+      e.focusGifOn = 0; e.hideTitle = 1;
+      e.nSources = 1; e.sources = &s2;
+      assert(col_local_pasta_substituir("c1", "f2", &e));
+      assert(col_n() == 3 && !strcmp(acharCol("c1", "f2")->title, "Segunda Editada") &&
+             !strcmp(acharCol("c1", "f2")->coverEmoji, "\xF0\x9F\x94\xA5") &&
+             !strcmp(acharCol("c1", "f2")->heroVideo, "https://img/clip2.mp4") &&
+             acharCol("c1", "f2")->focusGifOn == 0 && acharCol("c1", "f2")->hideTitle == 1 &&
+             !strcmp(acharCol("c1", "f2")->sources[0].prov, "tmdb") &&
+             acharCol("c1", "f2")->sources[0].tmdbId == 420);
+      assert(!col_local_pasta_substituir("c1", "zz", &e));   // origem inexistente nao entra
+      snprintf(e.title, sizeof e.title, "Segunda Rev2");
+      assert(col_local_pasta_substituir("c1", "f2", &e) &&
+             !strcmp(acharCol("c1", "f2")->title, "Segunda Rev2") && col_n() == 3);
+      assert(locaisGravados[1] && strstr(locaisGravados[1], "pasta\tc1\tf2") &&
+             strstr(locaisGravados[1], "clip2.mp4"));
+      puts("ok  substituir (#25): pasta editada sobrepoe a da conta com id estavel, sem duplicar"); }
     { char bd[512] = ""; int gl = -1, vw = -1, sa = -1;
       assert(col_local_disp("c1", bd, sizeof bd, &gl, &vw, &sa) &&
              !strcmp(bd, "https://img/bd.jpg") && gl == 0 && vw == 1 && sa == 0); }

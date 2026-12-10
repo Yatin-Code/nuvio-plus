@@ -5,6 +5,7 @@
 #include <string.h>
 
 static ColFolder data[8];
+static ColSource srcData[8][4];
 static int count, opened=-1;
 static unsigned revision;
 static int clipCalls, unclipCalls, clipLevel, snapshotCalls, groupQueryCalls;
@@ -49,7 +50,23 @@ static int dispChamadas,dispTem,dispGlow=-1,dispView=-1,dispShowAll=-1; static c
 int col_local_disp(const char *g,char *bd,unsigned n,int *gl,int *vw,int *sa){(void)g;if(!dispTem)return 0;if(bd&&n)snprintf(bd,n,"%s",dispBackdrop);if(gl)*gl=dispGlow;if(vw)*vw=dispView;if(sa)*sa=dispShowAll;return 1;}
 int col_local_disp_definir(const char *g,const char *bd,int gl,int vw,int sa){dispChamadas++;snprintf(dispChave,sizeof dispChave,"%s",g);snprintf(dispBackdrop,sizeof dispBackdrop,"%s",bd?bd:"");dispGlow=gl;dispView=vw;dispShowAll=sa;dispTem=1;return 1;}
 static int addPastaChamadas,remPastaChamadas,movPastaChamadas; static char addGid[64],addId[96],remGid[64],remId[96];
-int col_local_pasta_adicionar(const ColFolder *f){addPastaChamadas++;snprintf(addGid,sizeof addGid,"%s",f->groupId);snprintf(addId,sizeof addId,"%s",f->id);revision++;return 1;}
+static char addTitulo[128]; static int addFontes;
+int col_local_pasta_adicionar(const ColFolder *f){addPastaChamadas++;snprintf(addGid,sizeof addGid,"%s",f->groupId);snprintf(addId,sizeof addId,"%s",f->id);snprintf(addTitulo,sizeof addTitulo,"%s",f->title);addFontes=f->nSources;revision++;return 1;}
+// Sub-editor de pasta (#25): pasta editada existente SOBREPOE a origem (mesmo id).
+static int substChamadas,substHide,substFontes; static char substGid[64],substOrigem[96],substTitulo[128],substEmoji[32],substHeroVideo[512];
+int col_local_pasta_substituir(const char *g,const char *origem,const ColFolder *f){substChamadas++;snprintf(substGid,sizeof substGid,"%s",g);snprintf(substOrigem,sizeof substOrigem,"%s",origem);snprintf(substTitulo,sizeof substTitulo,"%s",f->title);snprintf(substEmoji,sizeof substEmoji,"%s",f->coverEmoji);snprintf(substHeroVideo,sizeof substHeroVideo,"%s",f->heroVideo);substHide=f->hideTitle;substFontes=f->nSources;revision++;return 1;}
+// Addons/fileiras (#25 catalog picker): um addon, dois catalogos dele. As fontes
+// do snapshot usam catId "movies_hd" de proposito (identidade distinta do picker).
+int addons_n(void){return 1;}
+const char *addons_id_manifesto(int i){return i==0?"addon1":"";}
+const char *addons_nome_por_id(const char *id){return !strcmp(id,"addon1")?"Addon One":"";}
+const char *addons_base_por_id(const char *id){return !strcmp(id,"addon1")?"https://addon1/":"";}
+int fil_n(void){return 2;}
+const char *fil_chave(int i){return i==0?"addon1_movie_top":i==1?"addon1_series_top":"";}
+const char *fil_titulo(int i){return i==0?"Movies HD":i==1?"Series HD":"";}
+int fil_origem_de(const char *chave){(void)chave;return FIL_ORIGEM_CATALOGO;}
+GLuint tex_obter(const char *caminho){(void)caminho;return 0;}
+void gfx_textura(GfxRect r,GLuint t){(void)r;(void)t;}
 int col_local_pasta_remover(const char *g,const char *fid){remPastaChamadas++;snprintf(remGid,sizeof remGid,"%s",g);snprintf(remId,sizeof remId,"%s",fid);revision++;return 1;}
 int col_local_mover_pasta(const char *g,const char *fid,int d){(void)g;(void)fid;(void)d;movPastaChamadas++;return 0;}
 // Teclado compartilhado (teclado.h): o teste fecha a modal na mao e injeta o
@@ -76,7 +93,9 @@ Uint32 SDL_GetTicks(void){static Uint32 t=1000;return t++;}
 static void event(SDL_Keycode k){SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_KEYDOWN;e.key.keysym.sym=k;colecoesui_evento(&e);}
 // Abre o editor pela acao de edit (posicao 1) e sai pelo edit da primeira
 // pasta do draft: titulo0 backdrop1 pin2 glow3 view4 showall5 forma6
-// (original7 quando ha override) -> reorder7/8, edit8/9.
+// (original7 quando ha override) -> reorder7/8, edit8/9. O Edit da pasta
+// abre o sub-editor oficial (#25); sair dele limpo = BACK (volta ao Add
+// Folder do editor) + BACK (sai do editor).
 static void abrirPastasPeloEditor(void){
   event(SDLK_LEFT); event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
   { int k, n = 8 + (colecoesui_editor_foco() > 7 ? 0 : 0); (void)n;
@@ -84,7 +103,7 @@ static void abrirPastasPeloEditor(void){
     for(k=0;k<8;k++) event(SDLK_DOWN); }
   event(SDLK_RETURN);
 }
-static void group(int i,const char *id,const char *name){snprintf(data[i].groupId,sizeof data[i].groupId,"%s",id);snprintf(data[i].group,sizeof data[i].group,"%s",name);snprintf(data[i].title,sizeof data[i].title,"Folder %d",i);snprintf(data[i].id,sizeof data[i].id,"f%d",i);}
+static void group(int i,const char *id,const char *name){snprintf(data[i].groupId,sizeof data[i].groupId,"%s",id);snprintf(data[i].group,sizeof data[i].group,"%s",name);snprintf(data[i].title,sizeof data[i].title,"Folder %d",i);snprintf(data[i].id,sizeof data[i].id,"f%d",i);data[i].focusGifOn=1;data[i].sources=srcData[i];data[i].nSources=2;snprintf(srcData[i][0].title,sizeof srcData[i][0].title,"Movies HD");snprintf(srcData[i][0].base,sizeof srcData[i][0].base,"https://addon1/");snprintf(srcData[i][0].type,sizeof srcData[i][0].type,"movie");snprintf(srcData[i][0].catId,sizeof srcData[i][0].catId,"movies_hd");snprintf(srcData[i][0].genre,sizeof srcData[i][0].genre,"Action");snprintf(srcData[i][0].addonId,sizeof srcData[i][0].addonId,"addon1");snprintf(srcData[i][1].prov,sizeof srcData[i][1].prov,"tmdb");snprintf(srcData[i][1].tmdbTipo,sizeof srcData[i][1].tmdbTipo,"COMPANY");srcData[i][1].tmdbId=420;snprintf(srcData[i][1].midia,sizeof srcData[i][1].midia,"MOVIE");snprintf(srcData[i][1].title,sizeof srcData[i][1].title,"Marvel Studios");snprintf(srcData[i][1].ordenar,sizeof srcData[i][1].ordenar,"popularity.desc");}
 int main(void){int i;
   count=8; group(0,"multi","Collection A");group(1,"multi","Collection A");
   group(2,"g2","Collection B");group(3,"g3","Collection C");group(4,"g4","Collection D");
@@ -100,32 +119,20 @@ int main(void){int i;
   // cartao so com icones, as pastas abrem pelo campo Folders do editor.
   for(i=0;i<7;i++)event(SDLK_DOWN);
   assert(colecoesui_foco()==6);
-  abrirPastasPeloEditor(); assert(opened==7 && !colecoesui_editando());
+  abrirPastasPeloEditor(); assert(colecoesui_editando() && colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==2);
+  event(SDLK_AC_BACK); assert(colecoesui_editando() && !colecoesui_editor_subvista());   // limpo: volta ao editor
+  event(SDLK_AC_BACK); assert(!colecoesui_editando());                                    // sai do editor
   colecoesui_iniciar();   // singleton oficial: o foco sobrevive a remontagem
   assert(colecoesui_foco()==6);
   for(i=0;i<6;i++)event(SDLK_UP);
-  // Groups with multiple folders open an explicit folder picker; Back returns
-  // to the same collection card instead of silently opening folder zero.
+  // Grupo com duas pastas: o sub-editor abre a primeira do draft, com as 2 fontes.
   abrirPastasPeloEditor();
-  assert(colecoesui_modo_pastas()&&colecoesui_pastas_n()==2);
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==2);
   colecoesui_desenhar(0);
   assert(clipCalls==unclipCalls&&clipCalls>0&&clipLevel==0);
-  revision++; event(SDLK_RETURN); // stale OK rebuilds once, then is consumed
-  assert(!colecoesui_modo_pastas()&&colecoesui_foco()==0);
-  assert(snapshotCalls==2);
-  abrirPastasPeloEditor();
-  assert(colecoesui_modo_pastas()&&colecoesui_pastas_n()==2);
-  event(SDLK_DOWN); assert(colecoesui_foco_pasta()==1);
-  event(SDLK_AC_BACK); assert(!colecoesui_modo_pastas()&&colecoesui_foco()==0);
-  // Reenter, choose the second folder and preserve the picker selection while
-  // the global View All overlay is open. Its Back closes the overlay first;
-  // the collection route remains mounted with the same folder focused.
-  abrirPastasPeloEditor(); event(SDLK_DOWN); event(SDLK_RETURN); assert(opened==1);
-  assert(colecoesui_modo_pastas() && colecoesui_foco_pasta()==1);
-  colecoesui_desenhar(0); // the overlay's open/close does not remount this route
-  assert(colecoesui_modo_pastas() && colecoesui_foco_pasta()==1);
-  event(SDLK_AC_BACK); // Back in the picker returns to its collection row.
-  colecoesui_desenhar(0);
+  event(SDLK_AC_BACK); event(SDLK_AC_BACK); assert(!colecoesui_editando());
+  snapshotCalls=0; revision++; colecoesui_desenhar(0);   // stale rebuild acontece uma vez no desenho
+  assert(snapshotCalls==1);
   // EDITOR DE PASTAS NO DRAFT (#25): reorder do cartao de pasta troca no
   // draft, Back cancela restaurando, e so o Save persiste via mover_pasta.
   event(SDLK_LEFT); event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando() && colecoesui_editor_pastas()==2);
@@ -151,13 +158,13 @@ int main(void){int i;
   assert(colecoesui_foco()==5&&colecoesui_scroll()>0);
   {
     float oldScroll=colecoesui_scroll();
-    groupQueryCalls=0;
+    groupQueryCalls=0; snapshotCalls=0;
     colecoesui_desenhar(0);
     assert(groupQueryCalls==5); // only the five visible cards need folder counts
-    assert(snapshotCalls==2); // drawing at the same revision skips the full rebuild
+    assert(snapshotCalls==0); // drawing at the same revision skips the full rebuild
     assert(colecoesui_iniciar());
     assert(colecoesui_foco()==5 && colecoesui_scroll()==oldScroll);
-    assert(snapshotCalls==2);
+    assert(snapshotCalls==0);
     colecoesui_desenhar(0);
     assert(groupQueryCalls==10);
     assert(LIST_TOP+5*CARD_STEP-colecoesui_scroll()>=LIST_TOP);
@@ -211,6 +218,65 @@ int main(void){int i;
   event(SDLK_RETURN);
   assert(restChamadas==1 && editChamadas==1 && !colecoesui_editando());
   colecoesui_desenhar(0);
+  // SUB-EDITOR DE PASTA (#25): ordem DOM oficial (titulo, capa, gif, hero,
+  // logo, forma, hide, fontes, adds, Save/Delete/Back); capa cicla
+  // None->Emoji (linha condicional) -> picker; sujo abre o dialogo da pasta;
+  // Save devolve ao draft e o Save da colecao grava via adicionar/substituir.
+  addPastaChamadas=0; substChamadas=0;
+  event(SDLK_LEFT); event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
+  for(i=0;i<8;i++)event(SDLK_DOWN);                     // -> edit da pasta 0 (f2, g2)
+  event(SDLK_RETURN);
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_foco()==0 && colecoesui_editor_pasta_fontes()==2);
+  // Capa: DOWN->Cover, RIGHT None->Emoji insere a linha do emoji; picker volta ao campo.
+  event(SDLK_DOWN); event(SDLK_RIGHT);
+  assert(colecoesui_editor_pasta_foco()==1);
+  event(SDLK_DOWN); assert(colecoesui_editor_pasta_foco()==2);   // Emoji: ...
+  event(SDLK_RETURN); assert(colecoesui_editor_subvista()==4);   // picker de emoji
+  event(SDLK_RETURN); assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_foco()==2);
+  // Sujo: Back abre o dialogo da pasta (pode salvar: tem fontes); Cancel descarta.
+  event(SDLK_AC_BACK); assert(colecoesui_editor_dialogo()==3);
+  colecoesui_desenhar(0);
+  event(SDLK_DOWN); event(SDLK_RETURN);                 // Save -> Cancel (descartar)
+  assert(!colecoesui_editor_dialogo() && colecoesui_editor_subvista()==0 && colecoesui_editor_foco()==10);
+  // Reabre limpo; Hide Title liga e o Save da pasta devolve o foco ao edit dela.
+  event(SDLK_UP); event(SDLK_UP); event(SDLK_RETURN);
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==2);
+  for(i=0;i<8;i++)event(SDLK_DOWN);                     // -> Hide Title (8)
+  assert(colecoesui_editor_pasta_foco()==8);
+  event(SDLK_RIGHT);                                    // hideTitle = 1 (sujo)
+  for(i=0;i<10;i++)event(SDLK_DOWN);                    // -> Save da pasta (18)
+  assert(colecoesui_editor_pasta_foco()==18);
+  event(SDLK_RETURN);
+  assert(!colecoesui_editor_subvista() && colecoesui_editor_foco()==8 && colecoesui_editor_pastas()==1);
+  // Add Folder: draft vazio oficial; catalogo marca fonte, preset TMDB entra,
+  // reorder de fonte move, remove tira; Save sem titulo vira "Untitled".
+  event(SDLK_DOWN); event(SDLK_DOWN);                   // -> Add Folder (10)
+  event(SDLK_RETURN);
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==0 && colecoesui_editor_pasta_foco()==0);
+  for(i=0;i<9;i++)event(SDLK_DOWN);                     // -> Add Catalog (9)
+  event(SDLK_RETURN); assert(colecoesui_editor_subvista()==2);
+  event(SDLK_RETURN);                                   // marca "Movies HD" (addon1/movie/top)
+  event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_RETURN);  // Done
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==1 && colecoesui_editor_pasta_foco()==11);
+  event(SDLK_DOWN); event(SDLK_RETURN);                 // Add TMDB Source
+  assert(colecoesui_editor_subvista()==5);
+  for(i=0;i<8;i++)event(SDLK_DOWN);                     // -> preset 0 (Marvel Studios)
+  event(SDLK_RETURN);
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==2 && colecoesui_editor_pasta_foco()==15);
+  for(i=0;i<3;i++)event(SDLK_UP);                       // -> reorder da fonte tmdb (12)
+  event(SDLK_RETURN); event(SDLK_UP); event(SDLK_RETURN);  // move p/ frente e confirma
+  event(SDLK_DOWN); event(SDLK_RETURN);                 // remove a fonte tmdb (agora indice 0)
+  assert(colecoesui_editor_pasta_fontes()==1);
+  for(i=0;i<5;i++)event(SDLK_DOWN);                     // -> Save da pasta (14)
+  event(SDLK_RETURN);
+  assert(!colecoesui_editor_subvista() && colecoesui_editor_pastas()==2 && colecoesui_editor_foco()==11);
+  // Save da colecao: nova entra via adicionar ("Untitled", 1 fonte), editada via substituir.
+  for(i=0;i<3;i++)event(SDLK_DOWN);                     // -> Save da colecao (14)
+  assert(colecoesui_editor_foco()==14);
+  event(SDLK_RETURN);
+  assert(!colecoesui_editando() && addPastaChamadas>=1 && substChamadas>=1);
+  assert(!strcmp(addTitulo,"Untitled") && addFontes==1 && !strcmp(addGid,"g2"));
+  assert(!strcmp(substGid,"g2") && !strcmp(substOrigem,"f2") && substHide==1 && substFontes==2);
   // DELETE (#23): a acao delete abre o dialogo oficial; Back cancela, a
   // segunda posicao e Cancel, e confirmar apaga no store e devolve o foco ao
   // botao New (focusKey="new" do oficial).
@@ -250,12 +316,21 @@ int main(void){int i;
   kbAberto=0; kbResultado=TECLADO_PRONTO;
   colecoesui_desenhar(0);
   for(i=0;i<7;i++)event(SDLK_DOWN);                   // -> Add Folder (7)
-  event(SDLK_RETURN);                                 // abre o seletor de pastas
-  event(SDLK_RETURN);                                 // escolhe a primeira: draft ganha a pasta
-  assert(colecoesui_editor_pastas()==1 && colecoesui_editor_salvavel());
-  for(i=0;i<4;i++)event(SDLK_DOWN);                   // -> Save (11)
-  event(SDLK_RETURN);                                 // Save: cria a colecao e copia a pasta
-  assert(!colecoesui_editando() && criarChamadas==1 && addPastaChamadas>=1);
+  addPastaChamadas=0;
+  event(SDLK_RETURN);                                 // abre o sub-editor vazio (#25)
+  assert(colecoesui_editor_subvista()==1 && colecoesui_editor_pasta_fontes()==0);
+  for(i=0;i<9;i++)event(SDLK_DOWN);                   // -> Add Catalog (9)
+  event(SDLK_RETURN); assert(colecoesui_editor_subvista()==2);
+  event(SDLK_RETURN);                                 // marca o primeiro catalogo
+  event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_RETURN);  // Done
+  assert(colecoesui_editor_pasta_fontes()==1);
+  for(i=0;i<3;i++)event(SDLK_DOWN);                   // Add Catalog(9) -> Save da pasta (12)
+  event(SDLK_RETURN);                                 // sem titulo: "Untitled"
+  assert(!colecoesui_editor_subvista() && colecoesui_editor_pastas()==1 && colecoesui_editor_salvavel());
+  assert(colecoesui_editor_foco()==8);                // foco no edit da pasta nova
+  for(i=0;i<3;i++)event(SDLK_DOWN);                   // -> Save da colecao (11)
+  event(SDLK_RETURN);                                 // Save: cria a colecao e grava a pasta
+  assert(!colecoesui_editando() && criarChamadas==1 && addPastaChamadas>=1 && !strcmp(addTitulo,"Untitled"));
   assert(!strcmp(criarTexto,"Mineira") && !strcmp(addGid,criarChave) && !colecoesui_foco_novo());
   // PIN: colecao pinada sobe para o topo da lista na reconstrucao, e o foco
   // acompanha a colecao que estava focada (g2, indice 1 -> 2 apos o pin).
@@ -264,7 +339,8 @@ int main(void){int i;
   assert(colecoesui_foco()==2);
   event(SDLK_UP); event(SDLK_UP);
   assert(colecoesui_foco()==0);
-  abrirPastasPeloEditor(); assert(opened==5);         // g5 (Collection E) no topo
+  abrirPastasPeloEditor(); assert(colecoesui_editor_subvista()==1);   // g5 (Collection E) no topo
+  event(SDLK_AC_BACK); event(SDLK_AC_BACK); assert(!colecoesui_editando());
   // REORDER (#23): OK no reorder abre a sessao, Up/Down movem a colecao,
   // Back cancela restaurando a ordem, OK confirma e grava a nova ordem.
   event(SDLK_LEFT); assert(colecoesui_acao()==0);
