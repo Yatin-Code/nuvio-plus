@@ -109,6 +109,7 @@ static int experienciaAplicarBlob(const char *json);   // definida junto das bor
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -12047,11 +12048,25 @@ static unsigned clone02UpdateTick;
 // 1 = tabs.
 static int clone02SupportTab = 2;
 /* Focus zone on the Supporters screen: 0 = membership actions, 1 = tabs,
-   2 = error-state Retry (official focus key retry:<tab>, methods-01/03). */
+   2 = error-state Retry (official focus key retry:<tab>, methods-01/03),
+   3 = list card (official focus key item:<tab>:<index>). */
 static int clone02SupportEmTab = 1;
 /* Per-tab Retry activations. With no API client compiled in, a retry
    re-attempts the load and lands back on the same honest error state. */
 static int clone02SupportTentativas[3];
+/* Per-tab body state, official renderTabBody (methods-01): 0 = error (the
+   parity build ships no API client), 1 = loading, 2 = empty, 3 = list. */
+static int clone02SupportEstado[3];
+static int clone02SupportItem;   /* focused card in the list zone */
+static int clone02SupportScroll; /* first visible card */
+/* Stub rows for the list state (unit-test hook only; no native API client):
+   name, detail line (tier/role) and second detail line (since date). */
+static char clone02SupportNome[3][8][64];
+static char clone02SupportDet[3][8][64];
+static char clone02SupportDet2[3][8][96];
+static int clone02SupportN[3];
+static float clone02SupportAlturaCartao(int tab, int j);
+static void clone02SupportRolarParaFoco(int tab);
 static int clone02LicencaFoco;
 static float clone02LicencaScroll;
 #define CLONE02_LICENCA_TOPO 264.0f
@@ -12161,6 +12176,9 @@ static void clone02Reiniciar(void) {
   clone02SupportEmTab = 1;
   clone02SupportTentativas[0] = clone02SupportTentativas[1] =
       clone02SupportTentativas[2] = 0;
+  clone02SupportEstado[0] = clone02SupportEstado[1] = clone02SupportEstado[2] = 0;
+  clone02SupportN[0] = clone02SupportN[1] = clone02SupportN[2] = 0;
+  clone02SupportItem = 0; clone02SupportScroll = 0;
   clone02LicencaFoco = 0;
   clone02LicencaScroll = 0.0f;
   if (restoreAddons) {
@@ -12365,14 +12383,37 @@ static void clone02Evento(const SDL_Event *e) {
     if (apoioAberto) { apoioEvento(e); return; }
     if (back) { clone02ReleaseTela = CLONE02_RELEASE_NONE; return; }
     if (clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS) {
+      int estado = clone02SupportEstado[clone02SupportTab];
       if (clone02SupportEmTab == 1) {
-        if (k == SDLK_LEFT && clone02SupportTab > 0) clone02SupportTab--;
-        else if (k == SDLK_RIGHT && clone02SupportTab < 2) clone02SupportTab++;
-        else if (k == SDLK_LEFT) clone02SupportEmTab = 0;
-        else if (k == SDLK_DOWN) clone02SupportEmTab = 2;
+        if (k == SDLK_LEFT && clone02SupportTab > 0) {
+          clone02SupportTab--;
+          clone02SupportItem = 0; clone02SupportScroll = 0;
+        } else if (k == SDLK_RIGHT && clone02SupportTab < 2) {
+          clone02SupportTab++;
+          clone02SupportItem = 0; clone02SupportScroll = 0;
+        } else if (k == SDLK_LEFT) clone02SupportEmTab = 0;
+        else if (k == SDLK_DOWN) {
+          if (estado == 0) clone02SupportEmTab = 2;
+          else if (estado == 3 && clone02SupportN[clone02SupportTab] > 0) {
+            clone02SupportEmTab = 3;
+            if (clone02SupportItem >= clone02SupportN[clone02SupportTab])
+              clone02SupportItem = 0;
+          }
+        }
       } else if (clone02SupportEmTab == 2) {
         if (k == SDLK_UP) clone02SupportEmTab = 1;
         else if (ok) clone02SupportTentativas[clone02SupportTab]++;
+      } else if (clone02SupportEmTab == 3) {
+        int n = clone02SupportN[clone02SupportTab];
+        if (k == SDLK_UP) {
+          if (clone02SupportItem > 0) clone02SupportItem--;
+          else clone02SupportEmTab = 1;
+        } else if (k == SDLK_DOWN) {
+          if (clone02SupportItem < n - 1) clone02SupportItem++;
+        }
+        if (k == SDLK_UP || k == SDLK_DOWN)
+          clone02SupportRolarParaFoco(clone02SupportTab);
+        else if (k == SDLK_LEFT) clone02SupportEmTab = 1;
       } else if (k == SDLK_RIGHT) clone02SupportEmTab = 1;
       else if (ok) apoioAbrir();
     } else {
@@ -12512,6 +12553,10 @@ static void clone02Evento(const SDL_Event *e) {
           clone02SupportEmTab = 1;
           clone02SupportTentativas[0] = clone02SupportTentativas[1] =
               clone02SupportTentativas[2] = 0;
+          clone02SupportEstado[0] = clone02SupportEstado[1] =
+              clone02SupportEstado[2] = 0;
+          clone02SupportN[0] = clone02SupportN[1] = clone02SupportN[2] = 0;
+          clone02SupportItem = 0; clone02SupportScroll = 0;
           break;
         case CLONE02_ABOUT_LICENSES:
           clone02ReleaseTela = CLONE02_RELEASE_LICENSES;
@@ -12576,6 +12621,55 @@ static void clone02Evento(const SDL_Event *e) {
   } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) clone02Ok = 1;
 }
 
+/* Unit-test hook for the list/empty states (methods-01 loadTabIfNeeded +
+   supportersData.js normalize*): injects stub rows when a tab body loads.
+   The parity build has no API client, so production never calls this. */
+static void clone02SupportInjetar(int tab, int n, const char *const *nomes,
+                                  const char *const *dets,
+                                  const char *const *det2s) {
+  int i;
+  if (tab < 0 || tab > 2) return;
+  if (n < 0) n = 0;
+  if (n > 8) n = 8;
+  for (i = 0; i < n; i++) {
+    snprintf(clone02SupportNome[tab][i], sizeof clone02SupportNome[tab][i],
+             "%s", nomes && nomes[i] ? nomes[i] : "");
+    snprintf(clone02SupportDet[tab][i], sizeof clone02SupportDet[tab][i],
+             "%s", dets && dets[i] ? dets[i] : "");
+    snprintf(clone02SupportDet2[tab][i], sizeof clone02SupportDet2[tab][i],
+             "%s", det2s && det2s[i] ? det2s[i] : "");
+  }
+  clone02SupportN[tab] = n;
+  clone02SupportItem = 0; clone02SupportScroll = 0;
+  clone02SupportEstado[tab] = n ? 3 : 2;
+}
+
+/* Card height for the supporters list (components-20.css:124-142): 64px
+   vertical padding, 48px name line, 40px per secondary line, 168px floor. */
+static float clone02SupportAlturaCartao(int tab, int j) {
+  int subs = (clone02SupportDet[tab][j][0] != 0) +
+             (clone02SupportDet2[tab][j][0] != 0);
+  float h = 112.0f + 40.0f * subs;
+  return h < 168.0f ? 168.0f : h;
+}
+
+/* Keep the focused card fully inside the visible band (frame 724px minus the
+   40/24 inner padding), as the official list scroll does on focus move. */
+static void clone02SupportRolarParaFoco(int tab) {
+  float visivel = 660.0f, topo = 0.0f, bot;
+  int j;
+  if (tab < 0 || tab > 2) return;
+  if (clone02SupportItem >= clone02SupportN[tab])
+    clone02SupportItem = clone02SupportN[tab] - 1;
+  if (clone02SupportItem < 0) clone02SupportItem = 0;
+  for (j = 0; j < clone02SupportItem; j++)
+    topo += clone02SupportAlturaCartao(tab, j) + 24.0f;
+  bot = topo + clone02SupportAlturaCartao(tab, clone02SupportItem);
+  if (topo - clone02SupportScroll < 0) clone02SupportScroll = (int)topo;
+  if (bot - clone02SupportScroll > visivel)
+    clone02SupportScroll = (int)(bot - visivel);
+}
+
 // components-19.css:233-275 and components-20.css:38-94,264-297.
 static void clone02DesenharSupporters(void) {
   /* R9 (parcial): rotulos e titulos de erro oficiais PT-BR via i18n; os
@@ -12592,12 +12686,23 @@ static void clone02DesenharSupporters(void) {
     "Não foi possível carregar apoiadores.", "Não foi possível carregar patrocinadores.",
     "API de contribuidores não configurada."
   };
+  /* Official loading/empty body copy (methods-01 renderTabBody, values-pt-br
+     strings.xml:498-511). */
+  static const char *const carregando[] = {
+    "Carregando apoiadores…", "Carregando patrocinadores…",
+    "Carregando colaboradores do GitHub…"
+  };
+  static const char *const vazios[] = {
+    "Nenhum apoiador encontrado ainda.", "Nenhum patrocinador encontrado ainda.",
+    "Nenhum colaborador encontrado ainda."
+  };
   GfxRect left = {72, 56, 726, 968}, right = {846, 56, 1002, 968};
   GfxRect links = {128, 884, 614, 76}, panel = {894, 248, 906, 728};
   TxtLinha title = txt_linha(TXT_V2_INSP, "Assinatura de Apoio do Nuvio", 246, 247, 249, 255);
   TxtLinha error = txt_linha(TXT_V2_INSP, errors[clone02SupportTab], 255, 255, 255, 255);
   TxtLinha message = txt_linha(TXT_CALLOUT, messages[clone02SupportTab], 178, 178, 178, 255);
   int i;
+  int estado = clone02SupportEstado[clone02SupportTab];
   gfx_cor(left, 56.0f / left.h, .027f, .031f, .043f, 1);
   gfx_anel(left, 56.0f / left.h, 1, .20f, .20f, .20f, 1);
   gfx_cor(right, 56.0f / right.h, .10f, .10f, .10f, 1);
@@ -12621,18 +12726,94 @@ static void clone02DesenharSupporters(void) {
                       tab.y + (tab.h - label.h) * .5f, 1);
   }
   gfx_cor(panel, 48.0f / panel.h, 0, 0, 0, 1);
-  txt_desenhar_alpha(error, panel.x + (panel.w - error.w) * .5f, 546, 1);
-  txt_desenhar_alpha(message, panel.x + (panel.w - message.w) * .5f, 626, 1);
-  /* Official error-state Retry pill (components-19.css:420-450,
-     methods-01 renderTabBody): light pill, dark label, 36px side padding;
-     the focus ring appears only in the Retry zone (EmTab == 2). */
-  { TxtLinha retry = txt_linha(TXT_V2_28, "Tentar novamente", 21, 21, 21, 255);
-    GfxRect botao = {panel.x + (panel.w - retry.w - 72.0f) * .5f, 694,
-                     retry.w + 72.0f, 64};
-    gfx_cor(botao, .5f, .94f, .94f, .94f, 1);
-    if (clone02SupportEmTab == 2) gfx_anel_fora(botao, .5f, 2, 2, 1, 1, 1, 1);
-    txt_desenhar_alpha(retry, botao.x + (botao.w - retry.w) * .5f,
-                       botao.y + (botao.h - retry.h) * .5f, 1); }
+  if (estado == 3 && clone02SupportN[clone02SupportTab] > 0) {
+    /* List state: frame + person cards, components-20.css:98-228. Metrics at
+       1080p: frame radius 48 with a 2px border, inner padding 40/28/24,
+       card gap 24, card min-height 168, radius 44, padding 32/36, avatar
+       circle 116 with a 32px initial, name 32/48, secondary 28/40, focused
+       border 4px with scale 1.02 (drawn as the ring only). The official
+       external-link card icon has no native primitive yet (recorded gap). */
+    GfxRect rec = {panel.x + 2, panel.y + 2, panel.w - 4, panel.h - 4};
+    float largura = rec.w - 56.0f, visivel = rec.h - 64.0f;
+    float topo[8], alturas[8], y = 0;
+    int n = clone02SupportN[clone02SupportTab], j;
+    for (j = 0; j < n; j++) {
+      alturas[j] = clone02SupportAlturaCartao(clone02SupportTab, j);
+      topo[j] = y;
+      y += alturas[j] + 24.0f;
+    }
+    gfx_recorte(panel.x, panel.y, panel.w, panel.h);
+    for (j = 0; j < n; j++) {
+      float cy = rec.y + 40.0f + topo[j] - clone02SupportScroll;
+      if (cy + alturas[j] < rec.y || cy > rec.y + rec.h) continue;
+      int focado = j == clone02SupportItem && clone02SupportEmTab == 3;
+      GfxRect card = {rec.x + 28, cy, largura, alturas[j]};
+      const char *nome = clone02SupportNome[clone02SupportTab][j];
+      const char *det = clone02SupportDet[clone02SupportTab][j];
+      const char *det2 = clone02SupportDet2[clone02SupportTab][j];
+      char inicial[4] = {0, 0, 0, 0};
+      TxtLinha nomeL = txt_linha(TXT_V2_ROT, nome, 255, 255, 255, 255);
+      TxtLinha avL;
+      TxtLinha detL = {0}, det2L = {0};
+      float ty = card.y + 32.0f;
+      gfx_cor(card, 44.0f / alturas[j], .10f, .10f, .10f, 1);
+      gfx_anel(card, 44.0f / alturas[j], focado ? 4 : 2, focado ? .96f : .20f,
+               focado ? .96f : .20f, focado ? .96f : .20f, 1);
+      /* Avatar circle 116px with the uppercase initial (initialsForName). */
+      { GfxRect av = {card.x + 36, card.y + (card.h - 116.0f) * .5f, 116, 116};
+        gfx_cor(av, 58.0f, 0, 0, 0, 1);
+        gfx_anel(av, 58.0f, 2, .20f, .20f, .20f, 1);
+        if ((unsigned char)nome[0] >= 128) {
+          int m = 1;
+          while (m < 4 && (nome[m] & 0xC0) == 0x80) m++;
+          memcpy(inicial, nome, m);
+        } else if (nome[0]) {
+          inicial[0] = (char)toupper((unsigned char)nome[0]);
+        } else {
+          inicial[0] = '?';
+        }
+        avL = txt_linha(TXT_V2_ROT, inicial, 255, 255, 255, 255);
+        txt_desenhar_alpha(avL, av.x + (av.w - avL.w) * .5f,
+                           av.y + (av.h - avL.h) * .5f, 1); }
+      txt_desenhar_alpha(nomeL, card.x + 184.0f, ty, 1);
+      ty += 48.0f;
+      if (det[0]) {
+        detL = txt_linha(TXT_V2_28, det, 178, 178, 178, 255);
+        if (focado) detL = txt_linha(TXT_V2_28, det, 229, 229, 229, 255);
+        txt_desenhar_alpha(detL, card.x + 184.0f, ty, 1);
+        ty += 40.0f;
+      }
+      if (det2[0]) {
+        det2L = txt_linha(TXT_V2_28, det2, 178, 178, 178, 255);
+        if (focado) det2L = txt_linha(TXT_V2_28, det2, 229, 229, 229, 255);
+        txt_desenhar_alpha(det2L, card.x + 184.0f, ty, 1);
+      }
+    }
+    gfx_sem_recorte();
+  } else if (estado == 2) {
+    TxtLinha vazio = txt_linha(TXT_V2_28, i18n(vazios[clone02SupportTab]),
+                               178, 178, 178, 255);
+    txt_desenhar_alpha(vazio, panel.x + (panel.w - vazio.w) * .5f,
+                       panel.y + (panel.h - vazio.h) * .5f, 1);
+  } else if (estado == 1) {
+    TxtLinha carg = txt_linha(TXT_V2_28, i18n(carregando[clone02SupportTab]),
+                              178, 178, 178, 255);
+    txt_desenhar_alpha(carg, panel.x + (panel.w - carg.w) * .5f,
+                       panel.y + (panel.h - carg.h) * .5f, 1);
+  } else {
+    txt_desenhar_alpha(error, panel.x + (panel.w - error.w) * .5f, 546, 1);
+    txt_desenhar_alpha(message, panel.x + (panel.w - message.w) * .5f, 626, 1);
+    /* Official error-state Retry pill (components-19.css:420-450,
+       methods-01 renderTabBody): light pill, dark label, 36px side padding;
+       the focus ring appears only in the Retry zone (EmTab == 2). */
+    { TxtLinha retry = txt_linha(TXT_V2_28, "Tentar novamente", 21, 21, 21, 255);
+      GfxRect botao = {panel.x + (panel.w - retry.w - 72.0f) * .5f, 694,
+                       retry.w + 72.0f, 64};
+      gfx_cor(botao, .5f, .94f, .94f, .94f, 1);
+      if (clone02SupportEmTab == 2) gfx_anel_fora(botao, .5f, 2, 2, 1, 1, 1, 1);
+      txt_desenhar_alpha(retry, botao.x + (botao.w - retry.w) * .5f,
+                         botao.y + (botao.h - retry.h) * .5f, 1); }
+  }
   if (apoioAberto) apoioDesenhar();
 }
 
