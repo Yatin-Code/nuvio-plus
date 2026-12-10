@@ -26,6 +26,10 @@ const showPosters = params.get("art") !== "placeholder";
 const results = showPosters ? metas : metas.map(item => ({ ...item, poster: "" }));
 const items = state === "results" ? results : [];
 const catalog = { key: "fixture", catalogName: "Movies", addonName: "Xperience", type: "movie" };
+if (openPicker === "genre") {
+  const manifest = await fetch("./discover-manifest.json").then(response => response.json());
+  catalog.extra = manifest.catalogs.find(entry => entry.type === catalog.type && entry.id === "movies").extra;
+}
 const root = document.getElementById("root");
 const settings = LayoutPreferences.get;
 LayoutPreferences.get = () => ({
@@ -41,6 +45,7 @@ try {
     buildNavigationModel() {}, bindCardEvents() {}, bindShellEvents() {}, bindPointerEvents() {},
     restoreContentFocus() {}, scheduleDiscoverPosterHydration() {}
   });
+  if (openPicker === "genre") screen.updateGenreOptions();
   screen.render();
 } finally {
   LayoutPreferences.get = settings;

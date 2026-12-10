@@ -30,6 +30,8 @@ int js_texto_linhas(const char *ini, const char *fim, const char *chave,
 // O mesmo decodificador para uma string JSON ja na mao: `p` aponta para a aspa
 // de abertura (elemento de array, sem chave para js_texto achar).
 int js_cadeia(const char *p, char *dst, size_t tam);
+// Next string in the same array, bounded by the end of the containing value.
+const char *js_cadeia_prox(const char *p, const char *fim);
 
 // Numero de "chave". Exige que o caractere apos a chave seja digito/sinal, o
 // que evita casar com um OBJETO de mesmo nome — o caso real e

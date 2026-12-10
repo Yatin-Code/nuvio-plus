@@ -1,0 +1,11 @@
+{
+  "metas": [
+    {
+      "id": "tt987654321",
+      "type": "movie",
+      "name": "Genre fixture result",
+      "poster": "https://example.invalid/poster.jpg",
+      "releaseInfo": "2020"
+    }
+  ]
+}

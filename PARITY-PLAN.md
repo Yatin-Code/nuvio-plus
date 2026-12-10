@@ -311,6 +311,28 @@ Tizen syntax, the collection store and both pagination modes passed.
 The supplementary Linux exhibition harness stops on a Timeline cell
 overlap that also reproduces on the starting revision.
 
+#### #18 Discover genre options
+
+The flag-on picker now reads the selected catalog's `extra.genre.options`
+from the native manifest cache and sends the declared value unchanged to
+the catalog loader. This follows `discoverScreenMethods-01-clear-closing-picker.js:295–305`.
+The 1080p placeholder fixture uses the official renderer and the same
+`discover-manifest.json` as the native picker. The open Genre menu
+measures 96.54% exact RGB pixels with mean error 0.97 / 255. Text edges,
+menu shadow and the precise poster columns still differ. Captures and
+the difference map are under `build/parity-review/2026-12-10/discover-genres/`.
+
+The native D-pad test confirms the second declared option
+`Experimental & Noir` and receives the one-title response for that
+encoded path. The headless Back check passes with the flag on and off.
+To reproduce, load `discover.html?art=placeholder&picker=genre`, serve
+`tests/fixtures/discover-manifest.json` as `discover-manifest.json`, and
+serve `discover-genre-result.json` at the first filtered request
+`catalog/movie/movies/genre=Experimental & Noir&skip=0.json` under the
+same sample native catalog base. Set `NUVIO_DISCOVER_GENRE_BASE` to that
+base for `explorar_shot`. Catalogs still come from native published
+rows, so live-only catalog availability and TV navigation remain open.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was
