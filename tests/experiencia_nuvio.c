@@ -99,6 +99,12 @@ int main(void) {
       "a b c d e f g h i j k l m n o p q r s t u v w x y z "
       "a b c d e f g h i j k l m n o p q r s t u v w x y z",
       EXP_CARTA_MODO_W - 2.0f * EXP_PAD, EXP_SPAN_MAX) == EXP_SPAN_MAX);
+    // Corpos medidos na captura oficial 11-experience.png: h1 68 (faixa de
+    // glifos de 49px), subtitulo 27 (faixa de 15px) — nao 76/28 dos estilos
+    // genericos mais proximos.
+    { int corpo = -1, peso = -1;
+      txt_estilo_medidas(EXP_H1_FONTE, &corpo, &peso); assert(corpo == 68);
+      txt_estilo_medidas(EXP_SUB_FONTE, &corpo, &peso); assert(corpo == 27); }
     // Titulo e subtitulo tambem quebram dentro da largura oficial.
     assert(experiencia_texto_linhas(EXP_H1_FONTE,
       "Choose your Nuvio experience and the way you want to watch everything",

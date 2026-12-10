@@ -21,7 +21,10 @@ for source in src/*.c src/dts/*.c; do
   # addons, no ajustes_ux_ilha.inc do 12.1, referencia os acessores dele sob a
   # flag — o padrao do addons_manager): o objeto flag-less nao resolve o link
   # do modo ligado.
-  case "$source" in src/main.c|src/experiencia.c|src/ajustes.c|src/addonsui.c) continue;; esac
+  # registro.c e text.c tambem sao POR MODO: ajustes.c ligado chama
+  # registro_abrir_console e os estilos EXP_* (tabela sob a flag no text.c)
+  # vem pelo experiencia.c incluido pelo teste.
+  case "$source" in src/main.c|src/experiencia.c|src/ajustes.c|src/addonsui.c|src/registro.c|src/text.c|src/jellyfin.c|src/sync.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -35,8 +38,14 @@ for modo in off on; do
   # de opcoes).
   cc "${base[@]}" "${opt[@]}" -c src/ajustes.c -o "$work/ajustes-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/addonsui.c -o "$work/addonsui-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/registro.c -o "$work/registro-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/text.c -o "$work/text-$modo.o"
+  # jellyfin_media_* e sync_visao_* so existem com a flag (o ajuste do
+  # addons_manager): sem recompilar por modo o link ligado nao resolve.
+  cc "${base[@]}" "${opt[@]}" -c src/jellyfin.c -o "$work/jellyfin-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/sync.c -o "$work/sync-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c tests/app_experience_nuvio.c -o "$work/test-$modo.o"
-  cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/addonsui-$modo.o" "$work/test-$modo.o" \
+  cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/addonsui-$modo.o" "$work/registro-$modo.o" "$work/text-$modo.o" "$work/jellyfin-$modo.o" "$work/sync-$modo.o" "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
   echo "== app_experience flag=$modo"
   "$work/test-$modo"

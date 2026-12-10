@@ -203,6 +203,8 @@ typedef enum {
 #ifdef NV_TPK_NUVIO_HOME
   TXT_LOGIN_CARD, // QR account card heading, 40/500
   TXT_G34R,       // Search placeholder, 34/400; parity-only style
+  TXT_EXP_H1,     // onboarding h1 3rem = 68/700; parity-only style
+  TXT_EXP_SUB,    // onboarding subtitle 1.2rem = 27/400; parity-only style
 #endif
   TXT_NFONTES
 } TxtEstilo;
