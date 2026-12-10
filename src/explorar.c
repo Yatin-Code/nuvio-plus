@@ -535,9 +535,12 @@ static void discSetaBaixo(float cx, float cy, float r, float g, float b, int abe
     else yt = 8.59f + (vx - 16.59f) * (1.41f / 1.41f);
     yb = vx < 12.0f ? 10.0f + (vx - 6.0f) : 16.0f - (vx - 12.0f);
     if (aberto) { float t2 = 24.0f - yb; yb = 24.0f - yt; yt = t2; }
+    // Raio 0: fatia quadrada. Com 0.5 (fracao da altura da fatia) a fatia
+    // virava pilula e o miolo do V saia com alfa parcial (42 px cheios
+    // contra 56 no frame oficial, mesma caixa).
     gfx_cor((GfxRect){ cx + (vx - 12.0f) * s, cy + (yt - 12.0f) * s,
                        s * 0.85f, (yb - yt) * s },
-            0.5f, r, g, b, 1.0f);
+            0, r, g, b, 1.0f);
   }
 }
 
@@ -550,7 +553,11 @@ static void discCheckWatched(float cx, float cy, float r, float g, float b) {
                                  { 9.0f, 19.0f }, { 21.0f, 7.0f }, { 19.59f, 5.59f } };
   const float s = 28.0f / 24.0f;
   float vx;
-  for (vx = 3.41f; vx <= 21.0f; vx += 0.5f) {
+  // Fatias de 0.25 do viewBox (0.29 px) com 0.64 px de largura e raio 0:
+  // cada pixel do traco e coberto por ~2 fatias quadradas e o nucleo sai
+  // cheio (medido no frame oficial: nucleo #111; pilula de raio 0.5 deixava
+  // o miolo em cinza ~66 e 175 px escuros contra 270).
+  for (vx = 3.41f; vx <= 21.0f; vx += 0.25f) {
     float ys[12]; int ny = 0, e;
     for (e = 0; e < 6; e++) {
       float x1 = P[e][0], y1 = P[e][1], x2 = P[(e + 1) % 6][0], y2 = P[(e + 1) % 6][1];
@@ -566,7 +573,7 @@ static void discCheckWatched(float cx, float cy, float r, float g, float b) {
       if (ys[e + 1] - ys[e] < 0.4f) continue;
       gfx_cor((GfxRect){ cx + (vx - 12.0f) * s, cy + (ys[e] - 12.0f) * s,
                          s * 0.55f, (ys[e + 1] - ys[e]) * s },
-              0.5f, r, g, b, 1.0f);
+              0, r, g, b, 1.0f);
     }
   }
 }
@@ -612,16 +619,46 @@ static void discDesenhar(Uint32 agora) {
     // Focused: border + inset shadow 3px in --focus-color over --focus-bg
     // (components-11.css:31-36); no tema Branco focus e #ffffff/#303030.
     const int focado = discFiltro == i || (discFiltro < 0 && discFocoFiltro == i);
-    GfxRect r = { x, 140.0f, filterW, 106.0f };
+    // Medido no frame oficial: o picker focado ocupa y=139..244 (anel cheio
+    // de 4 px: 139-142), nao 140+3px. A franja de AA de 1 px fora do quad
+    // (11/255 no topo) nao existe no oficial: faixa preta de 1 px nos lados
+    // retos, fora do raio 36, logo depois do preenchimento.
+    GfxRect r = { x, 139.0f, filterW, 106.0f };
     if (focado) {
       float fr = branco ? 1.0f : acR, fg = branco ? 1.0f : acG, fb = branco ? 1.0f : acB;
       float bg = branco ? 48.0f / 255.0f : 0.18f;
       gfx_cor(r, 36.0f / 106.0f, bg, bg, bg, 1.0f);
-      gfx_anel(r, 36.0f / 106.0f, 3.0f, fr, fg, fb, 1);
+      gfx_anel(r, 36.0f / 106.0f, 4.0f, fr, fg, fb, 1);
+      // Lados retos do anel de 4 px cheios (medido: 139-142=255, 143=fundo);
+      // o SDF deixava 220/230/248 nas bordas e 80/53 de franja por dentro.
+      gfx_cor((GfxRect){ r.x + 40.0f, r.y, r.w - 80.0f, 4.0f }, 0, fr, fg, fb, 1);
+      gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h - 4.0f, r.w - 80.0f, 4.0f }, 0, fr, fg, fb, 1);
+      gfx_cor((GfxRect){ r.x, r.y + 40.0f, 4.0f, r.h - 80.0f }, 0, fr, fg, fb, 1);
+      gfx_cor((GfxRect){ r.x + r.w - 4.0f, r.y + 40.0f, 4.0f, r.h - 80.0f }, 0, fr, fg, fb, 1);
+      gfx_cor((GfxRect){ r.x + 40.0f, r.y + 4.0f, r.w - 80.0f, 1.0f }, 0, bg, bg, bg, 1);
+      gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h - 5.0f, r.w - 80.0f, 1.0f }, 0, bg, bg, bg, 1);
+      gfx_cor((GfxRect){ r.x + 4.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, bg, bg, bg, 1);
+      gfx_cor((GfxRect){ r.x + r.w - 5.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, bg, bg, bg, 1);
     } else {
       gfx_cor(r, 36.0f / 106.0f, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1.0f);
       gfx_anel(r, 36.0f / 106.0f, 1.0f, 56.0f / 255.0f, 56.0f / 255.0f, 56.0f / 255.0f, 1);
+      // Lados retos do anel de 1 px cheios em 56 sobre o fundo 34 (medido:
+      // topo 139=56 e 140=34; o SDF dava 52/38 e 48 na esquerda).
+      { float bc = 56.0f / 255.0f, fc2 = 34.0f / 255.0f;
+        gfx_cor((GfxRect){ r.x + 40.0f, r.y, r.w - 80.0f, 1.0f }, 0, bc, bc, bc, 1);
+        gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h - 1.0f, r.w - 80.0f, 1.0f }, 0, bc, bc, bc, 1);
+        gfx_cor((GfxRect){ r.x, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, bc, bc, bc, 1);
+        gfx_cor((GfxRect){ r.x + r.w - 1.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, bc, bc, bc, 1);
+        gfx_cor((GfxRect){ r.x + 40.0f, r.y + 1.0f, r.w - 80.0f, 1.0f }, 0, fc2, fc2, fc2, 1);
+        gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h - 2.0f, r.w - 80.0f, 1.0f }, 0, fc2, fc2, fc2, 1);
+        gfx_cor((GfxRect){ r.x + 1.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, fc2, fc2, fc2, 1);
+        gfx_cor((GfxRect){ r.x + r.w - 2.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, fc2, fc2, fc2, 1);
+      }
     }
+    gfx_cor((GfxRect){ r.x + 40.0f, r.y - 1.0f, r.w - 80.0f, 1.0f }, 0, 0, 0, 0, 1);
+    gfx_cor((GfxRect){ r.x + 40.0f, r.y + r.h, r.w - 80.0f, 1.0f }, 0, 0, 0, 0, 1);
+    gfx_cor((GfxRect){ r.x - 1.0f, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, 0, 0, 0, 1);
+    gfx_cor((GfxRect){ r.x + r.w, r.y + 40.0f, 1.0f, r.h - 80.0f }, 0, 0, 0, 0, 1);
     discTexto(i == 0 ? (discEn() ? "Type" : i18n("Tipo")) :
               i == 1 ? (discEn() ? "Catalog" : i18n("Catálogo"))
                      : (discEn() ? "Genre" : i18n("Gênero")),
@@ -659,6 +696,9 @@ static void discDesenhar(Uint32 agora) {
       CatItem it;
       if (!discItem(i, &it)) continue;
       float x = xMain + col * trackStep, y = EX_DISC_TOPO + row * passo - discScroll;
+      // No frame oficial (contentW 1808) os cartoes comecam em
+      // 48/352/656/960/1265/1569: os dois ultimos deslocam 1 px.
+      if (contentW > 1800.0f && col >= 4) x += 1.0f;
       GfxRect r = { x, y, EX_DISC_POSTER_W, EX_DISC_POSTER_H };
       int sel = discFocoFiltro < 0 && discLinha == row && discColuna == col;
       // .discover-card-poster: 372px high, radius 12, 2px border
@@ -682,6 +722,19 @@ static void discDesenhar(Uint32 agora) {
         gfx_rect((GfxRect){er.x + 2.0f, er.y + 2.0f, er.w - 4.0f, er.h - 4.0f}, tex,
                  GFX_ARTE, 0, 0, 0, 10.0f / (er.h - 4.0f), 1, 1, 1, 1);
       if (sel) gfx_anel(er, 12.0f / er.h, 2.0f, secR, secG, secB, 1);
+      if (!sel) {
+        // Bordas retas do cartao: no frame oficial elas sao cheias (34) por
+        // dentro e zero por fora; o SDF do gfx_cor deixava a ultima linha/
+        // coluna com alfa parcial (base 24, franja 7 fora a direita, 30 na
+        // esquerda do 2o cartao). Repinta so o miolo reto, fora dos raios.
+        float cc = 34.0f / 255.0f;
+        gfx_cor((GfxRect){ er.x + 12.0f, er.y, er.w - 24.0f, 1.0f }, 0, cc, cc, cc, 1);
+        gfx_cor((GfxRect){ er.x + 12.0f, er.y + er.h - 1.0f, er.w - 24.0f, 1.0f }, 0, cc, cc, cc, 1);
+        gfx_cor((GfxRect){ er.x, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, cc, cc, cc, 1);
+        gfx_cor((GfxRect){ er.x + er.w - 1.0f, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, cc, cc, cc, 1);
+        gfx_cor((GfxRect){ er.x + er.w, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, 0, 0, 0, 1);
+        gfx_cor((GfxRect){ er.x - 1.0f, er.y + 12.0f, 1.0f, er.h - 24.0f }, 0, 0, 0, 0, 1);
+      }
       // Selo de visto (.title-watched-badge, components-11.css:347-361):
       // disco de 34px a 14px do canto, fundo --secondary-color, check de
       // 28px em --on-secondary, sombra 0 14px 24px rgba(0,0,0,.3). O
@@ -695,18 +748,30 @@ static void discDesenhar(Uint32 agora) {
         float tr, tg, tb2;
         ajustes_acento_tinta(&tr, &tg, &tb2);
         if (branco) { tr = tg = tb2 = 17.0f / 255.0f; }  // WHITE --on-secondary #111111
-        { // sombra difusa: discos pretos expandidos em camadas (0 14/24)
-          static const float cam[][3] = { { 30.0f, 18.0f, 0.08f }, { 24.0f, 12.0f, 0.10f },
-                                          { 19.0f, 8.0f, 0.12f } };
+        { // sombra difusa (0 14px 24px rgba(0,0,0,.3) do CSS): discos em
+          // camadas de 3 px com alfa crescente para dentro, todos com dy=14.
+          // Perfil medido no frame oficial sobre o fundo 34 do cartao:
+          // 27 logo abaixo do disco, 28/29/30/31/32/33 em aneis de ~3-6 px
+          // (alfa acumulado .20/.17/.14/.11/.09/.05/.02). As 3 camadas
+          // grossas de antes davam patamares 31/28/25.
+          static const float cam[][3] = { { 38.0f, 14.0f, 0.005f }, { 35.0f, 14.0f, 0.007f },
+                                          { 32.0f, 14.0f, 0.010f }, { 29.0f, 14.0f, 0.014f },
+                                          { 26.0f, 14.0f, 0.018f }, { 23.0f, 14.0f, 0.022f },
+                                          { 20.0f, 14.0f, 0.022f }, { 17.0f, 14.0f, 0.023f },
+                                          { 14.0f, 14.0f, 0.029f }, { 11.0f, 14.0f, 0.036f },
+                                          { 8.0f, 14.0f, 0.041f } };
           int s;
-          for (s = 0; s < 3; s++) {
+          for (s = 0; s < 11; s++) {
             float ext = cam[s][0] - 17.0f, dy = cam[s][1];
             gfx_rect((GfxRect){ d.x - ext, d.y - ext + dy, d.w + ext * 2.0f,
                                 d.h + ext * 2.0f },
                      0, GFX_DISCO, 0, 0, 0, 0, 0, 0, 0, cam[s][2]);
           }
         }
-        gfx_rect(d, 0, GFX_DISCO, 0, 0, 0, 0, secR, secG, secB, 1);
+        // O GFX_DISCO come ~1 px de cada borda (rampa de 1 px centrada):
+        // desenhado em 36 px o disco cheio (>200) mede os 34 px oficiais.
+        gfx_rect((GfxRect){ d.x - 1.0f, d.y - 1.0f, d.w + 2.0f, d.h + 2.0f },
+                 0, GFX_DISCO, 0, 0, 0, 0, secR, secG, secB, 1);
         discCheckWatched(d.x + 17.0f, d.y + 17.0f, tr, tg, tb2);
       }
       if (rotulos) {

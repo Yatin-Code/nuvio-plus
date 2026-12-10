@@ -149,6 +149,52 @@ claimed: encoders, font rasterization and image resampling differ between
 the web renderer and the native GLES/TTF stack; residuals above are the
 measured remainder. TV remote/live checks remain the user's.
 
+**Forge lane update — 2026-12-10 (bytefix loop 2, #18/#24/#16):**
+· #18 Discover settled grid: 97.49% -> **98.73% pixels exact, PSNR
+26.97 -> 29.84 dB** vs `official-18-discover-loading` (same fixture).
+Fixed: picker rect y=139 + focus ring 4px + straight-edge paints (ring
+rows 139-142 full, fringe rows/cols repainted to bg/black); watched
+badge disc drawn 36px (full-res disc measures the official 34px), check
+rasterised in square 0.25-step slices (dark core <60: 175 -> 235 px vs
+official 270), shadow rebuilt as 11 layered discs dy=14 (official
+profile 27/28/29/30/31/32/33 in ~3px rings, was plateaus 31/28/25);
+card straight edges repainted (right/bottom AA fringe 7/24 and left 30
+gone); card columns 4-5 +1px (official starts 1265/1569 measured);
+chevron slices square (filled >90: 42 -> 47 vs official 56).
+Residual: SDL_ttf vs browser text (InterDisplay vs Inter var + subpixel
+AA; title/subtitle/label glyph edges), badge disc/shadow AA rings,
+rounded corners. Renderer-class, not geometry.
+· #24 Folder: header crop (0..233) 89.7% -> **97.37% exact**; whole
+frame 49.39% -> 50.10%, PSNR 25.95 -> 26.91 dB. Fixed: native
+"Exibição" pill no longer drawn in the flag-on folderDetail unless the
+cursor moves onto its slot (official frame has none there); eyebrow
+tracking 1.44 -> 2.19 (glyphs end x=164 as official); folder title +1px
+(N glyph x=52 as official). Residual: poster resampling (browser
+downscale vs scaled-decode + LINEAR, mean ~10/channel in poster
+interiors — dominates the whole-frame number) and tab-label font
+metrics (pills 9-11px narrower, InterDisplay vs Inter).
+· #16 Grid (structure vs `official-16`, which carries live data — a
+same-fixture official Grid frame is still not generated): CW row title
+was falling back to the legacy 33px style; now TXT_W20_24B (24/600)
+like the catalog rows, CW header height 44.8 and CW gap-after 40
+(files `estiloTituloFil`/`alturaCabecalhoFil`/`fileiraGapDepois`,
+gridContinue branches only; `home_layout.c` assert updated to the
+measured 40). Measured after: CW title glyph box (25,467,233,489) vs
+official (25,467,228,489); row-2 title (25,738,206,759) vs (24,738,
+207,759) — position/size match; CW card tops 500-501 vs 505, poster
+tops 772 vs 778 (~5px font-inset class). Hero art/title, CW episode
+copy, rank badges and the collapsed-sidebar home disc remain
+data/state-dependent (fixture has no episode/rank data; official frame
+focus state differs).
+Checks: explorar_discover/cwhome/home/vertudo_estado/vertudo_pag
+EXIT=0 (both modes via the suites); syntax -fsyntax-only both modes
+EXIT=0 (explorar.c/vertudo.c/home.c); captures under
+`build/parity-review/2026-12-10/bytefix4/`. Byte-identical is NOT
+claimed and #18/#24/#16 stay open: text rasterisation (different font
+files + subpixel AA), poster resampling and the missing same-fixture
+official Grid frame are the measured remainder. TV remote/live checks
+remain the user's.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was

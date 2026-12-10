@@ -2989,12 +2989,15 @@ static void folderHeader(float a, float x0) {
   TxtLinha eyebrow = txt_linha_corta(TXT_G18R, eyebrowTxt, 179, 179, 179, 255, NV_TELA_W - 96.0f);
   // Eyebrow oficial: letter-spacing 0.08em (components-52.css:175-181) =
   // 1.44px a 18px — medido no frame: "STREAMING" ocupa 116px, nao ~97.
-  float eyebrowW = txt_tracking(TXT_G18R, eyebrowTxt, 179, 179, 179, x0, FD_TOPO_Y, a, 1.44f);
+  // A InterDisplay e mais estreita que a Inter do frame (110 com 1.44):
+  // 2.19 de tracking ate o G final em x=164 como no oficial.
+  float eyebrowW = txt_tracking(TXT_G18R, eyebrowTxt, 179, 179, 179, x0, FD_TOPO_Y, a, 2.19f);
   cabEb = (GfxRect){x0, FD_TOPO_Y, eyebrowW, eyebrow.h};
   TxtLinha tt = txt_linha_corta(TXT_TITULO2, titulo, 255, 255, 255, 255, NV_TELA_W - 96.0f);
   // Glifo medido: oficial em y=98..138 (caixa em 89.4); o nosso caia 4px
-  // abaixo (102..144) — mesmo desloco do titulo do Discover.
-  txt_desenhar_alpha(tt, x0, FD_TITLE_Y - 4.0f, a);
+  // abaixo (102..144) — mesmo desloco do titulo do Discover. O N oficial
+  // comeca em x=52 (nosso bearing da InterDisplay da 51): +1 no titulo.
+  txt_desenhar_alpha(tt, x0 + 1.0f, FD_TITLE_Y - 4.0f, a);
   cabTt = (GfxRect){x0, FD_TITLE_Y, tt.w, tt.h};
   cabCy = FD_TITLE_Y + 30.0f;
   if (!collection || collection->nSources <= 1) return;
@@ -4082,7 +4085,11 @@ void vertudo_desenhar(Uint32 agora) {
     }
 #endif
   } else themeHeader(a,x0);
-  if (collection) botaoExibicao(a, cabCy);
+  // No folderDetail oficial nao ha pilula de exibicao no topo (medido no
+  // frame): ela so aparece, sob o molde da pasta, quando o cursor vai
+  // ate a posicao dela — a funcao de trocar de exibicao continua acessivel.
+  if (collection && (!folderNuvio() || (tabFocus && tabCursor >= cabN())))
+    botaoExibicao(a, cabCy);
 
   if (n > 0 && !vtTelefone() && !seeAllNuvio() && !folderNuvio()) { if (lay == VT_LAY_FLUXO) fluxoInfo(a, x0); else painel(a); }
   gfx_escala_sair(escalaAnterior);

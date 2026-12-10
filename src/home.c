@@ -2213,6 +2213,7 @@ static int nuvioModernPosterRow(int r) {
 }
 static float alturaCabecalhoFil(int r) {
 #ifdef NV_TPK_NUVIO_HOME
+  if (gridContinue(r)) return 24.0f * 1.2f + 16.0f;  // medido: cartoes CW em y=505
   if (gridCatalogo(r)) return 24.0f * 1.2f + 12.0f;
 #endif
   if (nuvioModernPosterRow(r)) return 26.0f * 1.2f + 28.0f;
@@ -2225,7 +2226,7 @@ static float alturaCabecalhoFil(int r) {
 }
 static float fileiraGapDepois(int r) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (gridContinue(r)) return 32.0f * ajustes_espaco_fileiras();
+  if (gridContinue(r)) return 40.0f * ajustes_espaco_fileiras();
 #endif
   if (nuvioModernPosterRow(r))
     return r + 1 < nFileiras ? 48.0f * ajustes_espaco_fileiras() : 0.0f;
@@ -2233,7 +2234,7 @@ static float fileiraGapDepois(int r) {
 }
 static TxtEstilo estiloTituloFil(int r) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (gridCatalogo(r)) return TXT_W20_24B;
+  if (gridCatalogo(r) || gridContinue(r)) return TXT_W20_24B;
   if (classicoOficial()) return TXT_W20_24B;   // .home-row-title 24/600
 #endif
   if (nuvioModernPosterRow(r)) return TXT_G26B;

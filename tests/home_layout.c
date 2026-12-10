@@ -1443,7 +1443,10 @@ int main(void) {
     assert(gridLinhas(0) == 3);
     assert(fabsf(alturaTotalFil(0) - (3.0f * gridPassoY() - 16.0f)) < 0.01f);
     assert(larguraFil(1) == 330.0f && alturaFil(1) == 186.0f);
-    assert(fileiraGapDepois(1) == 32.0f);
+    // Medido no frame oficial 1080p (official-16): cartoes CW terminam em
+    // y=690 e o titulo da fileira seguinte comeca em y=738; com o cabecalho
+    // CW de 44.8 o empilhamento nativo so fecha nesse ponto com gap 40.
+    assert(fileiraGapDepois(1) == 40.0f);
     assert(fabsf(homeFileiraX(0, 1) - homeFileiraX(0, 0) - gridCelulaW() - 12.0f) < 0.01f);
     assert(fabsf(homeFileiraX(0, 7) - homeFileiraX(0, 0)) < 0.01f);
     focus_iniciar(&foco, 2, cols);
