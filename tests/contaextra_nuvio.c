@@ -104,6 +104,12 @@ TxtLinha txt_linha_corta(TxtEstilo s, const char *t, int r, int g, int b, int a,
   (void)maxw;
   return txt_linha(s, t, r, g, b, a);
 }
+float txt_bloco(TxtEstilo s, const char *t, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) {
+  (void)s; (void)t; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)alpha; (void)maxLinhas;
+  return 32;
+}
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 float txt_bloco_corta(TxtEstilo s, const char *t, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)s; (void)t; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)alpha; (void)maxLinhas;
   return 32;
@@ -232,6 +238,14 @@ int main(void) {
   assert(contaextra_lista_altura(3) > 483.43f && contaextra_lista_altura(3) < 483.45f);
   assert(contaextra_lista_topo(1080.0f, 2) > 352.27f && contaextra_lista_topo(1080.0f, 2) < 352.29f);
   assert(contaextra_lista_topo(1080.0f, 3) > 298.27f && contaextra_lista_topo(1080.0f, 3) < 298.29f);
+  // Dialogos settings-text-dialog: largura de 720 e alturas por filho.
+  assert(contaextra_dialogo_largura(1920.0f) == 720.0f);
+  assert(contaextra_dialogo_largura(700.0f) == 604.0f);
+  assert(contaextra_dialogo_largura(80.0f) == 0.0f);
+  assert(contaextra_dialogo_altura_entrada(59.4f, 0) == 463.4f);
+  assert(contaextra_dialogo_altura_entrada(59.4f, 48.6f) == 548.0f);
+  assert(contaextra_dialogo_altura_revisao(89.1f, 169.2f) == 810.3f);
+  assert(contaextra_dialogo_altura_oficial(59.4f) == 359.4f);
 
   // ---- Tela do servidor: lista -> entrada (teclado/IME) -> revisao ---------
   assert(contaextra_abrir(0) && contaextra_modo() == CE_LISTA && contaextra_foco() == 0);
