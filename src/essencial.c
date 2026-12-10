@@ -24,17 +24,18 @@
 #include <stddef.h>
 
 // --- COPIA OFFICIAL -----------------------------------------------------------
-// Os fallbacks em ingles do proprio arquivo official
-// (essentialAddonSetupScreen.js:31-35; nenhuma destas chaves tem entrada em
-// idioma_tab.h; mesma regra do CLONE-01: nao traduzir por conta). O cartao de
-// continuar usa a MESMA chave essential_addon_setup_subtitle do paragrafo,
-// porem com fallback proprio (:35) — e o fallback que manda no nativo.
-#define ESS_TXT_TITULO    "Set up your add-ons"
-#define ESS_TXT_SUB       "Add a manifest URL manually now, or skip and configure add-ons later from Settings."
+// Os valores em ingles RENDERIZADOS pelo oficial: as chaves de
+// essentialAddonSetupScreen.js:31-35 resolvem para res/values/strings.xml
+// (1362-1363, 1381, 1383), nao para os fallbacks do JS — a captura oficial
+// 09-13-28 mostra "Set up add-ons" e o subtitulo do strings.xml. O cartao
+// de continuar usa a MESMA chave essential_addon_setup_subtitle do
+// paragrafo, entao o span dele repete o subtitulo inteiro.
+#define ESS_TXT_TITULO    "Set up add-ons"
+#define ESS_TXT_SUB       "Install one add-on to start streaming. You can add more later from Addons."
 #define ESS_TXT_CARTA0    "Manage from phone"
 #define ESS_TXT_SUB0      "Scan a QR code to install or remove add-ons from your phone"
 #define ESS_TXT_CARTA1    "Continue for now"
-#define ESS_TXT_SUB1      "You can add them later from Settings."
+#define ESS_TXT_SUB1      "Install one add-on to start streaming. You can add more later from Addons."
 
 // --- MEDIDAS (components-55.css:110-190 + base.css, a 1920x1080) ---------------
 #define ESS_REM           22.656f  // --tv-body-text: clamp(18px, 1.18vw, 24px)
@@ -70,9 +71,11 @@
 // Titulo e subtitulo: a mesma pilha centralizada e a mesma quebra da tela de
 // escolha (padding 8vw do CSS; p com max-width 54rem), para a copia de um
 // idioma longo refluir em vez de sair da tela.
-#define ESS_H1_FONTE      TXT_TITULO1
+// Mesmos corpos da tela de escolha, medidos na captura oficial
+// 11-experience.png: h1 68/700, subtitulo 27/400 (TXT_EXP_*).
+#define ESS_H1_FONTE      TXT_EXP_H1
 #define ESS_H1_W          (NV_TELA_BASE_W - 2.0f * 0.08f * NV_TELA_BASE_W)  // 1612.8
-#define ESS_SUB_FONTE     TXT_DET_SIN
+#define ESS_SUB_FONTE     TXT_EXP_SUB
 #define ESS_SUB_W         (54.0f * ESS_REM)                                // 1223.4
 #define ESS_H1_LINHA      (ESS_REM * 3.45f)   // 3rem a 1,15 de entrelinha = 78,2
 #define ESS_SUB_LINHA     (ESS_REM * 1.64f)   // 1,2rem a 1,36 = 37,2

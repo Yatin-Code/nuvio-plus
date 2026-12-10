@@ -23,7 +23,8 @@ for source in src/*.c src/dts/*.c; do
   # tabela de opcoes, a rota oficial de addons e o painel de registro sao codigo
   # guardado — o padrao do app_experience e do addons_manager: o desenho oficial
   # da ilha referencia os acessores do addonsui); main.c nao roda em teste.
-  case "$source" in src/main.c|src/experiencia.c|src/essencial.c|src/ajustes.c|src/addonsui.c|src/registro.c|src/jellyfin.c) continue;; esac
+  # text.c tambem e POR MODO: os estilos EXP_* moram sob a flag na tabela.
+  case "$source" in src/main.c|src/experiencia.c|src/essencial.c|src/ajustes.c|src/addonsui.c|src/registro.c|src/jellyfin.c|src/text.c|src/sync.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -36,10 +37,12 @@ for modo in off on; do
   cc "${base[@]}" "${opt[@]}" -c src/addonsui.c -o "$work/addonsui-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/registro.c -o "$work/registro-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/jellyfin.c -o "$work/jellyfin-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/text.c -o "$work/text-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/sync.c -o "$work/sync-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c tests/essencial_nuvio.c -o "$work/test-$modo.o"
   cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/experiencia-$modo.o" \
     "$work/addonsui-$modo.o" "$work/registro-$modo.o" \
-    "$work/jellyfin-$modo.o" "$work/test-$modo.o" \
+    "$work/jellyfin-$modo.o" "$work/text-$modo.o" "$work/sync-$modo.o" "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
   echo "== essencial flag=$modo"
   "$work/test-$modo"

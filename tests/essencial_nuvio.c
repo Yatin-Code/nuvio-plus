@@ -57,17 +57,19 @@ int main(void) {
   // Texto real: a altura das cartas sai das linhas medidas (fonte embarcada).
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   assert(txt_iniciar("deploy/app", 1));
-  // --- COPIA OFFICIAL (essentialAddonSetupScreen.js:31-35) -------------------
-  // O cartao de continuar repete a chave do paragrafo com OUTRO fallback —
-  // os dois textos oficiais convivem na mesma tela.
-  assert(!strcmp(essencial_titulo(), "Set up your add-ons"));
+  // --- COPIA OFFICIAL RENDERIZADA (strings.xml:1362-1363, captura 09-13-28) -
+  // As chaves resolvem para o strings.xml, nao para os fallbacks do JS; o
+  // cartao de continuar repete a chave do paragrafo, entao o span dele e o
+  // subtitulo inteiro outra vez.
+  assert(!strcmp(essencial_titulo(), "Set up add-ons"));
   assert(!strcmp(essencial_subtitulo(),
-    "Add a manifest URL manually now, or skip and configure add-ons later from Settings."));
+    "Install one add-on to start streaming. You can add more later from Addons."));
   assert(!strcmp(essencial_cartao_nome(0), "Manage from phone"));
   assert(!strcmp(essencial_cartao_sub(0),
                  "Scan a QR code to install or remove add-ons from your phone"));
   assert(!strcmp(essencial_cartao_nome(1), "Continue for now"));
-  assert(!strcmp(essencial_cartao_sub(1), "You can add them later from Settings."));
+  assert(!strcmp(essencial_cartao_sub(1),
+                 "Install one add-on to start streaming. You can add more later from Addons."));
   assert(!essencial_cartao_nome(2) && !essencial_cartao_sub(2));
   assert(!essencial_cartao_nome(-1) && !essencial_cartao_sub(-1));
 
@@ -76,6 +78,9 @@ int main(void) {
   // mesma altura do cartao de modo (2x padding 1.5rem + strong 30/700 de 35 +
   // margem 0.55rem + 2 de borda + uma linha de span 14/1.45 = 20,3). Antes o
   // span era TXT_CAPTION (22) em 2 linhas fixas, ~46px mais alto que o CSS.
+  { int corpo = -1, peso = -1;
+    txt_estilo_medidas(ESS_H1_FONTE, &corpo, &peso); assert(corpo == 68);
+    txt_estilo_medidas(ESS_SUB_FONTE, &corpo, &peso); assert(corpo == 27); }
   assert(essDescricaoLinhas() == 1);
   perto(essCartaH(), 137.73f);
   perto(essCartasX0(), 309.77f);
