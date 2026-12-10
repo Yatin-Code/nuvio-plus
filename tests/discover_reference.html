@@ -19,8 +19,12 @@ await I18n.init("en");
 const response = await fetch("./populated/catalog/movie/movies.json");
 if (!response.ok) throw new Error("The shared Discover catalog fixture is required");
 const { metas } = await response.json();
-const showPosters = new URLSearchParams(location.search).get("art") !== "placeholder";
-const items = showPosters ? metas : metas.map(item => ({ ...item, poster: "" }));
+const params = new URLSearchParams(location.search);
+const state = params.get("state") || "results";
+const openPicker = params.get("picker");
+const showPosters = params.get("art") !== "placeholder";
+const results = showPosters ? metas : metas.map(item => ({ ...item, poster: "" }));
+const items = state === "results" ? results : [];
 const catalog = { key: "fixture", catalogName: "Movies", addonName: "Xperience", type: "movie" };
 const root = document.getElementById("root");
 const settings = LayoutPreferences.get;
@@ -29,7 +33,8 @@ LayoutPreferences.get = () => ({
 });
 try {
   const screen = Object.assign(Object.create(DiscoverScreen), {
-    container: root, items, typeOptions: ["movie", "series"], selectedType: "movie",
+    container: root, items, loading: state === "loading", openPicker, pickerOptionIndex: 0,
+    typeOptions: ["movie", "series"], selectedType: "movie",
     catalogOptions: [catalog], selectedCatalogKey: catalog.key,
     genreOptions: ["Default"], selectedGenre: "Default",
     watchedTitleIds: new Set(metas.slice(2, 5).map(item => item.id)),
@@ -40,7 +45,7 @@ try {
 } finally {
   LayoutPreferences.get = settings;
 }
-root.querySelector('[data-picker="type"].library-picker-anchor').classList.add("focused");
+if (!openPicker) root.querySelector('[data-picker="type"].library-picker-anchor').classList.add("focused");
 const posters = [...root.querySelectorAll(".discover-card img[data-src]")];
 await Promise.all(posters.map(async poster => {
   poster.loading = "eager";
@@ -49,6 +54,12 @@ await Promise.all(posters.map(async poster => {
 }));
 if (showPosters && posters.length !== items.length) throw new Error("The reference must show every fixture poster");
 if (!(await document.fonts.load("600 24px Inter")).length) throw new Error("Inter is required");
+if (state === "loading") {
+  const arc = root.querySelector(".nuvio-loading-indicator-arc");
+  const [animation] = arc.getAnimations();
+  animation.pause();
+  animation.currentTime = 1000;
+}
 document.title = "Discover reference ready";
 </script>
 </html>

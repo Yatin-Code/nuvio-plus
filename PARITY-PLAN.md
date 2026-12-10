@@ -210,13 +210,18 @@ remain the user's.
   JSON as `NUVIO_DISCOVER_BASE` in `tests/explorar_shot.c`. The
   `?art=placeholder` mode shows the same 18 items with blank poster art.
   Set `NUVIO_DISCOVER_POPULATED=1` for the native capture with real
-  fixture artwork. The capture waits for every poster texture.
+  fixture artwork. The capture waits for every poster texture. Use
+  `?state=empty`, `?state=loading`, or `?art=placeholder&picker=type`
+  for the empty grid, loading spinner at 1000 ms, or open Type picker.
 - Serve these fixtures from `build/parity-review/2026-12-10/bytefix5/fixture-inter/`.
   It maps the release's `css`, `js`, `res` and `assets` plus the native
   `deploy/app/art`. Its local `inter.css` mirrors the release's Inter
   variable face so the browser does not capture a fallback font. Use
   `NUVIO_FOLDER_SETTLED=1` with `vertudo_shot` for a Folder capture
-  that checks the fixture's poster textures before saving.
+  that checks the fixture's poster textures before saving. The browser
+  page `tests/folder_reference.html` likewise checks that all 12 posters have
+  decoded. Its capture has zero RGB differences against the settled Folder
+  reference from the first pass.
 
 ### 1080p results from matched fixtures
 
@@ -242,6 +247,25 @@ menu suite, Discover in both modes, Folder state and pagination, and final
 Linux C syntax in both modes. All three capture programs rendered with
 GLES. Samsung Tizen runtime, live account data and a fresh GitHub Actions
 package remain open. #16, #18 and #24 remain open.
+
+#### Follow-up on loading, pickers and the Folder grid
+
+| Matched frame | Exact RGB pixels | Mean RGB difference |
+| --- | ---: | ---: |
+| #18 Discover empty | 99.22% (16,120 differing) | 0.43 / 255 |
+| #18 Discover loading at 1000 ms | 99.16% (17,413 differing) | 0.47 / 255 |
+| #18 Discover open Type picker | 96.84% (65,567 differing) | 0.60 / 255 |
+| #24 Collection Folder with 12 loaded posters | 53.45% (965,363 differing) | 1.92 / 255 |
+
+Discover retains the official empty-results message while the first request
+loads, with the spinner centered under the grid. The first-load spinner ink
+occupies x930–990 and y413–436 on both captures. The Type picker follows the
+number of choices, with a two-choice height of about 181 px, down from the
+fixed 620 px native menu. Residuals include text edges and the blurred menu
+shadow. In Folder, the 15 px scrollbar gutter and pixel-aligned poster art
+reduce the mean RGB error from 2.87 to 1.92 per channel. The header's
+98.08% exact result for y0–223 is unchanged. Rendering differences remain
+in the poster art. See `bytefix5/second-pass/` for the native captures.
 
 ## Strict parity implementation — 2026-12-03
 

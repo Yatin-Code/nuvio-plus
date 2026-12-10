@@ -791,42 +791,44 @@ static void discDesenhar(Uint32 agora) {
       }
     }
   gfx_sem_recorte();
-  if (!n && !desc_vertudo_carregando()) {
-    // .seeall-empty 28px (components-52.css:128-132); empty and failed loads
-    // share the official copy (methods-01:368).
+  if (!n) {
+    // The reference keeps the empty grid text while the first page loads.
     discTexto(discEn() ? "No items available" : i18n("Nada por aqui"),
-              xMain, EX_DISC_TOPO + 24.0f, TXT_CALLOUT, 179, 179, 179);
+              xMain, EX_DISC_TOPO + 23.0f, TXT_CALLOUT, 179, 179, 179);
   }
   if (desc_vertudo_carregando()) {
-    // .seeall-loading: spinner + label, gap 12 (components-52.css:134-143;
-    // copy from methods-01:390-398).
-    int linhas = maxLinhas;
-    // O mount do loading vai DEPOIS da grade (methods-05:259): topo da grade
-    // sem itens, fim das fileiras com itens; dentro, padding-top 18,
-    // spinner de 96 e gap 12 ate o rotulo (components-52.css:134-143,
-    // components-06.css:413-417).
-    float y = !n ? EX_DISC_TOPO
-                 : EX_DISC_TOPO + linhas * passo - discScroll + 18.0f;
-    if (y < NV_TELA_H - 140.0f) {
+    // The loading panel follows the grid's 32px bottom padding.
+    // An empty grid has a 34px line with 24px padding on each side.
+    // A populated grid has no final 20px row gap.
+    float gridH = n ? maxLinhas * passo - 20.0f : 34.0f + 48.0f;
+    float y = EX_DISC_TOPO + gridH + 32.0f - discScroll + 18.0f;
+    if (y < NV_TELA_H && y + 137.0f > EX_DISC_TOPO) {
       float centro = xMain + contentW * 0.5f;
       const char *rot = discEn() ? "Loading..." : i18n("Carregando…");
-      TxtLinha tl = txt_linha(TXT_DET_META2, rot, 179, 179, 179, 255);
-      plrui_anel_nuvio(centro, y + 18.0f + 48.0f, 96.0f, agora, 1.0f);
-      txt_desenhar(tl, centro - tl.w * 0.5f, y + 18.0f + 96.0f + 12.0f);
+      TxtLinha tl = txt_linha(TXT_V2_24, rot, 179, 179, 179, 255);
+      gfx_recorte(xMain, EX_DISC_TOPO, contentW, NV_TELA_H - EX_DISC_TOPO);
+      plrui_anel_nuvio(centro, y + 48.0f, 96.0f, agora, 1.0f);
+      txt_desenhar(tl, centro - tl.w * 0.5f, y + 96.0f + 11.0f);
+      gfx_sem_recorte();
     }
   }
   if (discFiltro >= 0) {
     float x = xMain + discFiltro * (filterW + filterGap);
     int options = discFiltro == 0 ? discNTipos : discFiltro == 1 ? discCatalogosDoTipo() : discNGeneros + 1;
     int atual = discOpcaoAtual(discFiltro);
-    // .library-picker-menu below the anchor (top 100% + 8 = 254 com a ancora
-    // de 106): max-height 640, padding 4/10, radius 36, bg --card-bg,
-    // options min-height 84 gap 4 (components-11.css:93-138) -> 7 visible.
-    gfx_cor((GfxRect){ x, 254.0f, filterW, 620.0f }, 36.0f / 620.0f,
-            34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1.0f);
-    gfx_anel((GfxRect){ x, 254.0f, filterW, 620.0f }, 36.0f / 620.0f, 1.0f,
-             52.0f / 255.0f, 52.0f / 255.0f, 52.0f / 255.0f, 1);
-    for (int j = 0; j < EX_DISC_PICKER_VIS; j++) {
+    if (!options) return;
+    // The menu hugs its options until the CSS height limit. The measured
+    // option height includes the 30.86px line and Tizen's viewport scaling.
+    const float linhaH = 83.34f, gap = 4.0f, dist = linhaH + gap;
+    const float fundo = 34.0f / 255.0f, borda = 52.0f / 255.0f;
+    const GfxRect menu = { x, 252.72f, filterW, fminf(640.0f, options * dist + 6.0f) };
+    const GfxRect sombra = { x - 24.0f, menu.y - 12.0f, filterW + 48.0f, menu.h + 48.0f };
+    gfx_sombra_sob(sombra, 1.0f, 24.0f, 60.0f / sombra.h,
+                    0, 0, 0, 0.38f, menu, 36.0f, 1.0f);
+    gfx_cor(menu, 36.0f / menu.h, fundo, fundo, fundo, 1.0f);
+    gfx_anel(menu, 36.0f / menu.h, 1.0f, borda, borda, borda, 1.0f);
+    gfx_recorte(menu.x + 1.0f, menu.y + 5.0f, menu.w - 2.0f, menu.h - 10.0f);
+    for (int j = 0; j <= EX_DISC_PICKER_VIS; j++) {
       int option = discOpcaoInicio + j;
       if (option >= options) break;
       char label[128];
@@ -839,35 +841,29 @@ static void discDesenhar(Uint32 agora) {
           if (tmp && !strcmp(tmp->tipo, discTipoAtual) && k++ == option) { cf = tmp; break; } }
         snprintf(label, sizeof label, "%s", cf ? cf->titulo : (discEn() ? "Catalog" : i18n("Catálogo")));
       } else snprintf(label, sizeof label, "%s", option ? desc_genero_pt(discGeneros[option - 1]) : (discEn() ? "Default" : i18n("Padrão")));
-      GfxRect r = { x + 10.0f, 258.0f + j * 88.0f, filterW - 20.0f, 84.0f };
+      GfxRect r = { x + 11.0f, menu.y + 5.0f + j * dist, filterW - 22.0f, linhaH };
+      int rr = 255, rg = 255, rb = 255;
       if (discOpcao == option) {
-        // .library-picker-option.focused: --secondary-color sobre
-        // --on-secondary (components-11.css:149-152); no Branco #f5f5f5/#111.
+        // .focused uses the theme's secondary color and contrasting ink.
         if (branco) {
           gfx_cor(r, 24.0f / r.h, 245.0f / 255.0f, 245.0f / 255.0f, 245.0f / 255.0f, 1);
-          TxtLinha tl = txt_linha_corta(TXT_BODY, label, 17, 17, 17, 255,
-                                        filterW - 60.0f);
-          txt_desenhar(tl, x + 30, r.y + 27.0f);
+          rr = rg = rb = 17;
         } else {
           float tR, tG, tB;
           ajustes_acento_tinta(&tR, &tG, &tB);
           gfx_cor(r, 24.0f / r.h, acR, acG, acB, 1);
-          TxtLinha tl = txt_linha_corta(TXT_BODY, label, (int)(tR * 255.0f),
-                                        (int)(tG * 255.0f), (int)(tB * 255.0f), 255,
-                                        filterW - 60.0f);
-          txt_desenhar(tl, x + 30, r.y + 27.0f);
+          rr = (int)(tR * 255.0f);
+          rg = (int)(tG * 255.0f);
+          rb = (int)(tB * 255.0f);
         }
-      } else {
-        if (option == atual)
-          gfx_cor(r, 24.0f / r.h, branco ? 48.0f / 255.0f : 0.16f,
-                  branco ? 48.0f / 255.0f : 0.16f, branco ? 48.0f / 255.0f : 0.16f, 1); // .selected (11:144-147)
-        else
-          gfx_cor(r, 24.0f / r.h, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1);
-        TxtLinha tl = txt_linha_corta(TXT_BODY, label, 255, 255, 255, 255,
-                                      filterW - 60.0f);
-        txt_desenhar(tl, x + 30, r.y + 27.0f);
+      } else if (option == atual) {
+        const float selecao = branco ? 48.0f / 255.0f : 0.16f;
+        gfx_cor(r, 24.0f / r.h, selecao, selecao, selecao, 1);
       }
+      TxtLinha tl = txt_linha_corta(TXT_V2_26, label, rr, rg, rb, 255, r.w - 40.0f);
+      txt_desenhar(tl, r.x + 20.0f, r.y + 25.0f);
     }
+    gfx_sem_recorte();
   }
 }
 #endif

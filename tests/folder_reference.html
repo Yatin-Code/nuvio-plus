@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Folder reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  #root { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<div id="root"></div>
+<script type="module">
+import { FolderDetailScreen } from "./js/ui/screens/collection/folderDetailScreen.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+
+// Match shot_vertudo_item and the Grade fixture in vertudo_shot.c.
+const items = Array.from({ length: 12 }, (_, i) => ({
+  id: `tt${100 + i}`, type: "movie", name: `Titulo ${i + 1}`,
+  poster: `./art/${String(i).padStart(2, "0")}.jpg`, releaseInfo: String(1992 + i * 3)
+}));
+const tabs = [
+  { key: "m", label: "Oscar · Movies", items, source: { type: "movie" } },
+  { key: "s", label: "Oscar · TV Shows", items: [], source: { type: "series" } }
+];
+const container = document.getElementById("root");
+ScreenUtils.show(container);
+const screen = Object.assign(Object.create(FolderDetailScreen), {
+  container, collection: { title: "Streaming", showAllTab: false },
+  folder: { title: "Netflix" }, viewMode: "TABBED_GRID", useHomeFollowLayout: false,
+  sourceTabs: tabs, tabs, selectedTabIndex: 0, layoutPrefs: { posterLabelsEnabled: false },
+  watchedTitleIds: new Set(), folderRouteEnterPending: false,
+  cancelScheduledRender() {}, buildNavigationModel() {}, restoreFocus() {}, applyHeroToDom() {}
+});
+screen.render();
+container.querySelector(".seeall-card").classList.add("focused");
+const posters = [...container.querySelectorAll(".seeall-card img")];
+if (posters.length !== items.length) throw new Error("The reference must show all fixture posters");
+await Promise.all(posters.map(poster => {
+  poster.loading = "eager";
+  return poster.decode();
+}));
+if (!(await document.fonts.load("600 24px Inter")).length) throw new Error("Inter is required");
+document.title = "Folder reference ready";
+</script>
+</html>

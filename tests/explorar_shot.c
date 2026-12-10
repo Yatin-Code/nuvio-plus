@@ -61,7 +61,10 @@ static void quadros(int n, const char *nome) {
     glViewport(0, 0, 1920, 1080);
     glClearColor(0.051f, 0.051f, 0.051f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    explorar_desenhar(SDL_GetTicks());
+    // Fix the loading indicator phase at the same point as the web fixture.
+    const Uint32 desenhoMs = nome && !strcmp(nome, "7-discover-carregando") ?
+                             1000u : SDL_GetTicks();
+    explorar_desenhar(desenhoMs);
     rail_shot_desenhar(MENU_EXPLORAR);
     vt_depois();
     if (vt_ligado()) continue;
@@ -363,6 +366,9 @@ int main(int argc, char **argv) {
         assert(prontos == desc_vertudo_n());
       }
       quadros(70, "9-discover-grade");
+      tecla(SDLK_RETURN);
+      quadros(15, "10-discover-tipo");
+      tecla(SDLK_ESCAPE);
     } }
 #endif
 

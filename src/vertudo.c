@@ -233,7 +233,8 @@ static float vtFim(void) {
   // Official see-all/folder frames (1080p): tracks end at x=1856 — content
   // width 1808 (48 left + 64 right), pitch 304. Measured, not the shell's
   // nominal 48/48 (1824): card x positions 48/352/656/960/1265/1569.
-  if (seeAllNuvio() || folderNuvio()) return NV_TELA_W - 64.0f;
+  if (folderNuvio()) return NV_TELA_W - (FD_PAD_X + 15.0f);
+  if (seeAllNuvio()) return NV_TELA_W - 64.0f;
 #endif
   return VT_PAN_X - VT_PAN_VAO;
 }
@@ -3366,6 +3367,19 @@ static void seeAllPoster(int i, const CatItem *it, float x, float y,
   float acR, acG, acB;
   GfxRect box = {x, y, w, h};
   GfxRect img = {x + border, y + border, w - 2.0f * border, h - 2.0f * border};
+  if (folderNuvio()) {
+    // The browser rasterizes each image on device pixels before scrolling it.
+    // Align the base grid while retaining the fractional scroll animation.
+    const float px = gfx_px_por_unidade();
+    if (px > 0.0f) {
+      const float shiftX = roundf((img.x - pgSlide * 72.0f) * px) / px
+                           - (img.x - pgSlide * 72.0f);
+      const float shiftY = roundf(folderTopo() * px) / px - folderTopo();
+      box.x += shiftX; img.x += shiftX;
+      box.y += shiftY; img.y += shiftY;
+      x = box.x; y = box.y;
+    }
+  }
   float oldCover = gfx_card_forcar_cover_atual;
   float oldVeu = gfx_card_veu_tela_atual;
   float oldBorda = gfx_borda_foco_atual;
