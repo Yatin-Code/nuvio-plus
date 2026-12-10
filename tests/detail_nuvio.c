@@ -178,6 +178,9 @@ int main(void) {
     txt_estilo_medidas(TXT_V2_24, &corpo, &peso);
     assert(corpo == 24 && peso == 0); }
   puts("20 person expanded-bio hint token (24/400): ok");
+  // Filmography count badge (components-51.css:441-451, 24/32 500 tertiary).
+  assert(NV_NUVIO_PESSOA_CONTAGEM == TXT_G24M);
+  puts("20 person count-badge token (24/500): ok");
 
   // 03.5: the r4 official frames (official-resume.png, official-play.png)
   // show only the hero actions — Play/Resume, Play from Beginning, + and the

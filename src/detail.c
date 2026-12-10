@@ -8694,6 +8694,9 @@ static void desenhaEsqueletoElenco(float a) {
 #define NV_NUVIO_PESSOA_FILMO_TITULO TXT_G40B
 #define NV_NUVIO_PESSOA_CREDITO_TITULO TXT_V3_LN
 #define NV_NUVIO_PESSOA_BIO_DICA TXT_V2_24
+// Filmography count badge: 24/32 500 tertiary on #2d2d2d, padding 4px 16px,
+// radius 8 (:441-451) -> TXT_G24M (24/Medium); box geometry already matched.
+#define NV_NUVIO_PESSOA_CONTAGEM TXT_G24M
 static void pessoaRetryAtivar(int i, int b) {
   (void)i; (void)b;
   if (pessoaAberta) {
@@ -8869,7 +8872,7 @@ static void desenhaPessoa(float a) {
       {
         char count[20];
         snprintf(count, sizeof count, "%d", total);
-        TxtLinha num = txt_linha(TXT_DET_META, count, 190, 195, 205, 255);
+        TxtLinha num = txt_linha(NV_NUVIO_PESSOA_CONTAGEM, count, 128, 128, 128, 255);
         GfxRect badge = { x0 + lt.w + 24.0f, headerY + 8.0f, num.w + 32.0f, 40.0f };
         gfx_cor(badge, 8.0f / badge.h, 0.176f, 0.176f, 0.176f, a);
         txt_desenhar_alpha(num, badge.x + 16.0f, badge.y + (badge.h - num.h) / 2.0f, a);

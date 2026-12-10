@@ -5,7 +5,8 @@
 //   tmdb-browse-erro  tmdb_browse_abrir + tmdb_browse_erro_carregar
 //   pessoa-erro       detail_abrir + detail_mostrar_pessoa, pessoa.c compiled
 //                     with rede_baixar -> fx_rede_null (always NULL)
-//   pessoa-bio-expandida  same entry, fxPessoaBio answers a long biography;
+//   pessoa-filmo + pessoa-bio-expandida  same entry, fxPessoaBio answers a
+//                     long biography; collapsed frame (count badge), then
 //                     Up/Up/OK expands it (step 20 hint frame)
 //   home-vazio        homevazio_desenhar (the no-catalog Home panel)
 // The streams failed-request panel is captured by fontes_cabecalho_shot.
@@ -170,6 +171,16 @@ static void capturaPessoaBio(const char *saida) {
   printf("pessoa-bio: carregando=%d bio=%zu apos %d quadros\n",
          pessoa_carregando(), strlen(pessoa_bio()), frames);
   assert(!pessoa_carregando() && strlen(pessoa_bio()) > 400);
+  // Collapsed frame first: filmography header + count badge (step 20).
+  for (i = 0; i < 15; i++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    gfx_novo_quadro(); fundo();
+    detail_desenhar(SDL_GetTicks());
+    SDL_GL_SwapWindow(janela);
+  }
+  snprintf(nome, sizeof nome, "%s/pessoa-filmo.png", saida);
+  salvar(nome);
   tecla(detail_evento, SDLK_UP);
   tecla(detail_evento, SDLK_UP);
   tecla(detail_evento, SDLK_RETURN);
