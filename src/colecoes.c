@@ -5,6 +5,7 @@
 #include "rede.h"
 #include "js.h"
 #include "addons.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -791,6 +792,17 @@ static int arteEditorial(char *saida,size_t n,const char *dir,const char *sub,
   return !access(saida,R_OK);
 }
 
+static ColViewMode lerModoPasta(const char *obj, const char *fim) {
+  char valor[40] = "";
+  if (!js_texto_raiz_em(obj, fim, "viewMode", valor, sizeof valor)) return COL_VIEW_TABBED_GRID;
+  char *inicio = valor, *final = valor + strlen(valor);
+  while (inicio < final && isspace((unsigned char)*inicio)) inicio++;
+  while (final > inicio && isspace((unsigned char)final[-1])) *--final = 0;
+  if (!strcasecmp(inicio, "FOLLOW_LAYOUT")) return COL_VIEW_FOLLOW_LAYOUT;
+  if (!strcasecmp(inicio, "ROWS")) return COL_VIEW_ROWS;
+  return COL_VIEW_TABBED_GRID;
+}
+
 static int carregarPacote(const char *dir) {
   revisao++;
   semConta = 0;
@@ -803,11 +815,13 @@ static int carregarPacote(const char *dir) {
   size_t got=fread(body,1,(size_t)size,f);body[got]=0;fclose(f);count=0;comecarMontagem();
   for(const char *g=js_array(body,NULL,"groups");g;g=js_prox(js_fim(g))) {
     const char *end=js_fim(g);char group[64],groupId[64]="";js_texto(g,end,"title",group,sizeof group);js_texto(g,end,"id",groupId,sizeof groupId);
+    ColViewMode modo = lerModoPasta(g, end);
     for(const char *p=js_array(g,end,"folders");p&&vagaPasta(count);p=js_prox(js_fim(p))) {
       const char *pe=js_fim(p);ColFolder *v=&PASTA(count);memset(v,0,sizeof *v);
       if(!(v->sources=vagaFontes()))break;
       memset(v->sources,0,sizeof(ColSource)*COL_SOURCE_MAX);
       snprintf(v->group,sizeof v->group,"%s",group);snprintf(v->groupId,sizeof v->groupId,"%s",groupId);
+      v->viewMode = modo;
       js_texto(p,pe,"id",v->id,sizeof v->id);js_texto(p,pe,"title",v->title,sizeof v->title);
       js_texto(p,pe,"cover",v->cover,sizeof v->cover);js_texto(p,pe,"hero",v->hero,sizeof v->hero);js_texto(p,pe,"logo",v->logo,sizeof v->logo);
       localiza(v->cover,sizeof v->cover,dir);localiza(v->hero,sizeof v->hero,dir);localiza(v->logo,sizeof v->logo,dir);
@@ -898,12 +912,14 @@ static int lerColecaoWeb(const char *c, const char *ce) {
   js_texto_raiz_em(c, ce, "id", groupId, sizeof groupId);
   js_texto_raiz_em(c, ce, "backdropImageUrl", fundo, sizeof fundo);
   if (!group[0]) return 1;
+  ColViewMode modo = lerModoPasta(c, ce);
   for (const char *p = js_array(c, ce, "folders"), *pe = NULL; p; p = js_prox(pe)) {
     if (!vagaPasta(count)) return 0;
     pe = js_fim(p); ColFolder *v = &PASTA(count); memset(v, 0, sizeof *v);
     if (!(v->sources = vagaFontes())) return 0;
     snprintf(v->group, sizeof v->group, "%s", group);
     snprintf(v->groupId, sizeof v->groupId, "%s", groupId);
+    v->viewMode = modo;
     js_texto_raiz_em(p, pe, "id", v->id, sizeof v->id); js_texto_raiz_em(p, pe, "title", v->title, sizeof v->title);
     js_texto(p, pe, "coverImageUrl", v->cover, sizeof v->cover);
     js_texto(p, pe, "heroBackdropUrl", v->hero, sizeof v->hero);
@@ -1343,6 +1359,7 @@ static int definirJson(const char *json) {
       // A FORMA E DA CONTA: e escolha feita no editor do web, e o pacote nem
       // tem o campo.
       v.forma = PASTA(i).forma;
+      v.viewMode = PASTA(i).viewMode;
       // Preserve artwork, never stale account membership or source ordering.
       v.nSources = PASTA(i).nSources;
       v.sources = PASTA(i).sources;

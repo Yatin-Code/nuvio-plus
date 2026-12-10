@@ -8,12 +8,17 @@
 <link rel="stylesheet" href="./css/themes.css">
 <link rel="stylesheet" href="./inter.css">
 <style>
+  html, body { margin: 0; overflow: hidden; }
   #root { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
 </style>
-<div id="root"></div>
+<div id="root" role="region" aria-label="Folder capture"></div>
 <script type="module">
-import { FolderDetailScreen } from "./js/ui/screens/collection/folderDetailScreen.js";
+import { FolderDetailScreen, Router, normalizeCollectionFolderItem } from "./js/ui/screens/collection/folderDetailScreen.js";
 import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { I18n } from "./js/i18n/index.js";
+
+await I18n.init("en");
+Router.getCurrent = () => "folderDetail";
 
 // Match shot_vertudo_item and the Grade fixture in vertudo_shot.c.
 const items = Array.from({ length: 12 }, (_, i) => ({
@@ -24,23 +29,37 @@ const tabs = [
   { key: "m", label: "Oscar · Movies", items, source: { type: "movie" } },
   { key: "s", label: "Oscar · TV Shows", items: [], source: { type: "series" } }
 ];
+const state = new URLSearchParams(location.search).get("layout");
+const follow = state === "follow";
+const rows = state === "rows";
+if (follow || rows) {
+  tabs[0].label = "Oscar";
+  tabs[1].label = "Premieres";
+  tabs[1].items = items.slice(8);
+}
 const container = document.getElementById("root");
 ScreenUtils.show(container);
+const collection = { id: "streaming", title: "Streaming", showAllTab: false };
+const folder = { id: "netflix", title: "Netflix", heroBackdropUrl: "./art/22.jpg" };
 const screen = Object.assign(Object.create(FolderDetailScreen), {
-  container, collection: { title: "Streaming", showAllTab: false },
-  folder: { title: "Netflix" }, viewMode: "TABBED_GRID", useHomeFollowLayout: false,
-  sourceTabs: tabs, tabs, selectedTabIndex: 0, layoutPrefs: { posterLabelsEnabled: false },
+  container, collection, folder, viewMode: follow ? "FOLLOW_LAYOUT" : rows ? "ROWS" : "TABBED_GRID",
+  useHomeFollowLayout: follow, layoutMode: follow ? "modern" : "classic",
+  heroItem: follow ? normalizeCollectionFolderItem(folder, collection) : null,
+  sourceTabs: tabs, tabs, selectedTabIndex: 0,
+  layoutPrefs: { posterLabelsEnabled: false, catalogTypeSuffixEnabled: false },
   watchedTitleIds: new Set(), folderRouteEnterPending: false,
-  cancelScheduledRender() {}, buildNavigationModel() {}, restoreFocus() {}, applyHeroToDom() {}
+  cancelScheduledRender() {}, buildNavigationModel() {}, restoreFocus() {}, applyHeroToDom() {},
+  setupModernTrackScrollPagination() {}
 });
 screen.render();
-container.querySelector(".seeall-card").classList.add("focused");
-const posters = [...container.querySelectorAll(".seeall-card img")];
-if (posters.length !== items.length) throw new Error("The reference must show all fixture posters");
+container.querySelector(follow ? ".home-poster-card" : ".seeall-card").classList.add("focused");
+const posters = [...container.querySelectorAll(follow ? ".home-poster-card img.content-poster" : ".seeall-card img")];
+if (posters.length !== items.length + (follow || rows ? 4 : 0)) throw new Error(`Wrong poster count: ${posters.length}`);
 await Promise.all(posters.map(poster => {
   poster.loading = "eager";
   return poster.decode();
 }));
+if (follow || rows) await container.querySelector(follow ? ".home-hero-backdrop" : ".folder-follow-hero-backdrop").decode();
 if (!(await document.fonts.load("600 24px Inter")).length) throw new Error("Inter is required");
 document.title = "Folder reference ready";
 </script>

@@ -273,6 +273,44 @@ confirms the active Movie type and asserts the loaded catalog revision is
 unchanged. The assertion failed on the prior renderer and passed after the
 fix. The Type picker capture still measures 96.84% exact pixels.
 
+#### #24 Folder Follow Layout and Rows
+
+The account pull and packaged collection import now carry the collection's
+`viewMode` into the existing `vertudo_colecao()` route. A real TV folder
+opens Modern-style source rows for `FOLLOW_LAYOUT` or when the Home
+preference is Modern. Otherwise it uses the saved Rows or Tabbed Grid mode.
+This follows `folderDetailScreenMethods-01-get-route-state-key.js:167–169`.
+Each source has its own load state and row. Legacy still opens the same
+screen for all three saved modes. The legacy fixture renders produced
+identical PNGs for all three.
+
+| Same 1920×1080 fixture | First pass exact RGB | Fixed pass exact RGB | Mean RGB error before → after |
+| --- | ---: | ---: | ---: |
+| Follow Layout, first poster focused | 34.75% | 36.19% | 7.63 → 6.39 / 255 |
+| Rows, first poster focused | 31.56% | 34.65% | 4.77 → 2.38 / 255 |
+
+The source rows use the same 12- and 4-item fixture pages and local art in
+the browser and native captures. The Rows title now spans x100–287,
+y382–429 in both. The Follow Layout title still ends 3 px wider and 2 px
+lower. Follow Layout also differs in backdrop brightness and poster
+resampling. Rows still differs in poster resampling, focus borders and
+text rasterization. Captures and RGB difference maps are under
+`build/parity-review/2026-12-10/folder-modes/`. Use
+`folder_reference.html?layout=follow|rows` and `NUVIO_FOLDER_MODE=FOLLOW_LAYOUT`
+or `ROWS` with the native shot harness. In the same harness, `modern`
+with a saved Tabbed Grid mode produces the identical Follow Layout PNG.
+Native assertions pass for source identity, D-pad focus and return to the
+previous column, OK opening a title, and Back leaving the folder.
+
+The official All tab and automatic in-row pagination are still open. The
+native preview keeps a 12- or 20-item row limit and opens the full source
+at the end when more items are available. Hold-menu behavior and Back
+after returning from a real title, live TMDB/Trakt and add-on rows, and
+real Samsung rendering and remote timing still need verification. ARM
+Tizen syntax, the collection store and both pagination modes passed.
+The supplementary Linux exhibition harness stops on a Timeline cell
+overlap that also reproduces on the starting revision.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was

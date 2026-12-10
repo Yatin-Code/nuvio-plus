@@ -88,7 +88,7 @@ for (const c of collections) {
     }
     folders.push({id,title:f.title,cover,hero,logo,hideTitle:f.hideTitle?1:0,frames,sources});
   }
-  if(folders.length) groups.push({id:c.id,title:c.title,folders});
+  if(folders.length) groups.push({id:c.id,title:c.title,viewMode:c.viewMode,folders});
 }
 fs.writeFileSync(path.join(art,'collections.json'),JSON.stringify({groups}),{mode:0o600});
 console.log('Imported',groups.length,'collections,',groups.reduce((n,c)=>n+c.folders.length,0),'folders; original settings untouched.');
