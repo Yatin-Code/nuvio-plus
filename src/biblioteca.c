@@ -1059,31 +1059,33 @@ static int eventoPickerOverlay(SDL_Keycode k) {
 
 static void desenhaPickerOverlay(void) {
   // Official menu (components-11): below the anchor +8px, anchor width,
-  // 4/10 padding, radius 36, options min-height 84 radius 24 font 26;
-  // selected = focus-bg, focused = secondary fill with on-secondary text.
-  float rowH = 84.0f, headH = 0.0f;
-  int n = pickerOverlayContagem(), first = 0, visible = n < 8 ? n : 8;
+  // 4/11 padding, radius 36, options 83.34px with a 4px gap, 1px border
+  // (two-option panel measures 180.69px tall); selected = focus-bg,
+  // focused = secondary fill with on-secondary text.
+  float rowH = 83.34f, gap = 4.0f, headH = 0.0f;
+  int n = pickerOverlayContagem(), first = 0, visible = n;
   int atual = pickerOverlayAtual();
   float scale = bibRel();
   float w = pickerLargura(pickSel) * scale;
   float x = pickerX(pickSel) * scale;
   float y = (pickerY(pickSel) + (modo != MODO_LISTAS ? BIB_PICK_H : BIB_CHIP_H)) * scale + 8.0f;
-  float h = headH + visible * rowH + 8.0f;
+  // Cap only when the list would overflow the viewport (with 24px margins).
   if (!pickerOverlayAberto || n <= 0) return;
-  if (y + h > NV_TELA_H - 24.0f) y = NV_TELA_H - h - 24.0f;
-  if (x + w > NV_TELA_W - 24.0f) x = NV_TELA_W - w - 24.0f;
+  while (visible > 1 && 8.0f + visible * rowH + (visible - 1) * gap + 2.0f > NV_TELA_H - 48.0f - y)
+    visible--;
+  float h = headH + 8.0f + visible * rowH + (visible > 0 ? (visible - 1) * gap : 0.0f) + 2.0f;
   if (pickerOverlayIndice >= visible) first = pickerOverlayIndice - visible + 1;
   gfx_cor((GfxRect){x,y,w,h}, 36.0f / h, .1333f, .1333f, .1333f, 1.0f);
   gfx_anel((GfxRect){x,y,w,h}, 36.0f / h, 1.0f, 1.0f, 1.0f, 1.0f, .10f);
   for (int j = 0; j < visible; j++) {
     int i = first + j;
-    GfxRect r = {x + 10, y + 4 + j * rowH, w - 20, rowH};
+    GfxRect r = {x + 11, y + 4 + j * (rowH + gap), w - 22, rowH};
     int foc = i == pickerOverlayIndice, tc = 255;
     if (i == atual) gfx_cor(r, 24.0f / rowH, .1882f, .1882f, .1882f, 1.0f);
     if (foc) { gfx_cor(r, 24.0f / rowH, .9608f, .9608f, .9608f, 1.0f); tc = 17; }
     { TxtLinha line = txt_linha_corta(TXT_ROW_TITULO, pickerOverlayRotulo(i),
                                       tc, tc, tc, 255, w - 60);
-      txt_desenhar(line, x + 30, r.y + (rowH - line.h) * .5f); }
+      txt_desenhar(line, x + 31, r.y + (rowH - line.h) * .5f); }
   }
 }
 #endif
