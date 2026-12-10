@@ -410,6 +410,13 @@ static int discOpcaoAtual(int filtro) {
 }
 
 static void discPickerConfirmar(void) {
+  // Confirming the already selected value just dismisses the menu. In
+  // particular, confirming Type must not reset the selected catalog or genre.
+  if (discOpcao == discOpcaoAtual(discFiltro)) {
+    discFiltro = -1;
+    discOpcaoInicio = 0;
+    return;
+  }
   if (discFiltro == 0) {
     int tipos[2], n = 0;
     if (discTipos[0]) tipos[n++] = 0;

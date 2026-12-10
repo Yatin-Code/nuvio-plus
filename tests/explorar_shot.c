@@ -145,9 +145,9 @@ static void semearCatalogo(void) {
 // Modo Discover (paridade, #18): duas fileiras de addon. Com base em host
 // que nao responde, a tela fica no carregando; com base invalida (.invalid,
 // DNS falha na hora), assenta no estado vazio/erro oficial.
-static void semearDiscover(const char *base) {
+static void semearDiscover(const char *base, int alternativo) {
   static CatItem itens[12];
-  static CatFileira fils[2];
+  static CatFileira fils[3];
   int i;
   memset(itens, 0, sizeof itens);
   memset(fils, 0, sizeof fils);
@@ -173,11 +173,29 @@ static void semearDiscover(const char *base) {
   snprintf(fils[1].base, sizeof fils[1].base, "%s", base);
   snprintf(fils[1].catId, sizeof fils[1].catId, "series");
   fils[1].ini = 8; fils[1].n = 4;
-  cat_definir_tudo(itens, 12, fils, 2);
+  if (alternativo) {
+    // Another installation of the same fixture serves the same path. The
+    // query identifies a distinct catalog source to the native loader.
+    fils[2] = fils[0];
+    snprintf(fils[2].chave, sizeof fils[2].chave, "xperience2_movie_movies");
+    snprintf(fils[2].titulo, sizeof fils[2].titulo, "More movies");
+    int n = snprintf(fils[2].base, sizeof fils[2].base, "%s%cfixture=alt",
+                     base, strchr(base, '?') ? '&' : '?');
+    assert(n > 0 && (size_t)n < sizeof fils[2].base);
+  }
+  cat_definir_tudo(itens, 12, fils, alternativo ? 3 : 2);
   // Nome do addon como a descoberta real registra (manifesto), para o
   // subtitulo "<addon> • <tipo>" sair igual ao frame oficial.
   fil_registrar(fils[0].chave, fils[0].titulo, "Xperience", "movie", fils[0].n);
   fil_registrar(fils[1].chave, fils[1].titulo, "Xperience", "series", fils[1].n);
+}
+
+static void esperarDiscover(void) {
+  for (int i = 0; i < 120 && desc_vertudo_carregando(); i++) {
+    quadros(10, NULL);
+    SDL_Delay(50);
+  }
+  assert(!desc_vertudo_carregando());
 }
 
 static void focoPublicado(char *dst, size_t n, int *grupos) {
@@ -310,23 +328,17 @@ int main(int argc, char **argv) {
   // Discover (modo da paridade): filtros Type/Catalog/Genre sobre a grade.
   // Host mudo segura o carregando para o quadro 7; base .invalid falha na
   // hora e assenta no estado vazio/erro oficial do quadro 8.
-  semearDiscover("http://10.255.255.1:9/xperience");
+  semearDiscover("http://10.255.255.1:9/xperience", 0);
   assert(cat_n_fileiras() == 2);
   explorar_abrir_discover(1);
   quadros(10, NULL);
   assert(desc_vertudo_carregando());
   quadros(80, "7-discover-carregando");
-  semearDiscover("https://addon.invalid/xperience");
+  semearDiscover("https://addon.invalid/xperience", 0);
   desc_vertudo_fechar();
   explorar_abrir_discover(1);
-  { int i;
-    for (i = 0; i < 120 && desc_vertudo_carregando(); i++) {
-      quadros(10, NULL);
-      SDL_Delay(50);
-    }
-    assert(!desc_vertudo_carregando());
-    assert(desc_vertudo_n() == 0);
-  }
+  esperarDiscover();
+  assert(desc_vertudo_n() == 0);
   quadros(70, "8-discover-estado");
 
   // Quadro 9 (paridade byte-a-byte): grade CARREGADA com cartazes ainda
@@ -342,14 +354,10 @@ int main(int argc, char **argv) {
         snprintf(id, sizeof id, "tt-disc-%02d", i);
         cat_historico_definir_id(id, "movie", 1);
       }
-      semearDiscover(baseDisc);
+      semearDiscover(baseDisc, 1);
       desc_vertudo_fechar();
       explorar_abrir_discover(1);
-      for (i = 0; i < 120 && desc_vertudo_carregando(); i++) {
-        quadros(10, NULL);
-        SDL_Delay(50);
-      }
-      assert(!desc_vertudo_carregando());
+      esperarDiscover();
       assert(desc_vertudo_n() > 0);
       if (getenv("NUVIO_DISCOVER_POPULATED")) {
         Uint32 inicio = SDL_GetTicks();
@@ -369,6 +377,21 @@ int main(int argc, char **argv) {
       tecla(SDLK_RETURN);
       quadros(15, "10-discover-tipo");
       tecla(SDLK_ESCAPE);
+
+      // Choosing the active type again must keep the alternate catalog.
+      const unsigned primeira = desc_vertudo_revisao();
+      tecla(SDLK_RIGHT);
+      tecla(SDLK_RETURN);
+      tecla(SDLK_DOWN);
+      tecla(SDLK_RETURN);
+      esperarDiscover();
+      const unsigned segunda = desc_vertudo_revisao();
+      assert(segunda != primeira && desc_vertudo_n() > 0);
+      tecla(SDLK_LEFT);
+      tecla(SDLK_RETURN);
+      tecla(SDLK_RETURN);
+      assert(desc_vertudo_revisao() == segunda);
+      assert(!desc_vertudo_carregando() && desc_vertudo_n() > 0);
     } }
 #endif
 

@@ -267,6 +267,12 @@ reduce the mean RGB error from 2.87 to 1.92 per channel. The header's
 98.08% exact result for y0–223 is unchanged. Rendering differences remain
 in the poster art. See `bytefix5/second-pass/` for the native captures.
 
+Discover now treats selecting the active Type, Catalog or Genre option as
+dismissing the picker. The capture harness selects a second movie catalog,
+confirms the active Movie type and asserts the loaded catalog revision is
+unchanged. The assertion failed on the prior renderer and passed after the
+fix. The Type picker capture still measures 96.84% exact pixels.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was
