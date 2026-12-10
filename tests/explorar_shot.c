@@ -26,6 +26,7 @@
 #include "rail_shot.h"
 #include "dados.h"
 #include "descoberta.h"
+#include "fileiras.h"
 #include "vidro_telas.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -170,6 +171,10 @@ static void semearDiscover(const char *base) {
   snprintf(fils[1].catId, sizeof fils[1].catId, "series");
   fils[1].ini = 8; fils[1].n = 4;
   cat_definir_tudo(itens, 12, fils, 2);
+  // Nome do addon como a descoberta real registra (manifesto), para o
+  // subtitulo "<addon> • <tipo>" sair igual ao frame oficial.
+  fil_registrar(fils[0].chave, fils[0].titulo, "Xperience", "movie", fils[0].n);
+  fil_registrar(fils[1].chave, fils[1].titulo, "Xperience", "series", fils[1].n);
 }
 
 static void focoPublicado(char *dst, size_t n, int *grupos) {
@@ -231,6 +236,7 @@ int main(int argc, char **argv) {
   gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar());
   assert(txt_iniciar("deploy/app", 1));
+  gfx_icones_dir("deploy/app/art");
   tex_iniciar(64);
   gfx_tex_esquecer(0);
   semearCatalogo();
@@ -314,6 +320,31 @@ int main(int argc, char **argv) {
     assert(desc_vertudo_n() == 0);
   }
   quadros(70, "8-discover-estado");
+
+  // Quadro 9 (paridade byte-a-byte): grade CARREGADA com cartazes ainda
+  // cinza, o estado do frame oficial 18-discover-loading. A base vem de
+  // NUVIO_DISCOVER_BASE (servidor local de catalogo do teste); os cartazes
+  // do JSON apontam para um host mudo, entao a textura nao chega no quadro.
+  // Ingles e tema Branco vem por NUVIO_SHOT_EN/NUVIO_SHOT_THEME.
+  { const char *baseDisc = getenv("NUVIO_DISCOVER_BASE");
+    if (baseDisc && baseDisc[0]) {
+      int i;
+      for (i = 2; i <= 4; i++) {
+        char id[32];
+        snprintf(id, sizeof id, "tt-disc-%02d", i);
+        cat_historico_definir_id(id, "movie", 1);
+      }
+      semearDiscover(baseDisc);
+      desc_vertudo_fechar();
+      explorar_abrir_discover(1);
+      for (i = 0; i < 120 && desc_vertudo_carregando(); i++) {
+        quadros(10, NULL);
+        SDL_Delay(50);
+      }
+      assert(!desc_vertudo_carregando());
+      assert(desc_vertudo_n() > 0);
+      quadros(70, "9-discover-grade");
+    } }
 #endif
 
   printf("explorar_shot: raiz=%s -> %s -> %s; capturas gravadas\n", raiz, passo1, passo2);

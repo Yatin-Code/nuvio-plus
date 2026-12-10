@@ -115,6 +115,40 @@ local pin exists at `colecoes.h` `col_local_pin_definir`, wiring it into the
 order screen is the next slice) · #17 populated-results and #20 populated/
 expanded official frames still to generate from the official fixture.
 
+**Forge lane update — 2026-12-10 (byte-exact loop, Folder/Grid/Discover):**
+same-fixture 1080p captures re-measured after fixes (native left, official
+right; captures git-ignored under `build/parity-review/2026-12-10/`):
+· #18 Discover settled grid (`explorar_shot` scene 9, EN + Branco theme,
+local catalog fixture, 18 muted posters so row 3 peeks like the official
+frame): 97.49% pixels exact, PSNR 26.97 dB vs `official-18`. Fixed this
+round: white focus ring + 106px pickers + real chevron polygon, content
+right padding 64 (tracks end x=1856), row pitch 400, watched badge (ink =
+on-secondary #111 on #f5f5f5, 28px Material check polygon, 2px border
+inset, layered shadow), title glyphs shifted to the measured y=33.
+Residual: SDL_ttf glyph AA/metrics and the gaussian badge shadow (layered
+discs approximate it) — renderer-class, not geometry.
+· #24 Folder (`vertudo_shot` grade-painel vs generated `official-folder`,
+same Netflix/Oscar fixture and deploy poster art): 49.4% pixels exact,
+PSNR 25.95 dB whole-frame; header crop 95.4% exact. Poster interiors:
+mean abs diff ~10/channel at shift (0,0) — browser image downscaling vs
+GLES mip filtering, geometry/crop aligned (pitch 304 after right padding
+64; eyebrow letter-spacing 0.08em added, title glyphs -4px to y=98).
+Residual: poster resampling + tab-label font metrics (~6% narrower).
+· #16 Grid (collapsed rail, EN; official frame carries live data, so this
+is a structure/state comparison, not same-data): CW cards now official
+geometry (326x186, pitch 342, no focus growth — CSS transform:none),
+hero 443 + rows at 461 (title glyphs y=468 vs official 467), collapsed
+rail reserves no 144px offset, EN badges ("1h 30m left"), no IMDb chip,
+episode kicker/title/subtitle copy block. Data (hero art/title, posters)
+still differs by fixture.
+Checks: explorar_discover/cwhome/vertudo_estado/vertudo_pag/home EXIT=0
+(both modes where the suite loops; legacy compile included);
+home_classico_nuvio link failure (`registro_abrir_console`) reproduced on
+the clean tree — pre-existing, untouched. Byte-identical PNG files are not
+claimed: encoders, font rasterization and image resampling differ between
+the web renderer and the native GLES/TTF stack; residuals above are the
+measured remainder. TV remote/live checks remain the user's.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was

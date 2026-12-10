@@ -206,6 +206,9 @@ typedef enum {
   TXT_G40B,       // cast filmography title, 40/600 light-on-dark; parity-only style
   TXT_G24M,       // cast filmography count badge, 24/500; parity-only style
   TXT_G34M,       // search input text/placeholder, 34/500; parity-only style
+  TXT_CWG_BADGE,  // Grid Continue Watching status badge, 11/500
+  TXT_CWG_KICK,   // Grid Continue Watching episode kicker, 13/400
+  TXT_CWG_TITULO, // Grid Continue Watching title, 17/500
 #endif
   TXT_NFONTES
 } TxtEstilo;

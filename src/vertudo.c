@@ -145,7 +145,7 @@ static int grupo(const char *nome);
 // grade cheia sem painel, cabecalho com eyebrow/titulo/abas em pilulas.
 // So na exibicao Grade; as outras exibicoes seguem o desenho nativo.
 #define FD_PAD_X    48.0f
-#define FD_TOPO_Y   24.0f
+#define FD_TOPO_Y   48.0f   // eyebrow medido no frame oficial: y=48 (shell 24 + padding do header adesivo 24)
 #define FD_EYEBROW_H 23.4f   // 18px x 1.3 (components-52.css:175-181)
 #define FD_TITLE_Y  (FD_TOPO_Y + FD_EYEBROW_H + 18.0f)
 #define FD_TITLE_H  60.48f   // 56px x 1.08 (:24-29)
@@ -165,7 +165,9 @@ static int folderNuvio(void) {
 // margem inferior 24) com eyebrow, titulo e, havendo mais de uma fonte, as
 // abas em pilulas (components-52.css:161-210; render.js:148-188).
 static float folderTopo(void) {
-  float topo = FD_TITLE_Y + FD_TITLE_H + 18.0f + 24.0f;
+  // Medido no frame oficial: titulo em 89.40, abas em 167.86 (h 47.59),
+  // grade em 233.45 com abas e 167.86 sem abas (padding-bottom 18 do header).
+  float topo = FD_TITLE_Y + FD_TITLE_H + 18.0f;
   if (collection && collection->nSources > 1) topo += 18.0f + FD_TAB_H;
   return topo;
 }
@@ -225,7 +227,16 @@ static float vtInicio(void) {
   if (seeAllNuvio() || folderNuvio()) return 48.0f;
   return vtTelefone() ? 48.0f + ajustes_rail_largura_fixa() / vtEscala() : ajustes_conteudo_x();
 }
-static float vtFim(void) { return vtTelefone() || seeAllNuvio() || folderNuvio() ? NV_TELA_W - 48.0f : VT_PAN_X - VT_PAN_VAO; }
+static float vtFim(void) {
+  if (vtTelefone()) return NV_TELA_W - 48.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  // Official see-all/folder frames (1080p): tracks end at x=1856 — content
+  // width 1808 (48 left + 64 right), pitch 304. Measured, not the shell's
+  // nominal 48/48 (1824): card x positions 48/352/656/960/1265/1569.
+  if (seeAllNuvio() || folderNuvio()) return NV_TELA_W - 64.0f;
+#endif
+  return VT_PAN_X - VT_PAN_VAO;
+}
 static float vtCabecalhoLargura(float x, float original) {
   if (!vtTelefone()) return original;
   float fim = NV_TELA_W - 48.0f;
@@ -2975,11 +2986,15 @@ static void folderHeader(float a, float x0) {
   char eyebrowTxt[96];
   const char *fonte = collection && collection->group[0] ? collection->group : rotuloGrupo();
   folderMaiusculas(eyebrowTxt, sizeof eyebrowTxt, fonte);
-  TxtLinha eyebrow = txt_linha_corta(TXT_HERO_SEC, eyebrowTxt, 179, 179, 179, 255, NV_TELA_W - 96.0f);
-  txt_desenhar_alpha(eyebrow, x0, FD_TOPO_Y, a);
-  cabEb = (GfxRect){x0, FD_TOPO_Y, eyebrow.w, eyebrow.h};
-  TxtLinha tt = txt_linha_corta(TXT_TITULO2, titulo, 242, 243, 247, 255, NV_TELA_W - 96.0f);
-  txt_desenhar_alpha(tt, x0, FD_TITLE_Y, a);
+  TxtLinha eyebrow = txt_linha_corta(TXT_G18R, eyebrowTxt, 179, 179, 179, 255, NV_TELA_W - 96.0f);
+  // Eyebrow oficial: letter-spacing 0.08em (components-52.css:175-181) =
+  // 1.44px a 18px — medido no frame: "STREAMING" ocupa 116px, nao ~97.
+  float eyebrowW = txt_tracking(TXT_G18R, eyebrowTxt, 179, 179, 179, x0, FD_TOPO_Y, a, 1.44f);
+  cabEb = (GfxRect){x0, FD_TOPO_Y, eyebrowW, eyebrow.h};
+  TxtLinha tt = txt_linha_corta(TXT_TITULO2, titulo, 255, 255, 255, 255, NV_TELA_W - 96.0f);
+  // Glifo medido: oficial em y=98..138 (caixa em 89.4); o nosso caia 4px
+  // abaixo (102..144) — mesmo desloco do titulo do Discover.
+  txt_desenhar_alpha(tt, x0, FD_TITLE_Y - 4.0f, a);
   cabTt = (GfxRect){x0, FD_TITLE_Y, tt.w, tt.h};
   cabCy = FD_TITLE_Y + 30.0f;
   if (!collection || collection->nSources <= 1) return;

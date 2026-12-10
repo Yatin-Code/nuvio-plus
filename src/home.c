@@ -847,8 +847,12 @@ static int nuvioHomeModerna(void) {
 static int classicoOficial(void) {
   return ajustes_home_layout_classico_oficial();
 }
-#define NV_HOME_PAD_BANNER_H     ((classicoOficial() || gridOficial()) ? 400.0f : NV_PAD_BANNER_H)
-#define NV_HOME_PAD_TOPO_FIL     ((classicoOficial() || gridOficial()) ? 400.0f : NV_PAD_TOPO_FIL)
+// Official Grid frame (1080p): hero indicators at y=421 (16px bottom
+// offset) put the hero bottom at ~443, not the CSS min-height 400; the
+// first row title glyphs sit at y=467, 18px below the hero bottom — hence
+// BANNER_H 443 (hero art) with TOPO_FIL 461 (rows start). Classic keeps 400.
+#define NV_HOME_PAD_BANNER_H     (gridOficial() ? 443.0f : (classicoOficial() ? 400.0f : NV_PAD_BANNER_H))
+#define NV_HOME_PAD_TOPO_FIL     (gridOficial() ? 461.0f : (classicoOficial() ? 400.0f : NV_PAD_TOPO_FIL))
 #define NV_HOME_PAD_TEXTO_BASE   ((classicoOficial() || gridOficial()) ? 48.0f : NV_PAD_TEXTO_BASE)
 #define NV_HOME_PAD_LOGO_H       ((classicoOficial() || gridOficial()) ? 96.0f : NV_PAD_LOGO_H)
 #define NV_HOME_PAD_LOGO_MAX_W   ((classicoOficial() || gridOficial()) ? 420.0f : NV_PAD_LOGO_MAX_W)
@@ -931,9 +935,12 @@ static float homeConteudoX(void) {
     return ajustes_rail_largura_fixa() > 0.0f ? fmaxf(48.0f, ajustes_conteudo_x()) : 48.0f;
 #ifdef NV_TPK_NUVIO_HOME
   // Grid catalog padding is 24px; a fixed sidebar still consumes its 144px
-  // main-content offset, while Modern Sidebar overlays the content.
+  // main-content offset, while Modern Sidebar overlays the content. A
+  // collapsed sidebar (collapseSidebar) reserves nothing — measured on the
+  // official Grid frame the content starts at x=26 with only the floating
+  // home button over the hero.
   if (ajustes_home_layout_grid_oficial())
-    return ANC((ajustes_rail_moderna() ? 0.0f : 144.0f) + 24.0f);
+    return ANC(((ajustes_rail_moderna() || ajustes_rail_recolhida()) ? 0.0f : 144.0f) + 24.0f);
   // The compact Home button overlays Classic rather than reserving a rail.
   if (classicoOficial() && !ajustes_menu_topo()) {
     float rail = ajustes_rail_moderna() || ajustes_rail_recolhida() ? 0.0f : 144.0f;
@@ -1214,7 +1221,13 @@ static float larguraDe(TipoFileira t) {
       return layoutHome() == HOME_LAYOUT_PADRAO
         ? escalaCartazPadrao() * NV_HOME_PAD_CARTAZ_W * gfx_poster_k()
         : escalaDoAjuste() * escalaPosterTelefone() * nuvioPosterW() * gfx_poster_k();
-    case FILEIRA_CONTINUE: return NV_DESTAQUE_W * gfx_poster_k();
+    case FILEIRA_CONTINUE:
+#ifdef NV_TPK_NUVIO_HOME
+      // Official Grid CW card: 432px CSS at the 0.75 stage scale — measured
+      // 326px wide on the 1080p official frame (pitch 342, gap 16).
+      if (gridOficial()) return 326.0f * (NV_TELA_W / 1920.0f);
+#endif
+      return NV_DESTAQUE_W * gfx_poster_k();
     // Opção editorial já existente: card panorâmico 16:9.
     case FILEIRA_DESTAQUE: return layoutHome() == HOME_LAYOUT_DINAMICA
                                 ? NV_DIN_DEST_W * gfx_poster_k() : NV_DESTAQUE_EDITORIAL_W * gfx_poster_k();
@@ -2095,7 +2108,11 @@ static float alturaDe(TipoFileira t) {
       return layoutHome() == HOME_LAYOUT_PADRAO
         ? escalaCartazPadrao() * NV_HOME_PAD_CARTAZ_H * gfx_poster_k()
         : escalaDoAjuste() * escalaPosterTelefone() * nuvioPosterH() * gfx_poster_k();
-    case FILEIRA_CONTINUE: return NV_DESTAQUE_H * gfx_poster_k();
+    case FILEIRA_CONTINUE:
+#ifdef NV_TPK_NUVIO_HOME
+      if (gridOficial()) return 186.0f * (NV_TELA_H / 1080.0f);
+#endif
+      return NV_DESTAQUE_H * gfx_poster_k();
     case FILEIRA_DESTAQUE: return layoutHome() == HOME_LAYOUT_DINAMICA
                                 ? NV_DIN_DEST_H * gfx_poster_k() : NV_DESTAQUE_EDITORIAL_H * gfx_poster_k();
     case FILEIRA_TOP10_NUM: return (NV_CARD_H * gfx_poster_k()) * escalaPosterTelefone();
@@ -2149,6 +2166,9 @@ static float gapDe(TipoFileira t) {
   // Espaco entre titulos (Ajustes): so o vao medido escala, nunca o xOffTipo. Os
   // cards grandes crescem 6% no foco, entao o vao deles nao desce de 24.
   float f = ajustes_espaco_titulos();
+#ifdef NV_TPK_NUVIO_HOME
+  if (gridOficial() && t == FILEIRA_CONTINUE) return 16.0f * (NV_TELA_W / 1920.0f);
+#endif
   if (t == FILEIRA_HEROI_DIVIDIDO) return NV_CARD_GAP;
   if (t == FILEIRA_DESTAQUE || t == FILEIRA_DESTAQUE_QUADRADO) {
     float g = NV_CARD_GAP_GRANDE * f;
@@ -9005,7 +9025,7 @@ static void home_desenhar_(Uint32 agora) {
       if (fileiras[r].verTudo) {
         int c = fileiras[r].n;
         float f = animFoco[r][c];
-        float esc = 1.0f + (gridCatalogo(r) ? 0.0f : escalaDe(tipo)) * f;
+        float esc = 1.0f + ((gridCatalogo(r) || gridContinue(r)) ? 0.0f : escalaDe(tipo)) * f;
         float w = lw * esc, h = artH * esc;
         float cx = homeFileiraX(r, c) + lw * 0.5f + xOffTipo(tipo);
         float cy = cardY + artH * 0.5f;
@@ -9072,7 +9092,7 @@ static void home_desenhar_(Uint32 agora) {
         for (int c = 0; c < fileiras[r].n; c++) {
           float f = animFoco[r][c];
           if (passe == 0 && f < 0.01f) continue;
-          float esc = 1.0f + (gridCatalogo(r) ? 0.0f : escalaDe(tipo)) * f;
+          float esc = 1.0f + ((gridCatalogo(r) || gridContinue(r)) ? 0.0f : escalaDe(tipo)) * f;
           if (r == foco.fileira && c == foco.coluna) esc *= okDip;
           float w = lw * esc, h = artH * esc;
           // EXPANSAO EM REPOUSO. `abre` so e diferente de zero no card focado

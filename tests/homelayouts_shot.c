@@ -189,8 +189,9 @@ static void ajusta(int layout, int vidro) {
   a = fopen(cam, "w");
   assert(a);
   if (getenv("NUVIO_SHOT_FONTE")) fprintf(a, "fonteInterface %d\n", atoi(getenv("NUVIO_SHOT_FONTE")));
-  fprintf(a, "idioma 0\ntrailerHero 1\nhomeLayoutLocal %d\nvidroLocal %d\n"
+  fprintf(a, "idioma %d\ntrailerHero 1\nhomeLayoutLocal %d\nvidroLocal %d\n"
              "modernLandscapePostersEnabled 1\nselected_theme %d\n",
+          getenv("NUVIO_SHOT_EN") && getenv("NUVIO_SHOT_EN")[0] == '1' ? 1 : 0,
           layout, vidro ? 0 : 1, getenv("NV_TEMA") ? atoi(getenv("NV_TEMA")) : 0);
   if (getenv("NV_AJ")) fprintf(a, "%s\n", getenv("NV_AJ"));   // ex.: "heroSectionEnabled 1"
   fclose(a);
