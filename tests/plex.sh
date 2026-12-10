@@ -23,6 +23,11 @@ if command -v sdl2-config >/dev/null; then
   flags+=($(sdl2-config --cflags) -I"$(sdl2-config --prefix)/include")
 fi
 if [ "$(uname -s)" != Darwin ]; then flags+=(-ldl); fi
+# Keep the same GCC warning handling as the Jellyfin integration suite.
+if cc -v 2>&1 | grep -q 'gcc version'; then
+  flags+=(-Wno-error=format-truncation -Wno-error=restrict)
+fi
+if [ "${NV_NUVIO:-0}" = 1 ]; then flags+=(-DNV_TPK_NUVIO_HOME); fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "${SANITIZE:-0}" = thread ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 # plex.tv is the fake too: the override is compile-time only.

@@ -2174,6 +2174,39 @@ static int jfi_fontes_colher(JfInst *I, const char *alvo, Stream **lista, int *n
   return e;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// Called from the catalogue worker. Use the same authenticated request and
+// cancellation group as title details.
+int jf_biblioteca_pagina(int tipo, const char *itemReferencia, const char *biblioteca,
+                         int inicio, CatItem *itens, int limite, int *total) {
+  JfInst *I = tipo == JF_TIPO_EMBY ? &instEm : &instJf;
+  char tag[JFID_TAG + 1], item[JFID_ITEM + 1];
+  JfConta c;
+  RedeJob *j = NULL;
+  unsigned g;
+  int n;
+  if (!jfid_partes_p(I->prefixoId, itemReferencia, tag, item)) return JF_ERR_ENTRADA;
+  pthread_mutex_lock(&I->trava);
+  conferirPerfilLocked(I);
+  g = I->geracao;
+  if (I->ativo && I->estado == JF_EST_CONECTADO && I->grupo &&
+      !strncasecmp(I->conta.servidorId, tag, JFID_TAG)) {
+    c = I->conta;
+    j = rede_job_criar(I->grupo);
+  }
+  pthread_mutex_unlock(&I->trava);
+  if (!j) return JF_ERR_ENTRADA;
+  n = jf_itens(&c, j, biblioteca, inicio, limite, itens, limite, total);
+  pthread_mutex_lock(&I->trava);
+  if (g != I->geracao || rede_job_estado(j) != REDE_OK) n = JF_ERR_CANCELADO;
+  else if (n == JF_ERR_AUTH) expirouLocked(I);
+  pthread_mutex_unlock(&I->trava);
+  rede_job_soltar(j);
+  apagarSegredo(&c, sizeof c);
+  return n;
+}
+#endif
+
 // ---------------------------------------------------------- title page
 static int jfi_ficha(JfInst *I, CatItem *item, CatEp *eps, int maxEps) {
   char tag[JFID_TAG + 1], id[JFID_ITEM + 1];

@@ -25,6 +25,13 @@ int  servidores_chave_fileira(const char *chave);
 int  servidores_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, int maxFils,
                                 int *nItens);
 int  servidores_ficha(CatItem *item, CatEp *eps, int maxEps);
+#ifdef NV_TPK_NUVIO_HOME
+// The catalogue pager uses the reference title’s provider and server identity.
+// 0 means a valid empty page; a negative result means unavailable or cancelled.
+#define SRV_CATALOGO_BASE "nuvio-server://"
+int  servidores_biblioteca_pagina(const char *itemReferencia, const char *chave,
+                                  int inicio, CatItem *itens, int limite, int *total);
+#endif
 int  servidores_fontes_pedir(const char *alvo);
 int  servidores_fontes_colher(const char *alvo, Stream **lista, int *n);
 // Player check-ins: each module ignores URLs it did not hand out.
