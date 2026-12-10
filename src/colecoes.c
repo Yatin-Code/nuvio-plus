@@ -1527,6 +1527,10 @@ static int nOrdensLocais;
 #define COL_LOCAL_ORDEMC_MAX 128
 static ColLocalOrdemCol ordensCol[COL_LOCAL_ORDEMC_MAX];
 static int nOrdensCol;
+#define COL_LOCAL_DISP_MAX 64
+typedef struct { char grupoId[COL_NOME_MAX]; char backdrop[512]; int glow, view, showAll; } ColLocalDisp;
+static ColLocalDisp dispsLocais[COL_LOCAL_DISP_MAX];
+static int nDispsLocais;
 static ColLocalPasta pastasLocais[COL_LOCAL_PASTAS_MAX];
 static int nPastasLocais;
 static ColSource *fonteStoreLocais, *blocoInjetadoLocal;
@@ -1555,6 +1559,10 @@ static int acharPastaLocal(const char *gid, const char *fid) {
 }
 static int acharPinLocal(const char *gid) {
   for (int i = 0; i < nPinsLocais; i++) if (!strcmp(pinsLocais[i].grupoId, gid)) return i;
+  return -1;
+}
+static int acharDispLocal(const char *gid) {
+  for (int i = 0; i < nDispsLocais; i++) if (!strcmp(dispsLocais[i].grupoId, gid)) return i;
   return -1;
 }
 static int acharOrdemCol(const char *chave) {
@@ -1596,7 +1604,7 @@ static void lerLocal(void) {
   int p = perfilNomes();
   char arq[96];
   if (locaisLidas && locaisPerfil == p) return;
-  nColsLocais = nColsExcluidas = nPastasExcluidas = nPinsLocais = nOrdensLocais = nOrdensCol = 0;
+  nColsLocais = nColsExcluidas = nPastasExcluidas = nPinsLocais = nOrdensLocais = nOrdensCol = nDispsLocais = 0;
   nPastasLocais = nPastasInjetadas = 0;
   free(fonteStoreLocais); fonteStoreLocais = NULL;
   nFontesStoreLocais = capFontesStoreLocais = 0;
@@ -1644,6 +1652,20 @@ static void lerLocal(void) {
         snprintf(ordensLocais[j].grupoId, sizeof ordensLocais[j].grupoId, "%s", campos[1]);
         ordensLocais[j].pos = atoi(campos[2]);
         snprintf(ordensLocais[j].pastaId, sizeof ordensLocais[j].pastaId, "%s", campos[3]);
+      } else if (nf >= 6 && !strcmp(campos[0], "disp") && chaveValida(campos[1])) {
+        int j = acharDispLocal(campos[1]);
+        if (j < 0 && nDispsLocais < COL_LOCAL_DISP_MAX) {
+          j = nDispsLocais++;
+          memset(&dispsLocais[j], 0, sizeof dispsLocais[j]);
+          snprintf(dispsLocais[j].grupoId, sizeof dispsLocais[j].grupoId, "%s", campos[1]);
+        }
+        if (j >= 0) {
+          limparCampo(dispsLocais[j].backdrop, sizeof dispsLocais[j].backdrop, campos[2]);
+          dispsLocais[j].glow = atoi(campos[3]) ? 1 : 0;
+          dispsLocais[j].view = atoi(campos[4]);
+          if (dispsLocais[j].view < 0 || dispsLocais[j].view > 2) dispsLocais[j].view = 0;
+          dispsLocais[j].showAll = atoi(campos[5]) ? 1 : 0;
+        }
       } else if (nf >= 13 && !strcmp(campos[0], "pasta") && chaveValida(campos[1]) && campos[2][0] &&
                  campos[3][0] && nPastasLocais < COL_LOCAL_PASTAS_MAX &&
                  acharPastaLocal(campos[1], campos[2]) < 0) {
@@ -1749,6 +1771,12 @@ static int gravarLocal(void) {
   for (i = 0; i < nOrdensCol; i++) {
     snprintf(linha, sizeof linha, "ordc\t%d\t%.63s\n",
              ordensCol[i].pos, ordensCol[i].chave);
+    ok &= txtLocalAdd(&t, linha);
+  }
+  for (i = 0; i < nDispsLocais; i++) {
+    snprintf(linha, sizeof linha, "disp\t%.63s\t%.511s\t%d\t%d\t%d\n",
+             dispsLocais[i].grupoId, dispsLocais[i].backdrop, dispsLocais[i].glow,
+             dispsLocais[i].view, dispsLocais[i].showAll);
     ok &= txtLocalAdd(&t, linha);
   }
   for (i = 0; i < nPastasLocais; i++) {
@@ -1914,6 +1942,44 @@ void col_local_ordem_definir(const char **chaves, int n) {
     gravarLocal();
     pthread_mutex_unlock(&colTrava);
   }
+}
+int col_local_disp(const char *groupId, char *backdrop, unsigned n, int *glow, int *view, int *showAll) {
+  int j, tem = 0;
+  if (!chaveValida(groupId)) return 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharDispLocal(groupId);
+  if (j >= 0) {
+    tem = 1;
+    if (backdrop && n) snprintf(backdrop, n, "%s", dispsLocais[j].backdrop);
+    if (glow) *glow = dispsLocais[j].glow;
+    if (view) *view = dispsLocais[j].view;
+    if (showAll) *showAll = dispsLocais[j].showAll;
+  }
+  pthread_mutex_unlock(&colTrava);
+  return tem;
+}
+int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, int view, int showAll) {
+  int j;
+  if (!chaveValida(groupId)) return 0;
+  if (view < 0 || view > 2) view = 0;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  j = acharDispLocal(groupId);
+  if (j < 0) {
+    if (nDispsLocais >= COL_LOCAL_DISP_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+    j = nDispsLocais++;
+    memset(&dispsLocais[j], 0, sizeof dispsLocais[j]);
+    snprintf(dispsLocais[j].grupoId, sizeof dispsLocais[j].grupoId, "%s", groupId);
+  }
+  limparCampo(dispsLocais[j].backdrop, sizeof dispsLocais[j].backdrop, backdrop ? backdrop : "");
+  dispsLocais[j].glow = glow ? 1 : 0;
+  dispsLocais[j].view = view;
+  dispsLocais[j].showAll = showAll ? 1 : 0;
+  revisao++;
+  gravarLocal();
+  pthread_mutex_unlock(&colTrava);
+  return 1;
 }
 int col_local_n(void) {
   int n;

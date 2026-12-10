@@ -44,6 +44,14 @@ int col_local_renomear(const char *g,const char *t){return col_nome_editar(g,t);
 static int ordemChamadas, ordemN; static char ordemChaves[8][96];
 int col_local_ordem_pos(const char *c){int i;for(i=0;i<ordemN;i++)if(!strcmp(ordemChaves[i],c))return i;return 1<<28;}
 void col_local_ordem_definir(const char **chs,int n){int i;ordemChamadas++;ordemN=n<8?n:8;for(i=0;i<ordemN;i++)snprintf(ordemChaves[i],sizeof ordemChaves[i],"%s",chs[i]);revision++;}
+// Opcoes de exibicao (#25) e pastas do draft: chegam ao store so no Save.
+static int dispChamadas,dispTem,dispGlow=-1,dispView=-1,dispShowAll=-1; static char dispChave[64],dispBackdrop[512];
+int col_local_disp(const char *g,char *bd,unsigned n,int *gl,int *vw,int *sa){(void)g;if(!dispTem)return 0;if(bd&&n)snprintf(bd,n,"%s",dispBackdrop);if(gl)*gl=dispGlow;if(vw)*vw=dispView;if(sa)*sa=dispShowAll;return 1;}
+int col_local_disp_definir(const char *g,const char *bd,int gl,int vw,int sa){dispChamadas++;snprintf(dispChave,sizeof dispChave,"%s",g);snprintf(dispBackdrop,sizeof dispBackdrop,"%s",bd?bd:"");dispGlow=gl;dispView=vw;dispShowAll=sa;dispTem=1;return 1;}
+static int addPastaChamadas,remPastaChamadas,movPastaChamadas; static char addGid[64],addId[96],remGid[64],remId[96];
+int col_local_pasta_adicionar(const ColFolder *f){addPastaChamadas++;snprintf(addGid,sizeof addGid,"%s",f->groupId);snprintf(addId,sizeof addId,"%s",f->id);revision++;return 1;}
+int col_local_pasta_remover(const char *g,const char *fid){remPastaChamadas++;snprintf(remGid,sizeof remGid,"%s",g);snprintf(remId,sizeof remId,"%s",fid);revision++;return 1;}
+int col_local_mover_pasta(const char *g,const char *fid,int d){(void)g;(void)fid;(void)d;movPastaChamadas++;return 0;}
 // Teclado compartilhado (teclado.h): o teste fecha a modal na mao e injeta o
 // valor inteiro que ela devolveria.
 static int kbAberto, kbResultado; static char kbTexto[64];
@@ -66,13 +74,17 @@ int txt_largura(TxtEstilo s,const char *t){(void)s;(void)t;return 0;}
 void txt_desenhar_alpha(TxtLinha t,float x,float y,float a){(void)t;(void)x;(void)y;(void)a;}
 Uint32 SDL_GetTicks(void){static Uint32 t=1000;return t++;}
 static void event(SDL_Keycode k){SDL_Event e;memset(&e,0,sizeof e);e.type=SDL_KEYDOWN;e.key.keysym.sym=k;colecoesui_evento(&e);}
-// Abre o editor pela acao de edit (posicao 1) e sai pelo campo Folders.
+// Abre o editor pela acao de edit (posicao 1) e sai pelo edit da primeira
+// pasta do draft: titulo0 backdrop1 pin2 glow3 view4 showall5 forma6
+// (original7 quando ha override) -> reorder7/8, edit8/9.
 static void abrirPastasPeloEditor(void){
   event(SDLK_LEFT); event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
-  event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_DOWN);
+  { int k, n = 8 + (colecoesui_editor_foco() > 7 ? 0 : 0); (void)n;
+    /* sem override ate aqui no helper: 8 DOWNs ate o edit da pasta 0 */
+    for(k=0;k<8;k++) event(SDLK_DOWN); }
   event(SDLK_RETURN);
 }
-static void group(int i,const char *id,const char *name){snprintf(data[i].groupId,sizeof data[i].groupId,"%s",id);snprintf(data[i].group,sizeof data[i].group,"%s",name);snprintf(data[i].title,sizeof data[i].title,"Folder %d",i);}
+static void group(int i,const char *id,const char *name){snprintf(data[i].groupId,sizeof data[i].groupId,"%s",id);snprintf(data[i].group,sizeof data[i].group,"%s",name);snprintf(data[i].title,sizeof data[i].title,"Folder %d",i);snprintf(data[i].id,sizeof data[i].id,"f%d",i);}
 int main(void){int i;
   count=8; group(0,"multi","Collection A");group(1,"multi","Collection A");
   group(2,"g2","Collection B");group(3,"g3","Collection C");group(4,"g4","Collection D");
@@ -114,6 +126,27 @@ int main(void){int i;
   assert(colecoesui_modo_pastas() && colecoesui_foco_pasta()==1);
   event(SDLK_AC_BACK); // Back in the picker returns to its collection row.
   colecoesui_desenhar(0);
+  // EDITOR DE PASTAS NO DRAFT (#25): reorder do cartao de pasta troca no
+  // draft, Back cancela restaurando, e so o Save persiste via mover_pasta.
+  event(SDLK_LEFT); event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando() && colecoesui_editor_pastas()==2);
+  for(i=0;i<7;i++)event(SDLK_DOWN);                     // -> reorder da pasta 0
+  assert(colecoesui_editor_foco()==7);
+  event(SDLK_RETURN);                                   // abre a sessao
+  event(SDLK_DOWN);                                     // pasta 0 desce no draft
+  assert(colecoesui_editor_foco()==10);                 // foco acompanha a pasta que move
+  event(SDLK_AC_BACK);                                  // cancela: ordem inicial volta
+  assert(colecoesui_editando() && !colecoesui_editor_dialogo());
+  event(SDLK_AC_BACK);                                  // limpo: sai sem dialogo
+  assert(!colecoesui_editando());
+  event(SDLK_RETURN); assert(colecoesui_editando());    // reabre (acao edit continua)
+  for(i=0;i<7;i++)event(SDLK_DOWN);
+  event(SDLK_RETURN); event(SDLK_DOWN); event(SDLK_RETURN);  // troca e confirma no draft
+  for(i=0;i<4;i++)event(SDLK_DOWN);                     // pasta movida -> Save (base7+2*3+1=14)
+  assert(colecoesui_editor_foco()==14);
+  movPastaChamadas=0; editChamadas=0;
+  event(SDLK_RETURN);                                   // Save
+  assert(!colecoesui_editando() && movPastaChamadas>=1 && editChamadas==1);
+  editChamadas=0; formaChamadas=0; pinChamadas=0; dispChamadas=0;
   for(i=0;i<5;i++)event(SDLK_DOWN);
   assert(colecoesui_foco()==5&&colecoesui_scroll()>0);
   {
@@ -145,25 +178,38 @@ int main(void){int i;
   assert(!strcmp(teclado_texto(),"Collection B"));    // starts from the shown name
   snprintf(kbTexto,sizeof kbTexto,"My B");
   kbAberto=0; kbResultado=TECLADO_PRONTO;             // modal Concluir
-  colecoesui_desenhar(0);                             // no update hook in app.c -> lands on Save
-  event(SDLK_UP); event(SDLK_UP); event(SDLK_UP);     // Save -> Folders -> Original -> Pin
+  colecoesui_desenhar(0);                             // teclado devolve o foco a Row Title (0)
+  assert(colecoesui_editor_foco()==0);
+  event(SDLK_DOWN); event(SDLK_DOWN);                 // -> Pin Above Catalogs (2)
   event(SDLK_RIGHT);                                  // Off -> On
-  event(SDLK_UP);                                     // Pin to Top -> Tile Shape
+  for(i=0;i<4;i++)event(SDLK_DOWN);                   // -> Tile Shape (6)
   event(SDLK_RIGHT);                                  // Wide -> Square (ordem oficial)
   colecoesui_desenhar(0);
-  event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_DOWN); // -> Save
+  for(i=0;i<5;i++)event(SDLK_DOWN);                   // -> Save (11)
   event(SDLK_RETURN);                                 // Save
   assert(!colecoesui_editando() && editChamadas==1);
   assert(pinChamadas==1 && !strcmp(pinChave,"g2") && pinSalva==1 && pinG2==1);
   assert(formaChamadas==1 && !strcmp(formaChave,"g2") && formaSalva==COL_FORMA_QUADRADO);
+  assert(dispChamadas==1 && !strcmp(dispChave,"g2") && dispGlow==1 && dispView==0 && dispShowAll==1);
   assert(!strcmp(editChave,"g2") && !strcmp(editTexto,"My B") && colecoesui_acao()==0);
   event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
-  event(SDLK_AC_BACK); assert(!colecoesui_editando() && editChamadas==1);
+  event(SDLK_AC_BACK); assert(!colecoesui_editando() && editChamadas==1);   // limpo: sai direto
   nomeTemG2=1;
   event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
-  event(SDLK_DOWN); event(SDLK_DOWN); event(SDLK_DOWN);   // Name -> Original
-  event(SDLK_RETURN); assert(restChamadas==1 && colecoesui_editando());
-  event(SDLK_AC_BACK); assert(!colecoesui_editando());
+  for(i=0;i<7;i++)event(SDLK_DOWN);                   // -> Use original name (7, com override)
+  event(SDLK_RETURN);                                 // draft: so marca, nada grava ainda
+  assert(colecoesui_editando() && restChamadas==0);
+  event(SDLK_AC_BACK);                                // sujo: dialogo de nao-salvo
+  assert(colecoesui_editor_dialogo()==1 && colecoesui_editando());
+  event(SDLK_DOWN);                                   // Save -> Cancel (descartar)
+  event(SDLK_RETURN);
+  assert(!colecoesui_editando() && !colecoesui_editor_dialogo() && restChamadas==0 && editChamadas==1);
+  event(SDLK_LEFT); event(SDLK_RIGHT); event(SDLK_RETURN); assert(colecoesui_editando());
+  for(i=0;i<7;i++)event(SDLK_DOWN);
+  event(SDLK_RETURN);                                 // usar original de novo
+  for(i=0;i<5;i++)event(SDLK_DOWN);                   // -> Save (12 com a linha original)
+  event(SDLK_RETURN);
+  assert(restChamadas==1 && editChamadas==1 && !colecoesui_editando());
   colecoesui_desenhar(0);
   // DELETE (#23): a acao delete abre o dialogo oficial; Back cancela, a
   // segunda posicao e Cancel, e confirmar apaga no store e devolve o foco ao
@@ -190,9 +236,27 @@ int main(void){int i;
   snprintf(kbTexto,sizeof kbTexto,"Mineira");
   kbAberto=0; kbResultado=TECLADO_PRONTO;
   colecoesui_desenhar(0);
-  event(SDLK_RETURN);                                 // Save
-  assert(!colecoesui_editando() && criarChamadas==1);
-  assert(!strcmp(criarTexto,"Mineira") && !colecoesui_foco_novo());
+  assert(!colecoesui_editor_salvavel());              // canSaveCollectionDraft: falta pasta
+  for(i=0;i<8;i++)event(SDLK_DOWN);                   // -> Save (8, desabilitado)
+  event(SDLK_RETURN);                                 // OK no Save desabilitado: nada
+  assert(colecoesui_editando() && criarChamadas==0);
+  event(SDLK_AC_BACK);                                // sujo incompleto: so Cancel
+  assert(colecoesui_editor_dialogo()==1);
+  event(SDLK_RETURN);                                 // descarta
+  assert(!colecoesui_editando() && criarChamadas==0);
+  event(SDLK_RETURN); assert(colecoesui_editando());  // New de novo
+  event(SDLK_RETURN); assert(teclado_aberto());
+  snprintf(kbTexto,sizeof kbTexto,"Mineira");
+  kbAberto=0; kbResultado=TECLADO_PRONTO;
+  colecoesui_desenhar(0);
+  for(i=0;i<7;i++)event(SDLK_DOWN);                   // -> Add Folder (7)
+  event(SDLK_RETURN);                                 // abre o seletor de pastas
+  event(SDLK_RETURN);                                 // escolhe a primeira: draft ganha a pasta
+  assert(colecoesui_editor_pastas()==1 && colecoesui_editor_salvavel());
+  for(i=0;i<4;i++)event(SDLK_DOWN);                   // -> Save (11)
+  event(SDLK_RETURN);                                 // Save: cria a colecao e copia a pasta
+  assert(!colecoesui_editando() && criarChamadas==1 && addPastaChamadas>=1);
+  assert(!strcmp(criarTexto,"Mineira") && !strcmp(addGid,criarChave) && !colecoesui_foco_novo());
   // PIN: colecao pinada sobe para o topo da lista na reconstrucao, e o foco
   // acompanha a colecao que estava focada (g2, indice 1 -> 2 apos o pin).
   pinG2=0; pinG5=1; revision++;
@@ -214,6 +278,6 @@ int main(void){int i;
   assert(!strcmp(ordemChaves[0],"multi") && !strcmp(ordemChaves[1],"g5"));
   colecoesui_desenhar(0);
   assert(clipCalls==unclipCalls&&clipLevel==0);
-  printf("collections route: New focus, editor/folders, delete dialog, pin reorder, move session PASS\n");
+  printf("collections route: New focus, editor draft/save/unsaved, folder add/reorder/delete, delete dialog, pin reorder, move session PASS\n");
   return 0;
 }

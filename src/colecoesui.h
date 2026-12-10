@@ -15,6 +15,10 @@ int colecoesui_modo_pastas(void);
 int colecoesui_pastas_n(void);
 int colecoesui_foco_pasta(void);
 int colecoesui_editando(void);
+int colecoesui_editor_foco(void);      // indice sequencial no formulario do editor (#25)
+int colecoesui_editor_dialogo(void);   // 0 nenhum, 1 nao-salvo, 2 apagar pasta
+int colecoesui_editor_pastas(void);    // pastas do draft do editor
+int colecoesui_editor_salvavel(void);  // titulo + ao menos uma pasta (canSaveCollectionDraft)
 int colecoesui_acao(void);
 float colecoesui_scroll(void);
 #endif

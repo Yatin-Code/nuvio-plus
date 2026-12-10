@@ -123,6 +123,13 @@ int col_local_pin(const char *groupId);                  // 1 com pin local
    registro a colecao fica na ordem em que ja estava (estavel). */
 int col_local_ordem_pos(const char *chave);              // 1<<28 sem registro
 void col_local_ordem_definir(const char **chaves, int n); // substitui o conjunto
+/* Opcoes de exibicao da colecao (#25, editor oficial): backdropImageUrl,
+   focusGlowEnabled, viewMode (0=Tabs, 1=Rows, 2=Follow Layout) e showAllTab,
+   gravadas por perfil no mesmo arquivo local. 0 sem registro (a tela usa os
+   padroes do draft oficial: glow ligado, Tabs, showAll ligado, backdrop do
+   snapshot). So o editor grava; a renderizacao das pastas (#24) ainda nao le. */
+int col_local_disp(const char *groupId, char *backdrop, unsigned n, int *glow, int *view, int *showAll);
+int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, int view, int showAll);
 /* Colecoes criadas NESTE perfil (col_local_criar), na ordem do registro.
    Uma colecao local ainda sem pasta nao aparece em col_folder(); a lista
    de colecoes a completa por aqui (0 pastas ate o editor #25 lhe dar uma). */

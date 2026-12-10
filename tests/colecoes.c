@@ -449,6 +449,13 @@ int main(void) {
     assert(!col_local_pin("c1"));
     assert(col_local_pin_definir("c1", 1) && col_local_pin("c1") == 1);
     assert(!col_local_pin_definir("", 1));
+    // Opcoes de exibicao (#25): backdrop/glow/view/showAll por perfil.
+    { char bd[512] = ""; int gl = -1, vw = -1, sa = -1;
+      assert(!col_local_disp("c1", bd, sizeof bd, &gl, &vw, &sa));
+      assert(col_local_disp_definir("c1", "https://img/bd.jpg", 0, 1, 0));
+      assert(col_local_disp("c1", bd, sizeof bd, &gl, &vw, &sa) &&
+             !strcmp(bd, "https://img/bd.jpg") && gl == 0 && vw == 1 && sa == 0);
+      assert(!col_local_disp_definir("", "x", 1, 0, 1)); }
     // Cria a colecao local e acrescenta uma pasta com fonte copiada.
     assert(col_local_criar("minha", "Minha Colecao") && col_local_tem("minha"));
     assert(!col_local_criar("minha", "Outra") && !col_local_criar("", "X") &&
@@ -506,6 +513,9 @@ int main(void) {
     assert(col_definir_json(conta2) == 3);
     assert(col_n() == 3 && acharCol("minha", "lf1") && col_local_pin("c1") &&
            !strcmp(acharCol("c1", "f2")->group, "Streaming TV"));
+    { char bd[512] = ""; int gl = -1, vw = -1, sa = -1;
+      assert(col_local_disp("c1", bd, sizeof bd, &gl, &vw, &sa) &&
+             !strcmp(bd, "https://img/bd.jpg") && gl == 0 && vw == 1 && sa == 0); }
     // Apagar a colecao local esconde sem destruir; restaurar reinjeta.
     assert(col_local_apagar("minha") && !acharCol("minha", "lf1"));
     assert(col_local_restaurar("minha") && acharCol("minha", "lf1"));
@@ -518,6 +528,8 @@ int main(void) {
     assert(col_definir_json(conta2) == 3);
     assert(!col_local_tem("minha") && !col_local_pin("minha") && !col_local_pin("c1") &&
            acharCol("c1", "f1") && !strcmp(acharCol("c1", "f1")->group, "Streaming"));
+    { char bd[512] = ""; int gl, vw, sa;
+      assert(!col_local_disp("c1", bd, sizeof bd, &gl, &vw, &sa)); }
     // Perfil 1 de novo: o overlay continua no arquivo dele.
     perfilTeste = 1;
     col_esquecer_perfil();
