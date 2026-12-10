@@ -93,7 +93,15 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  // GLES2 dialect like the TV; desktop 2.1 compat segfaults llvmpipe here
+  // (same note as retry_shot.c / fontes_cabecalho_shot.c).
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#endif
   janela = SDL_CreateWindow("Nuvio: revisao da Busca", SDL_WINDOWPOS_CENTERED,
                            SDL_WINDOWPOS_CENTERED, 1920, 1080,
                            SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
@@ -179,6 +187,12 @@ int main(int argc, char **argv) {
   busca_iniciar();
   snprintf(nome, sizeof nome, "%s-latino-com-tecla.bmp", saida);
   captura(nome);
+#ifdef NV_TPK_NUVIO_HOME
+  // Flag-on: a tela inicial engole o primeiro RETURN para abrir a grade do
+  // teclado (busca_inicio_nuvio); sem isto a sequencia abaixo acertaria a
+  // tecla errada e digitaria latino em vez de trocar o layout.
+  tecla(SDLK_RETURN);
+#endif
   { int i;
     for (i = 0; i < 6; i++) tecla(SDLK_DOWN);      /* fileira de baixo */
     for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);     /* tecla de layout */
@@ -189,6 +203,8 @@ int main(int argc, char **argv) {
     for (i = 0; i < 7; i++) tecla(SDLK_UP);        /* primeira fileira: "а" */
     tecla(SDLK_RETURN);                            /* а */
     tecla(SDLK_RIGHT); tecla(SDLK_RETURN);         /* б */
+    if (strcmp(busca_consulta(), "\xd0\xb0\xd0\xb1"))
+      fprintf(stderr, "cirilico: consulta=\"%s\" (esperado os dois primeiros caracteres)\n", busca_consulta());
     assert(!strcmp(busca_consulta(), "\xd0\xb0\xd0\xb1"));
     { SDL_Event t;
       memset(&t, 0, sizeof t);

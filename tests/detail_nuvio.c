@@ -141,9 +141,11 @@ int main(void) {
   // with the pure TTF width API; txt_linha_familia() rasterises and needs GL.
   assert(NV_NUVIO_DET_TABULAR_FAM == TXT_FAMILIA_JETBRAINS);
   // The production footer draws the duration with this style (flag-only
-  // accessor); TXT_V2_24 was only the country label and measuring it here
-  // made the improvement look smaller than it is.
-  assert(nuvioRodapeEstilo() == TXT_V3_LN);
+  // accessor). Measured pair 2026-12-10: official footer digits band is
+  // 18px tall (24px class, same as chip/country); the earlier 32px style
+  // measured 23px digits natively, so the duration returns to TXT_V2_24
+  // and only the tabular family separates it from the country label.
+  assert(nuvioRodapeEstilo() == TXT_V2_24);
   assert(txt_iniciar("deploy/app", 1));
   { TxtFamilia ant = txt_fonte_interface();
     int prop = txt_largura(nuvioRodapeEstilo(), "1m");
@@ -154,7 +156,7 @@ int main(void) {
            prop, tab, prop ? (float)tab / (float)prop : 0.0f);
     assert(prop > 0 && tab > 0);
     assert(tab > prop);           // tabular face is materially wider than Inter
-    assert(tab >= 40 && tab <= 46);  // official 1.4.9 capture: ~44px at 1080p
+    assert(tab >= 28 && tab <= 38);  // official r7 capture: "1m" advance ~32px at 1080p
   }
 
   // 20: person typography tokens (components-51.css: error title 40/56/500

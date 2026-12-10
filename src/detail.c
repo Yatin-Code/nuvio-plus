@@ -248,11 +248,15 @@ static int  idxTemCopia;
 // figures. Only the plain duration/country footer labels use it; the rating
 // chip and every Legacy label keep the interface family.
 #define NV_NUVIO_DET_TABULAR_FAM TXT_FAMILIA_JETBRAINS
-// 03.3: a largura oficial do rodape ("1m" ~44px) so e alcancada com o estilo
-// de 32px/500; o TXT_V2_24 (24px) dava ~32px. Exposto para o teste conferir
-// que a production desenha com o mesmo estilo que ele mede.
+// 03.3: par medido em 2026-12-10 (mesma linha de rodape nos dois lados,
+// 1080p): oficial (source-comparison/r7) chip y1002-1046 e banda de digitos
+// y1016-1033 (18px, classe 24px, igual ao chip e ao pais); nativo com o
+// estilo anterior de 32px/500 media digitos de 23px (y1013-1035) e 'm' de
+// 25px de tinta contra 18px oficiais. O numero~44px anterior media o avanco
+// com o espaco seguinte; o avanco de "1m" oficial medido e ~32px. Exposto
+// para o teste conferir que a producao desenha com o mesmo estilo que mede.
 #ifdef NV_TPK_NUVIO_HOME
-TxtEstilo nuvioRodapeEstilo(void) { return TXT_V3_LN; }
+TxtEstilo nuvioRodapeEstilo(void) { return TXT_V2_24; }
 #endif
 // 06.1 — official 1.4.9 series season tabs at 1920 (components-53.css):
 // 80px tall, 19px/40px padding, radius 40, 32px text, 24px gap. The shared
