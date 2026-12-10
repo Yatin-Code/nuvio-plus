@@ -8682,6 +8682,14 @@ static void desenhaEsqueletoElenco(float a) {
 // a poster grid at right. Preserve its metrics and navigation unchanged.
 
 #ifdef NV_TPK_NUVIO_HOME
+// Step 20 person typography tokens (components-51.css at 1920x1080):
+// error title 40/56 500 (:646-652) -> TXT_LOGIN_CARD (40/Medium);
+// filmography title 40/56 600 (:433-438) light-on-dark -> TXT_G40B
+// (40/Bold, the 600 house rule in text.c); filmography card title
+// 32/48 500, padding 16px top / 4px sides (:547-557) -> TXT_V3_LN (32/Medium).
+#define NV_NUVIO_PESSOA_ERRO_TITULO TXT_LOGIN_CARD
+#define NV_NUVIO_PESSOA_FILMO_TITULO TXT_G40B
+#define NV_NUVIO_PESSOA_CREDITO_TITULO TXT_V3_LN
 static void pessoaRetryAtivar(int i, int b) {
   (void)i; (void)b;
   if (pessoaAberta) {
@@ -8698,7 +8706,7 @@ static void pessoaDesenharErro(float a) {
   snprintf(mensagem, sizeof mensagem,
            en ? "Failed to load details for %s" : "Não foi possível carregar a página de %s",
            pessoa_nome());
-  TxtLinha titulo = txt_linha(TXT_HEADLINE, en ? "Something went wrong" : i18n("Algo deu errado"),
+  TxtLinha titulo = txt_linha(NV_NUVIO_PESSOA_ERRO_TITULO, en ? "Something went wrong" : i18n("Algo deu errado"),
                               255, 255, 255, 255);
   TxtLinha texto = txt_linha_corta(TXT_CALLOUT, mensagem, 179, 179, 179, 255, NV_TELA_W - 192.0f);
   TxtLinha botao = txt_linha(TXT_CALLOUT, rotulo, 17, 17, 17, 255);
@@ -8706,6 +8714,9 @@ static void pessoaDesenharErro(float a) {
   GfxRect r = {cx - w * .5f, y + 156.0f, w, 88.0f};
   txt_desenhar_alpha(titulo, cx - titulo.w * .5f, y, a);
   txt_desenhar_alpha(texto, cx - texto.w * .5f, y + 72.0f, a);
+  // Focused fill = official --secondary-variant default #e0e0e0 (base.css:18,
+  // components-51.css:661-676 focused scale 1.1 matches w/h above); no native
+  // variant token yet, so themed accents keep the default fill for now.
   gfx_cor(r, .5f, .878f, .878f, .878f, a);
   txt_desenhar_alpha(botao, cx - botao.w * .5f, r.y + (r.h - botao.h) * .5f, a);
   ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pessoaRetryAtivar, 0, 0);
@@ -8837,7 +8848,7 @@ static void desenhaPessoa(float a) {
       int total = pessoaVisiveis();
       const float maxScroll = fmaxf(0.0f, total * step - gap - viewportW);
       float scrollX = fminf(maxScroll, fmaxf(0.0f, (pessoaFoco * step) - (viewportW - step)));
-      TxtLinha lt = txt_linha(TXT_HEADLINE,
+      TxtLinha lt = txt_linha(NV_NUVIO_PESSOA_FILMO_TITULO,
           ajustes_idioma() == IDIOMA_EN ? "Filmography" : "Filmografia",
           245, 248, 255, 255);
       txt_desenhar_alpha(lt, x0, headerY, a);
@@ -8905,8 +8916,8 @@ static void desenhaPessoa(float a) {
           gfx_tex_aspect_atual = 0.0f;
         } else gfx_cor(card, radius, 0.13f, 0.13f, 0.13f, a);
         {
-          TxtLinha title = txt_linha_corta(TXT_DET_META2, pessoa_credito_titulo(i),
-                                             230, 234, 242, 255, cardW);
+          TxtLinha title = txt_linha_corta(NV_NUVIO_PESSOA_CREDITO_TITULO, pessoa_credito_titulo(i),
+                                             230, 234, 242, 255, cardW - 8.0f);
           txt_desenhar_alpha(title, x + 4.0f, rowY + cardH + 16.0f, a);
         }
         shown++;

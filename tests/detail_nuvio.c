@@ -157,6 +157,21 @@ int main(void) {
     assert(tab >= 40 && tab <= 46);  // official 1.4.9 capture: ~44px at 1080p
   }
 
+  // 20: person typography tokens (components-51.css: error title 40/56/500
+  // :646-652, filmography title 40/56/600 :433-438, card title 32/48/500
+  // :547-557). Production draws through these constants. TXT_V3_LN is in the
+  // always-present style table, so its size/weight read back exactly
+  // (peso 1 = PESO_MEDIUM in text.c's enum); the two flag-only styles use
+  // identity asserts like clone01's TXT_LOGIN_CARD check, because this
+  // harness compiles shared objects flag-off and their table tail is absent.
+  assert(NV_NUVIO_PESSOA_CREDITO_TITULO == TXT_V3_LN);
+  { int corpo, peso;
+    txt_estilo_medidas(TXT_V3_LN, &corpo, &peso);
+    assert(corpo == 32 && peso == 1); }
+  assert(NV_NUVIO_PESSOA_ERRO_TITULO == TXT_LOGIN_CARD);
+  assert(NV_NUVIO_PESSOA_FILMO_TITULO == TXT_G40B);
+  puts("20 person typography tokens (error 40/500, filmography 40/600->Bold, card 32/500): ok");
+
   // 03.5: the r4 official frames (official-resume.png, official-play.png)
   // show only the hero actions — Play/Resume, Play from Beginning, + and the
   // watched eye — with no rating button, comments or cast on this sparse

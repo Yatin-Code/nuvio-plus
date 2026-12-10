@@ -203,6 +203,7 @@ typedef enum {
 #ifdef NV_TPK_NUVIO_HOME
   TXT_LOGIN_CARD, // QR account card heading, 40/500
   TXT_G34R,       // Search placeholder, 34/400; parity-only style
+  TXT_G40B,       // cast filmography title, 40/600 light-on-dark; parity-only style
 #endif
   TXT_NFONTES
 } TxtEstilo;
