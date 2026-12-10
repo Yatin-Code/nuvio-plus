@@ -10,7 +10,7 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   [[ "$source" == src/main.c ]] || sources+=("$source")
 done
-if ! "${CC:-cc}" -DAJUSTES_TESTE -DAJUSTES_SHOT_GLES -DNV_LINUX_DESKTOP \
+if ! "${CC:-cc}" -DAJUSTES_TESTE -DAJUSTES_SHOT_GLES -DNV_LINUX_DESKTOP -DNV_SHOT_HOOKS \
   -DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME "${sources[@]}" tests/ajustes_shot.c \
   -Isrc "${sdl_cflags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections \
   "${sdl_libs[@]}" -lGLESv2 -lz -lm -pthread -ldl -Wno-deprecated-declarations -w \

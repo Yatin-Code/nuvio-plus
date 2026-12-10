@@ -12672,8 +12672,10 @@ static void clone02SupportRolarParaFoco(int tab) {
 
 // components-19.css:233-275 and components-20.css:38-94,264-297.
 static void clone02DesenharSupporters(void) {
-  /* R9 (parcial): rotulos e titulos de erro oficiais PT-BR via i18n; os
-     estados de lista/card/dialogo seguem pendentes (sem fonte de dados). */
+  /* R9 (parcial): rotulos, titulos de erro e estados de corpo (erro com
+     Retry, carregando, vazio, lista de cards) oficiais PT-BR via i18n.
+     Pendentes: estados de assinatura/QR do painel esquerdo, dialogo de
+     membro e a fonte de dados ao vivo (sem cliente de API compilado). */
   static const char *const tabs[] = { "Apoiadores", "Patrocinadores", "Colaboradores" };
   static const char *const errors[] = {
     "Não foi possível carregar os apoiadores", "Não foi possível carregar patrocinadores", "Não foi possível carregar os colaboradores"
@@ -12712,7 +12714,7 @@ static void clone02DesenharSupporters(void) {
                  178, 178, 178, 128, 466, 614, 40, 1, 3);
   gfx_cor(links, .5f, .94f, .94f, .94f, 1);
   if (!clone02SupportEmTab) gfx_anel_fora(links, .5f, 2, 2, 1, 1, 1, 1);
-  { TxtLinha label = txt_linha(TXT_V2_28, "Support Nuvio", 16, 16, 16, 255);
+  { TxtLinha label = txt_linha(TXT_V2_28, "Apoiar o Nuvio", 16, 16, 16, 255);
     txt_desenhar_alpha(label, links.x + 36, links.y + (links.h - label.h) * .5f, 1); }
   for (i = 0; i < 3; i++) {
     GfxRect tab = {894.0f + 310.0f * i, 104, 286, 108};
