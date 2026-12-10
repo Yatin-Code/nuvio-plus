@@ -101,6 +101,22 @@
 #define OA_ACAO_W       108.0f   // .catalog-order-action min-width
 #define OA_ACAO_H       88.0f    // min-height
 #define OA_ACAO_ICONE   44.0f    // .material-icons 44px
+// O glifo de reordenar da captura oficial (15-addon-order.png): quatro barras
+// de 32x4px com passo ~7.33px (26px no total), centradas no botao — NAO o
+// swap_vert generico que o nativo desenhava (aj_arrow-up-down).
+#define OA_REORDER_W    32.0f
+#define OA_REORDER_BAR  4.0f
+#define OA_REORDER_ALT  26.0f
+// Deslocamentos de tinta medidos na captura oficial 1920x1080 vs nativo:
+// titulo -1px, subtitulo -3px, nome do cartao -3px (a altura da tinta e a
+// mesma; e o respiro da superficie da fonte SDL vs o half-leading do CSS).
+#define OA_TITULO_DY    1.0f
+#define OA_SUB_DY       3.0f
+#define OA_NOME_DY      3.0f
+// Calha da barra de rolagem classica (15px) que o .catalog-order-main com
+// overflow-y:auto reserva quando a lista estoura a janela: na captura
+// oficial a borda direita do cartao e x=1808 (=1920-96-15), nao 1824.
+#define OA_BARRA_W      15.0f
 
 // --- MODELO ---------------------------------------------------------------------
 // O snapshot da montagem (loadAddons oficial): os addons LIGADOS, na ordem da
@@ -405,7 +421,8 @@ static void cartaoDesenhar(const OaItem *it, float x, float y, float w,
     float copiaH = OA_H2 + (it->versao[0] ? OA_VERSAO_MARGEM + OA_VERSAO_LH : 0.0f);
     float topoCopia = y + (h - copiaH) * 0.5f;
     TxtLinha t = txt_linha(TXT_V3_LN_B, it->nome, 255, 255, 255, 255);
-    txt_desenhar_alpha(t, x + OA_CARTAO_PAD, topoCopia + (OA_H2 - t.h) * 0.5f, 1.0f);
+    txt_desenhar_alpha(t, x + OA_CARTAO_PAD,
+                       topoCopia + (OA_H2 - t.h) * 0.5f + OA_NOME_DY, 1.0f);
     if (it->versao[0]) {
       char rotulo[32];
       TxtLinha p;
@@ -433,13 +450,23 @@ static void cartaoDesenhar(const OaItem *it, float x, float y, float w,
     { float fundo = f ? OA_FOCO : OA_CARTAO;
       gfx_cor(rg, OA_CARTAO_RAIO / OA_ACAO_H, fundo, fundo, fundo, 1.0f);
       if (f) gfx_anel(rg, OA_CARTAO_RAIO / OA_ACAO_H, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f); }
-    { // O glifo: reorder -> aj_arrow-up-down (substituicao registrada; a pasta
-      // nao tem o "reorder" do Material); em movimento, o check + "Done".
-      float cr = f ? 1.0f : OA_SEC;
-      gfx_icone((GfxRect){ rg.x + 24.0f, rg.y + (OA_ACAO_H - OA_ACAO_ICONE) * 0.5f,
-                           OA_ACAO_ICONE, OA_ACAO_ICONE },
-                emMovimento ? "aj_check" : "aj_arrow-up-down",
-                cr, cr, cr, 1.0f);
+    { // O glifo: as quatro barras do reorder oficial, medidas na captura
+      // (32x4, passo ~7.33, centradas no botao de 108x88); em movimento,
+      // o check + "Done".
+      float cr = f ? (245.0f / 255.0f) : OA_SEC;   // focado: #f5f5f5 medido
+      if (emMovimento) {
+        gfx_icone((GfxRect){ rg.x + 24.0f, rg.y + (OA_ACAO_H - OA_ACAO_ICONE) * 0.5f,
+                             OA_ACAO_ICONE, OA_ACAO_ICONE },
+                  "aj_check", cr, cr, cr, 1.0f);
+      } else {
+        float gx = rg.x + (rg.w - OA_REORDER_W) * 0.5f;
+        float gy = rg.y + (OA_ACAO_H - OA_REORDER_ALT) * 0.5f;
+        int bi;
+        for (bi = 0; bi < 4; bi++)
+          gfx_cor((GfxRect){ gx, gy + bi * (OA_REORDER_ALT - OA_REORDER_BAR) / 3.0f,
+                             OA_REORDER_W, OA_REORDER_BAR },
+                  0.0f, cr, cr, cr, 1.0f);
+      }
       if (emMovimento) {
         TxtLinha s = txt_linha(TXT_V2_28, OA_TXT_PRONTO, 245, 245, 245, 255);
         txt_desenhar_alpha(s, rg.x + 24.0f + OA_ACAO_ICONE + 10.0f,
@@ -462,14 +489,23 @@ void ordemaddons_desenhar(Uint32 agora) {
   w = NV_TELA_W - 2.0f * OA_PAD_X;
   y = OA_PAD_TOPO;
   { TxtLinha t = txt_linha(TXT_TITULO2, ordemaddons_titulo(), 255, 255, 255, 255);
-    txt_desenhar_alpha(t, x, y, 1.0f);
+    txt_desenhar_alpha(t, x, y + OA_TITULO_DY, 1.0f);
     y += OA_TITULO_LH + OA_SUB_VAO; }
   { TxtLinha t = txt_linha(TXT_V2_28, ordemaddons_subtitulo(), 179, 179, 179, 255);
-    txt_desenhar_alpha(t, x, y, 1.0f);
+    txt_desenhar_alpha(t, x, y + OA_SUB_DY, 1.0f);
     y += OA_SUB_LH + OA_LISTA_VAO; }
 
   topoLista = y;
   baseLista = NV_TELA_H - OA_PAD_BASE;
+  // Lista estourando a janela: o overflow-y:auto do main reserva a calha
+  // classica da barra de rolagem (15px) e os cartoes estreitam por ela.
+  if (nItens > 0) {
+    float total = 0.0f;
+    int i2;
+    for (i2 = 0; i2 < nItens; i2++) total += cartaoAltura(&itens[i2]) + OA_GAP;
+    total -= OA_GAP;
+    if (topoLista + total + 48.0f > baseLista) w -= OA_BARRA_W;
+  }
   if (nItens < 1) {   // .catalog-order-empty
     TxtLinha t = txt_linha(TXT_V3_VAL, ordemaddons_vazio(), 179, 179, 179, 255);
     txt_desenhar_alpha(t, x, topoLista, 1.0f);
