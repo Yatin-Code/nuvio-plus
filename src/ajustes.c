@@ -12108,9 +12108,13 @@ static const Clone02Licenca CLONE02_LICENCAS[] = {
 // dependencies in this build and follow the upstream data-service credits.
 // R6: a altura da linha sai do corpo embrulhado de verdade (sem corte em 3
 // linhas, como no oficial); o campo altura vira apenas o minimo.
+// Tipografia do corpo (checagem 2026-12-10, captura oficial 1080p): a faixa
+// de glifos do corpo oficial mede 6px na escala media (12px cheios) contra
+// 9px/18px no clone anterior; o span oficial herda a fonte-padrao do botao
+// (13-15px), nao o rem do html. Corpo em 15px/22px (1.45, components-55).
 static float clone02LicencaAlturaItem(int i) {
-  float corpo = txt_bloco(TXT_V2_18, i18n(CLONE02_LICENCAS[i].texto), 178, 178, 178,
-                          0.0f, 0.0f, 1612.0f - 70.0f, 25.0f, 0.0f, 0);
+  float corpo = txt_bloco(TXT_AJ_MINI14, i18n(CLONE02_LICENCAS[i].texto), 178, 178, 178,
+                          0.0f, 0.0f, 1612.0f - 70.0f, 22.0f, 0.0f, 0);
   float h = 64.0f + corpo + 24.0f;
   return h > (float)CLONE02_LICENCAS[i].altura ? h : (float)CLONE02_LICENCAS[i].altura;
 }
@@ -12851,8 +12855,8 @@ static void clone02DesenharLicencas(void) {
       gfx_anel(row, 20.0f / row.h, 1, .90f, .90f, .90f, selected ? .80f : .16f);
       { TxtLinha title = txt_linha(TXT_V3_LN_B, item->titulo, 255, 255, 255, 255);
         txt_desenhar_alpha(title, row.x + 35, row.y + 24, 1); }
-      txt_bloco_corta(TXT_V2_18, i18n(item->texto), 178, 178, 178,
-                     row.x + 35, row.y + 64, row.w - 70, 25, 1, 0);
+      txt_bloco_corta(TXT_AJ_MINI14, i18n(item->texto), 178, 178, 178,
+                     row.x + 35, row.y + 64, row.w - 70, 22, 1, 0);
     }
     y += clone02LicencaAlturaItem(i) + 14.0f;
   }
