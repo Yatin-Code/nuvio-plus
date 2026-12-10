@@ -20,6 +20,7 @@
 #include "../src/fontefalha.h"
 #include "../src/dados.h"
 #include "../src/experiencia.h"
+#include "../src/perfis.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -121,6 +122,19 @@ int main(void) {
   assert(posicaoDoNome("Addon Alfa") == 0);
   assert(posicaoDoNome("Addon Gama") == 1);
   assert(posicaoDoNome("Addon Beta") == 2);
+  // A versao do cartao ("v1.2.3", 15-addon-order.png): sem manifesto lido a
+  // linha some e o cartao tem 128px; com "version" na raiz do manifesto a
+  // sonda grava e o cartao cresce para os 168px medidos no oficial.
+  assert(!strcmp(ordemaddons_item_versao(0), ""));
+  assert(cartaoAltura(&itens[0]) == 128.0f && cartaoAltura(&itens[1]) == 128.0f);
+  assert(addons_identidade_recebida(addons_base(0), addons_versao(), perfis_sessao_geracao(),
+      "{\"id\":\"alfa\",\"name\":\"Addon Alfa\",\"version\":\"1.2.3\"}") == 1);
+  assert(!strcmp(addons_versao_manifesto(0), "1.2.3"));
+  assert(ordemaddons_iniciar() == 1);
+  assert(!strcmp(ordemaddons_item_versao(0), "1.2.3"));
+  assert(!strcmp(ordemaddons_item_versao(1), ""));
+  assert(cartaoAltura(&itens[0]) == 168.0f && cartaoAltura(&itens[1]) == 128.0f);
+  assert(ordemaddons_item_versao(9) == NULL);
   assert(ordemaddons_foco() == 0);
   assert(!ordemaddons_em_sessao() && ordemaddons_sessao_linha() == -1);
 

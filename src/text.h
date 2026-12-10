@@ -209,6 +209,8 @@ typedef enum {
   TXT_CWG_BADGE,  // Grid Continue Watching status badge, 11/500
   TXT_CWG_KICK,   // Grid Continue Watching episode kicker, 13/400
   TXT_CWG_TITULO, // Grid Continue Watching title, 17/500
+  TXT_EXP_H1,     // onboarding h1 3rem = 68/700; parity-only style
+  TXT_EXP_SUB,    // onboarding subtitle 1.2rem = 27/400; parity-only style
 #endif
   TXT_NFONTES
 } TxtEstilo;

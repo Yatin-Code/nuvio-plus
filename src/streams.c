@@ -3499,7 +3499,41 @@ static const char *iconeBotao(int b) {
 }
 static char provedores[13][96];
 static char provChaves[13][FONTEFALHA_CHAVE];
+#ifdef NV_TPK_NUVIO_HOME
+// #29: "group plugin providers by repository" (pluginsScreen.js:281-291;
+// pluginManager.js createGroup/listProviders: sourceId/sourceName viram o
+// repositorio e os streams dos scrapers dele entram num provedor so). Fracos
+// pelo mesmo motivo de catalogo.c: testes leves ligam streams.c sem
+// plugins.c, e o app define os dois (plugins.h). Sem eles, nada agrupa.
+extern int plugins_agrupar(void) __attribute__((weak));
+extern int plugins_scraper_repositorio(const char *idScraper, char *nomeRepo, size_t cap)
+  __attribute__((weak));
+// Chave efetiva de provedor de um stream de plugin quando o agrupar esta
+// ligado: o repositorio dono do scraper do bingeGroup. 0 = provedor normal
+// (addon, plugin sem agrupar, ou id que nao esta mais nos plugins carregados;
+// ids iguais em repositorios diferentes resolvem para o primeiro, a mesma
+// ambiguidade que fonteExtraChave ja registra em addons.c).
+static int provChavePluginRepo(const Stream *s, char *chave, unsigned n) {
+  const char *id, *fim;
+  int repo;
+  if (!plugins_agrupar || !plugins_scraper_repositorio || !plugins_agrupar()) return 0;
+  if (!ehPlugin(s)) return 0;
+  id = s->bingeGroup + 13; fim = strchr(id, '|');
+  if (!fim || fim == id || fim - id > 64) return 0;
+  { char idScraper[65];
+    memcpy(idScraper, id, (size_t)(fim - id)); idScraper[fim - id] = 0;
+    repo = plugins_scraper_repositorio(idScraper, NULL, 0); }
+  if (repo < 0) return 0;
+  snprintf(chave, n, "plugrepo:%d", repo);
+  return 1;
+}
+#endif
 static int doProvedor(const Stream *s, int p) {
+#ifdef NV_TPK_NUVIO_HOME
+  { char chave[FONTEFALHA_CHAVE];
+    if (provChavePluginRepo(s, chave, sizeof chave))
+      return !strcmp(chave, provChaves[p]); }
+#endif
   if (s->addonChave[0] || provChaves[p][0])
     return !strcmp(s->addonChave, provChaves[p]);
   return !strcmp(s->provedor, provedores[p]);
@@ -3600,6 +3634,25 @@ static void atualizarProvedores(void) {
     int i=ORD(k), j;
     for(j=1;j<nProvedores;j++) if(doProvedor(&lista[i], j)) break;
     if(j==nProvedores && nProvedores<13) {
+#ifdef NV_TPK_NUVIO_HOME
+      { char chave[FONTEFALHA_CHAVE];
+        if (provChavePluginRepo(&lista[i], chave, sizeof chave)) {
+          // Aba do repositorio: chave propria e nome dele (o primeiro
+          // provedor da lista, como o sourceName oficial); sem nome de
+          // manifesto, fica o nome do scraper deste stream.
+          char nomeRepo[96] = "";
+          const char *id = lista[i].bingeGroup + 13, *fim = strchr(id, '|');
+          if (fim && fim > id && fim - id <= 64) {
+            char idScraper[65];
+            memcpy(idScraper, id, (size_t)(fim - id)); idScraper[fim - id] = 0;
+            plugins_scraper_repositorio(idScraper, nomeRepo, sizeof nomeRepo);
+          }
+          snprintf(provChaves[nProvedores], sizeof provChaves[0], "%s", chave);
+          snprintf(provedores[nProvedores++], 96, "%s",
+                   nomeRepo[0] ? nomeRepo : lista[i].provedor);
+          continue;
+        } }
+#endif
       snprintf(provChaves[nProvedores], sizeof provChaves[0], "%s", lista[i].addonChave);
       snprintf(provedores[nProvedores++],96,"%s",lista[i].provedor);
     }

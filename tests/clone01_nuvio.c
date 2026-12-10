@@ -1068,6 +1068,12 @@ int main(void) {
     assert(PS_HOME_ANEL_FOCO == 6.0f);
     assert(diametro(0) == 192.0f && diametro(3) == 192.0f && diametro(4) == 146.0f);
     assert(vaoDe(3, 192.0f) == 56.0f && vaoDe(4, 146.0f) == 24.0f);
+    // .profile-name: 34/500 (TXT_PAINEL_TITULO), compacto 26/500
+    // (TXT_PG_RELOGIO) — o 38 generico truncava "Add Profile" no compacto.
+    assert(clone01NomeEstilo(1) == TXT_PAINEL_TITULO);
+    assert(clone01NomeEstilo(3) == TXT_PAINEL_TITULO);
+    assert(clone01NomeEstilo(4) == TXT_PG_RELOGIO);
+    assert(clone01NomeEstilo(6) == TXT_PG_RELOGIO);
     // components-02.css:360-377 — the wordmark sits centered above the
     // title: 88px tall, 56px margin, aspect 1085/344.
     assert(PS_HOME_MARCA_H == 88.0f && PS_HOME_MARCA_VAO == 56.0f);

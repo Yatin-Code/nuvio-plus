@@ -1,6 +1,8 @@
-// Lista de colecoes + editor local (25): pin no topo, acoes do cartao,
-// campo Pin to Top do editor e Delete armado. Fora de rede: o snapshot e
-// montado com col_definir_json e a escrita local exercitada pela API real.
+// Lista de colecoes + editor local (25/#23): foco comeca em "+ New
+// Collection", pin no topo, icones reorder/edit/delete do cartao, campo
+// Pin to Top do editor e dialogo oficial de delete. Fora de rede: o
+// snapshot e montado com col_definir_json e a escrita local exercitada
+// pela API real.
 #include "colecoes.h"
 #include "colecoesui.h"
 #include "dados.h"
@@ -26,7 +28,7 @@ static void evento(SDL_Keycode k) {
 static void quadro(SDL_Window *win, const char *dir, const char *nome) {
   for (int q = 0; q < 12; q++) {
     SDL_PumpEvents();
-    txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro();
+    txt_novo_quadro(); tex_novo_quadro(); tex_bombear(8); gfx_novo_quadro();
     glClearColor(.05f, .05f, .06f, 1); glClear(GL_COLOR_BUFFER_BIT);
     colecoesui_desenhar(SDL_GetTicks());
     if (q == 11) {
@@ -93,8 +95,10 @@ int main(int argc, char **argv) {
   }
   assert(colecoesui_iniciar());
   assert(colecoesui_grupos_n() == 4);
-  evento(SDLK_DOWN);            // Series pinada no topo; foco vai para Streaming TV
-  evento(SDLK_RIGHT);           // Rename selecionado no cartao focado
+  assert(colecoesui_foco_novo()); // mount oficial: foco em "+ New Collection"
+  quadro(win, argv[1], "00-lista-novo");
+  evento(SDLK_DOWN);            // Series pinada no topo; foco no reorder dela
+  evento(SDLK_RIGHT);           // edit selecionado no cartao focado
   quadro(win, argv[1], "01-lista-acoes");
   evento(SDLK_RETURN);          // abre o editor local
   assert(colecoesui_editando());
@@ -103,9 +107,12 @@ int main(int argc, char **argv) {
   quadro(win, argv[1], "02-editor-pin");
   evento(SDLK_AC_BACK);         // cancela o editor sem salvar
   assert(!colecoesui_editando());
-  evento(SDLK_RIGHT); evento(SDLK_RIGHT);   // Rename -> Use original -> Delete
-  evento(SDLK_RETURN);          // primeiro OK: arma ("Delete?")
-  quadro(win, argv[1], "03-apagar-armado");
+  evento(SDLK_RIGHT);           // edit -> delete
+  evento(SDLK_RETURN);          // abre o dialogo oficial de confirmacao
+  assert(colecoesui_apagando());
+  quadro(win, argv[1], "03-dialogo-apagar");
+  evento(SDLK_AC_BACK);         // Back dispensa o dialogo sem apagar
+  assert(!colecoesui_apagando());
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
   SDL_Quit();

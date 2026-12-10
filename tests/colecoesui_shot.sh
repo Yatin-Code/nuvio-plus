@@ -1,5 +1,5 @@
 #!/bin/bash
-# Capture the Collections list/editor (local pin, card actions, delete arm).
+# Capture the Collections list/editor (local pin, card actions, delete dialog).
 #   bash tests/colecoesui_shot.sh <output-directory>
 set -euo pipefail
 cd "$(dirname "$0")/.."

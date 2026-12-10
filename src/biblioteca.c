@@ -144,7 +144,7 @@ static int bibTinta2(void) { return 205; }
 // direita, so enquanto o foco esta nesta faixa. A faixa cai de 110 para 56 e a
 // grade sobe de 354 para BIB_GRADE_Y_TITULOS.
 #ifdef NV_TPK_NUVIO_HOME
-#define BIB_PICK_H      83.33f
+#define BIB_PICK_H      87.5f   // 105 px at the 1.2x header scale (official band)
 #else
 #define BIB_PICK_H      56.0f
 #endif
@@ -277,7 +277,7 @@ enum { BIB_PICK_TIPO, BIB_PICK_ORD, BIB_PICK_EXIB };
 #define BIB_TOPO          24.0f
 #define BIB_FAIXA_Y      113.0f
 #define BIB_PICKER_Y     176.7f
-#define BIB_PICKER_ROW_D 105.0f
+#define BIB_PICKER_ROW_D 104.17f   // 125 px pitch at 1.2x (105 card + 20 gap)
 #define BIB_GRADE_Y      395.0f
 #else
 #define BIB_TOPO          64.0f
@@ -294,16 +294,31 @@ enum { BIB_PICK_TIPO, BIB_PICK_ORD, BIB_PICK_EXIB };
 #define BIB_SEG_ITEM_GAP   4.0f
 #define BIB_CHIP_H        45.0f   // .vid dos filtros: 12 + 21 + 12
 #define BIB_CHIP_PADX     20.0f
+#ifdef NV_TPK_NUVIO_HOME
+#define BIB_FAIXA_GAP     13.33f  // 16 px at 1.2x: tab row gap (picker rows use 20)
+#else
 #define BIB_FAIXA_GAP     16.0f   // entre seletor, fio e chips
+#endif
 #define BIB_COLUNAS_MAX      7
 // Cartazes mantem o tamanho real (Escala de texto nao os muda): k compensa a tela
 // virtual da camada de texto (gfx_poster_k, 1 em 100%).
+#ifdef NV_TPK_NUVIO_HOME
+// Official grid (libraryScreenMethods-04 / components-11): 252px min poster
+// stretched 1fr over the 1713px guttered container = 6 x 265.3, gap 24,
+// focused scale 1.02 from the top.
+#define BIB_CARD_W       (265.0f * gfx_poster_k())
+#define BIB_POSTER_H     (398.0f * gfx_poster_k())
+#define BIB_CARD_GAP      24.0f
+#define BIB_TIT_GAP       16.0f
+#define BIB_FOCO_ESCALA    0.02f
+#else
 #define BIB_CARD_W       (220.0f * gfx_poster_k())
 #define BIB_POSTER_H     (330.0f * gfx_poster_k())
 #define BIB_CARD_GAP      26.0f
 #define BIB_TIT_GAP       10.0f
-#define BIB_LINHA_PASSO  (BIB_POSTER_H * (1.0f + BIB_FOCO_ESCALA * 0.5f) + BIB_TIT_GAP + 14.0f + 52.0f + 2.8f)
 #define BIB_FOCO_ESCALA    0.08f
+#endif
+#define BIB_LINHA_PASSO  (BIB_POSTER_H * (1.0f + BIB_FOCO_ESCALA * 0.5f) + BIB_TIT_GAP + 14.0f + 52.0f + 2.8f)
 // Onde a grade comeca em cada estado: o mesmo y, com ou sem lista aberta — as
 // acoes da lista ocupam a faixa dos filtros.
 #define BIB_GRADE_Y_ABERTA BIB_GRADE_Y
@@ -540,7 +555,14 @@ static float bibDireita(void) {
 #ifdef NV_TOUCH_UI
   if (NV_LAYOUT_REAL_W < NV_LAYOUT_REAL_H) return NV_LAYOUT_REAL_W / gfx_escala_txt() - NV_BIB_X;
 #endif
+#ifdef NV_TPK_NUVIO_HOME
+  // .home-main overflow-y:auto reserves the classic 15px scrollbar gutter
+  // (the library page min-height always overflows a 1080 viewport by 16px):
+  // official cards end at x1808, not 1824.
+  return NV_BIB_DIR + txtDx - 15.0f;
+#else
   return NV_BIB_DIR + txtDx;
+#endif
 }
 static float bibW(void) {
   float x;
@@ -968,7 +990,12 @@ static const char *pickerOverlayRotulo(int i) {
   static char ano[16];
   switch (pickSel) {
     case BIB_PICK_TIPO: return ROT_TIPO[i];
-    case BIB_PICK_ORD: return ROT_ORD[i];
+    case BIB_PICK_ORD:
+      if (ajustes_idioma_ingles()) {
+        if (i == ORD_ADICIONADOS) return "Added ↓";
+        if (i == ORD_TITULO) return "Title A-Z";
+      }
+      return ROT_ORD[i];
     case BIB_PICK_GENERO:
       if (i == 0) return i18n("Todos");
       if (i < nOpcoesGenero) return opcoesGenero[i];
@@ -1031,27 +1058,34 @@ static int eventoPickerOverlay(SDL_Keycode k) {
 }
 
 static void desenhaPickerOverlay(void) {
-  float rowH = 70.0f, headH = 0.0f;
-  int n = pickerOverlayContagem(), first = 0, visible = n < 8 ? n : 8;
+  // Official menu (components-11): below the anchor +8px, anchor width,
+  // 4/11 padding, radius 36, options 83.34px with a 4px gap, 1px border
+  // (two-option panel measures 180.69px tall); selected = focus-bg,
+  // focused = secondary fill with on-secondary text.
+  float rowH = 83.34f, gap = 4.0f, headH = 0.0f;
+  int n = pickerOverlayContagem(), first = 0, visible = n;
+  int atual = pickerOverlayAtual();
   float scale = bibRel();
   float w = pickerLargura(pickSel) * scale;
   float x = pickerX(pickSel) * scale;
   float y = (pickerY(pickSel) + (modo != MODO_LISTAS ? BIB_PICK_H : BIB_CHIP_H)) * scale + 8.0f;
-  float h = headH + visible * rowH + 8.0f;
+  // Cap only when the list would overflow the viewport (with 24px margins).
   if (!pickerOverlayAberto || n <= 0) return;
-  if (y + h > NV_TELA_H - 24.0f) y = NV_TELA_H - h - 24.0f;
-  if (x + w > NV_TELA_W - 24.0f) x = NV_TELA_W - w - 24.0f;
+  while (visible > 1 && 8.0f + visible * rowH + (visible - 1) * gap + 2.0f > NV_TELA_H - 48.0f - y)
+    visible--;
+  float h = headH + 8.0f + visible * rowH + (visible > 0 ? (visible - 1) * gap : 0.0f) + 2.0f;
   if (pickerOverlayIndice >= visible) first = pickerOverlayIndice - visible + 1;
-  if (ajustes_vidro()) gfx_vidro_folha((GfxRect){x,y,w,h}, .36f, 1.0f);
-  else gfx_cor((GfxRect){x,y,w,h}, .36f, .10f, .105f, .12f, 1.0f);
+  gfx_cor((GfxRect){x,y,w,h}, 36.0f / h, .1333f, .1333f, .1333f, 1.0f);
+  gfx_anel((GfxRect){x,y,w,h}, 36.0f / h, 1.0f, 1.0f, 1.0f, 1.0f, .10f);
   for (int j = 0; j < visible; j++) {
     int i = first + j;
-    GfxRect r = {x + 8, y + headH + j * rowH, w - 16, rowH};
-    if (i == pickerOverlayIndice)
-      gfx_cor(r, .08f, .30f, .32f, .37f, 1.0f);
+    GfxRect r = {x + 11, y + 4 + j * (rowH + gap), w - 22, rowH};
+    int foc = i == pickerOverlayIndice, tc = 255;
+    if (i == atual) gfx_cor(r, 24.0f / rowH, .1882f, .1882f, .1882f, 1.0f);
+    if (foc) { gfx_cor(r, 24.0f / rowH, .9608f, .9608f, .9608f, 1.0f); tc = 17; }
     { TxtLinha line = txt_linha_corta(TXT_ROW_TITULO, pickerOverlayRotulo(i),
-                                      245,245,245,255, w - 76);
-      txt_desenhar(line, x + 20, r.y + (rowH - line.h) * .5f); }
+                                      tc, tc, tc, 255, w - 60);
+      txt_desenhar(line, x + 31, r.y + (rowH - line.h) * .5f); }
   }
 }
 #endif
@@ -1947,9 +1981,17 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
 // pela regra de text.c para 600 sobre escuro: o Bold de 18 para o valor e o de
 // 33 reduzido para o nome do modo — o Medium deixava o seletor magro ao lado do
 // mockup.
+#ifdef NV_TPK_NUVIO_HOME
+// Official header type at 1.2x: picker title 19px (15.8v), value 30px
+// (24v measured ink), tab 21px (17.5v) — components-11/24.css.
+#define BIB_ESC_ROT  (15.83f / NV_FT_CAPTION2)
+#define BIB_ESC_VAL  (24.0f / NV_FT_HERO_SEC)
+#define BIB_ESC_MODO (17.5f / NV_FT_ROW_TITULO)
+#else
 #define BIB_ESC_ROT  (18.5f / NV_FT_CAPTION2)
 #define BIB_ESC_VAL  1.0f   /* TXT_HERO_SEC, 18 bold */
 #define BIB_ESC_MODO (20.5f / NV_FT_ROW_TITULO)
+#endif
 #define BIB_ESC_N    (17.5f / NV_FT_CAPTION2)
 #define BIB_ESC_TIT  (19.5f / NV_FT_HERO_META)
 
@@ -1960,9 +2002,16 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
 // saem do texto. A contagem de Listas so aparece quando o modulo ja tem as
 // listas da fonte; antes disso um "0" seria mentira.
 static void textoModo(int a, char *num, size_t n) {
+#ifdef NV_TPK_NUVIO_HOME
+  (void)a; (void)n;
+  // Official view-mode tabs carry no count ("Servers / Saved / Cloud").
+  num[0] = 0;
+  return;
+#else
   int v = a == MODO_LISTAS ? lst_n() : contaModo[a];
   num[0] = 0;
   if (a != MODO_LISTAS || v > 0) snprintf(num, n, "%d", v);
+#endif
 }
 static float larguraModo(int a) {
   char num[16];
@@ -1970,6 +2019,10 @@ static float larguraModo(int a) {
   textoModo(a, num, sizeof num);
   if (num[0]) w += 9.0f + (float)txt_linha(TXT_CAPTION2, num, 93, 93, 93, 255).w * BIB_ESC_N;
   w += BIB_SEG_ITEM_PADX * 2.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  // .library-view-mode-button min-width 150px = 125 at the 1.2x header scale.
+  if (!bibRetrato() && w < 125.0f) w = 125.0f;
+#endif
   return bibRetrato() ? fminf(w, (hdrW() - BIB_SEG_PAD * 2.0f - BIB_SEG_ITEM_GAP * (BIB_N_MODOS - 1)) / BIB_N_MODOS) : w;
 }
 static float larguraSeletor(void) {
@@ -2021,31 +2074,32 @@ static void ponteiroCelula(int i, int b) {
 
 static void desenhaModos(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  float x = hdrX(), ar, ag, ab;
-  ajustes_acento(&ar, &ag, &ab);
+  float x = hdrX();
   for (int a = 0; a < BIB_N_MODOS; a++) {
     float w = larguraModo(a), v = anim_clamp(animModo[a], 0.0f, 1.0f);
     GfxRect r = { x, BIB_FAIXA_Y, w, BIB_SEG_H };
-    int sel = a == modo, t = v > 0.5f ? ajustes_tinta_foco() : 255;
-    int tn = v > 0.5f ? ajustes_tinta_foco2() : 140;
+    int sel = a == modo, t = v > 0.5f ? 17 : 255;
+    int tn = v > 0.5f ? 17 : 140;
     char num[16];
     TxtLinha l, ln;
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroModo, NULL, a, 0);
-    if (ajustes_vidro()) gfx_vidro_folha(r, 0.5f, 1.0f);
-    else gfx_cor(r, 0.5f, .113f, .118f, .137f, 1.0f);
-    if (sel) gfx_cor(r, 0.5f, .22f, .23f, .26f, 1.0f);
+    // Official tab: solid card-bg #222, selected focus-bg #303030, 2px #333
+    // border, centred label (components-24.css).
+    gfx_cor(r, 0.5f, .1333f, .1333f, .1333f, 1.0f);
+    if (sel) gfx_cor(r, 0.5f, .1882f, .1882f, .1882f, 1.0f);
+    gfx_anel(r, 0.5f, 1.67f, .2f, .2f, .2f, 1.0f);
     if (v > 0.01f) {
-      if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, 0.5f, v, 1.0f);
-      else { brilhoFoco(r, 0.9f, v, 1.0f); gfx_cor(r, 0.5f, ar, ag, ab, v); }
+      // Official focused tab: white fill, near-black label (components-24).
+      gfx_cor(r, 0.5f, 1.0f, 1.0f, 1.0f, v);
     }
     textoModo(a, num, sizeof num);
     l = txt_linha(TXT_ROW_TITULO, ROT_MODO[a], t, t, t, 255);
     ln = num[0] ? txt_linha(TXT_CAPTION2, num, tn, tn, tn, 255) : (TxtLinha){0};
-    txtEsc(l, r.x + BIB_SEG_ITEM_PADX,
+    txtEsc(l, r.x + (r.w - (float)l.w * BIB_ESC_MODO) * 0.5f,
            r.y + (r.h - (float)l.h * BIB_ESC_MODO) * 0.5f, BIB_ESC_MODO, 1.0f);
     if (num[0]) txtEsc(ln, r.x + BIB_SEG_ITEM_PADX + (float)l.w * BIB_ESC_MODO + 8.0f,
                        r.y + (r.h - (float)ln.h * BIB_ESC_N) * 0.5f, BIB_ESC_N, 1.0f);
-    x += w + 16.0f;
+    x += w + BIB_FAIXA_GAP;
   }
   return;
 #else
@@ -2102,9 +2156,20 @@ static void desenhaModos(void) {
 static void pickerTexto(int p, const char **rot, const char **val) {
 #ifdef NV_TPK_NUVIO_HOME
   if (p == BIB_PICK_VISTO) {
-    *rot = "Assistido";
-    *val = filtroVisto == 1 ? i18n("Assistido")
-         : filtroVisto == 2 ? i18n("Não assistido") : i18n("Todos");
+    int en = ajustes_idioma_ingles();
+    *rot = en ? "Watched" : "Assistido";
+    *val = filtroVisto == 1 ? (en ? "Watched" : i18n("Assistido"))
+         : filtroVisto == 2 ? (en ? "Unwatched" : i18n("Não assistido"))
+         : (en ? "All" : i18n("Todos"));
+    return;
+  }
+  if (p == BIB_PICK_ORD && modo != MODO_LISTAS) {
+    int en = ajustes_idioma_ingles();
+    *rot = en ? "Sort" : i18n("Ordenar");
+    // The official default-visible sort label is "Added ↓" (libraryController
+    // getSelectedSortLabel fallback); Title A-Z maps by name.
+    *val = ordem == ORD_ADICIONADOS ? (en ? "Added ↓" : "Adicionados ↓")
+         : (en && ordem == ORD_TITULO) ? "Title A-Z" : ROT_ORD[ordem];
     return;
   }
   if (p == BIB_PICK_GENERO) {
@@ -2141,7 +2206,7 @@ static float pickerLargura(int p) {
 #ifdef NV_TPK_NUVIO_HOME
   if (modo != MODO_LISTAS) {
     int n = p < BIB_PICK_GENERO ? BIB_PICK_GENERO : BIB_N_PICK - BIB_PICK_GENERO;
-    return (hdrW() - BIB_FAIXA_GAP * (n - 1)) / n;
+    return (hdrW() - 20.0f * (n - 1)) / n;   // .library-picker-row gap 24px = 20v
   }
   return bibRetrato() ? fminf(w, bibControleMax()) : w;
 #else
@@ -2154,7 +2219,7 @@ static float pickerX(int p) {
   if (modo != MODO_LISTAS) {
     int start = p < BIB_PICK_GENERO ? 0 : BIB_PICK_GENERO;
     int local = p - start;
-    return hdrX() + local * (pickerLargura(p) + BIB_FAIXA_GAP);
+    return hdrX() + local * (pickerLargura(p) + 20.0f);
   }
   {
     float x = hdrX() + (bibRetrato() ? 0.0f : larguraSeletor() + BIB_FAIXA_GAP * 2.0f + 1.0f);
@@ -2181,6 +2246,19 @@ static void desenhaPicker(int p, float f) {
   };
   float v = anim_clamp(f, 0.0f, 1.0f);
   ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroPicker, NULL, p, 0);
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo != MODO_LISTAS) {
+    // Official anchor (components-11): solid card-bg #222 with a 1px white-10%
+    // border; focused = focus-bg #303030 + 3px inset focus ring, text stays
+    // white/tertiary (no accent fill).
+    gfx_cor(r, .36f, .1333f, .1333f, .1333f, 1.0f - v);
+    gfx_anel(r, .36f, 0.83f, 1.0f, 1.0f, 1.0f, .10f * (1.0f - v));
+    if (v > 0.01f) {
+      gfx_cor(r, .36f, .1882f, .1882f, .1882f, v);
+      gfx_anel(r, .36f, 2.5f, 1.0f, 1.0f, 1.0f, v);
+    }
+  } else
+#endif
   // Rest uses the shared frosted sheet; solid mode keeps #15161a.
   // Focus keeps the full accent fill, like every app button.
   if (ajustes_vidro()) gfx_vidro_folha(r,
@@ -2200,7 +2278,11 @@ static void desenhaPicker(int p, float f) {
                .5f, .082f, .086f, .102f,
 #endif
                1.0f - v);
+#ifdef NV_TPK_NUVIO_HOME
+  if (v > 0.01f && modo == MODO_LISTAS) {
+#else
   if (v > 0.01f) {
+#endif
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, 0.5f, v, 1.0f);
@@ -2213,13 +2295,22 @@ static void desenhaPicker(int p, float f) {
     pickerTexto(p, &rot, &val);
  #ifdef NV_TPK_NUVIO_HOME
     if (modo != MODO_LISTAS) {
-      tr = txt_linha(TXT_CAPTION2, rot, rotulo, rotulo, rotulo, 255);
-      tv = txt_linha(TXT_HERO_SEC, val, valor, valor, valor, 255);
-      txtEsc(tr, x, r.y + 12.0f, BIB_ESC_ROT, 1.0f);
-      txtEsc(tv, x, r.y + 39.0f, BIB_ESC_VAL, 1.0f);
-      // The official picker card reserves a trailing chevron at the right.
-      { TxtLinha arrow = txt_linha(TXT_ROW_TITULO, "⌄", 170, 170, 170, 255);
-        txtEsc(arrow, r.x + r.w - BIB_PICK_PADX - arrow.w, r.y + (r.h - arrow.h) * 0.5f, 1.0f, 1.0f); }
+      // Official anchor text (components-11): tertiary #808080 label, white
+      // value, left at 28px padding — both unchanged by focus.
+      tr = txt_linha(TXT_CAPTION2, rot, 128, 128, 128, 255);
+      tv = txt_linha(TXT_HERO_SEC, val, 255, 255, 255, 255);
+      txtEsc(tr, r.x + 25.0f, r.y + 15.0f, BIB_ESC_ROT, 1.0f);
+      txtEsc(tv, r.x + 25.0f, r.y + 39.5f, BIB_ESC_VAL, 1.0f);
+      // Trailing chevron (measured ink 15x8, right edge 41px from the card
+      // right): two stepped arms in the secondary tone #b3b3b3.
+      { float rx = r.x + r.w - 35.9f, lx = rx - 12.5f, cx = (lx + rx) * 0.5f;
+        float top = r.y + r.h * 0.5f - 2.5f, bot = top + 5.0f, st = 2.0f;
+        int s;
+        for (s = 0; s <= 16; s++) {
+          float t = s / 16.0f;
+          gfx_cor((GfxRect){lx + (cx - lx) * t, top + (bot - top) * t, st, st}, 0.0f, .702f, .702f, .702f, 1.0f);
+          gfx_cor((GfxRect){cx + (rx - cx) * t, bot - (bot - top) * t, st, st}, 0.0f, .702f, .702f, .702f, 1.0f);
+        } }
     } else
  #endif
     if (bibRetrato()) {
@@ -2384,8 +2475,14 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
                           RevelaArte *rv, Uint32 agora) {
   float esc = 1.0f + BIB_FOCO_ESCALA * f;
   float bw = base.w * esc, bh = base.h * esc;
+#ifdef NV_TPK_NUVIO_HOME
+  // Official focus: scale 1.02 from the top-centre (components-11).
+  GfxRect card = { base.x - (bw - base.w) * 0.5f, base.y, bw, bh };
+  float raio = raioPx(20.0f * esc, card.w, card.h);   // 24px radius at 1.2x
+#else
   GfxRect card = { base.x - (bw - base.w) * 0.5f, base.y - (bh - base.h) * 0.5f, bw, bh };
   float raio = raioPx(14.0f * esc, card.w, card.h);
+#endif
   const char *arte = ci ? posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
   if (arte && !arte[0]) arte = NULL;
   // O teto de decodificacao sai da largura pedida: a do cartaz EM FOCO (238),
@@ -2414,12 +2511,16 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
       gfx_cor(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
               NV_COR_ESQUELETO_B, a);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (f > 0.01f) gfx_anel(card, raio, 3.33f, 1.0f, 1.0f, 1.0f, f * a);
+#else
   if (f > 0.01f && ajustes_borda_foco()) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     if (ajustes_vidro()) gfx_vidro_cartao(card, raio, f, a);
     else gfx_anel(card, raio, NV_BIB_POSTER_BORDA, ar, ag, ab, f * a);
   }
+#endif
   // Selo de assistido: o da Home (badges_selo_visto), no cartaz JA ESCALADO,
   // entao acompanha o foco de 1.08. Salvo local fora do catalogo chega como
   // CatItem temporario com imdb/tipo: o historico responde igual.
@@ -2427,6 +2528,17 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
     badges_selo_visto(card.x, card.y, card.w, a * aArte);
   if (ci) {
     float ty = base.y + base.h + BIB_TIT_GAP + 14.0f * f;
+#ifdef NV_TPK_NUVIO_HOME
+    // Official grid title (components-11): 32px, one line, ellipsis, white;
+    // focus only takes the heavier weight (no drop, no second line).
+    { float et = 26.7f / NV_FT_HERO_SEC, eu = 26.7f / NV_FT_HERO_META;
+      TxtLinha tl = f > 0.5f
+        ? txt_linha_corta(TXT_HERO_SEC, ci->titulo, 255, 255, 255, 255, base.w / et)
+        : txt_linha_corta(TXT_HERO_META, ci->titulo, 255, 255, 255, 255, base.w / eu);
+      txtEsc(tl, base.x + 3.33f,
+             base.y + base.h + BIB_TIT_GAP + (f > 0.5f ? 7.5f : 0.0f),
+             f > 0.5f ? et : eu, a); }
+#else
     if (f > 0.5f) {
       // Em foco: 18/600 branco (o Bold de 18, sem reducao), em ate duas
       // linhas — "Killers of the Flower Moon" inteiro, como no mockup.
@@ -2437,6 +2549,7 @@ static void desenhaCartaz(const CatItem *ci, GfxRect base, float f, float a,
                                     base.w / BIB_ESC_TIT);
       txtEsc(tl, base.x, ty, BIB_ESC_TIT, a);
     }
+#endif
   }
 }
 

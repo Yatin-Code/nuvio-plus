@@ -288,6 +288,7 @@ void addons_shot_pendente(const char *nome, int ligado);
 enum { ADD_CATALOGO = 0, ADD_STREAM, ADD_LEGENDA, ADD_META };
 
 const char *addons_nome(int i);
+const char *addons_versao_manifesto(int i);   // "version" do manifesto ou ""
 int  addons_ativo(int i);
 int  addons_base_desligada(const char *base);   // 1 = addon da lista desligado na conta
 int  addons_alternar(int i);          // devolve o estado NOVO

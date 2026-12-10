@@ -4,12 +4,16 @@
 // the check reads the exact presentation constants it exercises.
 #include "../src/streams.c"
 #include "ajustes.h"
+#include "plugins.h"
+#include "dados.h"
+#include "fontefalha.h"
 #include <SDL2/SDL.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define N 4
 static Stream fontesTeste[N];
@@ -44,6 +48,15 @@ static void teclaRepetida(SDL_Keycode k) {
 static void quadros(int n) {
   for (int i = 0; i < n; i++) stream_folha_atualizar(1.0f / 60, SDL_GetTicks() + i * 16);
 }
+#ifdef NV_TPK_NUVIO_HOME
+// Mesmo FNV-1a de plugins.c, para primear o cache de manifestos em disco
+// (plugins-c-<fnv(urlManifesto)>.txt) sem rede.
+static unsigned long long fnvPluginsTeste(const char *s) {
+  unsigned long long h = 1469598103934665603ULL;
+  for (; *s; s++) { h ^= (unsigned char)*s; h *= 1099511628211ULL; }
+  return h;
+}
+#endif
 
 int main(void) {
   char dir[512], cfg[512];
@@ -386,6 +399,105 @@ int main(void) {
 
   tecla(SDLK_AC_BACK);
   assert(!stream_folha_aberta());
+
+#ifdef NV_TPK_NUVIO_HOME
+  // #29: group-by-repository applied in Streams. Prime the plugins state
+  // file (agrupar on) and both manifest caches on disk, load the real
+  // plugins.c, then scrapers of one repository share one provider tab
+  // named after it; toggling grouping off splits them per scraper again.
+  {
+    static const char *const manA =
+      "{\"name\":\"Repo A\",\"scrapers\":["
+      "{\"id\":\"scr-a1\",\"name\":\"Scraper A1\",\"filename\":\"a1.js\",\"supportedTypes\":[\"movie\"]},"
+      "{\"id\":\"scr-a2\",\"name\":\"Scraper A2\",\"filename\":\"a2.js\",\"supportedTypes\":[\"movie\"]}]}";
+    static const char *const manB =
+      "{\"name\":\"Repo B\",\"scrapers\":["
+      "{\"id\":\"scr-b1\",\"name\":\"Scraper B1\",\"filename\":\"b1.js\",\"supportedTypes\":[\"movie\"]}]}";
+    const char *const urls[2] = { "https://repo-a.invalid/manifest.json",
+                                  "https://repo-b.invalid/manifest.json" };
+    const char *const mans[2] = { manA, manB };
+    char caminho[512], estado[512] = "";
+    const char *dd;
+    dados_iniciar(NULL);
+    dd = dados_dir(); assert(dd && *dd);
+    int p;
+    for (p = 0; p < 2; p++)
+      snprintf(estado + strlen(estado), sizeof estado - strlen(estado),
+               "repo\t1\tNUVIO_JS\tRepo %c\t%s\n", 'A' + p, urls[p]);
+    for (p = 0; p <= 1; p++) {
+      FILE *f;
+      snprintf(caminho, sizeof caminho, "%s/plugins-00000000-p%d.txt", dd, p);
+      f = fopen(caminho, "w"); assert(f);
+      fprintf(f, "ligado\t1\nagrupar\t1\nrev\t0\t0\n%s", estado);
+      fclose(f);
+    }
+    for (p = 0; p < 2; p++) {
+      FILE *f;
+      snprintf(caminho, sizeof caminho, "%s/plugins-c-%016llx.txt", dd,
+               fnvPluginsTeste(urls[p]));
+      f = fopen(caminho, "w"); assert(f);
+      fprintf(f, "//nvcache %ld\n%s", (long)time(NULL), mans[p]);
+      fclose(f);
+    }
+    plugins_iniciar();
+    assert(plugins_agrupar() == 1);
+    { char nomeRepo[96];
+      assert(plugins_scraper_repositorio("scr-a2", nomeRepo, sizeof nomeRepo) == 0);
+      assert(!strcmp(nomeRepo, "Repo A"));
+      assert(plugins_scraper_repositorio("scr-b1", nomeRepo, sizeof nomeRepo) == 1);
+      assert(plugins_scraper_repositorio("inexistente", nomeRepo, sizeof nomeRepo) < 0); }
+
+    { static Stream fontesTodas[N + 3];
+      int j;
+      for (j = 0; j < N; j++) fontesTodas[j] = fontesTeste[j];
+      direta(&fontesTodas[N + 0], "Scraper A1", 0, 1080, 2048);
+      snprintf(fontesTodas[N + 0].bingeGroup, sizeof fontesTodas[N + 0].bingeGroup,
+               "nuvio-plugin|scr-a1|1080p");
+      fontefalha_addon_chave("plugin:scr-a1", fontesTodas[N + 0].addonChave,
+                             sizeof fontesTodas[N + 0].addonChave);
+      direta(&fontesTodas[N + 1], "Scraper A2", 1, 720, 1024);
+      snprintf(fontesTodas[N + 1].bingeGroup, sizeof fontesTodas[N + 1].bingeGroup,
+               "nuvio-plugin|scr-a2|720p");
+      fontefalha_addon_chave("plugin:scr-a2", fontesTodas[N + 1].addonChave,
+                             sizeof fontesTodas[N + 1].addonChave);
+      direta(&fontesTodas[N + 2], "Scraper B1", 2, 1080, 2048);
+      snprintf(fontesTodas[N + 2].bingeGroup, sizeof fontesTodas[N + 2].bingeGroup,
+               "nuvio-plugin|scr-b1|1080p");
+      fontefalha_addon_chave("plugin:scr-b1", fontesTodas[N + 2].addonChave,
+                             sizeof fontesTodas[N + 2].addonChave);
+
+      stream_definir_alvo("home-test-source");
+      stream_definir_lista(fontesTodas, N + 3);
+      stream_folha_abrir();
+      assert(stream_folha_aberta());
+      // Todos + three fixture addons + one tab per repository.
+      assert(nProvedores == 6);
+      assert(!strcmp(provedores[4], "Repo A"));
+      assert(!strcmp(provedores[5], "Repo B"));
+      for (j = 1; j < nProvedores; j++) {
+        assert(strcmp(provedores[j], "Scraper A1") != 0);
+        assert(strcmp(provedores[j], "Scraper A2") != 0);
+        assert(strcmp(provedores[j], "Scraper B1") != 0);
+      }
+      filtro = 4; assert(nFiltrados() == 2);   // both Repo A scrapers
+      filtro = 5; assert(nFiltrados() == 1);   // Repo B alone
+
+      plugins_definir_agrupar(0);
+      filtro = 0;
+      atualizarProvedores();
+      assert(nProvedores == 7);
+      assert(!strcmp(provedores[4], "Scraper A1"));
+      assert(!strcmp(provedores[5], "Scraper A2"));
+      assert(!strcmp(provedores[6], "Scraper B1"));
+      filtro = 4; assert(nFiltrados() == 1);
+      plugins_definir_agrupar(1);
+      filtro = 0;
+      tecla(SDLK_AC_BACK);
+      assert(!stream_folha_aberta());
+    }
+    puts("#29 group-by-repository provider tabs: ok");
+  }
+#endif
 
   // Sheet scale is the interface x text product (gfx.h). A fresh preview has
   // no saved scale: 1.4.9 renders at full 1080p, Legacy keeps its 85% default.

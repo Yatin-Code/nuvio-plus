@@ -77,9 +77,13 @@ static const char *const EXP_LAYOUTS[3] = { "Modern", "Grid", "Classic" };
 // A pilha h1/p e centralizada como no CSS, mas QUEBRA em vez de sair da tela:
 // o padding lateral do .experience-mode-screen e 8vw (153,6 por lado) e a p
 // ainda tem max-width 54rem. A copia de qualquer idioma reflui dentro disso.
-#define EXP_H1_FONTE      TXT_TITULO1
+// Tipografia medida na captura oficial 11-experience.png (1920x1080):
+// titulo com faixa de glifos de 49px (68px/700 do h1 3rem — o
+// TXT_TITULO1 de 76 dava ~55px) e subtitulo com faixa de 15px (27px do
+// 1.2rem, nao os 28 do TXT_DET_SIN). Estilos proprios no fim do enum.
+#define EXP_H1_FONTE      TXT_EXP_H1
 #define EXP_H1_W          (NV_TELA_BASE_W - 2.0f * 0.08f * NV_TELA_BASE_W)  // 1612.8
-#define EXP_SUB_FONTE     TXT_DET_SIN
+#define EXP_SUB_FONTE     TXT_EXP_SUB
 #define EXP_SUB_W         (54.0f * EXP_REM)                                // 1223.4
 #define EXP_H1_LINHA      (EXP_REM * 3.45f)   // 3rem a 1,15 de entrelinha = 78,2
 #define EXP_SUB_LINHA     (EXP_REM * 1.64f)   // 1,2rem a 1,36 = 37,2

@@ -78,6 +78,49 @@ int main(void) {
   assert(clone02SupportTab == 2 && clone02SupportEmTab);
   key(SDLK_LEFT); assert(clone02SupportTab == 1);
   key(SDLK_RIGHT); assert(clone02SupportTab == 2);
+  /* Retry zone (official focus key retry:<tab>): DOWN from the tabs enters
+     it, OK re-attempts the current tab only, UP returns to the tabs. With
+     no API client compiled in, the error state stays on screen. */
+  assert(!clone02SupportTentativas[0] && !clone02SupportTentativas[1] &&
+         !clone02SupportTentativas[2]);
+  key(SDLK_DOWN); assert(clone02SupportEmTab == 2 && clone02SupportTab == 2);
+  key(SDLK_RETURN); assert(clone02SupportTentativas[2] == 1);
+  assert(clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS && clone02SupportEmTab == 2);
+  key(SDLK_RETURN); assert(clone02SupportTentativas[2] == 2);
+  assert(!clone02SupportTentativas[0] && !clone02SupportTentativas[1]);
+  key(SDLK_UP); assert(clone02SupportEmTab == 1 && clone02SupportTab == 2);
+  key(SDLK_LEFT); assert(clone02SupportTab == 1);
+  key(SDLK_DOWN); assert(clone02SupportEmTab == 2);
+  key(SDLK_RETURN); assert(clone02SupportTentativas[1] == 1 && clone02SupportTentativas[2] == 2);
+  key(SDLK_UP); assert(clone02SupportEmTab == 1 && clone02SupportTab == 1);
+  key(SDLK_RIGHT); assert(clone02SupportTab == 2);
+  /* List/empty states (methods-01 renderTabBody + components-20.css):
+     stubbed rows enter the list state, focus moves through the cards and
+     clamps, the frame keeps the focused card visible, UP at the first card
+     returns to the tabs, and zero rows switch to the official empty copy. */
+  key(SDLK_LEFT); key(SDLK_LEFT); assert(clone02SupportTab == 0);
+  {
+    static const char *const nomes[] = { "Ana", "Bruno", "Carla", "Diego" };
+    static const char *const dets[] = { "Apoiador", "Apoiador+", "Apoiador", "" };
+    static const char *const det2s[] = { "", "Apoiando o Nuvio desde 2025", "", "" };
+    clone02SupportInjetar(0, 4, nomes, dets, det2s);
+    assert(clone02SupportEstado[0] == 3 && clone02SupportItem == 0);
+    key(SDLK_DOWN); assert(clone02SupportEmTab == 3 && clone02SupportItem == 0);
+    key(SDLK_DOWN); assert(clone02SupportItem == 1);
+    key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN);
+    assert(clone02SupportItem == 3);
+    key(SDLK_DOWN); assert(clone02SupportItem == 3);
+    /* Card tops 0/192/408/600, heights 168/192/168/168; the visible band is
+       660px, so the focused bottom card scrolls the frame to exactly 108. */
+    assert(clone02SupportScroll == 108);
+    key(SDLK_UP); key(SDLK_UP); key(SDLK_UP);
+    assert(clone02SupportItem == 0 && clone02SupportScroll == 0);
+    key(SDLK_UP); assert(clone02SupportEmTab == 1);
+    key(SDLK_RIGHT); assert(clone02SupportEmTab == 1);
+    clone02SupportInjetar(1, 0, NULL, NULL, NULL);
+    assert(clone02SupportEstado[1] == 2);
+    key(SDLK_DOWN); assert(clone02SupportEmTab == 1 && clone02SupportEstado[1] == 2);
+  }
   key(SDLK_LEFT); key(SDLK_LEFT); key(SDLK_LEFT);
   assert(!clone02SupportEmTab);
   key(SDLK_RETURN); assert(apoioAberto);

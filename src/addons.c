@@ -62,6 +62,7 @@
 // fornece".
 static struct {
   char nome[64]; char base[NV_ADDON_URL_MAX];
+  char versao[24];   // "version" do manifesto, para a tela de ordem (15)
   int fonte, catalogo, legenda;
   int meta;      // declara o resource "meta" (ficha e lista de episodios)
   int ativo, sondado;
@@ -1680,6 +1681,11 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max) {
 const char *addons_nome(int i) {
   return (i >= 0 && i < nAddon) ? addon[i].nome : "";
 }
+// "version" do ultimo manifesto conhecido; "" ate a sonda ler (o cartao de
+// ordem omite a linha, como o oficial omite o <p> sem version).
+const char *addons_versao_manifesto(int i) {
+  return (i >= 0 && i < nAddon) ? addon[i].versao : "";
+}
 int addons_fornece(int i, int oque) {
   if (i < 0 || i >= nAddon) return 0;
   if (oque == ADD_CATALOGO) return addon[i].catalogo;
@@ -1928,6 +1934,10 @@ int addons_watchstate(int i, WsDecl *out) {
 
 static int identidadeDoManifesto(int i, const char *corpo) {
   char id[sizeof addon[i].id];
+  // A versao do manifesto (a linha "v1.2.3" do cartao de ordem, checkpoint
+  // 15): raiz, como o id — um "version" dentro de catalogs nao vale.
+  addon[i].versao[0] = 0;
+  if (corpo) js_texto_raiz(corpo, "version", addon[i].versao, sizeof addon[i].versao);
   if (corpo && js_texto_raiz(corpo, "id", id, sizeof id) && id[0]) {
     snprintf(addon[i].id, sizeof addon[i].id, "%s", id);
     addon[i].identidadeFalhou = 0;
