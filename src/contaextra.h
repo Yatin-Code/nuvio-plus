@@ -53,5 +53,11 @@ void contaextra_ir_oficial(void);   // abre direto na revisao do servidor oficia
 void contaextra_evento(const SDL_Event *e);
 void contaextra_atualizar(float dt, Uint32 agora);
 void contaextra_desenhar(Uint32 agora);
+
+// Lista do servidor (auth-simple-*): actions min(920px, largura util com o
+// padding de 72px da shell), pilha hero+cartoes centrada na tela.
+float contaextra_lista_largura(float telaW);
+float contaextra_lista_altura(int nCartoes);
+float contaextra_lista_topo(float telaH, int nCartoes);
 #endif
 #endif

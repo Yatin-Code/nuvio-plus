@@ -614,6 +614,54 @@ static void ceAcao(float y, const char *rot, int focado) {
     float tw = t.w;
     txt_desenhar_alpha(t, CE_X + (CE_W - tw) * .5f, y + 30, 1); }
 }
+// Lista auth-simple (components-02.css:82-143 + base.css): shell com
+// padding 56/72 e justify-center, hero max-width 760 (titulo 48/1.08,
+// subtitulos 22/1.4 com margem 14, margem inferior do hero 34), actions
+// min(920px, 100%) com gap 16 e cartoes min-height 92 (borda 1px #333,
+// raio 24; focado #303030 + anel branco de 2px por fora). Os cartoes sao
+// <button>: o texto herda a fonte de botao do navegador (~13,33px/400),
+// medida na captura oficial (rotulo de 174px cheios em "Connect to
+// another server", faixa de glifos de 10px) — nao o corpo do html.
+#define CE_LISTA_TITULO_LH   51.84f   // 48 * 1.08
+#define CE_LISTA_SUB_LH      30.8f    // 22 * 1.4
+#define CE_LISTA_SUB_VAO     14.0f
+#define CE_LISTA_HERO_VAO    34.0f
+#define CE_LISTA_CARTAO_H    92.0f
+#define CE_LISTA_CARTAO_GAP  16.0f
+
+float contaextra_lista_largura(float telaW) {
+  float util = telaW - 144.0f;   // padding lateral de 72px por lado
+  if (util < 0.0f) util = 0.0f;
+  return util < 920.0f ? util : 920.0f;
+}
+
+float contaextra_lista_altura(int nCartoes) {
+  float h = CE_LISTA_TITULO_LH + 2.0f * (CE_LISTA_SUB_VAO + CE_LISTA_SUB_LH)
+          + CE_LISTA_HERO_VAO;
+  if (nCartoes > 0) h += (float)nCartoes * CE_LISTA_CARTAO_H
+                       + (float)(nCartoes - 1) * CE_LISTA_CARTAO_GAP;
+  return h;
+}
+
+float contaextra_lista_topo(float telaH, int nCartoes) {
+  float topo = (telaH - contaextra_lista_altura(nCartoes)) * 0.5f;
+  return topo > 0.0f ? topo : 0.0f;
+}
+
+static void ceListaCartao(float x, float y, float w, int focado) {
+  float bg = focado ? CE_FOCO : CE_CARD;
+  float raio = 24.0f / CE_LISTA_CARTAO_H;
+  gfx_cor((GfxRect){ x, y, w, CE_LISTA_CARTAO_H }, raio, bg, bg, bg, 1);
+  if (focado) gfx_anel_fora((GfxRect){ x, y, w, CE_LISTA_CARTAO_H }, raio, 0.0f, 2.0f, 1, 1, 1, 1);
+  else gfx_anel((GfxRect){ x, y, w, CE_LISTA_CARTAO_H }, raio, 1.0f, .2f, .2f, .2f, 1);
+}
+
+static void ceListaAcao(float x, float y, float w, const char *rot, int focado) {
+  ceListaCartao(x, y, w, focado);
+  { TxtLinha t = txt_linha(TXT_AJ_MINI13, rot, 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x + (w - t.w) * 0.5f, y + (CE_LISTA_CARTAO_H - t.h) * 0.5f, 1); }
+}
+
 static void ceVeu(void) {
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .72f);
 }
@@ -649,16 +697,27 @@ static const char *ceAvisoSeguranca(const ContaServidor *cfg) {
 }
 
 static void ceDesenharServidor(void) {
-  float y = 120;
   int custom = contaextra_personalizado();
-  ceTitulo(i18n("Conectar a servidor personalizado"), y); y += 84;
-  ceSub(custom ? i18n("Conectado a um servidor auto-hospedado") : i18n("Utilizando o servidor oficial do Nuvio"), y); y += 40;
-  ceSub(nuvem_url(), y); y += 76;
-  ceAcao(y, custom ? i18n("Conectar a outro servidor") : i18n("Conectar a servidor personalizado"), ceFoco == 0 && ceModo == CE_LISTA); y += 116;
+  int nCartoes = custom ? 3 : 2;
+  float larg = contaextra_lista_largura(NV_TELA_W);
+  float x = (NV_TELA_W - larg) * 0.5f;
+  float heroW = larg < 760.0f ? larg : 760.0f;
+  float heroX = (NV_TELA_W - heroW) * 0.5f;
+  float y = contaextra_lista_topo(NV_TELA_H, nCartoes);
+  { TxtLinha t = txt_linha(TXT_TITULO3, i18n("Conectar a servidor personalizado"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_TITULO_LH + CE_LISTA_SUB_VAO;
+  { TxtLinha t = txt_linha_corta(TXT_CAPTION, custom ? i18n("Conectado a um servidor auto-hospedado") : i18n("Utilizando o servidor oficial do Nuvio"), 179, 179, 179, 255, (int)heroW);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_SUB_LH + CE_LISTA_SUB_VAO;
+  { TxtLinha t = txt_linha_corta(TXT_CAPTION, nuvem_url(), 179, 179, 179, 255, (int)heroW);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_SUB_LH + CE_LISTA_HERO_VAO;
+  ceListaAcao(x, y, larg, custom ? i18n("Conectar a outro servidor") : i18n("Conectar a servidor personalizado"), ceFoco == 0 && ceModo == CE_LISTA); y += CE_LISTA_CARTAO_H + CE_LISTA_CARTAO_GAP;
   if (custom) {
-    ceAcao(y, i18n("Usar servidor oficial"), ceFoco == 1 && ceModo == CE_LISTA); y += 116;
+    ceListaAcao(x, y, larg, i18n("Usar servidor oficial"), ceFoco == 1 && ceModo == CE_LISTA); y += CE_LISTA_CARTAO_H + CE_LISTA_CARTAO_GAP;
   }
-  ceAcao(y, i18n("Voltar"), ceFoco == (custom ? 2 : 1) && ceModo == CE_LISTA);
+  ceListaAcao(x, y, larg, i18n("Voltar"), ceFoco == (custom ? 2 : 1) && ceModo == CE_LISTA);
   if (ceModo == CE_LISTA) return;
   if (ceModo == CE_ENTRADA) {
     float py;

@@ -92,6 +92,9 @@ void gfx_cor(GfxRect r, float round, float red, float green, float blue, float a
 void gfx_anel(GfxRect r, float round, float width, float red, float green, float blue, float a) {
   (void)r; (void)round; (void)width; (void)red; (void)green; (void)blue; (void)a;
 }
+void gfx_anel_fora(GfxRect r, float round, float folga, float width, float red, float green, float blue, float a) {
+  (void)r; (void)round; (void)folga; (void)width; (void)red; (void)green; (void)blue; (void)a;
+}
 TxtLinha txt_linha(TxtEstilo s, const char *t, int r, int g, int b, int a) {
   TxtLinha x; memset(&x, 0, sizeof x);
   (void)s; (void)t; (void)r; (void)g; (void)b; (void)a;
@@ -217,6 +220,18 @@ int main(void) {
   assert(!strcmp(syncode_codigo(), "ABC-123"));
   syncode_limpar();
   assert(!strcmp(syncode_codigo(), ""));
+
+  // ---- Lista auth-simple (08): actions de 920px e pilha centrada ----------
+  // components-02.css: hero 48/1.08 + 2 subtitulos 22/1.4 (margem 14) +
+  // margem do hero 34 + cartoes de 92 com gap 16 (2 cartoes: 375,44;
+  // 3: 483,44), topo centrado em 1080.
+  assert(contaextra_lista_largura(1920.0f) == 920.0f);
+  assert(contaextra_lista_largura(1000.0f) == 856.0f);
+  assert(contaextra_lista_largura(100.0f) == 0.0f);
+  assert(contaextra_lista_altura(2) > 375.43f && contaextra_lista_altura(2) < 375.45f);
+  assert(contaextra_lista_altura(3) > 483.43f && contaextra_lista_altura(3) < 483.45f);
+  assert(contaextra_lista_topo(1080.0f, 2) > 352.27f && contaextra_lista_topo(1080.0f, 2) < 352.29f);
+  assert(contaextra_lista_topo(1080.0f, 3) > 298.27f && contaextra_lista_topo(1080.0f, 3) < 298.29f);
 
   // ---- Tela do servidor: lista -> entrada (teclado/IME) -> revisao ---------
   assert(contaextra_abrir(0) && contaextra_modo() == CE_LISTA && contaextra_foco() == 0);
