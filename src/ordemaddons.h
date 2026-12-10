@@ -27,9 +27,8 @@
 //   - addonRepository.canEdit (perfis que usam os addons do perfil principal)
 //     nao existe no nativo: cada perfil tem a propria lista e a propria
 //     configuracao; a tela e sempre editavel.
-//   - a versao do addon (o "v1.2.3" do cartao oficial) nao existe no store
-//     nativo (o struct do addons.c nao guarda version); o cartao mostra so o
-//     nome, como o oficial ja faz quando version e vazio.
+//   - a versao do addon ("v1.2.3") vem do ultimo manifesto lido
+//     (addons_versao_manifesto); sem manifesto a linha some, como no oficial.
 //   - isSavingOrder (o oficial engole as teclas durante o setAddonOrder
 //     assincrono): a gravacao nativa e sincrona no Enter, entao nao ha janela
 //     assincrona para engolir. A sessao e previa ate confirmar.
@@ -55,6 +54,7 @@ int  ordemaddons_quer_sair(void);
 int         ordemaddons_itens_n(void);
 const char *ordemaddons_item_chave(int i);   // hash do fontefalha (NULL fora)
 const char *ordemaddons_item_nome(int i);    // h2 do cartao (NULL fora)
+const char *ordemaddons_item_versao(int i);  // "v1.2.3" do manifesto ou "" (NULL fora)
 
 // --- foco (focusIndex singleton: sobrevive ao unmount, applyFocus grampa) ---
 int  ordemaddons_foco(void);
