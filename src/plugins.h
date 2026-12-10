@@ -31,6 +31,11 @@ void plugins_definir_ligado(int ligado);
 // estado (linha "agrupar" do arquivo por conta/perfil, ignorada pelo Legacy).
 int  plugins_agrupar(void);
 void plugins_definir_agrupar(int agrupar);
+// Repositorio dono do scraper (para o agrupar-por-repositorio da lista de
+// fontes, pluginManager.js createGroup): indice em plugins_repo() ou -1
+// quando o id nao existe; o nome do repositorio (pode vir vazio antes do
+// manifesto) sai em nomeRepo quando o buffer existe.
+int  plugins_scraper_repositorio(const char *idScraper, char *nomeRepo, size_t cap);
 unsigned plugins_geracao(void);          // muda a cada troca de conta/perfil
 // Current target's last foreground round. Cut counts include unstarted scrapers.
 typedef struct { int enfileirados, terminados, cortados; } PlugResumo;

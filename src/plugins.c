@@ -400,6 +400,18 @@ void plugins_definir_agrupar(int a) {
   __atomic_store_n(&agruparAt, E.agrupar, __ATOMIC_RELEASE);
   soltarEGravar();
 }
+int plugins_scraper_repositorio(const char *idScraper, char *nomeRepo, size_t cap) {
+  int k, repo = -1;
+  if (!idScraper || !*idScraper) return -1;
+  pthread_mutex_lock(&trava);
+  for (k = 0; k < E.nScr; k++)
+    if (!strcmp(E.scr[k].id, idScraper)) { repo = E.scr[k].repo; break; }
+  if (nomeRepo && cap)
+    snprintf(nomeRepo, cap, "%s",
+             repo >= 0 && repo < E.nRepos ? E.repos[repo].r.nome : "");
+  pthread_mutex_unlock(&trava);
+  return repo;
+}
 
 // ------------------------------------------------------------ atualizar
 // Baixa o manifesto (cache de 6 h, salvo `forcar`). Sem trava durante disco ou

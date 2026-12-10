@@ -22,7 +22,7 @@ for source in src/*.c src/dts/*.c; do
   # ajustes_ux_ilha.inc, codigo guardado). catalogos.c fica no laco e compila
   # VAZIO sem a flag — a prova de que o modulo novo nao preprocessa nada fora
   # do Nuvio Home.
-  case "$source" in src/main.c|src/experiencia.c|src/addonsui.c|src/ajustes.c|src/jellyfin.c|src/registro.c) continue;; esac
+  case "$source" in src/main.c|src/experiencia.c|src/addonsui.c|src/ajustes.c|src/jellyfin.c|src/registro.c|src/sync.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -36,7 +36,10 @@ for modo in off on; do
   # in the on build), so jellyfin.c is also recompiled per mode.
   cc "${base[@]}" "${opt[@]}" -c src/jellyfin.c -o "$work/jellyfin-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/registro.c -o "$work/registro-$modo.o"
-  cc "${objects[@]}" "$work/jellyfin-$modo.o" "$work/registro-$modo.o" "$work/ajustes-$modo.o" "$work/test-$modo.o" \
+  # sync.c is per-mode too: ajustes.c calls the flag-only sync_visao_* in
+  # the on build (same fix as source_nuvio.sh).
+  cc "${base[@]}" "${opt[@]}" -c src/sync.c -o "$work/sync-$modo.o"
+  cc "${objects[@]}" "$work/jellyfin-$modo.o" "$work/registro-$modo.o" "$work/sync-$modo.o" "$work/ajustes-$modo.o" "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
   echo "== addons_manager flag=$modo"
   "$work/test-$modo"
