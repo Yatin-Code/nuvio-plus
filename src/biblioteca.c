@@ -91,6 +91,10 @@
 #include "escala.h"
 #include "telefoneui.h"
 #include "ponteiro.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "servidores.h"
+#include "vertudo.h"
+#endif
 
 // Tinta do texto sobre o foco: em vidro o foco e so contorno sobre superficie
 // escura, entao o texto fica CLARO mesmo com realce branco (que pede escuro).
@@ -327,8 +331,22 @@ enum { BIB_PICK_TIPO, BIB_PICK_ORD, BIB_PICK_EXIB };
 // (CatItem.naLista): a watchlist do Trakt, posta ali pela descoberta, e a
 // biblioteca da CONTA (sync_pull_library), posta ali por contalib.c.
 // "Coleção" = TENHO, e so o Trakt tem. "Listas" = conjuntos, nao titulos.
-enum { MODO_SALVOS, MODO_NUVEM, MODO_LISTAS, BIB_N_MODOS };
+enum { MODO_SALVOS, MODO_NUVEM, MODO_LISTAS,
+#ifdef NV_TPK_NUVIO_HOME
+       MODO_SERVIDORES,
+#endif
+       BIB_N_MODOS };
+#ifdef NV_TPK_NUVIO_HOME
+static const char *ROT_MODO[BIB_N_MODOS] = { "Servidores", "Salvos", "Coleção", "Listas" };
+static const char *ROT_MODO_EN[BIB_N_MODOS] = { "Servers", "Saved", "Collection", "Lists" };
+
+static int abaDoModo(int m) { return m == MODO_SERVIDORES ? 0 : m + 1; }
+static int modoDaAba(int a) { return a == 0 ? MODO_SERVIDORES : a - 1; }
+#else
 static const char *ROT_MODO[BIB_N_MODOS] = { "Salvos", "Coleção", "Listas" };
+static int abaDoModo(int m) { return m; }
+static int modoDaAba(int a) { return a; }
+#endif
 
 // Seletor "Tipo": os mesmos valores do web.
 enum { TIPO_TODOS, TIPO_FILME, TIPO_SERIE, BIB_N_TIPOS };
@@ -394,6 +412,7 @@ static int nFiltro = 0;
 static int totalModo = 0;
 static int pickerCount(void) {
 #ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_SERVIDORES) return 0;
   return modo == MODO_LISTAS ? 3 : BIB_N_PICK;
 #else
   return BIB_N_PICK;
@@ -1245,6 +1264,9 @@ static void reconstruir(void) {
 static void atualizarFonte(void) {
   int novaFonte = ajustes_fonte_biblioteca();
   if (novaFonte == fonteSalvos) return;
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_SERVIDORES) { fonteSalvos = novaFonte; return; }
+#endif
   if (modo != MODO_LISTAS) reconstruirFonte(novaFonte);
   else fonteSalvos = novaFonte;
 }
@@ -1287,7 +1309,7 @@ int biblioteca_iniciar(void) {
   reconstruir();
   // O foco nasce na barra de modos: quem entra ainda esta escolhendo o recorte.
   foco.fileira = BIB_FIL_MODO;
-  foco.coluna = modo;
+  foco.coluna = abaDoModo(modo);
   return 1;
 }
 
@@ -1447,7 +1469,7 @@ static void subirParaFaixa(void) {
     foco.coluna = pickSel;
 #endif
   }
-  else               { foco.fileira = BIB_FIL_MODO; foco.coluna = modo; }
+  else               { foco.fileira = BIB_FIL_MODO; foco.coluna = abaDoModo(modo); }
 }
 
 // O indice no CATALOGO do titulo da celula `i` (grade de titulos ou itens de
@@ -1552,6 +1574,78 @@ static void eventoAberta(SDL_Keycode k) {
   }
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static const char *const srvRotulos[] = { "Jellyfin", "Emby", "Plex" };
+static struct {
+  char chave[96], nome[96];
+  int grupo, linha;
+  GfxRect rect;
+} srvBibliotecas[SRV_FIL_MAX];
+static int srvN, srvFoco;
+static float srvScroll;
+
+// Use the active server rows already published by Discovery. They carry the
+// selected library IDs and do not require a second list request on tab open.
+static void bibliotecaServidoresAtualizar(void) {
+  static unsigned revisao = (unsigned)-1;
+  static const char *const sufixos[] = { " · Jellyfin", " · Emby", " · Plex" };
+  unsigned atual = cat_revisao();
+  char focoSalvo[96] = "";
+  if (revisao == atual) return;
+  revisao = atual;
+  if (srvFoco < srvN)
+    snprintf(focoSalvo, sizeof focoSalvo, "%s", srvBibliotecas[srvFoco].chave);
+  srvN = srvFoco = 0;
+  for (int grupo = 0; grupo < 3; grupo++) {
+    for (int i = 0; i < cat_n_fileiras() && srvN < SRV_FIL_MAX; i++) {
+      const CatFileira *f = cat_fileira(i);
+      if (!f || !f->n) continue;
+      int prov = jellyfin_chave_fileira(f->chave) ? 0 : emby_chave_fileira(f->chave) ? 1
+               : plex_chave_fileira(f->chave) ? 2 : -1;
+      if (prov != grupo || strlen(f->chave) >= sizeof srvBibliotecas[0].chave) continue;
+      snprintf(srvBibliotecas[srvN].chave, sizeof srvBibliotecas[srvN].chave, "%s", f->chave);
+      snprintf(srvBibliotecas[srvN].nome, sizeof srvBibliotecas[srvN].nome, "%s", f->titulo);
+      char *fim = strstr(srvBibliotecas[srvN].nome, sufixos[grupo]);
+      if (fim && !strcmp(fim, sufixos[grupo])) *fim = '\0';
+      srvBibliotecas[srvN].grupo = grupo;
+      if (!strcmp(focoSalvo, f->chave)) srvFoco = srvN;
+      srvN++;
+    }
+  }
+  if (!srvN && modo == MODO_SERVIDORES) foco.fileira = BIB_FIL_MODO;
+}
+
+static void bibliotecaServidorAbrir(void) {
+  CatFileira fila;
+  CatItem item;
+  char base[sizeof SRV_CATALOGO_BASE + JFID_MAX];
+  bibliotecaServidoresAtualizar();
+  if (srvFoco >= srvN || !cat_copiar_fileira(srvBibliotecas[srvFoco].chave, &item, 1, &fila))
+    return;
+  snprintf(base, sizeof base, "%s%s", SRV_CATALOGO_BASE, item.imdb);
+  vertudo_abrir(base, fila.tipo, fila.chave, srvBibliotecas[srvFoco].nome);
+}
+
+static void bibliotecaServidoresEvento(SDL_Keycode k) {
+  int linha;
+  if (!srvN) return;
+  linha = srvBibliotecas[srvFoco].linha;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { bibliotecaServidorAbrir(); return; }
+  if (k == SDLK_LEFT && srvFoco > 0 && srvBibliotecas[srvFoco - 1].linha == linha) srvFoco--;
+  if (k == SDLK_RIGHT && srvFoco + 1 < srvN && srvBibliotecas[srvFoco + 1].linha == linha) srvFoco++;
+  if (k == SDLK_UP || k == SDLK_DOWN) {
+    int destino = linha + (k == SDLK_UP ? -1 : 1), melhor = -1;
+    float x = srvBibliotecas[srvFoco].rect.x, distancia = 1e6f;
+    for (int i = 0; i < srvN; i++) {
+      float d = fabsf(srvBibliotecas[i].rect.x - x);
+      if (srvBibliotecas[i].linha == destino && d < distancia) { melhor = i; distancia = d; }
+    }
+    if (melhor >= 0) srvFoco = melhor;
+    else if (k == SDLK_UP) { foco.fileira = BIB_FIL_MODO; foco.coluna = abaDoModo(modo); srvScroll = 0.0f; }
+  }
+}
+#endif
+
 static void biblioteca_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
   // O TECLADO DA BUSCA E MODAL: enquanto ele esta na tela, ele fica com TODAS
@@ -1594,6 +1688,12 @@ static void biblioteca_evento_(const SDL_Event *e) {
   }
 
   if (estado() == EST_ITENS) { eventoAberta(k); return; }
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_SERVIDORES && foco.fileira != BIB_FIL_MODO) {
+    bibliotecaServidoresEvento(k);
+    return;
+  }
+#endif
 
   // A FAIXA DE CIMA E UMA LINHA SO (modos + seletores, lado a lado desde a
   // Glass UI), entao esquerda/direita ANDA por ela de ponta a ponta: do ultimo
@@ -1612,17 +1712,30 @@ static void biblioteca_evento_(const SDL_Event *e) {
     if (k == SDLK_LEFT  && foco.coluna > 0) { foco.coluna--; return; }
     if (k == SDLK_LEFT) { sair = 1; return; }   // 1a aba: o app abre a barra
     if (k == SDLK_RIGHT && foco.coluna < BIB_N_MODOS - 1) { foco.coluna++; return; }
+#ifdef NV_TPK_NUVIO_HOME
+    if (modo == MODO_SERVIDORES) {
+      if (k == SDLK_DOWN && srvN) { foco.fileira = BIB_FIL_PICK; srvFoco = 0; }
+      if (k == SDLK_DOWN || k == SDLK_RIGHT) return;
+    }
+#endif
     if (k == SDLK_RIGHT) { pickSel = 0; foco.fileira = BIB_FIL_PICK; foco.coluna = 0; return; }
     if (k == SDLK_UP && ajustes_menu_topo()) { sair = 1; return; }
     if (k == SDLK_DOWN) { descerDaFaixa(); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      int novo = foco.coluna;
+      int novo = modoDaAba(foco.coluna);
       if (novo != modo) {
         modo = novo;
+#ifdef NV_TPK_NUVIO_HOME
+        if (modo == MODO_SERVIDORES) {
+          bibliotecaServidoresAtualizar();
+          srvScroll = 0.0f;
+          return;
+        }
+#endif
         clampPickerSelection();
         recado[0] = 0;
         if (modo == MODO_LISTAS) pedirFonte(); else reconstruir();
-        foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
+        foco.fileira = BIB_FIL_MODO; foco.coluna = abaDoModo(modo);
       }
     }
     return;
@@ -1734,6 +1847,17 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   (void)agora;
   lerPref();
   atualizarFonte();
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_SERVIDORES) {
+    bibliotecaServidoresAtualizar();
+    for (int a = 0; a < BIB_N_MODOS; a++) {
+      float alvo = foco.fileira == BIB_FIL_MODO && foco.coluna == a ? 1.0f : 0.0f;
+      animModo[a] = anim_mola(animModo[a], alvo, dt,
+                              alvo > animModo[a] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    }
+    return;
+  }
+#endif
   if (teclado_aberto()) teclado_atualizar(dt, agora);
   if (buscaAberta && !teclado_aberto()) {
     // O resultado e CONSUMIDO NA LEITURA (contrato de teclado.h): perguntar
@@ -2013,9 +2137,15 @@ static void textoModo(int a, char *num, size_t n) {
   if (a != MODO_LISTAS || v > 0) snprintf(num, n, "%d", v);
 #endif
 }
+static const char *rotuloAba(int a) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (ajustes_idioma_ingles()) return ROT_MODO_EN[a];
+#endif
+  return ROT_MODO[a];
+}
 static float larguraModo(int a) {
   char num[16];
-  float w = (float)txt_linha(TXT_ROW_TITULO, ROT_MODO[a], 140, 140, 140, 255).w * BIB_ESC_MODO;
+  float w = (float)txt_linha(TXT_ROW_TITULO, rotuloAba(a), 140, 140, 140, 255).w * BIB_ESC_MODO;
   textoModo(a, num, sizeof num);
   if (num[0]) w += 9.0f + (float)txt_linha(TXT_CAPTION2, num, 93, 93, 93, 255).w * BIB_ESC_N;
   w += BIB_SEG_ITEM_PADX * 2.0f;
@@ -2072,33 +2202,93 @@ static void ponteiroCelula(int i, int b) {
   foco.fileira = gradeIni() + i / nc; foco.coluna = i % nc;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static void desenhaAba(GfxRect r, const char *rotulo, int selecionada, float focoAba) {
+  int cor = focoAba > 0.5f ? 17 : 255;
+  TxtLinha l = txt_linha_corta(TXT_ROW_TITULO, rotulo, cor, cor, cor, 255,
+                               (r.w - 20.0f) / BIB_ESC_MODO);
+  float fundo = selecionada ? .1882f : .1333f;
+  gfx_cor(r, 0.5f, fundo, fundo, fundo, 1.0f);
+  gfx_anel(r, 0.5f, 1.67f, .2f, .2f, .2f, 1.0f);
+  if (focoAba > 0.01f) gfx_cor(r, 0.5f, 1.0f, 1.0f, 1.0f, focoAba);
+  txtEsc(l, r.x + (r.w - (float)l.w * BIB_ESC_MODO) * .5f,
+         r.y + (r.h - (float)l.h * BIB_ESC_MODO) * .5f, BIB_ESC_MODO, 1.0f);
+}
+
+static void ponteiroServidor(int i, int ignorado) {
+  (void)ignorado;
+  if (modo == MODO_SERVIDORES && i >= 0 && i < srvN) {
+    srvFoco = i;
+    foco.fileira = BIB_FIL_PICK;
+  }
+}
+
+static void desenhaServidores(void) {
+  const float topo = BIB_FAIXA_Y + BIB_SEG_H + BIB_FAIXA_GAP;
+  const float gap = BIB_FAIXA_GAP;
+  const float alturaBotao = 56.0f / 1.2f;
+  const float escalaTitulo = (26.3f / 1.2f) / NV_FT_ROW_TITULO;
+  float x = hdrX(), direita = hdrDir(), y = 218.3f / 1.2f;
+  float titY[3] = { -1.0f, -1.0f, -1.0f };
+  int grupo = -1, linha = -1;
+  if (!srvN) {
+    int en = ajustes_idioma_ingles();
+    const float tb = (22.48f / 1.2f) / NV_FT_CAPTION2;
+    TxtLinha a = txt_linha(TXT_ROW_TITULO, en ? "No media servers" : i18n("Nenhum servidor de mídia"), 255, 255, 255, 255);
+    TxtLinha b = txt_linha(TXT_CAPTION2, en ? "Connect a server in Settings." : i18n("Conecte um servidor nos Ajustes."), 255, 255, 255, 255);
+    // CSS centers the heading and paragraph, with their margins, in a
+    // 640px minimum-height block. The line boxes begin at y=491 and 589.
+    txtEsc(a, x + (hdrW() - a.w * escalaTitulo) * .5f, 491.0f / 1.2f, escalaTitulo, 1.0f);
+    txtEsc(b, x + (hdrW() - b.w * tb) * .5f, 589.0f / 1.2f, tb, 1.0f);
+    return;
+  }
+  for (int i = 0; i < srvN; i++) {
+    float w = (float)txt_largura(TXT_ROW_TITULO, srvBibliotecas[i].nome) * BIB_ESC_MODO;
+    w = fminf(hdrW(), fmaxf(125.0f, w + 40.0f));
+    if (srvBibliotecas[i].grupo != grupo) {
+      // Official fixture at 1080p: 57.3px between heading and button,
+      // then 62.3px from the bottom of the button to the next heading.
+      if (grupo >= 0) y += alturaBotao + 62.3f / 1.2f;
+      grupo = srvBibliotecas[i].grupo;
+      titY[grupo] = y;
+      x = hdrX(); y += 57.3f / 1.2f; linha++;
+    } else if (x + w > direita) {
+      x = hdrX(); y += alturaBotao + gap; linha++;
+    }
+    srvBibliotecas[i].rect = (GfxRect){ x, y, w, alturaBotao };
+    srvBibliotecas[i].linha = linha;
+    x += w + gap;
+  }
+  if (foco.fileira != BIB_FIL_MODO) {
+    float fy = srvBibliotecas[srvFoco].rect.y;
+    float altura = NV_TELA_H - 24.0f;
+    srvScroll = fmaxf(fy + alturaBotao - altura, fminf(srvScroll, fy - topo));
+  }
+  gfx_recorte(hdrX(), topo, hdrW(), NV_TELA_H - topo);
+  for (int i = 0; i < 3; i++) {
+    if (titY[i] >= 0.0f) {
+      TxtLinha tit = txt_linha(TXT_ROW_TITULO, srvRotulos[i], 255, 255, 255, 255);
+      txtEsc(tit, hdrX(), titY[i] - srvScroll, escalaTitulo, 1.0f);
+    }
+  }
+  for (int i = 0; i < srvN; i++) {
+    GfxRect r = srvBibliotecas[i].rect;
+    r.y -= srvScroll;
+    ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, NV_TELA_H, ponteiroServidor, NULL, i, 0);
+    desenhaAba(r, srvBibliotecas[i].nome, 0, foco.fileira != BIB_FIL_MODO && i == srvFoco ? 1.0f : 0.0f);
+  }
+  gfx_sem_recorte();
+}
+#endif
+
 static void desenhaModos(void) {
 #ifdef NV_TPK_NUVIO_HOME
   float x = hdrX();
   for (int a = 0; a < BIB_N_MODOS; a++) {
     float w = larguraModo(a), v = anim_clamp(animModo[a], 0.0f, 1.0f);
     GfxRect r = { x, BIB_FAIXA_Y, w, BIB_SEG_H };
-    int sel = a == modo, t = v > 0.5f ? 17 : 255;
-    int tn = v > 0.5f ? 17 : 140;
-    char num[16];
-    TxtLinha l, ln;
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroModo, NULL, a, 0);
-    // Official tab: solid card-bg #222, selected focus-bg #303030, 2px #333
-    // border, centred label (components-24.css).
-    gfx_cor(r, 0.5f, .1333f, .1333f, .1333f, 1.0f);
-    if (sel) gfx_cor(r, 0.5f, .1882f, .1882f, .1882f, 1.0f);
-    gfx_anel(r, 0.5f, 1.67f, .2f, .2f, .2f, 1.0f);
-    if (v > 0.01f) {
-      // Official focused tab: white fill, near-black label (components-24).
-      gfx_cor(r, 0.5f, 1.0f, 1.0f, 1.0f, v);
-    }
-    textoModo(a, num, sizeof num);
-    l = txt_linha(TXT_ROW_TITULO, ROT_MODO[a], t, t, t, 255);
-    ln = num[0] ? txt_linha(TXT_CAPTION2, num, tn, tn, tn, 255) : (TxtLinha){0};
-    txtEsc(l, r.x + (r.w - (float)l.w * BIB_ESC_MODO) * 0.5f,
-           r.y + (r.h - (float)l.h * BIB_ESC_MODO) * 0.5f, BIB_ESC_MODO, 1.0f);
-    if (num[0]) txtEsc(ln, r.x + BIB_SEG_ITEM_PADX + (float)l.w * BIB_ESC_MODO + 8.0f,
-                       r.y + (r.h - (float)ln.h * BIB_ESC_N) * 0.5f, BIB_ESC_N, 1.0f);
+    desenhaAba(r, rotuloAba(a), a == abaDoModo(modo), v);
     x += w + BIB_FAIXA_GAP;
   }
   return;
@@ -3136,8 +3326,15 @@ static void biblioteca_desenhar_(Uint32 agora) {
       desenhaModos();
       for (int p = 0; p < pickerCount(); p++) desenhaPicker(p, animPick[p]);
     }
+#ifdef NV_TPK_NUVIO_HOME
+    if (modo == MODO_SERVIDORES) desenhaServidores();
+#endif
     desenhaResumo();
     ESCALA_MIN_FIM(); }
+
+#ifdef NV_TPK_NUVIO_HOME
+  if (modo == MODO_SERVIDORES) { gfx_borda_foco_atual = 1.0f; return; }
+#endif
 
   if (nCelulas == 0) {
     desenhaVazio();

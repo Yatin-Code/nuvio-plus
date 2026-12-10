@@ -66,12 +66,18 @@ static void confere(int esperado) {
   int navegaveis = 0;
   for (int r = BIB_FIL_GRADE; r < foco.nFileiras; r++) navegaveis += foco.nColunas[r];
   assert(navegaveis == esperado);
-  char num[16], esperadoNum[16];
+  char num[16];
   textoModo(MODO_SALVOS, num, sizeof num);
+#ifdef NV_TPK_NUVIO_HOME
+  // Official view-mode tabs omit counts. Membership is checked above.
+  assert(num[0] == '\0');
+#else
+  char esperadoNum[16];
   snprintf(esperadoNum, sizeof esperadoNum, "%d", esperadoSalvos);
   assert(!strcmp(num, esperadoNum));
-  printf("fixture: Salvos=%s grade=%d navegaveis=%d ocultar=%d tipo=%d exibicao=%d\n",
-         num, nFiltro, navegaveis, ocultar, tipo, exibicao);
+#endif
+  printf("fixture: Salvos=%d grade=%d navegaveis=%d ocultar=%d tipo=%d exibicao=%d\n",
+         contaModo[MODO_SALVOS], nFiltro, navegaveis, ocultar, tipo, exibicao);
 }
 
 int main(void) {
@@ -200,7 +206,7 @@ int main(void) {
     pickerTexto(BIB_PICK_ANO, &rot, &val);
     assert(!strcmp(rot, i18n("Ano")) && !strcmp(val, i18n("Todos")));
     pickerTexto(BIB_PICK_VISTO, &rot, &val);
-    assert(!strcmp(rot, "Assistido") && !strcmp(val, i18n("Assistido"))); }
+    assert(!strcmp(rot, "Watched") && !strcmp(val, "Watched")); }
 #endif
   // Open-list actions share the first picker animation slots, with the row-0
   // focus map used by eventoAberta. Other screens retain their picker mapping.

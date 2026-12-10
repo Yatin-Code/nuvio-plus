@@ -9246,6 +9246,47 @@ static void *fioVerTudo(void *u) {
     pthread_mutex_lock(&vtTrava); vtFioVivo = 0; pthread_mutex_unlock(&vtTrava); return NULL;
   }
 
+#ifdef NV_TPK_NUVIO_HOME
+  if (!strncmp(base, SRV_CATALOGO_BASE, sizeof SRV_CATALOGO_BASE - 1)) {
+    const int limite = 48;
+    int total = 0, added = 0;
+    CatItem *lote = malloc(sizeof *lote * (size_t)limite);
+    int n = lote ? servidores_biblioteca_pagina(base + sizeof SRV_CATALOGO_BASE - 1,
+                                                id, skip, lote, limite, &total) : -1;
+    pthread_mutex_lock(&vtTrava);
+    if (generation != vtGeracao || !descSessaoAtual()) {
+      pthread_mutex_unlock(&vtTrava);
+      free(lote);
+      continue;
+    }
+    for (int i = 0; i < n && vtN < VT_MAX; i++) {
+      int dup = 0;
+      for (int j = 0; j < vtN; j++) {
+        if (!strcmp(lote[i].imdb, vtItens[j].imdb)) { dup = 1; break; }
+      }
+      if (!dup) {
+        vtItens[vtN++] = lote[i];
+        added++;
+      }
+    }
+    vtErro = n < 0;
+    if (!vtErro) {
+      // Provider APIs count server records. The next request starts after the
+      // entire page, even when unsupported entries produced fewer cards.
+      vtPagina = skip + limite;
+      vtFim = vtN >= VT_MAX || (total > 0 ? vtPagina >= total : n < limite);
+    }
+    // A malformed or duplicate page may still precede valid entries.
+    int seguir = (!vtErro && !vtFim && !added && paginas < VT_VISTOS_PAGINAS_MAX)
+                 || vtPaginaSoDeVistos(antes, added, paginas);
+    if (!seguir) vtFioVivo = 0;
+    pthread_mutex_unlock(&vtTrava);
+    free(lote);
+    if (seguir) continue;
+    return NULL;
+  }
+#endif
+
   // FONTE NAO-ADDON (issue #44): pasta de colecao do site cujo conteudo vem
   // do TMDB ou do Trakt, nao de um catalogo de addon. vtPagina aqui e o
   // NUMERO da pagina (comeca em 1), nao o skip de itens.
@@ -9417,7 +9458,13 @@ void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *c
   pthread_mutex_lock(&vtTrava);
   // Mesmo catalogo que ja esta aberto: mantem o que ja foi lido em vez de
   // recomecar do zero (o dono pode ter voltado e entrado de novo).
-  if (!vtProvedor && !strcmp(vtBase, base) && !strcmp(vtTipo, tipo) && !strcmp(vtCat, catId)
+  if (!vtProvedor
+#ifdef NV_TPK_NUVIO_HOME
+      // Re-open personal libraries from their active connection, never from
+      // cached results that may belong to the previous server session.
+      && strncmp(base, SRV_CATALOGO_BASE, sizeof SRV_CATALOGO_BASE - 1)
+#endif
+      && !strcmp(vtBase, base) && !strcmp(vtTipo, tipo) && !strcmp(vtCat, catId)
       && !strcmp(vtGenre,genre?genre:"") && vtN > 0) {
     // Reabrir e um pedido explicito: se o lote limitado anterior so tinha
     // vistos, deixa procurar mais paginas sem um ciclo automatico sem fim.

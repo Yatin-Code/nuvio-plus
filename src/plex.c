@@ -2190,6 +2190,35 @@ int plex_consultar(const char *id, const char *tipo, int (*cancelado)(void *), v
 }
 
 // ---------------------------------------------------------- title page
+#ifdef NV_TPK_NUVIO_HOME
+int plex_biblioteca_pagina(const char *itemReferencia, const char *biblioteca,
+                          int inicio, CatItem *itens, int limite, int *total) {
+  char tag[JFID_TAG + 1], item[JFID_ITEM + 1];
+  PxConta c;
+  RedeJob *j = NULL;
+  unsigned g;
+  int n;
+  if (!jfid_partes_p(JFID_PREFIXO_PLEX, itemReferencia, tag, item)) return PX_ERR_ENTRADA;
+  pthread_mutex_lock(&trava);
+  conferirPerfilLocked();
+  g = geracao;
+  if (estado == PX_EST_CONECTADO && grupo &&
+      !strncasecmp(conta.servidorId, tag, JFID_TAG)) {
+    c = conta;
+    j = rede_job_criar(grupo);
+  }
+  pthread_mutex_unlock(&trava);
+  if (!j) return PX_ERR_ENTRADA;
+  n = px_itens(&c, j, biblioteca, inicio, limite, itens, limite, total);
+  pthread_mutex_lock(&trava);
+  if (g != geracao || rede_job_estado(j) != REDE_OK) n = PX_ERR_CANCELADO;
+  pthread_mutex_unlock(&trava);
+  rede_job_soltar(j);
+  apagarSegredo(&c, sizeof c);
+  return n;
+}
+#endif
+
 int plex_ficha(CatItem *item, CatEp *eps, int maxEps) {
   char tag[JFID_TAG + 1], id[JFID_ITEM + 1];
   PxConta c;

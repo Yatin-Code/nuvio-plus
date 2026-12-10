@@ -234,6 +234,17 @@ static void testarIntegracao(void) {
   n = jellyfin_fileiras_copiar(itens, JF_ITENS_MAX, fils, JF_FIL_MAX, &ni);
   assert(n == 2 && ni == jf_por_fileira(11) + 1);
   assert(jellyfin_chave_fileira(fils[0].chave) && !fils[0].base[0] && strstr(fils[0].titulo, "Jellyfin"));
+#ifdef NV_TPK_NUVIO_HOME
+  {
+    CatItem page[2];
+    int total = 0;
+    assert(jf_biblioteca_pagina(JF_TIPO_JELLYFIN, itens[0].imdb,
+                               fils[0].chave + sizeof "jellyfin_" - 1, 48, page, 2, &total) == 2);
+    assert(total > 50 && strcmp(page[0].imdb, itens[0].imdb));
+    assert(jf_biblioteca_pagina(JF_TIPO_JELLYFIN, "jf:deadbeef.c0ffee001",
+                               fils[0].chave + sizeof "jellyfin_" - 1, 0, page, 2, &total) < 0);
+  }
+#endif
   // Title page through the profile's connection.
   det = itens[jf_por_fileira(11)];                 // the series
   r = jellyfin_ficha(&det, eps, 16);

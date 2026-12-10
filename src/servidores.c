@@ -53,6 +53,24 @@ int servidores_fileiras_copiar(CatItem *itens, int maxItens, CatFileira *fils, i
   return nf;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+int servidores_biblioteca_pagina(const char *itemReferencia, const char *chave,
+                                 int inicio, CatItem *itens, int limite, int *total) {
+  if (!itemReferencia || strlen(itemReferencia) < 4 + JFID_TAG + 1 ||
+      !ajustes_jellyfin_ligado()) return -1;
+  if (jellyfin_chave_fileira(chave))
+    return jf_biblioteca_pagina(JF_TIPO_JELLYFIN, itemReferencia, chave + sizeof "jellyfin_" - 1,
+                               inicio, itens, limite, total);
+  if (emby_chave_fileira(chave))
+    return jf_biblioteca_pagina(JF_TIPO_EMBY, itemReferencia, chave + sizeof "emby_" - 1,
+                               inicio, itens, limite, total);
+  if (plex_chave_fileira(chave))
+    return plex_biblioteca_pagina(itemReferencia, chave + sizeof "plex_" - 1,
+                                 inicio, itens, limite, total);
+  return -1;
+}
+#endif
+
 int servidores_ficha(CatItem *item, CatEp *eps, int maxEps) {
   if (!item) return -1;
   if (!strncmp(item->imdb, JFID_PREFIXO_PLEX, 3)) return plex_ficha(item, eps, maxEps);

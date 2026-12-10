@@ -432,6 +432,16 @@ static void integracao(void) {
   assert(!strcmp(itens[0].imdb, "px:01234567.101") && itens[0].progresso == 50);
   assert(plex_indice_n() == 3 && plex_casamento_ativo());
 
+#ifdef NV_TPK_NUVIO_HOME
+  {
+    CatItem page[1];
+    int total = 0;
+    assert(plex_biblioteca_pagina(itens[0].imdb, "1", 1, page, 1, &total) == 1);
+    assert(total == 3 && !strcmp(page[0].imdb, "px:01234567.102"));
+    assert(plex_biblioteca_pagina("px:deadbeef.101", "1", 0, page, 1, &total) < 0);
+  }
+#endif
+
   // ---- title page of a server-native item
   { CatItem *x = calloc(1, sizeof *x);
     CatEp *eps = calloc(32, sizeof *eps);
