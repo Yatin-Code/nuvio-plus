@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "返回新功能"),
   T("Voltar: lista de listas", "返回：列表的列表"),
   T("Volte mais tarde.", "稍后再来看看。"),
+  T("Volte para fechar.", "按返回键关闭"),
   T("Volume", "音量"),
   T("Volume até 200%", "音量最高 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Android调整音量不再暂停，字幕更清晰，打开更快。"),

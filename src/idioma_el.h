@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Πίσω στα νέα"),
   T("Voltar: lista de listas", "Πίσω: λίστα λιστών"),
   T("Volte mais tarde.", "Έλα ξανά αργότερα."),
+  T("Volte para fechar.", "Πατήστε πίσω για κλείσιμο"),
   T("Volume", "Ένταση"),
   T("Volume até 200%", "Ένταση έως 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Ένταση χωρίς παύση στο Android, καθαρότεροι υπότιτλοι και ταχύτερο άνοιγμα."),

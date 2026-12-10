@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Quay lại phần mới"),
   T("Voltar: lista de listas", "Quay lại: danh sách các danh sách"),
   T("Volte mais tarde.", "Hãy quay lại sau."),
+  T("Volte para fechar.", "Nhấn quay lại để đóng"),
   T("Volume", "Âm lượng"),
   T("Volume até 200%", "Âm lượng tới 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Đổi âm lượng không tạm dừng trên Android, phụ đề rõ hơn và mở nhanh hơn."),

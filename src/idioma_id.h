@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Kembali ke yang baru"),
   T("Voltar: lista de listas", "Kembali: daftar dari daftar"),
   T("Volte mais tarde.", "Kembali lagi nanti."),
+  T("Volte para fechar.", "Tekan kembali untuk menutup"),
   T("Volume", "Volume"),
   T("Volume até 200%", "Volume hingga 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Volume tanpa jeda di Android, takarir lebih jelas dan pembukaan lebih cepat."),

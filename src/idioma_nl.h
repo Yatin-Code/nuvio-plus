@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Terug naar wat nieuw is"),
   T("Voltar: lista de listas", "Terug: lijst met lijsten"),
   T("Volte mais tarde.", "Kom later terug."),
+  T("Volte para fechar.", "Druk op terug om te sluiten"),
   T("Volume", "Volume"),
   T("Volume até 200%", "Volume tot 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Volume zonder pauze op Android, scherpere ondertitels en sneller openen."),

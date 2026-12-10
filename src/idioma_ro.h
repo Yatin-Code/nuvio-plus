@@ -5759,6 +5759,7 @@
   T("Voltar às novidades", "Înapoi la noutăți"),
   T("Voltar: lista de listas", "Înapoi: lista de liste"),
   T("Volte mais tarde.", "Revino mai târziu."),
+  T("Volte para fechar.", "Apăsați butonul „Înapoi” pentru a închide"),
   T("Volume", "Volum"),
   T("Volume até 200%", "Volum până la 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Volum fără pauză pe Android, subtitrări mai clare și deschidere mai rapidă."),

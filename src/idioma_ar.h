@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "العودة إلى الجديد"),
   T("Voltar: lista de listas", "رجوع: قائمة القوائم"),
   T("Volte mais tarde.", "عد لاحقًا."),
+  T("Volte para fechar.", "اضغط زر الرجوع للإغلاق"),
   T("Volume", "مستوى الصوت"),
   T("Volume até 200%", "مستوى الصوت حتى 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "تغيير مستوى الصوت دون إيقاف مؤقت على Android، وترجمة أوضح وفتح أسرع."),

@@ -171,6 +171,13 @@ int main(void) {
   assert(NV_NUVIO_PESSOA_ERRO_TITULO == TXT_LOGIN_CARD);
   assert(NV_NUVIO_PESSOA_FILMO_TITULO == TXT_G40B);
   puts("20 person typography tokens (error 40/500, filmography 40/600->Bold, card 32/500): ok");
+  // Expanded-biography hint (components-51.css:419-425, 24/32 tertiary):
+  // 24/400 exact style already in the table.
+  assert(NV_NUVIO_PESSOA_BIO_DICA == TXT_V2_24);
+  { int corpo, peso;
+    txt_estilo_medidas(TXT_V2_24, &corpo, &peso);
+    assert(corpo == 24 && peso == 0); }
+  puts("20 person expanded-bio hint token (24/400): ok");
 
   // 03.5: the r4 official frames (official-resume.png, official-play.png)
   // show only the hero actions — Play/Resume, Play from Beginning, + and the

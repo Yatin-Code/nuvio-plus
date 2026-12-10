@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Vissza az újdonságokhoz"),
   T("Voltar: lista de listas", "Vissza: listák listája"),
   T("Volte mais tarde.", "Nézz vissza később."),
+  T("Volte para fechar.", "A bezáráshoz nyomd meg a vissza gombot"),
   T("Volume", "Hangerő"),
   T("Volume até 200%", "Hangerő akár 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Hangerő szünet nélkül Androidon, élesebb feliratok és gyorsabb megnyitás."),

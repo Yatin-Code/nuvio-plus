@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Yeniliklere dön"),
   T("Voltar: lista de listas", "Geri: listelerin listesi"),
   T("Volte mais tarde.", "Daha sonra tekrar bak."),
+  T("Volte para fechar.", "Kapatmak için geri tuşuna basın"),
   T("Volume", "Ses düzeyi"),
   T("Volume até 200%", "200%'e kadar ses"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Android üzerinde ses değişince duraklama yok, daha net altyazılar ve daha hızlı açılış."),

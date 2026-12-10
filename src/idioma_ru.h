@@ -5759,6 +5759,7 @@
   T("Voltar às novidades", "Назад к новинкам"),
   T("Voltar: lista de listas", "Назад: перечень списков"),
   T("Volte mais tarde.", "Загляните позже."),
+  T("Volte para fechar.", "Нажмите «Назад», чтобы закрыть"),
   T("Volume", "Громкость"),
   T("Volume até 200%", "Громкость до 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Громкость без паузы на Android, чёткие субтитры и быстрый запуск."),

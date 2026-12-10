@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Nazaj na novosti"),
   T("Voltar: lista de listas", "Nazaj: seznam seznamov"),
   T("Volte mais tarde.", "Vrnite se pozneje."),
+  T("Volte para fechar.", "Pritisnite gumb za vrnitev, da zaprete"),
   T("Volume", "Glasnost"),
   T("Volume até 200%", "Glasnost do 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Glasnost brez premora v Androidu, jasnejši podnapisi in hitrejše odpiranje."),

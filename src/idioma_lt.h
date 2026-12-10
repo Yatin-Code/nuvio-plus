@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Grįžti į naujienas"),
   T("Voltar: lista de listas", "Atgal: sąrašų sąrašas"),
   T("Volte mais tarde.", "Užsukite vėliau."),
+  T("Volte para fechar.", "Paspauskite „Atgal“, kad uždarytumėte"),
   T("Volume", "Garsumas"),
   T("Volume até 200%", "Garsumas iki 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Garsumas be pauzės Android, aiškesni subtitrai ir greitesnis atidarymas."),

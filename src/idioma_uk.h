@@ -5759,6 +5759,7 @@
   T("Voltar às novidades", "Назад до новинок"),
   T("Voltar: lista de listas", "Назад: перелік списків"),
   T("Volte mais tarde.", "Загляньте пізніше."),
+  T("Volte para fechar.", "Натисніть кнопку «Назад», щоб закрити"),
   T("Volume", "Гучність"),
   T("Volume até 200%", "Гучність до 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Гучність без паузи на Android, чіткіші субтитри та швидший запуск."),

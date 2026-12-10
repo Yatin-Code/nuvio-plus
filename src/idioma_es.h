@@ -5759,6 +5759,7 @@
   T("Voltar às novidades", "Volver a las novedades"),
   T("Voltar: lista de listas", "Atrás: lista de listas"),
   T("Volte mais tarde.", "Vuelve más tarde."),
+  T("Volte para fechar.", "Presiona atrás para cerrar"),
   T("Volume", "Volumen"),
   T("Volume até 200%", "Volumen hasta 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Volumen sin pausas en Android, subtítulos más claros y apertura más rápida."),

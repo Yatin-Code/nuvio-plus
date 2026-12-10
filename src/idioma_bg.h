@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Обратно към новото"),
   T("Voltar: lista de listas", "Назад: списък със списъци"),
   T("Volte mais tarde.", "Проверете по-късно."),
+  T("Volte para fechar.", "Натиснете назад, за да затворите"),
   T("Volume", "Сила на звука"),
   T("Volume até 200%", "Сила на звука до 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Сила на звука без пауза в Android, по-ясни субтитри и по-бързо отваряне."),

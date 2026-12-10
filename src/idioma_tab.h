@@ -5759,6 +5759,7 @@
   { "Voltar às novidades", "Back to what's new" },
   { "Voltar: lista de listas", "Back: list of lists" },
   { "Volte mais tarde.", "Check back later." },
+  { "Volte para fechar.", "Press back to close" },
   { "Volume", "Volume" },
   { "Volume até 200%", "Volume up to 200%" },
   { "Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Change volume without pausing on Android, clearer subtitles and faster opening." },

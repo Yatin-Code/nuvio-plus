@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Nazad na novosti"),
   T("Voltar: lista de listas", "Nazad: lista lista"),
   T("Volte mais tarde.", "Vrati se kasnije."),
+  T("Volte para fechar.", ""),
   T("Volume", "Jačina zvuka"),
   T("Volume até 200%", "Jačina zvuka do 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Jačina zvuka bez pauze na Android-u, jasniji titlovi i brže otvaranje."),

@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "新機能に戻る"),
   T("Voltar: lista de listas", "戻る: リスト一覧"),
   T("Volte mais tarde.", "また後で見てみてください。"),
+  T("Volte para fechar.", "戻るボタンで閉じる"),
   T("Volume", "音量"),
   T("Volume até 200%", "音量は最大200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Androidで音量変更時に一時停止せず、字幕も鮮明になり、起動も速くなりました。"),

@@ -5,6 +5,8 @@
 //   tmdb-browse-erro  tmdb_browse_abrir + tmdb_browse_erro_carregar
 //   pessoa-erro       detail_abrir + detail_mostrar_pessoa, pessoa.c compiled
 //                     with rede_baixar -> fx_rede_null (always NULL)
+//   pessoa-bio-expandida  same entry, fxPessoaBio answers a long biography;
+//                     Up/Up/OK expands it (step 20 hint frame)
 //   home-vazio        homevazio_desenhar (the no-catalog Home panel)
 // The streams failed-request panel is captured by fontes_cabecalho_shot.
 // Not in the suite (*_shot.sh): needs a GL window and a human eye.
@@ -16,6 +18,7 @@
 #include "ajustes.h"
 #include "tmdb_browse.h"
 #include "detail.h"
+#include "descoberta.h"
 #include "pessoa.h"
 #include "homevazio.h"
 #include <SDL2/SDL.h>
@@ -26,9 +29,32 @@
 #include <string.h>
 
 // Stub for pessoa.c only (renamed at compile time by retry_shot.sh):
-// every TMDB answer fails, so pessoa_falhou() rises like on a dead network.
+// every TMDB answer fails, so pessoa_falhou() rises like on a dead network,
+// unless fxPessoaBio is set (expanded-biography scene), when the person
+// request answers with a long biography and movie+tv credits.
+static int fxPessoaBio;
 char *fx_rede_null(const char *url, int segundos) {
-  (void)url; (void)segundos;
+  (void)segundos;
+  if (fxPessoaBio && strstr(url, "/person/")) {
+    static const char frase[] =
+      "Sample Actor built a long career across stage and screen, "
+      "collecting memorable roles in drama and comedy alike. ";
+    static char json[4096];
+    char *p = json;
+    p += sprintf(p, "{\"name\":\"Sample Actor\",\"birthday\":\"1980-01-01\","
+                    "\"place_of_birth\":\"Sample City\","
+                    "\"known_for_department\":\"Acting\",\"biography\":\"");
+    for (int i = 0; i < 9; i++) p += sprintf(p, "%s", frase);
+    p += sprintf(p, "\",\"combined_credits\":{\"cast\":["
+                    "{\"id\":11,\"title\":\"Sample Film\",\"media_type\":\"movie\","
+                    "\"release_date\":\"2001-01-01\",\"popularity\":9},"
+                    "{\"id\":22,\"name\":\"Sample Series\",\"media_type\":\"tv\","
+                    "\"first_air_date\":\"2002-01-01\",\"popularity\":8}"
+                    "]}}");
+    (void)p;
+    return strdup(json);
+  }
+  (void)url;
   return NULL;
 }
 
@@ -128,6 +154,37 @@ static void capturaPessoa(const char *saida) {
          pessoa_carregando());
 }
 
+// Expanded biography (step 20): long-bio fixture loads, Up/Up focuses the
+// portrait zone and OK expands; the official hint line must draw at the
+// hero bottom (components-51.css:419-425 under the flex bio-wrap).
+static void capturaPessoaBio(const char *saida) {
+  char nome[600];
+  int i, frames = 0;
+  fxPessoaBio = 1;
+  detail_mostrar_pessoa(88, "Sample Actor", "");
+  while ((pessoa_carregando() || !pessoa_bio()[0]) && frames < 600) {
+    detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    SDL_Delay(2);
+    frames++;
+  }
+  printf("pessoa-bio: carregando=%d bio=%zu apos %d quadros\n",
+         pessoa_carregando(), strlen(pessoa_bio()), frames);
+  assert(!pessoa_carregando() && strlen(pessoa_bio()) > 400);
+  tecla(detail_evento, SDLK_UP);
+  tecla(detail_evento, SDLK_UP);
+  tecla(detail_evento, SDLK_RETURN);
+  for (i = 0; i < 15; i++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    detail_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    gfx_novo_quadro(); fundo();
+    detail_desenhar(SDL_GetTicks());
+    SDL_GL_SwapWindow(janela);
+  }
+  snprintf(nome, sizeof nome, "%s/pessoa-bio-expandida.png", saida);
+  salvar(nome);
+  fxPessoaBio = 0;
+}
+
 static void capturaHomeVazio(const char *saida) {
   char nome[600];
   int i;
@@ -154,6 +211,14 @@ int main(int argc, char **argv) {
       fprintf(f, "idioma %d\n", li && *li ? atoi(li) : 1);
       fclose(f);
       ajustes_dir(dir);
+      // pessoa.c fetches only with a TMDB key (desc_chave_tmdb gate); the
+      // stub answers every /person/ request itself, so a fixture key in
+      // tmdb.txt is enough and no network is touched.
+      snprintf(caminho, sizeof caminho, "%s/tmdb.txt", dir);
+      f = fopen(caminho, "w"); assert(f);
+      fprintf(f, "fixture-key\n");
+      fclose(f);
+      desc_tmdb(dir);
     } }
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0); IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
@@ -177,5 +242,6 @@ int main(int argc, char **argv) {
   assert(txt_iniciar("deploy/app", 1)); tex_iniciar(64); gfx_icones_dir("deploy/app/art"); capturaTmdb(saida);
   capturaHomeVazio(saida);
   capturaPessoa(saida);
+  capturaPessoaBio(saida);
   return 0;
 }

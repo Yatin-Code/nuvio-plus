@@ -5759,6 +5759,7 @@
   T("Voltar às novidades", "Zurück zu den Neuheiten"),
   T("Voltar: lista de listas", "Zurück: Listenübersicht"),
   T("Volte mais tarde.", "Schau später wieder vorbei."),
+  T("Volte para fechar.", "Drücken Sie die Zurück-Taste, um die Seite zu schließen."),
   T("Volume", "Lautstärke"),
   T("Volume até 200%", "Lautstärke bis 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Lautstärke ohne Pause auf Android, klarere Untertitel und schnellerer Start."),

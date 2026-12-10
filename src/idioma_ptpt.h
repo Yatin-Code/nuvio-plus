@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Voltar às novidades"),
   T("Voltar: lista de listas", "Voltar: lista de listas"),
   T("Volte mais tarde.", "Volte mais tarde."),
+  T("Volte para fechar.", "Prime Voltar para fechar"),
   T("Volume", "Volume"),
   T("Volume até 200%", "Volume até 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida."),

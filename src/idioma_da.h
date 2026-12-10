@@ -5760,6 +5760,7 @@
   T("Voltar às novidades", "Tilbage til nyhederne"),
   T("Voltar: lista de listas", "Tilbage: liste over lister"),
   T("Volte mais tarde.", "Kig forbi senere."),
+  T("Volte para fechar.", "Tryk på \"Tilbage\" for at lukke"),
   T("Volume", "Lydstyrke"),
   T("Volume até 200%", "Lydstyrke op til 200%"),
   T("Volume sem pausar no Android, legendas mais nítidas e abertura mais rápida.", "Lydstyrke uden pause på Android, tydeligere undertekster og hurtigere åbning."),

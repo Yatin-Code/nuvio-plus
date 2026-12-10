@@ -8687,9 +8687,13 @@ static void desenhaEsqueletoElenco(float a) {
 // filmography title 40/56 600 (:433-438) light-on-dark -> TXT_G40B
 // (40/Bold, the 600 house rule in text.c); filmography card title
 // 32/48 500, padding 16px top / 4px sides (:547-557) -> TXT_V3_LN (32/Medium).
+// Expanded-biography hint: 24/32 tertiary (:419-425, --text-tertiary #808080
+// in base.css:24), shown only while expanded (castDetailScreenMethods-01
+// :352, key hero_synopsis_dismiss_hint) -> TXT_V2_24 (24/Regular).
 #define NV_NUVIO_PESSOA_ERRO_TITULO TXT_LOGIN_CARD
 #define NV_NUVIO_PESSOA_FILMO_TITULO TXT_G40B
 #define NV_NUVIO_PESSOA_CREDITO_TITULO TXT_V3_LN
+#define NV_NUVIO_PESSOA_BIO_DICA TXT_V2_24
 static void pessoaRetryAtivar(int i, int b) {
   (void)i; (void)b;
   if (pessoaAberta) {
@@ -8821,11 +8825,21 @@ static void desenhaPessoa(float a) {
           gfx_anel(portrait, 32.0f / fotoH, 2.0f, 1.0f, 1.0f, 1.0f, a);
         }
         if (pessoaBioExpandida) {
-          GfxRect bioClip = { xInfo, y, NV_TELA_W - xInfo - 96.0f, NV_TELA_H - y - 32.0f };
+          // Official: the hint follows the flex bio-wrap with margin-top
+          // 16px (components-51.css:399-425), so it sits at the hero bottom
+          // (16px bottom padding, :300). Reserve its 32px line + 16px margin
+          // under the clip and draw it there, tertiary #808080.
+          TxtLinha dica = txt_linha_corta(NV_NUVIO_PESSOA_BIO_DICA,
+              ajustes_idioma_ingles() ? "Press back to close"
+                                      : i18n("Volte para fechar."),
+              128, 128, 128, 255, NV_TELA_W - xInfo - 96.0f);
+          float dicaY = NV_TELA_H - 16.0f - 32.0f;
+          GfxRect bioClip = { xInfo, y, NV_TELA_W - xInfo - 96.0f, dicaY - 16.0f - y };
           gfx_recorte(bioClip.x, bioClip.y, bioClip.w, bioClip.h);
           txt_bloco(TXT_CALLOUT, pessoa_bio(), 179, 179, 179, xInfo,
                     y - pessoaBioLinha * 40.0f, bioClip.w, 40.0f, a, 0);
           gfx_sem_recorte();
+          txt_desenhar_alpha(dica, xInfo, dicaY, a);
         } else {
           txt_bloco(TXT_CALLOUT, pessoa_bio(), 179, 179, 179, xInfo, y,
                     NV_TELA_W - xInfo - 96.0f, 40.0f, a, 5);
