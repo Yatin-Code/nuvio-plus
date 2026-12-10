@@ -52,14 +52,14 @@ static void pedirEpisodios(int idx, const char *imdb) {
 }
 
 #ifdef NV_TPK_NUVIO_HOME
-// Cartao de Continuar Assistindo do layout Grade, como o oficial:
+// Cartao de Continuar Assistindo dos layouts Classico e Grade oficiais:
 // selo de estado no canto superior direito ("53m left", "Next Up",
 // "Continue" - buildProgressStatus, helpers-08:259-288), copia embaixo a
 // esquerda com kicker "S1 E4" (formatEpisodeCode, helpers-05:299-310),
 // titulo e nome do episodio (helpers-12:352-358), progresso fino na base
 // (components-14.css:467-494, components-15.css:8-25). Sem selo IMDb: o
 // cartao oficial nao tem nota (a nota mora no detalhe/hero).
-static void continuar_grid_oficial(const CatItem *ci, GfxRect r, float raio) {
+static void continuar_home_oficial(const CatItem *ci, GfxRect r, float raio, int grade) {
   const int en = ajustes_idioma() == IDIOMA_EN;
   const int aSeguir = ci->progresso == 0 &&
       (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb));
@@ -129,7 +129,10 @@ static void continuar_grid_oficial(const CatItem *ci, GfxRect r, float raio) {
   {
     float prog = revela_progresso(ci->imdb, ci->temporada, ci->episodio,
                                   (float)ci->progresso, SDL_GetTicks());
-    GfxRect trilho = { r.x + 10.0f, r.y + r.h - 4.0f - 3.0f, r.w - 20.0f, 3.0f };
+    // The Grid art is inset horizontally. Align its progress strip to the
+    // device pixel above the lower focus border, as on the browser frame.
+    GfxRect trilho = { r.x + 10.0f, r.y + r.h - (grade ? 8.0f : 7.0f),
+                     r.w - 20.0f, 3.0f };
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     gfx_cor(trilho, 0.5f, 0.0f, 0.0f, 0.0f, 0.30f);
@@ -174,8 +177,9 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   }
 
 #ifdef NV_TPK_NUVIO_HOME
-  if (experiencia_layout_oficial() == EXP_ESCOLHA_GRADE) {
-    continuar_grid_oficial(ci, r, raio);
+  int modo = experiencia_layout_oficial();
+  if (modo == EXP_ESCOLHA_GRADE || modo == EXP_ESCOLHA_CLASSICO) {
+    continuar_home_oficial(ci, r, raio, modo == EXP_ESCOLHA_GRADE);
     return;
   }
 #endif

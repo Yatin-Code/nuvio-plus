@@ -55,26 +55,29 @@ const catalogRows = Array.from(rows, ([key, row]) => ({
 const root = document.getElementById("root");
 ScreenUtils.show(root);
 const layout = { modernSidebar: true };
+const params = new URLSearchParams(location.search);
+const layoutMode = params.get("layout") === "classic" ? "classic" : "grid";
+const grid = layoutMode === "grid";
 const catalog = renderLegacyCatalogRowsMarkup(catalogRows, {
-  layoutMode: "grid", showPosterLabels: false, watchedTitleIds: new Set()
+  layoutMode, showPosterLabels: false, watchedTitleIds: new Set()
 });
 const hero = continueItems[0];
 const candidates = [...continueItems, ...catalogRows[0].result.data.items].slice(0, 10);
 root.innerHTML = `
-  <div class="home-shell home-screen-shell home-layout-grid home-modern-sidebar-enabled">
+  <div class="home-shell home-screen-shell home-layout-${layoutMode} home-modern-sidebar-enabled">
     ${renderRootSidebar({ selectedRoute: "home", layout, pillIconOnly: true })}
     <main class="home-main home-screen-main">
       <div class="home-route-content">
-        ${renderHeroMarkup("grid", hero, candidates)}
+        ${renderHeroMarkup(layoutMode, hero, candidates)}
         ${renderContinueWatchingSection(continueItems, { rowKey: "continue_watching" })}
-        <div class="home-grid-sticky" id="homeGridSticky"></div>
-        <section class="home-catalogs home-grid-catalogs" id="homeCatalogRows">${catalog.markup}</section>
+        ${grid ? '<div class="home-grid-sticky" id="homeGridSticky"></div>' : ""}
+        <section class="home-catalogs${grid ? " home-grid-catalogs" : ""}" id="homeCatalogRows">${catalog.markup}</section>
       </div>
     </main>
   </div>`;
-normalizeHomeGridCatalogSections(root);
+if (grid) normalizeHomeGridCatalogSections(root);
 const cards = root.querySelectorAll(".home-continue-card");
-const focus = new URLSearchParams(location.search).get("focus") === "right" ? 1 : 0;
+const focus = params.get("focus") === "right" ? 1 : 0;
 cards[focus].classList.add("focused");
 if (!(await document.fonts.load("600 24px Inter")).length) throw new Error("Inter is required");
 const images = [...root.querySelectorAll("img[src]")];
@@ -82,6 +85,6 @@ await Promise.all(images.map(async image => {
   image.loading = "eager";
   await image.decode().catch(() => {});
 }));
-document.title = "Grid reference ready";
+document.title = grid ? "Grid reference ready" : "Classic reference ready";
 </script>
 </html>

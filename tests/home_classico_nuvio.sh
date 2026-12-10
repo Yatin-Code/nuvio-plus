@@ -17,29 +17,24 @@ trap 'rm -rf "$work" "$NUVIO_DADOS"' EXIT
 export NUVIO_DADOS
 read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
 read -r -a sdlLibs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
-base=(-O1 -g -Isrc "${sdlCflags[@]}"
+base=(-O0 -Isrc "${sdlCflags[@]}"
       -Wno-deprecated-declarations -Wno-macro-redefined)
-objects=()
+gl=(-lGL)
+if [[ "$(uname -s)" == Linux ]]; then
+  base+=(-DNV_LINUX_DESKTOP)
+  gl=(-lGLESv2)
+fi
+sources=()
 for source in src/*.c src/dts/*.c; do
-  # home.c entra PELO TESTE (as macros NV_HOME_* e as estaticas sao o assunto);
-  # experiencia.c e ajustes.c sao recompilados POR MODO (a escolha oficial e o
-  # mapeamento do layout sao codigo guardado — o padrao do essencial e do
-  # catalogos). main.c nao roda em teste.
-  case "$source" in src/main.c|src/experiencia.c|src/ajustes.c|src/addonsui.c|src/home.c) continue;; esac
-  object="$work/$(basename "$source" .c).o"
-  cc "${base[@]}" -c "$source" -o "$object"
-  objects+=("$object")
+  # home.c entra pelo teste para exercitar as medidas usadas no desenho.
+  case "$source" in src/main.c|src/home.c) continue;; esac
+  sources+=("$source")
 done
 for modo in off on; do
   opt=()
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME)
-  cc "${base[@]}" "${opt[@]}" -c src/ajustes.c -o "$work/ajustes-$modo.o"
-  cc "${base[@]}" "${opt[@]}" -c src/addonsui.c -o "$work/addonsui-$modo.o"
-  cc "${base[@]}" "${opt[@]}" -c src/experiencia.c -o "$work/experiencia-$modo.o"
-  cc "${base[@]}" "${opt[@]}" -c tests/home_classico_nuvio.c -o "$work/test-$modo.o"
-  cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/addonsui-$modo.o" "$work/experiencia-$modo.o" \
-    "$work/test-$modo.o" \
-    -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
+  cc "${base[@]}" "${opt[@]}" "${sources[@]}" tests/home_classico_nuvio.c \
+    -o "$work/test-$modo" -lm -lz -pthread "${gl[@]}" "${sdlLibs[@]}"
   echo "== home_classico flag=$modo"
   "$work/test-$modo"
 done
