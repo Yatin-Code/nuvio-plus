@@ -17,10 +17,13 @@
 static int shotGrade;
 #define desc_vertudo_n shot_vertudo_n
 #define desc_vertudo_item shot_vertudo_item
+#define desc_colecao_inicial shot_colecao_inicial
 #include "../src/vertudo.c"
 #include "nvtmp.h"
+#include "experiencia.h"
 #undef desc_vertudo_n
 #undef desc_vertudo_item
+#undef desc_colecao_inicial
 int desc_vertudo_n(void);
 int desc_vertudo_item(int i, CatItem *dst);
 int shot_vertudo_n(void) { return shotGrade ? shotGrade : desc_vertudo_n(); }
@@ -38,6 +41,15 @@ int shot_vertudo_item(int i, CatItem *dst) {
   snprintf(dst->poster, sizeof dst->poster, "deploy/app/art/%02d.jpg", i % 30);
   snprintf(dst->backdrop, sizeof dst->backdrop, "deploy/app/art/%02d.jpg", i % 30);
   return 1;
+}
+int shot_colecao_inicial(const ColSource *s, const char *base, NvPerfilSessao sessao,
+                         CatItem *itens, int limite, DescColecaoResultado *resultado) {
+  (void)base;
+  int primeiro = !strcmp(s->catId, "premieres") ? 8 : 0;
+  int n = 0;
+  while (n < limite && shot_vertudo_item(primeiro + n, &itens[n])) n++;
+  *resultado = (DescColecaoResultado){ .n = n };
+  return nv_perfil_sessao_atual(sessao);
 }
 #include "rail_shot.h"
 #include <SDL2/SDL_image.h>
@@ -60,7 +72,7 @@ static void captura(const char *nome, SDL_Window *win) {
     glClear(GL_COLOR_BUFFER_BIT);
     vertudo_atualizar(1.0f / 60.0f, SDL_GetTicks());
     vertudo_desenhar(SDL_GetTicks());
-    rail_shot_desenhar(MENU_INICIO);
+    if (!getenv("NUVIO_FOLDER_MODE")) rail_shot_desenhar(MENU_INICIO);
     if (i == quadros - 1) {
       if (quadros > 90)
         for (int k = 0; k < shotGrade; k++) {
@@ -68,6 +80,8 @@ static void captura(const char *nome, SDL_Window *win) {
           assert(shot_vertudo_item(k, &item));
           assert(tex_aspecto(item.poster) > 0.0f);
         }
+      if (getenv("NUVIO_FOLDER_MODE") && folderFileiras() > 0)
+        assert(tex_aspecto(col_banner(collection)) > 0.0f);
       unsigned char *pix = malloc(1920 * 1080 * 4);
       SDL_Surface *s;
       int y;
@@ -159,6 +173,69 @@ int main(int argc, char **argv) {
   collection = &pasta;
   snprintf(titulo, sizeof titulo, "%s", pasta.title);
   aberta = 1; anim = 1.0f; source = 0;
+
+  const char *modo = getenv("NUVIO_FOLDER_MODE");
+  if (modo) {
+    char config[600], json[1200];
+    dados_iniciar("deploy/app/art");
+    snprintf(config, sizeof config, "%s/ajustes.txt", dados_dir());
+    FILE *f = fopen(config, "w"); assert(f);
+    // Settings use the original native option indices (first option is On).
+    fputs("idioma 1\nselected_theme 0\nposterLabelsEnabled 1\ncatalogTypeSuffixEnabled 1\n"
+          "modernLandscapePostersEnabled 1\nmodernHeroFullScreenBackdropEnabled 1\n", f);
+    fclose(f); ajustes_dir(dados_dir());
+    int modern = !strcmp(modo, "modern");
+    const char *persistido = modern ? "TABBED_GRID" : modo;
+    snprintf(json, sizeof json,
+             "{\"collections\":[{\"id\":\"streaming\",\"title\":\"Streaming\",\"viewMode\":\"%s\","
+             "\"folders\":[{\"id\":\"netflix\",\"title\":\"Netflix\","
+             "\"heroBackdropUrl\":\"deploy/app/art/22.jpg\",\"sources\":["
+             "{\"title\":\"Oscar\",\"addonBaseUrl\":\"https://example.invalid\",\"type\":\"movie\",\"catalogId\":\"oscar\"},"
+             "{\"title\":\"Premieres\",\"addonBaseUrl\":\"https://example.invalid\",\"type\":\"series\",\"catalogId\":\"premieres\"}"
+             "]}]}]}", persistido);
+    assert(col_definir_json(json) == 1);
+#ifdef NV_TPK_NUVIO_HOME
+    experiencia_perfil_carregar(1);
+    assert(experiencia_layout_definir_settings(modern ? EXP_ESCOLHA_MODERNO : EXP_ESCOLHA_CLASSICO));
+#endif
+    shotGrade = 12;
+    CatItem inicial;
+    assert(shot_vertudo_item(0, &inicial));
+    cat_definir(&inicial, 1);
+    vertudo_colecao(col_folder(0));
+#ifdef NV_TPK_NUVIO_HOME
+    int esperado = modern || !strcmp(modo, "FOLLOW_LAYOUT") ? COL_VIEW_FOLLOW_LAYOUT :
+                   !strcmp(modo, "ROWS") ? COL_VIEW_ROWS : COL_VIEW_TABBED_GRID;
+    assert(folderModo == esperado);
+    if (esperado != COL_VIEW_TABBED_GRID) {
+      assert(lay == VT_LAY_VITRINE && vitMulti && vitN == 2 && !tabFocus);
+      Uint32 fimCarga = SDL_GetTicks() + 2500u;
+      while (vitLin[0].n != 12 || vitLin[1].n != 4) {
+        assert((Sint32)(fimCarga - SDL_GetTicks()) > 0);
+        vertudo_atualizar(1.0f / 60.0f, SDL_GetTicks());
+        SDL_Delay(4);
+      }
+      assert(vitItem(0, 0) && vitItem(1, 0) && !strcmp(vitItem(1, 0)->titulo, "Titulo 9"));
+      assert(!vitTemVerTudo(0) && !vitTemVerTudo(1));
+    } else assert(lay == VT_LAY_GRADE && folderNuvio());
+#else
+    assert(lay == VT_LAY_GRADE && !folderFileiras() && tabFocus);
+#endif
+    snprintf(nome, sizeof nome, "%s-%s.png", saida, modo); captura(nome, w);
+#ifdef NV_TPK_NUVIO_HOME
+    if (folderFileiras() > 0) {
+      SDL_Event e = {.type = SDL_KEYDOWN};
+      e.key.keysym.sym = SDLK_UP; vertudo_evento(&e); assert(!tabFocus);
+      e.key.keysym.sym = SDLK_RIGHT; vertudo_evento(&e); assert(vitFC == 1);
+      e.key.keysym.sym = SDLK_DOWN; vertudo_evento(&e); assert(vitFR == 1 && vitFC == 0);
+      e.key.keysym.sym = SDLK_UP; vertudo_evento(&e); assert(vitFR == 0 && vitFC == 1);
+      e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e); assert(vertudo_pediu_abrir() >= 0);
+    }
+#endif
+    { SDL_Event e = {.type = SDL_KEYDOWN}; e.key.keysym.sym = SDLK_ESCAPE;
+      vertudo_evento(&e); assert(!aberta); }
+    goto fim;
+  }
 
   if (getenv("NUVIO_SHOT_ABASTOPO")) {
     static const int idiomas[] = {IDIOMA_PT, IDIOMA_DE, IDIOMA_RU};

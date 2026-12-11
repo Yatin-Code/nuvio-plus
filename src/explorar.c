@@ -28,9 +28,13 @@
 #include "posterprov.h"
 #include "catalogo.h"
 #ifdef NV_TPK_NUVIO_HOME
+#include "addons.h"
 #include "fileiras.h"
+#include "js.h"
 #include "plrui.h"
 #include "anos.h"
+#include <stdlib.h>
+#include <strings.h>
 #endif
 #include "descoberta.h"
 #include "tex_cache.h"
@@ -314,28 +318,38 @@ static void discGenerosMontar(void) {
   int fi = discCatalogoIndice();
   const CatFileira *f = fi >= 0 ? cat_fileira(fi) : NULL;
   if (!f) return;
-  for (int i = 0; i < f->n && discNGeneros < EX_DISC_GEN_MAX; i++) {
-    CatItem it;
-    if (!cat_copiar_item(f->ini + i, &it)) continue;
-    char texto[sizeof it.genero]; snprintf(texto, sizeof texto, "%s", it.genero);
-    char *p = texto;
-    int primeira = 1;
-    while (*p && discNGeneros < EX_DISC_GEN_MAX) {
-      while (*p == ' ' || *p == '\t') p++;
-      char *fim = strstr(p, "·");
-      if (fim) *fim = 0;
-      size_t tam = strlen(p);
-      while (tam && (p[tam - 1] == ' ' || p[tam - 1] == '\t')) p[--tam] = 0;
-      if (!primeira && tam) {
-        int existe = 0;
-        for (int g = 0; g < discNGeneros; g++) if (!strcmp(discGeneros[g], p)) existe = 1;
-        if (!existe) snprintf(discGeneros[discNGeneros++], sizeof discGeneros[0], "%s", p);
+  char url[NV_ADDON_PEDIDO_MAX];
+  int n = nv_addon_url(url, sizeof url, f->base, "/manifest.json");
+  if (n < 0 || n >= (int)sizeof url) return;
+  char *manifesto = desc_manifesto_cache_obter(url, addons_versao());
+  if (!manifesto) return;
+  // The request takes the raw value from the selected catalog's genre extra.
+  // Item metadata may include genres this catalog cannot filter by.
+  for (const char *c = js_array(manifesto, NULL, "catalogs"); c; c = js_prox(js_fim(c))) {
+    const char *fim = js_fim(c);
+    char tipo[16] = "", id[sizeof f->catId] = "";
+    js_texto_raiz_em(c, fim, "type", tipo, sizeof tipo);
+    js_texto_raiz_em(c, fim, "id", id, sizeof id);
+    if (strcmp(tipo, f->tipo) || strcmp(id, f->catId)) continue;
+    for (const char *e = js_array(c, fim, "extra"); e; e = js_prox(js_fim(e))) {
+      const char *efim = js_fim(e);
+      char nome[32] = "";
+      js_texto_raiz_em(e, efim, "name", nome, sizeof nome);
+      if (strcasecmp(nome, "genre")) continue;
+      for (const char *o = js_array(e, efim, "options");
+           o && discNGeneros < EX_DISC_GEN_MAX; o = js_cadeia_prox(o, efim)) {
+        char opcao[sizeof discGeneros[0] + 1];
+        if (js_cadeia(o, opcao, sizeof opcao) && opcao[0] &&
+            strlen(opcao) < sizeof discGeneros[0]) {
+          snprintf(discGeneros[discNGeneros], sizeof discGeneros[0], "%s", opcao);
+          discNGeneros++;
+        }
       }
-      primeira = 0;
-      if (!fim) break;
-      p = fim + strlen("·");
+      break;
     }
+    break;
   }
+  free(manifesto);
 }
 
 static void discAbrirCatalogo(void) {

@@ -123,6 +123,7 @@ static int toqueNasAbas;
 #endif
 static char  titulo[96];
 static const ColFolder *collection;
+static int vitTudo;
 static void vitCancelar(void);
 static void vitManualLiberarSlot(void);
 static int source, tabFocus, tabCursor, timeline, ranked;
@@ -141,6 +142,22 @@ static int seeAllNuvio(void) {
 }
 static int lay;              // definida com inicializador mais abaixo (Grade)
 static int grupo(const char *nome);
+#ifdef NV_TPK_NUVIO_HOME
+static int folderModo = -1;
+#endif
+static int folderTemModo(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return !vitTudo && folderModo >= 0;
+#else
+  return 0;
+#endif
+}
+static int folderFileiras(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (folderTemModo() && lay == VT_LAY_VITRINE) return folderModo;
+#endif
+  return 0;
+}
 // Pasta de colecao no molde oficial folderDetail TABBED_GRID (paridade):
 // grade cheia sem painel, cabecalho com eyebrow/titulo/abas em pilulas.
 // So na exibicao Grade; as outras exibicoes seguem o desenho nativo.
@@ -224,6 +241,8 @@ static float vtEscala(void) { return vtTelefone() ? gfx_escala_ui() : gfx_escala
 #define NV_TELA_H (NV_LAYOUT_REAL_H / vtEscala())
 static int vtTimelineRetrato(void) { return timeline && vtTelefone() && NV_TELA_H > NV_TELA_W; }
 static float vtInicio(void) {
+  if (folderFileiras() == COL_VIEW_FOLLOW_LAYOUT) return 104.0f;
+  if (folderFileiras() == COL_VIEW_ROWS) return 52.0f;
   if (seeAllNuvio() || folderNuvio()) return 48.0f;
   return vtTelefone() ? 48.0f + ajustes_rail_largura_fixa() / vtEscala() : ajustes_conteudo_x();
 }
@@ -338,7 +357,7 @@ static const unsigned char LAY_CICLO[] = {
 static int layEscolha;            // gravada (VT_LAY_AUTO = nunca escolheu)
 static int semVitrineAuto;        // aberta por vertudo_abrir (ver layAuto)
 // A pagina de uma fileira e temporaria: nunca altera a exibicao da colecao.
-static int vitTudo, vitTudoFiltro, vitTudoGrupo, vitTudoEscolha, vitTudoSemAuto;
+static int vitTudoFiltro, vitTudoGrupo, vitTudoEscolha, vitTudoSemAuto;
 static int vitTudoFonteAntes, vitTudoLinha, vitTudoN, vitTudoBruto = -1, vitTudoMaisBruto = -1;
 static unsigned vitTudoRev;
 static SDL_Keycode vitTudoTecla;
@@ -677,6 +696,10 @@ static int layAuto(void) {
 }
 static void resolverLayout(void) {
   int novo = layEscolha > VT_LAY_AUTO && layEscolha < VT_LAY_N ? layEscolha : layAuto();
+#ifdef NV_TPK_NUVIO_HOME
+  if (folderTemModo())
+    novo = folderModo == COL_VIEW_TABBED_GRID ? VT_LAY_GRADE : VT_LAY_VITRINE;
+#endif
   if (novo != lay) {
     if (lay == VT_LAY_VITRINE) vitCancelar();
     lay = novo; celLay = -1; orderN = -1;
@@ -786,6 +809,14 @@ void vertudo_colecao(const ColFolder *folder) {
   memset(tabAnim, 0, sizeof tabAnim);
   tabRol = 0.0f;   // a faixa renasce no logo, sem herdar a rolagem da pasta anterior
   collection=folder;source=tabCursor=0;tabFocus=folder->nSources>1;aberta=1;pedAbrir=-1;
+#ifdef NV_TPK_NUVIO_HOME
+  folderModo = -1;
+  if (folder->groupId[0] && !folder->extra && !vtTelefone() && !grupo("Directors")) {
+    folderModo = folder->viewMode;
+    if (!ajustes_home_layout_grid_oficial() && ajustes_home_layout() == HOME_LAYOUT_MODERNA)
+      folderModo = COL_VIEW_FOLLOW_LAYOUT;
+  }
+#endif
   pillAnim=0;exibAberta=0;vcTotal=0;abasReiniciar();layEscolha=escolhaGravada(folder);semVitrineAuto=0;
   // COMECAR NA PRIMEIRA FONTE QUE TEM ENDERECO, e nao teimosamente na fonte 0.
   // Numa pasta com varias abas e comum que so parte dos addons esteja instalada
@@ -805,6 +836,7 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
                    const char *tit) {
   catalogoSeeAll = 1;
 #ifdef NV_TPK_NUVIO_HOME
+  folderModo = -1;
   seeAllLinhasReiniciar();
   semFonte = 0;
 #endif
@@ -1185,6 +1217,7 @@ static int nAbas(void) {
 // Em todos o cursor == cabN() e o botao "Exibição".
 enum { VT_AB_CHIPS, VT_AB_MENU, VT_AB_BARRA, VT_AB_PAGINAS, VT_AB_TOPO };
 static int estiloAbas(void) {
+  if (folderTemModo()) return VT_AB_CHIPS;
   int e = ajustes_abas_estilo();
   return nAbas() && e > VT_AB_CHIPS && e <= VT_AB_TOPO ? e : VT_AB_CHIPS;
 }
@@ -1296,7 +1329,12 @@ static void ddEvento(SDL_Keycode k) {
 // (a do destaque, na camada GFX_HERO_CHEIO) e os cartazes; nenhuma passada de
 // blur. Durante os 250 ms da troca de destaque a arte anterior fica por baixo
 // (duas camadas, so ali, como a Home faz).
-#define VIT_LIN_MAX 12
+#define VIT_LIN_LEGACY 12
+#ifdef NV_TPK_NUVIO_HOME
+#define VIT_LIN_MAX COL_SOURCE_MAX
+#else
+#define VIT_LIN_MAX VIT_LIN_LEGACY
+#endif
 #define VIT_ITENS   20   // teto por fileira (o espaco que o buffer reserva)
 #define VIT_ITENS_FRACA 12   // TV com pouca RAM ou GPU fraca: buffer ~40% menor
 // Itens por fileira EM VIGOR, fixado quando o buffer nasce (vitIniciar).
@@ -1305,6 +1343,7 @@ enum { VIT_PEND = 0, VIT_CARREGANDO, VIT_PRONTA, VIT_VAZIA };
 typedef struct { char nome[96]; int n, brutoN, extraN, estado, semFonte, mais, pagina, grupo, porTipo; } VitLin;
 static VitLin vitLin[VIT_LIN_MAX];
 static CatItem *vitBuf;
+static int vitBufLin;
 // Preserva a primeira fileira original. Se ela tem filmes vistos, guarda ate
 // outra fileira de candidatos ja recebidos para preencher as vagas visiveis.
 // A reserva extra so e alocada onde ha vagas; jamais dispara um pedido novo.
@@ -1452,7 +1491,10 @@ static CatItem *vitItem(int r, int c) {
   return i < vitCap ? &vitBuf[r * vitCap + i] : &vitExtra[r][i - vitCap];
 }
 static CatItem *vitChave(int k) { return k < 0 ? NULL : vitItem(k / vitCap, k % vitCap); }
-static int vitTemVerTudo(int r) { return r >= 0 && r < vitN && vitLin[r].n > 0 && !vitLin[r].semFonte; }
+static int vitTemVerTudo(int r) {
+  if (r < 0 || r >= vitN || !vitLin[r].n || vitLin[r].semFonte) return 0;
+  return folderFileiras() <= 0 || vitLin[r].mais || vitLin[r].brutoN >= vitCap;
+}
 static int vitColunas(int r) { return vitLin[r].n + vitTemVerTudo(r); }
 static int vitPaginaFonte(void) {
   return lay == VT_LAY_VITRINE && vitMulti ? vitLin[source].pagina :
@@ -1521,7 +1563,7 @@ static void vitProjetar(void) {
     if (lembradoTudo && vitTemVerTudo(r)) vitColLemb[r] = l->n;
     else if (vitColLemb[r] >= vitColunas(r)) vitColLemb[r] = l->n ? l->n - 1 : 0;
     // Receiving another row/page must not cancel an unchanged mobile swipe.
-    int manter = vtTelefone() && l->n >= antesN;
+    int manter = (vtTelefone() || folderFileiras() > 0) && l->n >= antesN;
     for (int i = 0; manter && i < antesN; i++)
       if (antesVis[i] != vitVis[r][i]) manter = 0;
     if (!manter) vitSx[r] = vitSv[r] = 0.0f;
@@ -1573,11 +1615,46 @@ static void rotulosAbas(char (*rot)[180]) {
     else snprintf(rot[i], 180, "%s", nomeAba[i]);
   }
 }
+static const char *folderTipoRotulo(const char *tipo) {
+  if (!strcmp(tipo, "tv")) return "TV";
+  int serie = !strcmp(tipo, "series");
+  if (ajustes_idioma() == IDIOMA_EN) return serie ? "Series" : "Movie";
+  return i18n(serie ? "Série" : "Filme");
+}
+
 static void vitNomes(void) {
   static char rot[COL_SOURCE_MAX][180];
   if (!vitMulti || !collection) return;
   rotulosAbas(rot);
-  for (int r = 0; r < vitN; r++) snprintf(vitLin[r].nome, sizeof vitLin[r].nome, "%s", rot[r]);
+  for (int r = 0; r < vitN; r++) {
+    if (!folderFileiras()) {
+      snprintf(vitLin[r].nome, sizeof vitLin[r].nome, "%s", rot[r]);
+      continue;
+    }
+    const ColSource *s = &collection->sources[r];
+    const char *tipo = s->prov[0] ? (!strcasecmp(s->midia, "TV") ? "series" : "movie") : s->type;
+    const char *rotulo = folderTipoRotulo(tipo);
+    const char *sufixo = "";
+    if (folderFileiras() > 0 && (folderFileiras() == COL_VIEW_ROWS || ajustes_sufixo_tipo())) {
+      size_t n = strlen(rot[r]), t = strlen(rotulo);
+      if (n < t || strcasecmp(rot[r] + n - t, rotulo)) sufixo = rotulo;
+    }
+    snprintf(vitLin[r].nome, sizeof vitLin[r].nome, "%.*s%s%s",
+             (int)(sizeof vitLin[r].nome - 1 - strlen(sufixo) - (*sufixo ? 3 : 0)), rot[r],
+             *sufixo ? " - " : "", sufixo);
+  }
+}
+
+static int vitLimiteLinhas(void) {
+  if (folderFileiras() && collection->nSources > VIT_LIN_LEGACY)
+    return collection->nSources < VIT_LIN_MAX ? collection->nSources : VIT_LIN_MAX;
+  return VIT_LIN_LEGACY;
+}
+static void vitReservarLinhas(void) {
+  int limite = vitLimiteLinhas();
+  if (vitBufLin >= limite) return;
+  CatItem *buf = realloc(vitBuf, sizeof(CatItem) * (size_t)limite * vitCap);
+  if (buf) { vitBuf = buf; vitBufLin = limite; }
 }
 
 static void vitIniciar(void) {
@@ -1595,8 +1672,8 @@ static void vitIniciar(void) {
     long memMb = 0; int mb = 0, fixo = 0, slots = 0;
     tex_orcamento_info(&mb, &memMb, &fixo, &slots);
     vitCap = (memMb > 0 && memMb <= 1536) || ptv_gpu_fraca_atual() ? VIT_ITENS_FRACA : VIT_ITENS;
-    vitBuf = calloc((size_t)VIT_LIN_MAX * vitCap, sizeof(CatItem));
   }
+  vitReservarLinhas();
   memset(vitLin, 0, sizeof vitLin);
   memset(vitRetentarEm, 0, sizeof vitRetentarEm);
   memset(vitDesligada, 0, sizeof vitDesligada);
@@ -1611,9 +1688,10 @@ static void vitIniciar(void) {
   vitHeroAtual = vitHeroAnt = vitHeroDes = -1; vitHeroEntra = 1.0f;
   vitNomeEm = vitReleEm = 0;
   if (!vitBuf || !collection) { lay = VT_LAY_GRADE; celLay = -1; carregarFonte(); return; }
-  vitMulti = collection->nSources > 1;
+  vitMulti = collection->nSources > 1 || folderFileiras() > 0;
   if (vitMulti) {
-    vitN = collection->nSources < VIT_LIN_MAX ? collection->nSources : VIT_LIN_MAX;
+    int limite = vitBufLin < vitLimiteLinhas() ? vitBufLin : vitLimiteLinhas();
+    vitN = collection->nSources < limite ? collection->nSources : limite;
     for (int r = 0; r < vitN; r++) {
       vitFontes[r] = collection->sources[r];
       snprintf(vitBases[r], sizeof vitBases[r], "%s", baseDaFonte(&vitFontes[r]));
@@ -1830,9 +1908,10 @@ static void vitCarregar(Uint32 agora) {
       if (!strcmp(chave, vitColecaoChave)) { atual = f; break; }
     }
     if (!atual) { vitCancelar(); aberta = 0; return; }
-    collection = atual; vitColecoesRev = revisao;
+    collection = atual; vitColecoesRev = revisao; vitReservarLinhas();
   }
-  int novas = collection->nSources < VIT_LIN_MAX ? collection->nSources : VIT_LIN_MAX;
+  int limite = vitBufLin < vitLimiteLinhas() ? vitBufLin : vitLimiteLinhas();
+  int novas = collection->nSources < limite ? collection->nSources : limite;
   for (int r = novas; r < vitN; r++) {
     if (vitManualFonte == r) vitManualFonte = -1;
     vitManualPendente[r] = 0;
@@ -2072,7 +2151,8 @@ static void vitEvento(int k) {
   int enter = k == SDLK_RETURN || k == SDLK_KP_ENTER;
   VitLin *l;
   vitProjetar();
-  vitMexeu = 1;
+  int antesR = vitFR, antesC = vitFC;
+  if (!folderFileiras()) vitMexeu = 1;
   if (tabFocus) {   // o botao "Exibição", acima do destaque
     if (k == SDLK_LEFT) { if (tabCursor > cabN()) tabCursor--; else pedMenu = 1; }
     else if (k == SDLK_UP) { if (ajustes_menu_topo()) pedMenu = 1; else pedRelogio = 1; }
@@ -2083,7 +2163,10 @@ static void vitEvento(int k) {
     else if (enter) abrirSeletor();   // sem abas, sem botao de estilo
     return;
   }
-  if (vitFR >= vitN) { if (k == SDLK_UP) tabFocus = 1, tabCursor = nAbas(); return; }
+  if (vitFR >= vitN) {
+    if (k == SDLK_UP && folderFileiras() <= 0) tabFocus = 1, tabCursor = nAbas();
+    return;
+  }
   l = &vitLin[vitFR];
   if (k == SDLK_LEFT) { if (vitFC > 0) vitFC--; else pedMenu = 1; }
   else if (k == SDLK_RIGHT) { if (vitFC + 1 < vitColunas(vitFR)) vitFC++; }
@@ -2093,7 +2176,7 @@ static void vitEvento(int k) {
   } else if (k == SDLK_UP) {
     int r = vitLinhaVizinha(vitFR, -1);
     if (r >= 0) { vitColLemb[vitFR] = vitFC; vitFR = r; vitFC = vitColLemb[r]; }
-    else tabFocus = 1, tabCursor = cabN();
+    else if (folderFileiras() <= 0) tabFocus = 1, tabCursor = cabN();
   } else if (enter) {
     const CatItem *it = vitItem(vitFR, vitFC);
     if (it) abrirItem(it);
@@ -2104,6 +2187,7 @@ static void vitEvento(int k) {
     else if (l->mais) carregarMaisVistos(vitFR, 0);
   }
   if (vitFR < vitN && vitFC >= vitColunas(vitFR)) vitFC = vitLin[vitFR].n ? vitLin[vitFR].n - 1 : 0;
+  if (vitFR != antesR || vitFC != antesC) vitMexeu = 1;
   vitLembrarFoco();
 }
 
@@ -2111,13 +2195,49 @@ static void vitEvento(int k) {
 // o da Home Moderna; a fileira em foco sobe para ele e a seguinte espia embaixo.
 #define VIT_TITULO_H 46.0f
 #define VIT_CAB_FOLGA 24.0f   // entre o pe do cabecalho e o bloco do destaque
+static int folderDeitado(void) {
+  return folderFileiras() == COL_VIEW_FOLLOW_LAYOUT && ajustes_posteres_deitados();
+}
+static void vitMedida(float *w, float *h, float *p, float *rot) {
+  if (folderFileiras() == COL_VIEW_FOLLOW_LAYOUT) {
+    float dp = fmaxf(72.0f, ajustes_largura_poster_dp());
+    *w = roundf(dp * (folderDeitado() ? 1.24f * 1.34f : .84f * 1.08f) * 2.0f);
+    *h = folderDeitado() ? roundf(*w / 1.77f) : roundf(dp * 1.5f * .84f * 1.08f * 2.0f);
+    *p = *w + 24.0f;
+    *rot = 0.0f;
+  } else if (folderFileiras() == COL_VIEW_ROWS) {
+    *w = 248.0f; *h = 372.0f; *p = 264.0f;
+    *rot = ajustes_rotulos_poster() ? 80.0f : 0.0f;
+  } else home_vitrine_medida(w, h, p, rot);
+}
+static float vitTituloH(void) {
+  if (folderFileiras() == COL_VIEW_FOLLOW_LAYOUT) return 59.2f;
+  if (folderFileiras() == COL_VIEW_ROWS) return 45.2f;
+  return VIT_TITULO_H;
+}
 static float vitPasso(void) {
   float w, h, p, rot;
-  home_vitrine_medida(&w, &h, &p, &rot);
-  return VIT_TITULO_H + h + rot + 40.0f;
+  vitMedida(&w, &h, &p, &rot);
+  float gap = folderFileiras() == COL_VIEW_FOLLOW_LAYOUT ? 48.0f :
+              folderFileiras() == COL_VIEW_ROWS ? 44.0f : 40.0f;
+  return vitTituloH() + h + rot + gap;
 }
 // Topo da primeira fileira: o do layout da Home (home_vitrine_topo).
-static float vitTopo(void) { return home_vitrine_topo(vitPasso()); }
+static float vitTopo(void) {
+  if (folderFileiras() == COL_VIEW_FOLLOW_LAYOUT) return NV_TELA_H * (folderDeitado() ? .51f : .48f);
+  if (folderFileiras() == COL_VIEW_ROWS) return 584.0f;
+  return home_vitrine_topo(vitPasso());
+}
+static int vitLinhaVisivel(int r) {
+  return folderFileiras() != COL_VIEW_FOLLOW_LAYOUT || vitLin[r].n || vitLin[r].mais ||
+         vitLin[r].estado == VIT_CARREGANDO || vitLin[r].estado == VIT_PEND;
+}
+static int vitLinhaPos(int r) {
+  if (folderFileiras() != COL_VIEW_FOLLOW_LAYOUT) return r;
+  int pos = 0;
+  for (int i = 0; i < r && i < vitN; i++) pos += vitLinhaVisivel(i);
+  return pos;
+}
 
 #ifdef NV_TOUCH_UI
 static float vitToqueMaxY(void) {
@@ -2137,7 +2257,8 @@ static void vitAtualizar(float dt, Uint32 agora) {
   vitLembrarFoco();
   // Destaque: o item sob o foco; so troca depois de 140 ms parado e com a arte
   // nova decodificada (ou 700 ms de espera), e a arte nova entra em 250 ms.
-  { int des = !vitItem(vitFR, vitFC) ? -1 : vitFR * vitCap + vitFC;
+  { int des = !vitMexeu && folderFileiras() > 0 ? -1 :
+              !vitItem(vitFR, vitFC) ? -1 : vitFR * vitCap + vitFC;
     CatItem *it = vitChave(des);
     if (des != vitHeroDes) { vitHeroDes = des; vitHeroDesde = agora; }
     if (it && des != vitHeroAtual) {
@@ -2151,8 +2272,8 @@ static void vitAtualizar(float dt, Uint32 agora) {
       vitHeroEntra += dt / 0.25f;
       if (vitHeroEntra >= 1.0f) { vitHeroEntra = 1.0f; vitHeroAnt = -1; }
     } }
-  home_vitrine_medida(&w, &h, &passo, &rot);
-  alvo = (float)vitFR * vitPasso();
+  vitMedida(&w, &h, &passo, &rot);
+  alvo = (float)vitLinhaPos(vitFR) * vitPasso();
 #ifdef NV_TOUCH_UI
   if (!vtTelefone()) {
     toquerol_limpar(&vitToqueY);
@@ -2169,9 +2290,16 @@ static void vitAtualizar(float dt, Uint32 agora) {
     if (vitToqueX[r].livre) vitSx[r] = anim_clamp(vitSx[r], 0.0f, vitToqueMaxX(r));
     else
 #endif
-    if (r == vitFR)
-      vitSx[r] = anim_mola2(&vitSv[r], vitSx[r], vitFC > 1 ? (vitFC - 1) * passo : 0.0f,
-                            dt, NV_MOLA2_SCROLL);
+    if (r == vitFR) {
+      float x = vitFC > 1 ? (vitFC - 1) * passo : 0.0f;
+      if (folderFileiras() > 0) {
+        float direito = folderFileiras() == COL_VIEW_ROWS ? 48.0f : 0.0f;
+        float livre = NV_TELA_W - vtInicio() - direito - 8.0f;
+        float minimo = fmaxf(0.0f, vitFC * passo + w - livre);
+        x = anim_clamp(vitSx[r], minimo, vitFC * passo);
+      }
+      vitSx[r] = anim_mola2(&vitSv[r], vitSx[r], x, dt, NV_MOLA2_SCROLL);
+    }
   }
 }
 
@@ -2349,10 +2477,11 @@ void vertudo_evento(const SDL_Event *e) {
   }
   if(collection&&tabFocus) {
     int na = cabN(), est = estiloAbas();
+    if (folderTemModo() && k == SDLK_UP) return;
     if(ddAberto) { ddEvento(k); return; }
     if(k==SDLK_LEFT||(k==SDLK_UP&&ajustes_menu_topo())){ if(k==SDLK_LEFT&&tabCursor>0)tabCursor--; else pedMenu=1; }
     if(k==SDLK_UP&&!ajustes_menu_topo())pedRelogio=1;
-    if(k==SDLK_RIGHT&&tabCursor<na+(nAbas()>0))tabCursor++;   // o estilo so com abas
+    if(k==SDLK_RIGHT&&tabCursor<(folderTemModo() ? na - 1 : na + (nAbas()>0)))tabCursor++;
     // Paginas: a seta ja troca de pagina (o deslize e o feedback).
     if((k==SDLK_LEFT||k==SDLK_RIGHT)&&est==VT_AB_PAGINAS&&tabCursor<na&&tabCursor!=source)irPagina(tabCursor);
     if(k==SDLK_RETURN||k==SDLK_KP_ENTER) {
@@ -2369,7 +2498,10 @@ void vertudo_evento(const SDL_Event *e) {
     return;
   }
   if (precisaMontar(n)) montar(n);
-  if(k==SDLK_UP&&collection&&!seeAllNuvio()&&(n<1||celLin[foco]==0)){tabFocus=1;tabCursor=cursorInicial();return;}
+  if(k==SDLK_UP&&collection&&!seeAllNuvio()&&(n<1||celLin[foco]==0)){
+    if (!folderTemModo() || nAbas() > 0) { tabFocus=1;tabCursor=cursorInicial(); }
+    return;
+  }
   if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&erroImpedeAbrir()){desc_vertudo_mais();return;}
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat && temMaisVistos()) {
     carregarMaisVistos(0, 0); return;
@@ -3804,12 +3936,164 @@ static void botaoMaisVistos(float a, float x0, float y, int linha) {
                 ponteiroMaisVistos, carregarMaisVistos, linha, 0);
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static void folderVeu(GfxRect r, int vertical, const float (*stops)[2], int n, float a) {
+  const float bg = 13.0f / 255.0f;
+  for (int i = 1; i < n; i++) {
+    const float *de = stops[i - 1], *ate = stops[i];
+    GfxRect faixa = r;
+    if (vertical) {
+      faixa.y = roundf(r.y + r.h * de[0]);
+      faixa.h = roundf(r.y + r.h * ate[0]) - faixa.y;
+    } else {
+      faixa.x = roundf(r.x + r.w * de[0]);
+      faixa.w = roundf(r.x + r.w * ate[0]) - faixa.x;
+    }
+    float base = fminf(de[1], ate[1]) * a;
+    float delta = fabsf(de[1] - ate[1]) * a / fmaxf(.001f, 1.0f - base);
+    int borda = vertical ? (de[1] > ate[1] ? 1 : 0) : (de[1] > ate[1] ? 2 : 3);
+    gfx_rect(faixa, 0, GFX_VEU_CSS, 1, (float)borda, 1, base, bg, bg, bg, delta);
+  }
+}
+
+static void folderHeroArte(const char *url, GfxRect r, int moderna, float a) {
+  GLuint t = url[0] ? tex_obter_hero(url) : 0;
+  float asp = t ? tex_aspecto(url) : 0.0f;
+  if (asp <= 0.0f) return;
+  if (!moderna) {
+    gfx_tex_aspect_atual = asp;
+    gfx_rect(r, t, GFX_ARTE, 0, 0, -1, 24.0f / r.h, 1, 1, 1, a * .82f);
+    gfx_tex_aspect_atual = 0.0f;
+    return;
+  }
+  // object-fit: cover and object-position: 100% 0 in components-16.css.
+  GfxRect arte = r;
+  if (asp > r.w / r.h) { arte.w = r.h * asp; arte.x -= arte.w - r.w; }
+  else arte.h = r.w / asp;
+  gfx_recorte(r.x, r.y, r.w, r.h);
+  gfx_rect(arte, t, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, a);
+  gfx_sem_recorte();
+}
+
+static void folderHero(const CatItem *hero, const CatItem *ant, float topo, float a) {
+  static const float lateral[][2] = {{0, 1}, {.22f, .86f}, {.46f, .56f}, {.76f, .16f}, {1, 0}};
+  static const float inferior[][2] = {{.82f, 0}, {.892f, .25f}, {.955f, .65f}, {1, 1}};
+  static const float lateralCheio[][2] = {{0, 1}, {.22f, .9f}, {.46f, .8f}, {.76f, .42f}, {1, 0}};
+  static const float inferiorCheio[][2] = {{.64f, 0}, {.748f, .35f}, {.856f, .75f}, {1, 1}};
+  static const float rowsVeu[][2] = {{0, .95f}, {.26f, .86f}, {.62f, .35f}, {1, .15f}};
+  const float bg = 13.0f / 255.0f;
+  int moderna = folderFileiras() == COL_VIEW_FOLLOW_LAYOUT;
+  int cheio = moderna && ajustes_hero_cheio();
+  GfxRect r = moderna
+    ? cheio ? (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}
+            : (GfxRect){NV_TELA_W * .28f + 56.0f, 0, NV_TELA_W * .72f, topo + 124.0f}
+    : (GfxRect){48.0f, 40.0f - vitScroll, NV_TELA_W - 96.0f, 520.0f};
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, bg, bg, bg, a);
+  if (r.y + r.h <= 0.0f) return;
+  const char *fundo = col_banner(collection);
+  const char *arte = hero ? (hero->backdrop[0] ? hero->backdrop : hero->poster) : fundo;
+  if (ant && vitHeroEntra < 1.0f)
+    folderHeroArte(ant->backdrop[0] ? ant->backdrop : ant->poster, r, moderna, a);
+  folderHeroArte(arte, r, moderna, a * (ant ? vitHeroEntra : 1.0f));
+  if (moderna) {
+    GfxRect faixa = r;
+    faixa.w *= cheio ? .65f : .45f;
+    folderVeu(faixa, 0, cheio ? lateralCheio : lateral, sizeof lateral / sizeof *lateral, a);
+    folderVeu(r, 1, cheio ? inferiorCheio : inferior, sizeof inferior / sizeof *inferior, a);
+  } else folderVeu(r, 0, rowsVeu, sizeof rowsVeu / sizeof *rowsVeu, a);
+
+  float x = moderna ? 104.0f : 96.0f;
+  float base = moderna ? topo - 32.0f : r.y + 405.0f;
+  float largura = NV_TELA_W * .42f;
+  const char *nome = hero ? hero->titulo : collection->title;
+  const char *logo = hero ? hero->logo : collection->logo;
+  if (hero && moderna) {
+    const char *tipo = folderTipoRotulo(hero->tipo);
+    if (hero->sinopse[0]) {
+      float h = txt_bloco_corta(TXT_SINOPSE_25, hero->sinopse, 255, 255, 255,
+                                x, -200.0f, largura, 36.0f, 0.0f, 4);
+      base -= h;
+      txt_bloco_corta(TXT_SINOPSE_25, hero->sinopse, 255, 255, 255, x, base, largura, 36.0f, a, 4);
+      base -= 14.7f;
+    }
+    base -= 32.0f;
+    txt_desenhar_alpha(txt_linha(TXT_V2_24, tipo, 179, 179, 179, 255), x, base, a);
+    base -= 14.7f;
+  } else if (!moderna) {
+    char meta[160];
+    const char *tipo = folderTipoRotulo(hero ? hero->tipo : "series");
+    if (hero && hero->meta[0]) snprintf(meta, sizeof meta, "%s  •  %s", tipo, hero->meta);
+    else snprintf(meta, sizeof meta, "%s", tipo);
+    TxtLinha t = txt_linha_corta(TXT_V3_LN, meta, 255, 255, 255, 255, largura);
+    txt_desenhar_alpha(t, x, r.y + 414.0f, a * .76f);
+  }
+  float logoW = moderna ? 440.0f : 420.0f, logoH = moderna ? 200.0f : 180.0f;
+  GLuint tl = logo[0] ? tex_obter_logo_larg_qualquer(logo, logoW) : 0;
+  float asp = tl ? tex_aspecto(logo) : 0.0f;
+  if (asp > 0.0f) {
+    float w = fminf(logoW, asp * logoH), h = w / asp;
+    gfx_rect((GfxRect){x, base - (logoH + h) * .5f, w, h}, tl, GFX_TEXTO,
+             0, 0, 0, 0, 1, 1, 1, a);
+  } else {
+    TxtLinha t = txt_linha_corta(moderna ? TXT_G52B : TXT_AJ_NUM64,
+                                 nome, 255, 255, 255, 255, largura);
+    if (moderna && t.w < largura)
+      txt_tracking(TXT_G52B, nome, 255, 255, 255, x, base - t.h, a, -2.5f);
+    else txt_desenhar_alpha(t, x, base - t.h, a);
+  }
+}
+
+static void folderCartaz(const CatItem *it, GfxRect r, int foco, float a) {
+  int moderna = folderFileiras() == COL_VIEW_FOLLOW_LAYOUT;
+  float raioPx = moderna ? ajustes_raio_poster_px() : 12.0f;
+  float inset = moderna ? 4.0f : 2.0f;
+  r.x = roundf(r.x); r.y = roundf(r.y);
+  GfxRect imagem = {r.x + inset, r.y + inset, r.w - 2.0f * inset, r.h - 2.0f * inset};
+  float raio = raioPx / fminf(r.w, r.h), raioImagem = raioPx / fminf(imagem.w, imagem.h);
+  float ac = 1, av = 1, az = 1;
+  if (foco) {
+    ajustes_acento(&ac, &av, &az);
+    if (moderna) {
+      gfx_anel_fora(imagem, raioImagem, 0, 2.0f, .19f, .19f, .19f, a);
+      gfx_anel(imagem, raioImagem, 4.0f, ac, av, az, a);
+    } else gfx_anel_fora(r, raio, 0, 2.0f, ac, av, az, a);
+  }
+  const char *arte = folderDeitado() ? arteDeitada(it) : artePoster(it);
+  float asp = tex_aspecto(arte);
+  GLuint t = arte[0] ? tex_obter_larg_qualquer(arte, fmaxf(imagem.w, imagem.h * asp)) : 0;
+  if (!moderna) {
+    float fundo = foco ? 0.95f : 34.0f / 255.0f;
+    gfx_cor(r, raio, foco ? ac : fundo, foco ? av : fundo, foco ? az : fundo, a);
+  }
+  if (!t) gfx_cor(imagem, raioImagem, .19f, .19f, .19f, a);
+  if (t) {
+    gfx_tex_aspect_atual = asp > 0 ? asp : tex_aspecto(arte);
+    gfx_rect(imagem, t, GFX_ARTE, 0, 0, -1, raioImagem, 1, 1, 1, a);
+    gfx_tex_aspect_atual = 0.0f;
+  }
+  if (foco && moderna) gfx_anel(imagem, raioImagem, 4.0f, ac, av, az, a);
+  if (vistoItem(it)) badges_check_cartao(r, 0, a);
+  if (!moderna && ajustes_rotulos_poster()) {
+    TxtLinha t = txt_linha_corta(TXT_CALLOUT, it->titulo, 255, 255, 255, 255, r.w - 4.0f);
+    txt_desenhar_alpha(t, r.x + 2.0f, r.y + r.h + 8.0f, a);
+    int ano = nv_ano_meta(it->meta);
+    if (ano > 0) {
+      char texto[16];
+      snprintf(texto, sizeof texto, "%d", ano);
+      txt_desenhar_alpha(txt_linha(TXT_CAPTION2, texto, 179, 179, 179, 255),
+                         r.x + 2.0f, r.y + r.h + 44.0f, a);
+    }
+  }
+}
+#endif
+
 static void vitDesenhar(float a, float x0) {
   vitProjetar();
   float w, h, passo, rot, pas = vitPasso(), topo = vitTopo();
   CatItem *hero = vitChave(vitHeroAtual), *ant = vitChave(vitHeroAnt);
   int arte = 0;
-  home_vitrine_medida(&w, &h, &passo, &rot);
+  int oficial = folderFileiras() > 0;
+  vitMedida(&w, &h, &passo, &rot);
 #ifdef NV_TOUCH_UI
   if (vtTelefone()) {
     vitPonteiroPronto = 0;
@@ -3821,32 +4105,38 @@ static void vitDesenhar(float a, float x0) {
     ponteiro_rolagem(toqueVitrineRolar);
   }
 #endif
-  // A tela inteira ja e pintada pela arte do destaque (e o clear do quadro): so
-  // a abertura/saida, com a Home por baixo, precisa do fundo escuro.
-  if (a < 0.99f) { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a); }
-  if (hero) {
-    if (ant && vitHeroEntra < 1.0f) arte |= home_vitrine_arte(ant, a);
-    arte |= home_vitrine_arte(hero, a * (ant ? vitHeroEntra : 1.0f));
+#ifdef NV_TPK_NUVIO_HOME
+  if (oficial) folderHero(hero, ant, topo, a);
+#endif
+  if (!oficial) {
+    if (a < 0.99f) { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+      gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a); }
+    if (hero) {
+      if (ant && vitHeroEntra < 1.0f) arte |= home_vitrine_arte(ant, a);
+      arte |= home_vitrine_arte(hero, a * (ant ? vitHeroEntra : 1.0f));
+    }
+    if (!arte) fundoColecao(a);
+    degradeMarca(a, home_vitrine_layout() == HOME_LAYOUT_DINAMICA ? NV_TELA_H : NV_SHELF_TOP);
+    // Espaco para o anel e a legenda abaixo da ilha da colecao.
+    cabCy = NV_ILHA_Y + NV_ILHA_H + 14.0f + NV_CTRL_H * 0.5f;
+    if (hero) vitHeroTopo = home_vitrine_texto(hero, topo, cabCy + 34.0f + VIT_CAB_FOLGA, a);
   }
-  if (!arte) fundoColecao(a);
-  degradeMarca(a, home_vitrine_layout() == HOME_LAYOUT_DINAMICA ? NV_TELA_H : NV_SHELF_TOP);
-  // O bloco do destaque comeca abaixo do cabecalho (anel e legenda descem ate
-  // ~34 px do centro da linha), com folga: logo largo, alto ou nome em texto.
-  cabCy = NV_ILHA_Y + NV_ILHA_H + 14.0f + NV_CTRL_H * 0.5f;
-  if (hero) vitHeroTopo = home_vitrine_texto(hero, topo, cabCy + 34.0f + VIT_CAB_FOLGA, a);
 
   // As fileiras, recortadas abaixo do texto do destaque.
-  gfx_recorte(0.0f, topo - 8.0f, NV_TELA_W, NV_TELA_H - topo + 8.0f);
+  float corte = folderFileiras() == COL_VIEW_ROWS ? 0.0f : topo - (oficial ? 0.0f : 8.0f);
+  float margem = folderFileiras() == COL_VIEW_ROWS ? 48.0f : 0.0f;
+  gfx_recorte(margem, corte, NV_TELA_W - margem * 2.0f, NV_TELA_H - corte);
   for (int r = 0; r < vitN; r++) {
-    float y = topo + r * pas - vitScroll, cy = y + VIT_TITULO_H;
-    float ac = a * (r == vitFR ? 1.0f : 0.78f);
+    if (!vitLinhaVisivel(r)) continue;
+    float y = topo + vitLinhaPos(r) * pas - vitScroll, cy = y + vitTituloH();
+    float ac = a * (oficial || r == vitFR ? 1.0f : 0.78f);
     VitLin *l = &vitLin[r];
     TxtLinha tt;
     if (y > NV_TELA_H) break;
-    if (y + pas < topo - 8.0f) continue;
-    tt = txt_linha_corta(TXT_ROW_TITULO, l->nome[0] ? l->nome : "—", 245, 246, 249, 255, 900);
-    txt_desenhar_alpha(tt, x0, y, ac);
+    if (y + pas < corte) continue;
+    tt = txt_linha_corta(oficial ? TXT_DET_META_GEN : TXT_ROW_TITULO, l->nome[0] ? l->nome : "—",
+                         oficial ? 255 : 245, oficial ? 255 : 246, oficial ? 255 : 249, 255, 900);
+    txt_desenhar_alpha(tt, folderFileiras() == COL_VIEW_ROWS ? 48.0f : x0, y - (oficial ? 1.0f : 0.0f), ac);
     if (l->n > 0) {
 #ifdef NV_TOUCH_UI
       if (vtTelefone()) {
@@ -3861,7 +4151,7 @@ static void vitDesenhar(float a, float x0) {
         int sel = r == vitFR && c == vitFC && !tabFocus;
         if (cx + w < 0.0f) continue;
         if (cx > NV_TELA_W) break;
-        if (sel) {
+        if (sel && !oficial) {
           if (ajustes_borda_foco())
             foco_anel(base, ajustes_raio_poster_px() / (w < h ? w : h), 1.0f, a);
           else card = foco_zoom(base, 1.0f);
@@ -3875,7 +4165,11 @@ static void vitDesenhar(float a, float x0) {
           float by = card.y + (card.h - seta.h - 14.0f - rotulo.h) * .5f;
           txt_desenhar_alpha(seta, card.x + (card.w - seta.w) * .5f, by, ac);
           txt_desenhar_alpha(rotulo, card.x + (card.w - rotulo.w) * .5f, by + seta.h + 14.0f, ac);
-        } else home_vitrine_cartao(vitItem(r, c), base, card, ac);
+        }
+#ifdef NV_TPK_NUVIO_HOME
+        else if (oficial) folderCartaz(vitItem(r, c), base, sel, ac);
+#endif
+        else home_vitrine_cartao(vitItem(r, c), base, card, ac);
 #ifdef NV_TOUCH_UI
         if (vtTelefone()) {
           float left = fmaxf(base.x, x0), right = fminf(base.x + base.w, NV_TELA_W);
@@ -3924,6 +4218,7 @@ static void vitDesenhar(float a, float x0) {
                        x0, topo + 20.0f, a);
   }
   gfx_sem_recorte();
+  if (oficial) return;
 
   // A faixa de cima: a colecao a que isto pertence e o botao "Exibição".
   { TxtLinha eb = txt_linha(TXT_HERO_META, rotuloGrupo(), 214, 219, 227, 255);
@@ -4115,7 +4410,7 @@ void vertudo_desenhar(Uint32 agora) {
   // No folderDetail oficial nao ha pilula de exibicao no topo (medido no
   // frame): ela so aparece, sob o molde da pasta, quando o cursor vai
   // ate a posicao dela — a funcao de trocar de exibicao continua acessivel.
-  if (collection && (!folderNuvio() || (tabFocus && tabCursor >= cabN())))
+  if (collection && !folderTemModo() && (!folderNuvio() || (tabFocus && tabCursor >= cabN())))
     botaoExibicao(a, cabCy);
 
   if (n > 0 && !vtTelefone() && !seeAllNuvio() && !folderNuvio()) { if (lay == VT_LAY_FLUXO) fluxoInfo(a, x0); else painel(a); }

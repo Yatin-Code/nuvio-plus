@@ -52,6 +52,9 @@ typedef struct {
   long traktLista;     // id da lista no Trakt
   char filtros[384];   // objeto "filters" cru; o montador da URL traduz
 } ColSource;
+typedef enum {
+  COL_VIEW_TABBED_GRID = 0, COL_VIEW_ROWS, COL_VIEW_FOLLOW_LAYOUT
+} ColViewMode;
 typedef struct {
   char id[96], title[128], group[64], cover[512], hero[512], logo[512];
   /* backdropImageUrl da COLECAO (o grupo), a arte que vale para toda pasta que
@@ -92,6 +95,7 @@ typedef struct {
   /* FORMA DO CARTAO da pasta (COL_FORMA_*): o `tileShape` que o editor de
      colecoes do app web grava por pasta. Ver col_forma_texto. */
   int forma;
+  ColViewMode viewMode;   // viewMode da colecao, compartilhado pelas pastas do grupo
   /* AS FONTES NAO MORAM MAIS NA PASTA (#255): eram 32 x 1512 bytes embutidos
      em cada uma, para uma media de 2 fontes por pasta. `sources` aponta para o
      bloco de fontes do conjunto (colecoes.c) e e valido para ler ate

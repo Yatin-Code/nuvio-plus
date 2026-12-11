@@ -273,6 +273,120 @@ confirms the active Movie type and asserts the loaded catalog revision is
 unchanged. The assertion failed on the prior renderer and passed after the
 fix. The Type picker capture still measures 96.84% exact pixels.
 
+#### #24 Folder Follow Layout and Rows
+
+The account pull and packaged collection import now carry the collection's
+`viewMode` into the existing `vertudo_colecao()` route. A real TV folder
+opens Modern-style source rows for `FOLLOW_LAYOUT` or when the Home
+preference is Modern. Otherwise it uses the saved Rows or Tabbed Grid mode.
+This follows `folderDetailScreenMethods-01-get-route-state-key.js:167–169`.
+Each source has its own load state and row. Legacy still opens the same
+screen for all three saved modes. The legacy fixture renders produced
+identical PNGs for all three.
+
+| Same 1920×1080 fixture | First pass exact RGB | Fixed pass exact RGB | Mean RGB error before → after |
+| --- | ---: | ---: | ---: |
+| Follow Layout, first poster focused | 34.75% | 36.19% | 7.63 → 6.39 / 255 |
+| Rows, first poster focused | 31.56% | 34.65% | 4.77 → 2.38 / 255 |
+
+The source rows use the same 12- and 4-item fixture pages and local art in
+the browser and native captures. The Rows title now spans x100–287,
+y382–429 in both. The Follow Layout title still ends 3 px wider and 2 px
+lower. Follow Layout also differs in backdrop brightness and poster
+resampling. Rows still differs in poster resampling, focus borders and
+text rasterization. Captures and RGB difference maps are under
+`build/parity-review/2026-12-10/folder-modes/`. Use
+`folder_reference.html?layout=follow|rows` and `NUVIO_FOLDER_MODE=FOLLOW_LAYOUT`
+or `ROWS` with the native shot harness. In the same harness, `modern`
+with a saved Tabbed Grid mode produces the identical Follow Layout PNG.
+Native assertions pass for source identity, D-pad focus and return to the
+previous column, OK opening a title, and Back leaving the folder.
+
+The official All tab and automatic in-row pagination are still open. The
+native preview keeps a 12- or 20-item row limit and opens the full source
+at the end when more items are available. Hold-menu behavior and Back
+after returning from a real title, live TMDB/Trakt and add-on rows, and
+real Samsung rendering and remote timing still need verification. ARM
+Tizen syntax, the collection store and both pagination modes passed.
+The supplementary Linux exhibition harness stops on a Timeline cell
+overlap that also reproduces on the starting revision.
+
+#### #18 Discover genre options
+
+The flag-on picker now reads the selected catalog's `extra.genre.options`
+from the native manifest cache and sends the declared value unchanged to
+the catalog loader. This follows `discoverScreenMethods-01-clear-closing-picker.js:295–305`.
+The 1080p placeholder fixture uses the official renderer and the same
+`discover-manifest.json` as the native picker. The open Genre menu
+measures 96.54% exact RGB pixels with mean error 0.97 / 255. Text edges,
+menu shadow and the precise poster columns still differ. Captures and
+the difference map are under `build/parity-review/2026-12-10/discover-genres/`.
+
+The native D-pad test confirms the second declared option
+`Experimental & Noir` and receives the one-title response for that
+encoded path. The headless Back check passes with the flag on and off.
+To reproduce, load `discover.html?art=placeholder&picker=genre`, serve
+`tests/fixtures/discover-manifest.json` as `discover-manifest.json`, and
+serve `discover-genre-result.json` at the first filtered request
+`catalog/movie/movies/genre=Experimental & Noir&skip=0.json` under the
+same sample native catalog base. Set `NUVIO_DISCOVER_GENRE_BASE` to that
+base for `explorar_shot`. Catalogs still come from native published
+rows, so live-only catalog availability and TV navigation remain open.
+
+#### #16 Classic and Grid Home
+
+Classic now uses the official Continue Watching card treatment already
+used by Grid, including artwork without focus scaling, the time badge,
+episode code and subtitle, and a 3 px progress strip. Its 432×247 px
+outer box and 428×243 px image match the browser measurements. Classic
+also shares Grid's hero copy with the rating and year on one line.
+Grid's first progress fill now occupies y684–686 in both renders.
+
+| Same 1920×1080 fixture | Previous exact RGB | Current exact RGB | Mean RGB error before → after |
+| --- | ---: | ---: | ---: |
+| Classic with Continue Watching | 6.82% | 8.58% | 60.04 → 56.12 / 255 |
+| Grid with Continue Watching, first card | 20.92% | 20.94% | 5.69 → 5.43 / 255 |
+
+Grid still differs in artwork filtering, fonts, focus border color and
+spacing. Both retain open TV navigation and timing checks. Evidence for
+this pass is under `build/parity-review/2026-12-10/classic-continue/`.
+Run `home_grid_reference.html?layout=classic` with the same exported
+`grid.tsv`, and set `NV_HOME_EXP=3` in the native capture harness.
+The Classic test checks layout choice persistence and card sizes.
+Both flag modes passed when linked against their corresponding Linux
+objects. The shell harness now uses one flag mode across all its
+objects, including the settings and console modules.
+
+#### #16 Classic Home geometry follow-up
+
+The matched fixture measures a 444 px browser hero and its first shelf
+starts at y462. The native hero now uses those dimensions, the centered
+cover crop and the browser's vertical gradient. Source:
+`components-12.css:426–439`, `components-13.css:284–297,335–345` and
+`components-15.css:195–221`. The catalog shelf includes 8 px of track
+padding and its portrait art has the 4 px combined card and frame inset
+defined in `components-14.css:79–161`. Classic row headings use white.
+
+| Same fixture at 1920×1080 | Exact RGB pixels | Differing pixels | Mean RGB error before → after |
+| --- | ---: | ---: | ---: |
+| First Continue Watching card focused | 639,101 / 2,073,600 (30.82%) | 1,434,499 | 56.121 → 3.648 / 255 |
+| Second card focused, shelves from y444 | 563,967 / 1,221,120 (46.18%) | 657,153 | 59.471 → 3.380 / 255 |
+| First catalog row region, y800–1079 | 243,703 / 537,600 (45.33%) | 293,897 | 58.796 → 2.787 / 255 |
+
+The first pair uses identical exported titles, playback progress and
+artwork. Native D-pad input reached Continue Watching column 0 and
+Right moved to column 1. After that movement the native hero intentionally
+follows the focused title, while the web fixture keeps the initial hero.
+The full second pair has 563,975 matching and 1,509,625 differing pixels.
+The Continue Watching heading ink starts at y468 native and y467 web.
+The catalog heading starts at y829 native and y827 web, measured as the
+first row with more than five near-white glyph pixels. Text wrapping,
+poster and background resampling, focus border, and native TV navigation
+and timing remain open. The Classic test passed with the feature on and
+off, and ARM Tizen syntax passed for both. The browser and native frames,
+side-by-sides, and pixel count log are in
+`build/parity-review/2026-12-10/classic-geometry/`.
+
 ## Strict parity implementation — 2026-12-03
 
 **Review update — 2026-12-05:** Rivet's original Media Servers draft was
@@ -1169,19 +1283,19 @@ The packaged router exposes 30 registered routes. The 34 checklist steps also in
   rendering and remote behavior are harness-verified only (TV-blocked). No
   TPK or Actions work was started.
 - **16 Classic and Grid Home** `home`
-  - [~] 16.1 Classic layout — `5f27776` renders the persisted Classic selection in the native preview and is included in the GitHub TPK. Home and Classic host tests pass in both modes. Match sidebar, indicators and like-for-like catalog geometry using the current captures. Verify navigation and persistence on TV.
-  - [~] 16.2 Grid layout — Grid renders an adaptive poster layout and handles visual-row focus, See All placement and focus across row boundaries. The [first preview](../strict-forge-home/build/official-capture/grid-home-native.png) showed sidebar clipping and unwanted hero actions. Forge verified the [fixed-sidebar preview](build/parity-review/2026-12-03-strict/16-native-grid-fixed.png) fits every visible poster and the [floating-sidebar preview](build/parity-review/2026-12-03-strict/16-native-grid-floating.png) clears the first column and removes the unwanted hero actions. The native preview uses sample media and has no Continue Watching row, unlike the [official frame](build/parity-review/2026-12-02/official/16-home-grid.png). The renderer is integrated locally. Compare like-for-like Continue Watching, hero artwork and remote timing and run the Samsung TV check. Linux update 2026-12-10: `tests/homelayouts_shot.sh` gained `NV_HOME_EXP=1/2/3` (writes the profile experience choice the flag-on renderer actually reads; `homeLayoutLocal` alone rendered Modern) plus ffmpeg PNG conversion. Flag-on Grid capture (`NV_HOME_EXP=2`, EXIT=0) now truly renders Grid with the seeded Continue Watching landscape row: 400px hero, no action button, centered indicators, CW row + catalog poster rows (`build/parity-review/2026-12-10/grid2/`, side-by-side `comparisons/grid-vs-official.png` vs `16-home-grid.png`). Residual: native CW cards carry an IMDb chip the official Grid CW cards do not (title/episode/progress only); remote timing and the Samsung TV check remain. Modern flag-on capture likewise via `NV_HOME_EXP=1` (`modern2/`).
+  - [~] 16.1 Classic layout — the persisted Classic choice and the shared official Continue Watching card and hero copy pass the host checks in both modes. The [matched Classic capture](build/parity-review/2026-12-10/classic-continue/classic-final-side.png) still differs in banner height, crop and catalog typography. Verify navigation, persistence and held remote input on TV.
+  - [~] 16.2 Grid layout — the adaptive grid, visible-row focus and Continue Watching are implemented. In the [matched Grid capture](build/parity-review/2026-12-10/classic-continue/grid-after-side.png), the progress fill aligns with the browser. Artwork, type, borders and spacing still differ. Verify on-TV navigation and timing.
 
 ## Group 3 — Browsing, saved titles and collections (in progress)
 
 - [~] 17 Search `search` — Forge compared the [first native empty state](build/parity-review/2026-12-03-strict/17-native-empty-search.png) with the [official frame](build/parity-review/2026-12-02/official/17-search.png). The [reviewed native preview](build/parity-review/2026-12-03-strict/17-native-search-compass.png) now uses the compass artwork from the official app's bundled icon. The desktop route exercised Search to Discover and Back to the original Home poster. Fine typography, the exact magnifying-glass treatment, populated results, typing and keyboard behavior still need review. Linux capture update 2026-12-10: `tests/busca_shot.sh` ported to the Linux offscreen pattern (`colecoesui_shot.sh`/`retry_shot.sh`: pkg-config SDL, `-lGLESv2`, `SDL_VIDEODRIVER=offscreen`, ES context under `NV_LINUX_DESKTOP` because desktop 2.1 segfaults llvmpipe, BMP->PNG via ffmpeg, shot exit status preserved past conversion) and the Cyrillic scene gained the flag-on grade-opening RETURN; both modes now run to EXIT=0 on this host with all 24 scenes. Flag-on empty state vs official `17-search.png` (`build/parity-review/2026-12-10/search-linux/comparison-busca-vazio.png`): field x182 y22 1676x110 vs official x180 y20 1679x114 (114 includes the focused shadow ring; CSS height is 110, already matched), magnifier bbox identical (native x902-1001 y237-337 vs official x901-1000 y237-335) with +23% ink (heavier native glyph stroke), title width 404 vs 392, subtitle width 267 vs 281 — geometry matches the CSS tokens, residuals are substitute-font stroke/metrics. Populated-results official frame still missing.
-- [~] 18 Discover `discover` — the desktop preview reached Discover from Search, then Back restored Search and the original Home poster. An initial fixture timed out at shutdown. The longer rerun through Details and sample playback and the targeted route test both exited successfully. Comparing the [first preview](build/parity-review/2026-12-03-strict/18-native-discover-before-fix.png) and the [official reference](build/parity-review/2026-12-02/official/18-discover-loading.png) exposed a blue background, distorted focus ring, overlapping header and sidebar occlusion. Forge confirmed all four were corrected in the [reviewed preview](build/parity-review/2026-12-03-strict/18-native-discover-empty-reviewed.png), which used a catalog fixture without add-ons. Populated, error and loading layouts, provider-specific genre lists and the Samsung TV remote still need checks. Linux update 2026-12-10: `tests/explorar_shot.sh` ported to the Linux offscreen pattern (both modes EXIT=0; climates scenes 1-6 populated from the synthetic catalog) and gained Discover-mode scenes 7-8 flag-on (EXIT=0): 7 = loading with a mute-host seed (spinner + "Carregando…" centered under the filters, `desc_vertudo_carregando()` asserted; `build/parity-review/2026-12-10/explorar-linux4/exp-7-discover-carregando.png`), 8 = settled empty/error with an invalid-host seed (filters show Tipo/Catálogo/Gênero = Filme/Movies/Padrão, body "Nada por aqui", n=0 asserted). Side-by-side vs the official loading frame: `comparisons/discover-loading-vs-official.png` (official frame has items already loaded with placeholder posters; native loading markup matches the official spinner+label structure). Residuals: a populated-items Discover capture still needs a local catalog server/fixture (the offline seed cannot fill the vertudo buffer); the picker chevron is the letter "v" (no down-chevron asset in the bundle); PT loading copy unverified against the `discover_loading` string key.
+- [~] 18 Discover `discover` — the desktop preview reached Discover from Search, then Back restored Search and the original Home poster. An initial fixture timed out at shutdown. The longer rerun through Details and sample playback and the targeted route test both exited successfully. Comparing the [first preview](build/parity-review/2026-12-03-strict/18-native-discover-before-fix.png) and the [official reference](build/parity-review/2026-12-02/official/18-discover-loading.png) exposed a blue background, distorted focus ring, overlapping header and sidebar occlusion. Forge confirmed all four were corrected in the [reviewed preview](build/parity-review/2026-12-03-strict/18-native-discover-empty-reviewed.png), which used a catalog fixture without add-ons. Populated, error and loading layouts, provider-specific genre lists and the Samsung TV remote still need checks. Linux update 2026-12-10: `tests/explorar_shot.sh` ported to the Linux offscreen pattern (both modes EXIT=0; climates scenes 1-6 populated from the synthetic catalog) and gained Discover-mode scenes 7-8 flag-on (EXIT=0): 7 = loading with a mute-host seed (spinner + "Carregando…" centered under the filters, `desc_vertudo_carregando()` asserted; `build/parity-review/2026-12-10/explorar-linux4/exp-7-discover-carregando.png`), 8 = settled empty/error with an invalid-host seed (filters show Tipo/Catálogo/Gênero = Filme/Movies/Padrão, body "Nada por aqui", n=0 asserted). Side-by-side vs the official loading frame: `comparisons/discover-loading-vs-official.png` (official frame has items already loaded with placeholder posters; native loading markup matches the official spinner+label structure). Residuals: a populated-items Discover capture still needs a local catalog server/fixture (the offline seed cannot fill the vertudo buffer); the picker chevron is the letter "v" (no down-chevron asset in the bundle); PT loading copy unverified against the `discover_loading` string key. The [matched Genre picker](build/parity-review/2026-12-10/discover-genres/discover-side.png) uses the catalog’s declared options and confirms a real filtered fixture response.
 - [~] 19 Catalog see-all `catalogSeeAll` — the 1080p grid preserves the catalog title and supports the optional add-on subtitle, even for a catalog assigned to a folder. Vertical navigation remembers the destination row’s last column and starts an unseen row at its first card. The revised [loading comparison](build/parity-review/2026-12-03-strict/19-see-all-loading-comparison.png) and [populated frame with poster labels](build/parity-review/2026-12-03-strict/19-native-see-all-labels.png) cover the copy, card title and year, and focus outline. Host tests verify paging and closing the overlay with Back. Returning focus to the originating Home card, comparing populated grids with the same data and verifying live paging on Samsung TV remain open.
 - [~] 20 Actor/person details `castDetail` — the desktop route shows profile metadata, an expandable biography, valid dates with age, an initial when a portrait is missing, and a filterable portrait or landscape filmography. The [appearance comparison](build/parity-review/2026-12-03-strict/20-actor-date-comparison.png) uses different content and base colors. Filmography typography, date copy for other languages, loading, retry, matched live content and Samsung TV behavior remain open. Typography update 2026-12-10 (flag-gated, step 20): filmography card title now TXT_V3_LN 32/Medium at width cardW-8 (was TXT_DET_META2 23R full width; official components-51.css:547-557 is 32/48 500 with 16px top / 4px side padding); filmography section title now TXT_G40B 40/Bold (new parity-only style; official :433-438 is 40/56 600, light-on-dark -> Bold per the text.c 600 rule); error title now TXT_LOGIN_CARD 40/Medium (official :646-652 is 40/56 500; was TXT_HEADLINE 38/Medium). `tests/detail_nuvio.sh` asserts the three tokens (new "20 person typography tokens" line ok flag-on; the suite still stops at the pre-existing section-21 entity assert, reproduced on the clean tree). Error-state visual gate: `tests/retry_shot.sh` flag-on 1920x1080 capture vs the official retry fixture (`build/parity-review/2026-12-10/person/comparison-pessoa-erro.png`, native left / official right) — title/message/pill tops align (430/431, 499/499, 576/576) and pill height matches (88/88, fill #e0e0e0 = official default --secondary-variant); residuals: glyph widths run narrow with the native substitute font (title 407x37 vs official 457x40), and the Retry label is unscaled 28/Medium (63x27, ink 420) vs official focused text scaled 1.1 at 600 (90x28, ink 899) — no native text-scale draw yet. Bio hint update 2026-12-10 (flag-gated, step 20): the expanded biography now draws the official hint (castDetailScreenMethods-01:352, key `hero_synopsis_dismiss_hint`; components-51.css:419-425 is 24/32, margin-top 16 under the flex bio-wrap, --text-tertiary #808080) — `NV_NUVIO_PESSOA_BIO_DICA` = TXT_V2_24 (24/400) at the hero bottom (16px bottom padding, :300), clip shortened by the 16+32 hint strip, Back already closed the expanded state first. New i18n key "Volte para fechar." in all idioma_*.h (official strings.xml wording; sr has no official value and falls back empty). Checks: syntax off/on EXIT=0, `git diff --check` EXIT=0, `tests/detail_nuvio.sh` new token line ok flag-on (suite still stops at the pre-existing section-21 entity assert; flag-off passes), `tests/pessoa_corrida.sh` PASS both modes, `tests/idioma_decimal.sh` PASS (`ajustes_idioma_disco.sh` is macOS-only and fails on this Linux host at `-framework`, pre-existing). Visual: `tests/retry_shot.sh` gains the `pessoa-bio-expandida` scene (fixture key file + stubbed long biography; pessoa.c is compiled with the network stub, so no real TMDB call) — native 1920x1080 capture `build/parity-review/2026-12-10/person-bio/pessoa-bio-expandida.png` measured: hint ink x466-663, glyphs y1038-1055 inside the 1032-1064 line box, darkest core pixels exactly (128,128,128), 1016-1032 gap and 1064-1080 bottom-pad bands clean. No official expanded-biography frame exists yet, so there is no official side-by-side for this state. Count-badge update 2026-12-10 (flag-gated, step 20): the filmography count now draws in the official token (components-51.css:441-451 is 24/32 500, --text-tertiary, on #2d2d2d with 4px/16px padding and 8px radius; the native box geometry already matched) — new parity-only style TXT_G24M (24/Medium) via `NV_NUVIO_PESSOA_CONTAGEM`, ink corrected from (190,195,205) to tertiary (128,128,128). `tests/detail_nuvio.sh` token line ok flag-on (same pre-existing section-21 stop); syntax off/on EXIT=0. The retry-shot bio scene now also saves the collapsed frame (`pessoa-filmo.png`): badge measured x349-394, exact fill y593-630 (nominal 592-632 h40, rounded corners), digit core (128,128,128) at x366-375. Letter-spacing 1px has no native text-draw equivalent yet (recorded gap). Born/age copy update 2026-12-10 (flag-gated): the fact line now uses the official `cast_detail_born`/`cast_detail_age` wording in every language (PT-BR "Nascimento:"/"%d anos", EN "Born:"/"age %d"; sr falls back empty, no official value) via new i18n keys `Nascimento` and `%d anos`; the date itself already went through `idioma_data_curta` (Intl d-MMM-y equivalent). Still open: official side-by-sides for the populated filmography and expanded-bio states, badge letter-spacing, matched live content and Samsung TV behavior.
 - [x] 21 TMDB entity browse `tmdbEntityBrowse` — Wave 1 integrated to main 2026-12-09 (parity/local base); host suites pass on main, TV/live checks still pending.
 - [~] 22 Library `library` — Saved has the two filter rows and genre, year and watched controls. Up/Down selects an option, OK applies it and Back cancels. The flag-on Servers tab lists Jellyfin, Emby and Plex libraries from their active provider inventory, including empty libraries even when the Home catalog has no rows. Local test-server navigation checked the configured server names, a 48-to-60 title page transition, an empty library and switching to Emby. Provider integration and Library filter suites pass in both feature modes. In the same-fixture 1080p pairs in `build/library-22/`, 98.803% of empty-screen pixels and 98.552% of populated-screen pixels matched RGB exactly (24,817 and 30,019 differences). The browser reference used its fallback font. The flag-on title and tab text now use the reference sizes and tab weight. Cloud playback and its tab, per-library selection, remaining text and edge differences, and live Samsung TV checks remain open.
 - [~] 23 Collections `collections` — integrated browsing from Advanced Add-ons. The focused collection stays visible on reopen, and Back restores the Collections row in Add-ons. The [1080p comparison](build/parity-review/2026-12-03-strict/23-collections-reopened-comparison.png) confirms focus and clipping with sample collections. New, reorder, edit and delete actions, background and typography are open.
-- [~] 24 Collection folder `folderDetail` — the Collections route opens the existing native See All overlay for a selected folder. The desktop fixture verifies multi-folder selection and restored focus. The official folder-detail design, live contents and TV behavior remain open. Scoped 2026-12-10 from the official source (`folderDetailScreenMethods-03-render.js`, `components-52.css:155-330`): sticky header with eyebrow = collection title (18px uppercase, letter-spacing .08em, `--text-secondary`), source-tab pills (18px/600, 999px radius, selected/focused states), body either TABBED_GRID for the selected tab or one row per source tab (row title 26px/600, poster track gap 16), and a follow layout variant (520px hero, backdrop brightness .82, title 64px/700, meta 26px/500 at 76% white, description 22px). Native entry is `vertudo_colecao()` (`src/home.c:3349`, `src/vertudo.c:719`) into the multi-layout See All screen; the first slice is a flag-on folderDetail screen reusing that data path (collection sources/tabs + paged items) with the header/tabs/rows above, leaving vertudo layouts untouched for catalog See-all. No official folderDetail frame exists in `build/` yet, so the fixture render comes first. Slice landed 2026-12-10 (flag-gated): `folderNuvio()` (collection + Grade lay, not Directors/phone) switches the geometry to the catalog-seeall measures (x48, full width, 16px gap, ≤8 cols, labels via `ajustes_rotulos_poster`) and `themeHeader` draws the official header: eyebrow = collection/group title uppercased, 18px, secondary (179,179,179 core measured), title 56px at y65, source-tab pills 47.6px high, 14px gap, 22px padding (fill measured (25,25,25) = white 5% over #0d0d0d; 1px ring 14%/30%; focused = #303030 fill + accent ring + 22% outer ring), grid top 233.48px (167.88 single-source), solid #0d0d0d background, no detail panel; empty/loading reuse the seeall block. Evidence: `tests/vertudo_shot.sh` now runs on Linux in both modes EXIT=0 (folderTopo asserts 233.48/167.88 flag-on, director excluded); flag-on capture + before/after in `build/parity-review/2026-12-10/vertudo-linux3/` and `comparisons/folder-before-after.png` (pill tops measured y144-192, eyebrow ink y28-41, title ink y78-119). Residuals: FOLLOW_LAYOUT (modern-preference hero+rows) and the collection viewMode store field are not implemented (Grade always tabbed here); the native Exibicao pill stays top-right (official has none); eyebrow/title use Bold substitutions for official 400 weights and letter-spacing .08em is unsupported; poster labels follow the existing pref (off in the sample); TV behavior pending. Issue stays open.
+- [~] 24 Collection folder `folderDetail` — the Collections route uses the saved Tabbed Grid, Rows or Follow Layout mode. A Modern Home preference also opens Follow Layout. Independent source loads and D-pad focus run through the existing native folder entry point. The [Follow Layout](build/parity-review/2026-12-10/folder-modes/final-follow-side.png) and [Rows](build/parity-review/2026-12-10/folder-modes/final-rows-side.png) measurements are recorded above. The official All tab, in-row pagination, hold behavior, live catalogs and Samsung TV checks remain open.
 - [ ] 25 Collection and folder editor `collectionEditor` — partial 2026-12-09: local display name (existing) plus local tile shape per collection (colecoes.c col_forma_local_*, editor field in colecoesui.c; official Poster/Wide/Square order), `tests/colecoes.sh` + `tests/colecoesui_nuvio.sh` PASS both modes. Still open: account-write fields (new/edit/delete collection and folders, artwork URLs, sources, pin-to-top, focus glow) — the native store has no collection write API.
 
 ## Group 4 — Preferences, integrations and release screens (Settings started)

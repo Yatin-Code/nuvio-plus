@@ -26,6 +26,7 @@
 #include "rail_shot.h"
 #include "dados.h"
 #include "descoberta.h"
+#include "addons.h"
 #include "fileiras.h"
 #include "vidro_telas.h"
 #include <SDL2/SDL.h>
@@ -198,6 +199,39 @@ static void esperarDiscover(void) {
   assert(!desc_vertudo_carregando());
 }
 
+static void descobrirPorGenero(const char *base) {
+  char url[NV_ADDON_PEDIDO_MAX], manifest[2048];
+  FILE *f = fopen("tests/fixtures/discover-manifest.json", "rb");
+  assert(f);
+  size_t n = fread(manifest, 1, sizeof manifest - 1, f);
+  assert(n > 0 && feof(f));
+  fclose(f);
+  manifest[n] = 0;
+  nv_addon_url(url, sizeof url, base, "/manifest.json");
+  assert(url[0]);
+  desc_manifesto_cache_guardar(url, addons_versao(), manifest);
+  for (int i = 2; i <= 4; i++) {
+    char id[32];
+    snprintf(id, sizeof id, "tt-disc-%02d", i);
+    cat_historico_definir_id(id, "movie", 1);
+  }
+  semearDiscover(base, 0);
+  explorar_abrir_discover(1);
+  esperarDiscover();
+  assert(desc_vertudo_n() == 18);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  quadros(15, "11-discover-genres");
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN);
+  esperarDiscover();
+  CatItem item;
+  assert(desc_vertudo_n() == 1 && desc_vertudo_item(0, &item));
+  assert(!strcmp(item.imdb, "tt987654321"));
+}
+
 static void focoPublicado(char *dst, size_t n, int *grupos) {
   static MapaVizinhos v;
   unsigned rev = 0;
@@ -265,6 +299,13 @@ int main(int argc, char **argv) {
     tex_cache_dir(cache);
   }
   gfx_tex_esquecer(0);
+#ifdef NV_TPK_NUVIO_HOME
+  const char *genreBase = getenv("NUVIO_DISCOVER_GENRE_BASE");
+  if (genreBase && genreBase[0]) {
+    descobrirPorGenero(genreBase);
+    goto fim;
+  }
+#endif
   semearCatalogo();
 
   // Os climas saem do catalogo, sem rede: o primeiro (maior afinidade) tem de
@@ -396,6 +437,9 @@ int main(int argc, char **argv) {
 #endif
 
   printf("explorar_shot: raiz=%s -> %s -> %s; capturas gravadas\n", raiz, passo1, passo2);
+#ifdef NV_TPK_NUVIO_HOME
+fim:
+#endif
   explorar_encerrar();
   tex_encerrar();
   txt_encerrar();

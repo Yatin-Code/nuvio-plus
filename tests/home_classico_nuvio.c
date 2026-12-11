@@ -9,7 +9,7 @@
 //
 // ../src/home.c e INCLUIDO pelo teste (o padrao do home_layout.c: alcancar as
 // macros NV_HOME_* e as estaticas layoutHome/estiloTituloFil/heroCopyLayout).
-// ajustes.c e experiencia.c sao os REAIS, recompilados por modo no .sh: a
+// ajustes.c e experiencia.c sao os REAIS, compilados no mesmo modo do .sh: a
 // escolha entra pela porta de producao (experiencia_escolher_layout, o
 // chooseLayout oficial) e a home le pela porta que usa no aparelho
 // (ajustes_home_layout / ajustes_home_layout_classico_oficial).
@@ -92,13 +92,13 @@ int main(void) {
   assert(proximo(NV_HOME_GAP_CARD, NV_CARD_GAP));
   assert(estiloTituloFil(0) != TXT_W20_24B);
 
-  // MODERNO e GRADE (experienceModeRouting.js): o desenho corrente fica de pe;
-  // a grade so ganha desenho proprio no checkpoint 16.2.
+  // The official selection takes effect even when the legacy local layout differs.
   experiencia_escolher_layout(EXP_ESCOLHA_MODERNO);
-  assert(ajustes_home_layout() == base);
+  assert(ajustes_home_layout() == HOME_LAYOUT_MODERNA);
   assert(ajustes_home_layout_classico_oficial() == 0);
   experiencia_escolher_layout(EXP_ESCOLHA_GRADE);
-  assert(ajustes_home_layout() == base);
+  assert(ajustes_home_layout_grid_oficial());
+  assert(layoutHome() == HOME_LAYOUT_PADRAO);
 
   // CLASSIC: a escolha comanda o layout (mesmo com o valor local em pe) e as
   // medidas caem nos numeros oficiais do CSS.
@@ -108,15 +108,18 @@ int main(void) {
   assert(ajustes_home_layout() == HOME_LAYOUT_PADRAO);
   assert(layoutHome() == HOME_LAYOUT_PADRAO);
   assert(nuvioHomeModerna() == 0);
-  // components-15.css:187-204: hero 400px, poster 228px (2:3 = 342), fundo #000.
-  assert(proximo(NV_HOME_PAD_BANNER_H, 400.0f));
-  assert(proximo(NV_HOME_PAD_TOPO_FIL, 400.0f));
+  // Copia de 400px, padding 22px de cada lado, margem de 18px.
+  assert(proximo(NV_HOME_PAD_BANNER_H, 444.0f));
+  assert(proximo(NV_HOME_PAD_TOPO_FIL, 462.0f));
+  assert(proximo(fileiraGapDepois(0), 64.0f + 8.0f));
   assert(proximo(NV_HOME_PAD_CARTAZ_W, 228.0f));
   assert(proximo(NV_HOME_PAD_CARTAZ_H, 342.0f));
+  assert(proximo(larguraDe(FILEIRA_CONTINUE), 432.0f * gfx_poster_k()));
+  assert(proximo(alturaDe(FILEIRA_CONTINUE), 247.0f * gfx_poster_k()));
   // components-14.css:53: margem de fileira 64px; --home-row-gap 16.
   assert(proximo(NV_HOME_PAD_FILEIRA_GAP, 64.0f));
   assert(proximo(NV_HOME_GAP_CARD, 16.0f));
-  // A fileira classica encosta no hero (sem os 8px do corte nativo).
+  // O recorte das fileiras encosta no hero.
   assert(proximo(NV_HOME_PAD_CORTE_GAP, 0.0f));
   assert(proximo(NV_HOME_PAD_TEXTO_BASE, 48.0f));
   assert(proximo(NV_HOME_PAD_LOGO_H, 96.0f));
@@ -184,12 +187,3 @@ int main(void) {
   return 0;
 #endif
 }
-
-#ifdef NV_TPK_NUVIO_HOME
-// 02.12: abrirMenuCartaz passou a chamar a porta do menu do cartaz do catalogo.
-// O menu nao e o assunto deste teste (que mede layout), mas o simbolo precisa
-// existir no link: o src/ctxmenu.c do harness e compilado SEM a flag. Fica no
-// FIM do arquivo de proposito: nenhuma linha anterior muda, e o modo Legacy
-// (flag off) preprocessa identico ao HEAD.
-void ctx_abrir_cartaz_home(int indice) { ctx_abrir(indice); }
-#endif

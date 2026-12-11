@@ -1,0 +1,19 @@
+{
+  "id": "fixture.discover",
+  "name": "Xperience",
+  "catalogs": [
+    {
+      "type": "series",
+      "id": "movies",
+      "extra": [{"name": "genre", "options": ["Wrong source"]}]
+    },
+    {
+      "type": "movie",
+      "id": "movies",
+      "extra": [
+        {"name": "skip"},
+        {"name": "genre", "options": ["Science Fiction", "Experimental & Noir"]}
+      ]
+    }
+  ]
+}

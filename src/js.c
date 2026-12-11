@@ -154,6 +154,16 @@ int js_cadeia(const char *p, char *dst, size_t tam) {
   return lerTextoEm(p, p + strlen(p), dst, tam);
 }
 
+const char *js_cadeia_prox(const char *p, const char *fim) {
+  if (!p || !fim || p >= fim || *p != '"') return NULL;
+  const char *fecha = fimTextoEm(p, fim);
+  if (!fecha) return NULL;
+  const char *virgula = pulaEm(fecha + 1, fim);
+  if (virgula >= fim || *virgula != ',') return NULL;
+  const char *prox = pulaEm(virgula + 1, fim);
+  return prox < fim && *prox == '"' ? prox : NULL;
+}
+
 int js_texto(const char *ini, const char *fim, const char *chave,
              char *dst, size_t tam) {
   const char *p;
