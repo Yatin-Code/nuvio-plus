@@ -3934,6 +3934,10 @@ static void detail_evento_(const SDL_Event *e) {
         snprintf(entId, sizeof entId, "%ld", tmdbId);
         snprintf(entFonte, sizeof entFonte, "%s", ehSerie() ? "tv" : "movie");
         snprintf(entNome, sizeof entNome, "%s", extras_estudio_nome(foco.coluna));
+        // A pagina NAO sai: ela cede a tela e o teclado para a grade e volta
+        // intacta no Voltar. Ver entidadeGuardarOrigem (o pedido e consumido
+        // pelo roteador, que abre a grade tmdb_browse por cima).
+        entidadeGuardarOrigem();
       }
 #else
       // OK num logo abre o browse daquela produtora/rede no vertudo — e a

@@ -63,8 +63,17 @@ for modo in off on; do
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME)
   cc "${flags[@]}" "${opt[@]}" -c src/pessoa.c -o "$work/pessoa-$modo.o"
   cc "${flags[@]}" "${opt[@]}" -c src/tmdbent.c -o "$work/tmdbent-$modo.o"
+  # detail.c (included by the test) calls the flag-gated tex_cache parity
+  # helpers (tex_obter_ajustada_topo) in on mode, so tex_cache.c must be
+  # rebuilt per modo instead of reusing the flag-off shared object.
+  cc "${flags[@]}" "${opt[@]}" -c src/tex_cache.c -o "$work/tex_cache-$modo.o"
   cc "${flags[@]}" "${opt[@]}" -c tests/detail_nuvio.c -o "$work/test-$modo.o"
-  cc "${objects[@]}" "$work/pessoa-$modo.o" "$work/tmdbent-$modo.o" "$work/test-$modo.o" -o "$work/test-$modo" -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
+  link_objects=()
+  for object in "${objects[@]}"; do
+    [ "$(basename "$object")" = tex_cache.o ] && continue
+    link_objects+=("$object")
+  done
+  cc "${link_objects[@]}" "$work/tex_cache-$modo.o" "$work/pessoa-$modo.o" "$work/tmdbent-$modo.o" "$work/test-$modo.o" -o "$work/test-$modo" -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
   echo "== detail_nuvio flag=$modo"
   "$work/test-$modo"
 done

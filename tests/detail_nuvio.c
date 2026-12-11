@@ -622,13 +622,16 @@ int main(void) {
     ok();
     assert(aberto && !saindo);              // o detalhe NAO sai de cena
     assert(entidadeSob && entidadePilha);   // a grade esta por cima
-    assert(capturadaN == 6);
-    assert(!strcmp(capturadaPasta.title, "Sample Studios"));
-    assert(!strcmp(capturadaPasta.id, "tmdb-company-42"));
-    assert(!strcmp(capturadaPasta.logo,
-                   "https://image.tmdb.org/t/p/w185/studio.png"));
-    assert(!strcmp(capturadaPasta.sources[0].midia, "MOVIE"));
-    assert(!strcmp(capturadaPasta.sources[3].midia, "TV"));
+    // Flag-on o detalhe nao chama o vertudo: ele deixa o pedido para o
+    // roteador (app.c -> tmdb_browse_router_abrir). Consome aqui como o
+    // app.c faria e marca a grade fake como aberta por cima.
+    { char tipoE[16], idE[24], fonteE[16], nomeE[96];
+      assert(detail_pediu_entidade(tipoE, sizeof tipoE, idE, sizeof idE,
+                                   fonteE, sizeof fonteE, nomeE, sizeof nomeE));
+      assert(!strcmp(tipoE, "company") && !strcmp(idE, "42") &&
+             !strcmp(fonteE, "movie") && !strcmp(nomeE, "Sample Studios"));
+      falsoEntidadeAberta = 1;
+      falsoEntidadeTeclas = 0; }
 
     // As teclas vao para a grade, nao para a pagina de baixo.
     { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_LEFT;
@@ -646,10 +649,13 @@ int main(void) {
     falsoEntidadeVoltar = 0;
     foco.coluna = 1;
     ok();
-    assert(aberto && !saindo && entidadeSob && capturadaN == 3);
-    assert(!strcmp(capturadaPasta.id, "tmdb-network-99"));
-    assert(!strcmp(capturadaPasta.sources[0].tmdbTipo, "NETWORK"));
-    assert(!strcmp(capturadaPasta.sources[0].midia, "TV"));
+    assert(aberto && !saindo && entidadeSob);
+    { char tipoE[16], idE[24], fonteE[16], nomeE[96];
+      assert(detail_pediu_entidade(tipoE, sizeof tipoE, idE, sizeof idE,
+                                   fonteE, sizeof fonteE, nomeE, sizeof nomeE));
+      assert(!strcmp(tipoE, "network") && !strcmp(idE, "99") &&
+             !strcmp(nomeE, "Sample Network"));
+      falsoEntidadeAberta = 1; }
 
     // Titulo aberto A PARTIR da grade (o app.c chama detail_abrir): a pagina
     // de origem some para tras, mas a pilha continua guardada.
@@ -680,9 +686,11 @@ int main(void) {
       const char *l2[] = {""};
       extras_shot_estudios(n2, i2, r2, l2, 1); }
     aberto = 1; saindo = 0; nivel = 1; foco.coluna = 0;
-    { int antes = capturadaN;
+    { char tipoE[16], idE[24], fonteE[16], nomeE[96];
       ok();
-      assert(!saindo && !entidadeSob && capturadaN == antes); }
+      assert(!saindo && !entidadeSob &&
+             !detail_pediu_entidade(tipoE, sizeof tipoE, idE, sizeof idE,
+                                    fonteE, sizeof fonteE, nomeE, sizeof nomeE)); }
     detail_test_entidade_hooks(NULL, NULL);
     falsoEntidadeAberta = 0;
     extras_shot_estudios(NULL, NULL, NULL, NULL, 0);
