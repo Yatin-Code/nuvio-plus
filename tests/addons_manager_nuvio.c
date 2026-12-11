@@ -243,6 +243,25 @@ int main(void) {
   addonsui_abrir();
   assert(addonsui_oficial());
 
+  // ROUTE FADE (13): .nuvio-route-fade-enter — 350ms
+  // cubic-bezier(0.4, 0, 0.2, 1) a cada mount (components-19.css); a
+  // performance-constrained/reduzida entra de uma vez; o elapsed e wrap-safe.
+  assert(addonsui_fade_curva(0.0f) == 0.0f && addonsui_fade_curva(1.0f) == 1.0f);
+  assert(addonsui_fade_curva(-0.5f) == 0.0f && addonsui_fade_curva(1.5f) == 1.0f);
+  { float a25 = addonsui_fade_curva(0.25f), a50 = addonsui_fade_curva(0.5f),
+          a75 = addonsui_fade_curva(0.75f);
+    assert(a25 > 0.15f && a25 < 0.50f);
+    assert(a50 > 0.65f && a50 < 0.90f);
+    assert(a75 > 0.90f && a75 < 1.0f);
+    assert(a25 < a50 && a50 < a75); }
+  assert(addonsui_fade_alfa(1000, 1000, 0) == 0.0f);
+  assert(addonsui_fade_alfa(1000, 1175, 0) > 0.65f &&
+         addonsui_fade_alfa(1000, 1175, 0) < 0.90f);
+  assert(addonsui_fade_alfa(1000, 1350, 0) == 1.0f);
+  assert(addonsui_fade_alfa(1000, 1001, 1) == 1.0f);   // reduzida: instantaneo
+  assert(addonsui_fade_alfa(0xFFFFFF00u, 100, 0) == 1.0f);        // wrap: 356ms
+  assert(addonsui_fade_alfa(0xFFFFFF00u, 0xFFFFFF64u, 0) < 1.0f); // 100ms pos-mount
+
   // TIMER DO MOUNT (scheduleInitialRefresh): pendente ate 430 ms, dispara UMA
   // vez dentro da janela de 2000 ms, expira fora dela. A diferenca e sempre
   // para frente (agora - entrada), entao a fronteira exata e observavel. O

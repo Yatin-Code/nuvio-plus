@@ -41,12 +41,42 @@
 #define ADD_ENTRA_JANELA  2000u  // o cleanup oficial cancela o timer ao sair da
                                  // rota; disparos DEPOIS dessa janela do mount
                                  // expiram em vez de sair tarde
+#define ADD_FADE_MS       350u   // .nuvio-route-fade-enter (components-19.css):
+                                 // 350ms cubic-bezier(0.4, 0, 0.2, 1), opacity
+                                 // 0 -> 1 on every mount of the route
+
+// The route-fade easing, evaluated exactly: solve x(t) for the given time
+// fraction (bisection; x(t) is monotone for these control points) and return
+// y(t). Clamped outside [0,1].
+static float addonsui_fade_curva(float x) {
+  float lo = 0.0f, hi = 1.0f, t = 0.5f;
+  int i;
+  if (x <= 0.0f) return 0.0f;
+  if (x >= 1.0f) return 1.0f;
+  for (i = 0; i < 24; i++) {
+    float u = 1.0f - t;
+    float bx = 3.0f * u * u * t * 0.4f + 3.0f * u * t * t * 0.2f + t * t * t;
+    if (bx < x) lo = t; else hi = t;
+    t = (lo + hi) * 0.5f;
+  }
+  { float u = 1.0f - t;
+    return 3.0f * u * t * t + t * t * t; }   // y1 = 0, y2 = 1
+}
+// Route-fade alpha at `agora` for a mount at `entrada` (wrap-safe unsigned
+// elapsed). Reduced motion (and the official performance-constrained fast
+// path, components-44.css) enters instantly.
+static float addonsui_fade_alfa(unsigned entrada, unsigned agora, int reduzida) {
+  unsigned decorridos = agora - entrada;
+  if (reduzida || decorridos >= ADD_FADE_MS) return 1.0f;
+  return addonsui_fade_curva((float)decorridos / (float)ADD_FADE_MS);
+}
 
 static int      ofAberto, ofLinha, ofOverlay, ofSair;
 static unsigned ofEntradaAs;     // tick do MOUNT (nao o prazo): o refresh
                                  // inicial dispara quando agora - entrada
                                  // alcaca 430 ms — diferenca sempre para
                                  // frente, wrap-safe como os timers do app
+static unsigned ofFadeAs;        // tick do mount da rota (route-fade enter)
 static int      ofEntradaPendente;  // o refresh inicial ainda deve partir;
                                     // separado do tick, pois SDL_GetTicks()
                                     // pode ser 0 legitimo no mount
@@ -267,6 +297,7 @@ void addonsui_abrir(void) {
   if (ofLinha >= addonsui_linhas() || ofLinha < 0) ofLinha = 0;
   ofEntradaPendente = sessao_logada();
   ofEntradaAs = ofEntradaPendente ? SDL_GetTicks() : 0;
+  ofFadeAs = SDL_GetTicks();   // pluginRouteEnterPending: fade a cada mount
   return;
 #endif
   aoVivo = 0; foco = 0; sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
@@ -419,6 +450,14 @@ void addonsui_desenhar(Uint32 agora) {
     ajustes_desenhar_addons_oficial(ofLinha, ofOverlay, ofEssencial(), addons_n(),
                                     sync_manual_addons_rodando(),
                                     addonsui_status_texto(), addonsui_url_celular());
+    // Route fade (13): the official enter animates the content opacity; the
+    // settled route background is opaque #0d0d0d over the cleared frame, so
+    // the same 350ms curve as a black veil reads identically frame by frame.
+    { float alfa = addonsui_fade_alfa(ofFadeAs, agora,
+                                      ajustes_animacoes_reduzidas());
+      if (alfa < 1.0f)
+        gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0.0f,
+                0.0f, 0.0f, 0.0f, 1.0f - alfa); }
     return;
   }
 #endif
