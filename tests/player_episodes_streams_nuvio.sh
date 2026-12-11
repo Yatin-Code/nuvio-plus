@@ -23,7 +23,16 @@ for mode in off on; do
   [ "$mode" = on ] && appopt=(-DNV_TEST_PLAYER_PANEL_ROUTING)
   cc "${base[@]}" "${appopt[@]}" -c src/app.c -o "$work/app-$mode.o"
   cc "${base[@]}" "${opt[@]}" -c tests/player_episodes_streams_nuvio.c -o "$work/test-$mode.o"
-  cc "${objects[@]}" "$work/plrui-$mode.o" "$work/app-$mode.o" "$work/test-$mode.o" -o "$work/test-$mode" \
+  # festa.c is entirely NV_TPK_NUVIO_HOME-gated, but player.c's flagged
+  # Watch Party block calls festa_* — rebuild it per modo like plrui.c
+  # instead of reusing the flag-off shared object.
+  cc "${base[@]}" "${opt[@]}" -c src/festa.c -o "$work/festa-$mode.o"
+  link_objects=()
+  for object in "${objects[@]}"; do
+    [ "$(basename "$object")" = festa.o ] && continue
+    link_objects+=("$object")
+  done
+  cc "${link_objects[@]}" "$work/festa-$mode.o" "$work/plrui-$mode.o" "$work/app-$mode.o" "$work/test-$mode.o" -o "$work/test-$mode" \
     -lm -lz -lGL "${sdlLibs[@]}"
   echo "== player_episodes_streams_nuvio flag=$mode"
   NUVIO_DADOS="$work/dados-$mode" "$work/test-$mode"
