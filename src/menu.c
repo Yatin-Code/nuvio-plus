@@ -620,6 +620,8 @@ static void desenhaBarraNuvio(void) {
                            (int)(pilula.x + pilula.w - (av.x + av.w + NV_NUVIO(16.0f))));
     txt_desenhar_alpha(nome, av.x + av.w + NV_NUVIO(16.0f),
                        av.y + (av.h - (float)nome.h) * 0.5f, e);
+    if (aberto) ponteiro_alvo(pilula.x, pilula.y, pilula.w, pilula.h,
+                              ponteiroLinha, NULL, MENU_RODAPE, 0);
   }
 #endif
   if (aberto) {
@@ -698,7 +700,7 @@ int menu_iniciar(void) {
   abertoPorVoltar = pediuSairHome = 0;
 #endif
   desliza = 0.0f; expande = 0.0f; expandeV = 0.0f;
-  for (int i = 0; i < MENU_N; i++) animFoco[i] = 0.0f;
+  for (int i = 0; i < NV_MENU_FOCOS; i++) animFoco[i] = 0.0f;
   return 1;
 }
 
@@ -823,7 +825,12 @@ void menu_evento(const SDL_Event *e) {
       for (int i = pos + passo; i >= 0 && i < n; i += passo) {
         if (mostra(nuvioRotas[i])) { linha = nuvioRotas[i]; return; }
       }
-      if (passo < 0 && menuNuvioCompacto() && perfis_item_ativo()) linha = MENU_RODAPE;
+      // Official legacy sidebar: the profile pill is focusable button
+      // data-nav-index="0" above the route items (gotoAccount, components-07
+      // .home-sidebar.content-expanded .home-profile-pill), in the fixed
+      // rail as well as the floating modern panel. UP from the first route
+      // reaches it whenever a profile is active; DOWN returns to Home.
+      if (passo < 0 && perfis_item_ativo()) linha = MENU_RODAPE;
     }
     return;
   }

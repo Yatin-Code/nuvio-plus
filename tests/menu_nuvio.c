@@ -87,6 +87,11 @@ int main(void) {
   // from the rail, Down walks the four stock entries without wrapping.
   menu_abrir();
   assert(menu_aberto());
+  // Official legacy sidebar (nav-index 0): UP from Home reaches the profile
+  // pill in the fixed rail too, UP again stays, DOWN returns to Home.
+  tecla(SDLK_UP);   assert(linha == MENU_RODAPE);
+  tecla(SDLK_UP);   assert(linha == MENU_RODAPE);
+  tecla(SDLK_DOWN); assert(linha == MENU_INICIO);
   tecla(SDLK_DOWN); assert(linha == MENU_BUSCAR);
   tecla(SDLK_DOWN); assert(linha == MENU_BIBLIOTECA);
   tecla(SDLK_DOWN); assert(linha == MENU_AJUSTES);
