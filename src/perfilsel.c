@@ -125,6 +125,23 @@ static const char *clone01PinRemovida(const char *nome) {
   snprintf(t, sizeof t, "PIN lock removed for %s.", nome && nome[0] ? nome : "profile");
   return t;
 }
+// 10.15 Delete (PROFILE_PIN_TEXT verify-delete): a locked profile's Delete
+// row first runs this single-entry verify (Methods-06:97-105), then the
+// official delete confirmation opens. The row labels are the official
+// en fallbacks (Methods-05:146-186, Methods-06:207-222).
+static const char *clone01PinTituloApagar(const char *nome) {
+  static char t[128];
+  snprintf(t, sizeof t, "Enter current PIN to delete %s.", nome && nome[0] ? nome : "profile");
+  return t;
+}
+static const char *clone01PinSuporteApagar(void) { return "Enter the current 4-digit PIN before deleting this profile."; }
+static const char *clone01OpcoesBotaoCopiar(void) { return "Copy Settings"; }
+static const char *clone01OpcoesBotaoApagar(void) { return "Delete"; }
+static const char *clone01ApagarTitulo(void) { return "Delete Profile?"; }
+static const char *clone01ApagarSubtitulo(void) {
+  return "This will permanently delete this profile and all its data including library, watch history, and addon settings. This cannot be undone.";
+}
+static const char *clone01ApagarBotao(void) { return "Delete Profile"; }
 static const char *clone01PinEsqueci(void) { return "Forgot PIN? Reset it from your Nuvio account page."; }
 static const char *clone01PinVoltar(void) { return "Press back to cancel"; }
 static void clone01PinDotCor(int erro, float *r, float *g, float *b) {
@@ -814,6 +831,12 @@ static _Atomic unsigned criarGeracao;
 static _Atomic int resultadoCriar;         // 0 none, 1 created, -1 failed
 static pthread_t fioCriar;
 static char cloneEditorErro[128];          // the refusal the overlay shows
+// 10.15 editor copy-source draft (official editorState.copySourceProfileId /
+// copyProviderCredentials, create mode only): chosen in the copy dialog and
+// applied right after the create RPC accepts (Methods-06:292-311).
+static int cloneEditorCopiaFonte;          // source profile_index, 0 = fresh
+static int cloneEditorCopiaCred;           // copy missing API keys too
+static void cloneCopiaAbrirSetup(void);    // defined with the copy dialog
 // 10.10 Profile Options dialog state (see the block near cloneEditorAbrir).
 static int cloneOpcoesAberto;
 static int cloneOpcoesSlot = -1;   // slot whose card was held
@@ -822,6 +845,28 @@ static int cloneOpcoesFoco;        // action row; 0 = Edit (the only action)
 #define CLONE01_OPCOES_LINHAS_MAX 8
 static float cloneOpcoesAbertura;  // 0..1 panel/backdrop enter (150ms)
 static float cloneOpcoesFocoAnim[CLONE01_OPCOES_LINHAS_MAX];  // per-row focus
+// 10.15 Delete / Copy Settings / result-notice state (dialogs below the
+// Options block; declared here so perfilsel_iniciar resets them with the rest).
+static int cloneApagarAberto, cloneApagarIndice, cloneApagarGravando;
+static float cloneApagarAbertura, cloneApagarFocoAnim;
+static _Atomic int resultadoApagar;
+static _Atomic unsigned apagarGeracao;
+static pthread_t fioApagarT;
+typedef struct { unsigned geracao; uint64_t sessao; int indice; } ApagarTarefa;
+static int cloneAvisoAberto, cloneAvisoAlvo;
+static float cloneAvisoAbertura;
+static char cloneAvisoTitulo[96], cloneAvisoSubtitulo[192];
+#define CLONE01_COPIA_MAX 16
+static int cloneCopiaAberto, cloneCopiaSetup, cloneCopiaAlvo, cloneCopiaFonte;
+static int cloneCopiaCred, cloneCopiaFoco, cloneCopiaGravando;
+static float cloneCopiaAbertura;
+static float cloneCopiaFocoAnim[CLONE01_COPIA_MAX];
+static _Atomic int resultadoCopia;
+static _Atomic unsigned copiaGeracao;
+static pthread_t fioCopiaT;
+typedef struct {
+  unsigned geracao; uint64_t sessao; int origem, destino, cred;
+} CopiaTarefa;
 
 // 10.11 remote long-Enter: the official PROFILE_HOLD_DELAY_MS
 // (profileSelectionScreen.js:84).  This timer belongs to the remote Enter
@@ -862,6 +907,10 @@ static _Atomic int resultadoPinAtrasado;
 // current PIN is the whole request there, so nothing is carried.
 static int pinMudar;
 static int pinRemover;
+// 10.15 verify-delete rides the plain verify path like verify-change
+// (fioVerificar): a correct PIN unlocks nothing, it opens the delete
+// confirmation instead (Methods-06:97-105).
+static int pinApagar;
 static char pinAtualTela[PS_PIN_MAX + 1];
 
 // The PIN overlay's support line copy, in official priority order: an
@@ -872,9 +921,10 @@ static const char *clone01PinSuporteLinha(void) {
   if (verificando) return clone01PinVerificando();
   if (pinGravando) return pinRemover ? clone01PinVerificando() : clone01PinGravando();
   if (pinRede) return pinSetEtapa ? clone01PinFalhaGravar() : clone01PinFalha();
-  if (pinErrado) return pinMudar || pinRemover ? clone01PinErroAtual() : pinSetEtapa == 0 ? clone01PinErro() : pinSetEtapa == 1 ? clone01PinDivergente() : clone01PinFalhaGravar();
+  if (pinErrado) return pinMudar || pinRemover || pinApagar ? clone01PinErroAtual() : pinSetEtapa == 0 ? clone01PinErro() : pinSetEtapa == 1 ? clone01PinDivergente() : clone01PinFalhaGravar();
   if (pinMudar) return clone01PinSuporteMudar();
   if (pinRemover) return clone01PinSuporteRemover();
+  if (pinApagar) return clone01PinSuporteApagar();
   if (pinSetEtapa == 2) return clone01PinSuporteConfirmar();
   if (pinSetEtapa == 1) return clone01PinSuporteCriar();
   return clone01PinSuporte();
@@ -1544,8 +1594,16 @@ void perfilsel_iniciar(void) {
   memset(cloneOpcoesFocoAnim, 0, sizeof cloneOpcoesFocoAnim);
   psOkDesde = 0; psOkSlot = -1; psOkTentou = 0; psLeitura = 0;
   psOpcoesSuprimir = 0;
+  cloneApagarAberto = 0; cloneApagarGravando = 0;
+  cloneApagarAbertura = 0.0f; cloneApagarFocoAnim = 0.0f;
+  cloneAvisoAberto = 0; cloneAvisoAbertura = 0.0f;
+  cloneCopiaAberto = 0; cloneCopiaGravando = 0; cloneCopiaAbertura = 0.0f;
+  cloneCopiaFoco = 0; cloneEditorCopiaFonte = 0; cloneEditorCopiaCred = 0;
+  memset(cloneCopiaFocoAnim, 0, sizeof cloneCopiaFocoAnim);
+  atomic_fetch_add(&apagarGeracao, 1); atomic_store(&resultadoApagar, 0);
+  atomic_fetch_add(&copiaGeracao, 1); atomic_store(&resultadoCopia, 0);
   pinSetEtapa = 0; pinRascunho[0] = 0; pinGravando = 0; pinAvisoOk[0] = 0;
-  pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+  pinMudar = 0; pinRemover = 0; pinApagar = 0; pinAtualTela[0] = 0;
   pinAtrasadoSlot = -1; atomic_store(&resultadoPinAtrasado, 0);
   cloneEditorCriar = 0;
   criarGravando = 0;
@@ -1850,7 +1908,7 @@ static void eventoPin(SDL_Keycode k) {
       atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
       pinGravando = 0; pinRede = 0; pinErrado = 0;
       pinSetEtapa = 0; pinRascunho[0] = 0;
-      pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+      pinMudar = 0; pinRemover = 0; pinApagar = 0; pinAtualTela[0] = 0;
       memset(pin, 0, sizeof pin);
       pinDe = -1;
       return;
@@ -1871,7 +1929,7 @@ static void eventoPin(SDL_Keycode k) {
       verificando = 0; pinRede = 0; pinErrado = 0;
       pinDe = -1;
       pinSetEtapa = 0; pinRascunho[0] = 0;
-      pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+      pinMudar = 0; pinRemover = 0; pinApagar = 0; pinAtualTela[0] = 0;
       memset(pin, 0, sizeof pin);
       return;
     }
@@ -1891,7 +1949,7 @@ static void eventoPin(SDL_Keycode k) {
     // digit-first Back.
     pinDe = -1;
     pinSetEtapa = 0; pinRascunho[0] = 0;
-    pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+    pinMudar = 0; pinRemover = 0; pinApagar = 0; pinAtualTela[0] = 0;
     memset(pin, 0, sizeof pin);
     pinErrado = pinRede = 0;
     return;
@@ -1978,6 +2036,11 @@ static void cloneEditorCriarAbrir(void) {
   cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
   cloneEditorLayout = clone01EditorLayoutBase();
   cloneEditorNome[0] = 0;
+  // The copy-source button is create-only and needs a possible source
+  // (Methods-02: the button renders when mode is create and profiles exist).
+  cloneEditorCopiaFonte = 0;
+  cloneEditorCopiaCred = 0;
+  cloneEditorLayout.hasCopy = perfis_n() > 0;
   // In both modes a non-blank name enables the submit button.
   cloneEditorLayout.canSubmit = 0;
 }
@@ -2003,7 +2066,10 @@ static void cloneEditorFechar(void) {
 // PIN saves — so the overlay stays up ("Creating…") until the answer, and a
 // refusal keeps the typed name for the retry.  The thread mirrors
 // fioDefinir; the round trip must not freeze the frame clock.
-typedef struct { unsigned geracao; uint64_t sessao; int indice; char nome[64]; } CriarTarefa;
+typedef struct {
+  unsigned geracao; uint64_t sessao; int indice; char nome[64];
+  int copiaFonte, copiaCred;
+} CriarTarefa;
 static void cloneEditorCriarResultado(int v) {
   criarGravando = 0;
   if (v > 0) {
@@ -2032,6 +2098,11 @@ static void *fioCriarFn(void *u) {
   CriarTarefa *t = u;
   int v = t->indice ? perfis_renomear(t->nome, t->indice, t->sessao)
                     : perfis_criar(t->nome, t->sessao);
+  // Official create branch (Methods-06:305-314): after a successful create,
+  // a chosen copy source copies its settings into the new profile; a copy
+  // failure only warns and never un-creates the profile.
+  if (!t->indice && v > 0 && t->copiaFonte > 0)
+    perfis_copiar_ajustes(t->copiaFonte, v, t->copiaCred, t->sessao);
   memset(t->nome, 0, sizeof t->nome);
   pthread_mutex_lock(&criarTrava);
   if (t->geracao == atomic_load(&criarGeracao))
@@ -2047,6 +2118,8 @@ static void cloneEditorSubmeter(void) {
   t->geracao = atomic_load(&criarGeracao);
   t->sessao = perfis_sessao_geracao();
   t->indice = cloneEditorCriar ? 0 : cloneEditorIndice;
+  t->copiaFonte = cloneEditorCriar ? cloneEditorCopiaFonte : 0;
+  t->copiaCred = cloneEditorCriar ? cloneEditorCopiaCred : 0;
   snprintf(t->nome, sizeof t->nome, "%s", cloneEditorNome);
   criarGravando = 1;
   atomic_store(&resultadoCriar, 0);
@@ -2076,6 +2149,10 @@ static void cloneEditorEvento(const SDL_Event *e) {
     if (cloneEditorFoco.kind == CLONE01_EDITOR_NAME) {
       teclado_abrir_com("Profile name", "Enter a name for this profile.",
                         20, NULL, cloneEditorNome);
+      return;
+    }
+    if (cloneEditorFoco.kind == CLONE01_EDITOR_COPY) {
+      cloneCopiaAbrirSetup();
       return;
     }
     if (cloneEditorFoco.kind == CLONE01_EDITOR_SUBMIT) {
@@ -2109,8 +2186,8 @@ static void cloneEditorEvento(const SDL_Event *e) {
 // approximated by a 300ms ramp; color rides the same progress).  The dialog
 // title is 40px Medium (components-06.css .nuvio-dialog-title); the guarded
 // TXT_LOGIN_CARD is the one native style that carries exactly 40/500.
-// Set/Change/Remove PIN, Copy Settings and Delete: PIN rows landed in
-// 10.12-10.14; Copy Settings and Delete stay out (no safe backend here).  The
+// Set/Change/Remove PIN landed in 10.12-10.14; Copy Settings and Delete
+// landed in 10.15 (perfis_apagar / perfis_copiar_ajustes backends).  The
 // native chooser draws no add-profile card and has no management mode, so the
 // official add/management guards do not apply.  Pointer/touch activation is
 // the official click (Methods-03 bindEvents), never a hold.
@@ -2200,7 +2277,7 @@ static void cloneOpcoesEditar(void) {
 // offers the set flow (10.12), a locked one (PERFIL_ACAO_PIN) the
 // verify-change flow (10.13) — official
 // pinEnabled ? PROFILE_PIN_TEXT.change : PROFILE_PIN_TEXT.set
-// (Methods-05:124-131). Remove/Delete/Copy Settings stay out.
+// (Methods-05:124-131).
 static int cloneOpcoesTemPin(int slot) {
   return perfis_acao(slot) == PERFIL_ACAO_ENTRAR;
 }
@@ -2208,11 +2285,47 @@ static int cloneOpcoesLinhaPin(int slot) {
   int a = perfis_acao(slot);
   return a == PERFIL_ACAO_ENTRAR || a == PERFIL_ACAO_PIN;
 }
-// 10.14: a locked profile gets a third row — Remove PIN (official
-// protected-profile spread, Methods-05:133-143).
+// 10.15: Copy Settings exists when another profile could be the source
+// (official getVisibleProfiles().length > 1 spread, Methods-05:145-157) and
+// Delete exists for every non-primary profile (Methods-05:158-172). Row
+// order is the official buttons array: Edit, Set/Change PIN, Remove PIN
+// (locked only), Copy Settings, Delete.
+enum {
+  CLONE01_OPCAO_EDIT = 0,
+  CLONE01_OPCAO_PIN,
+  CLONE01_OPCAO_REMOVER_PIN,
+  CLONE01_OPCAO_COPIAR,
+  CLONE01_OPCAO_APAGAR
+};
+static int cloneOpcoesTemCopiar(void) { return perfis_n() > 1; }
+static int cloneOpcoesTemApagar(int slot) {
+  const ContaPerfil *p = perfis_item(slot);
+  return p && p->indice != 1 && !p->primario;
+}
+// Pure row-index -> action mapping for a given row set (the test drives it
+// without profile fixtures); -1 outside the stack.
+static int clone01OpcoesAcao(int temPin, int temRemover, int temCopiar,
+                             int temApagar, int linha) {
+  int acoes[5], n = 0;
+  acoes[n++] = CLONE01_OPCAO_EDIT;
+  if (temPin) acoes[n++] = CLONE01_OPCAO_PIN;
+  if (temRemover) acoes[n++] = CLONE01_OPCAO_REMOVER_PIN;
+  if (temCopiar) acoes[n++] = CLONE01_OPCAO_COPIAR;
+  if (temApagar) acoes[n++] = CLONE01_OPCAO_APAGAR;
+  if (linha < 0 || linha >= n) return -1;
+  return acoes[linha];
+}
+static int cloneOpcoesAcaoDaLinha(int slot, int linha) {
+  return clone01OpcoesAcao(cloneOpcoesLinhaPin(slot),
+                           perfis_acao(slot) == PERFIL_ACAO_PIN,
+                           cloneOpcoesTemCopiar(),
+                           cloneOpcoesTemApagar(slot), linha);
+}
 static int cloneOpcoesLinhas(int slot) {
   return 1 + (cloneOpcoesLinhaPin(slot) ? 1 : 0)
-           + (perfis_acao(slot) == PERFIL_ACAO_PIN ? 1 : 0);
+           + (perfis_acao(slot) == PERFIL_ACAO_PIN ? 1 : 0)
+           + (cloneOpcoesTemCopiar() ? 1 : 0)
+           + (cloneOpcoesTemApagar(slot) ? 1 : 0);
 }
 
 // Official NuvioDialog arrow navigation clamps at the stack's ends.
@@ -2267,7 +2380,23 @@ static void cloneOpcoesRemover(void) {
   pinAtualTela[0] = 0;
   pinMudar = 0;
   pinRemover = 1;
+  pinApagar = 0;
   pinSetEtapa = 0;
+}
+
+// 10.15 rows (defined with their dialogs below the Options block).
+static void cloneOpcoesCopiar(void);
+static void cloneOpcoesApagar(void);
+
+static void cloneOpcoesAtivarAcao(int acao) {
+  switch (acao) {
+    case CLONE01_OPCAO_EDIT: cloneOpcoesEditar(); break;
+    case CLONE01_OPCAO_PIN: cloneOpcoesDefinir(); break;
+    case CLONE01_OPCAO_REMOVER_PIN: cloneOpcoesRemover(); break;
+    case CLONE01_OPCAO_COPIAR: cloneOpcoesCopiar(); break;
+    case CLONE01_OPCAO_APAGAR: cloneOpcoesApagar(); break;
+    default: break;
+  }
 }
 
 static void cloneOpcoesFocarAlvo(int a, int b) {
@@ -2278,9 +2407,7 @@ static void cloneOpcoesFocarAlvo(int a, int b) {
 static void cloneOpcoesAtivarAlvo(int a, int b) {
   (void)b;
   if (!cloneOpcoesAberto) return;
-  if (a == 0) cloneOpcoesEditar();
-  else if (a == 1) cloneOpcoesDefinir();
-  else cloneOpcoesRemover();
+  cloneOpcoesAtivarAcao(cloneOpcoesAcaoDaLinha(cloneOpcoesSlot, a));
 }
 
 // Official backdrop click (nuvioDialog.js mount: e.target === backdrop) only
@@ -2315,9 +2442,7 @@ static void cloneOpcoesEvento(const SDL_Event *e) {
     // as another repeat=0 KEYDOWN included — is blocked until its KEYUP; a
     // fresh press after that keyup activates the focused action.
     if (psOpcoesSuprimir || e->key.repeat) return;
-    if (cloneOpcoesFoco == 0) cloneOpcoesEditar();
-    else if (cloneOpcoesFoco == 1) cloneOpcoesDefinir();
-    else cloneOpcoesRemover();
+    cloneOpcoesAtivarAcao(cloneOpcoesAcaoDaLinha(cloneOpcoesSlot, cloneOpcoesFoco));
     return;
   }
 }
@@ -2374,26 +2499,607 @@ static void cloneOpcoesDesenha(float a) {
                      base.y + CLONE01_OPCOES_PAD + titulo.h + CLONE01_OPCOES_GAP,
                      w - 2.0f * CLONE01_OPCOES_PAD, bh };
   for (l = 0; l < linhas; l++) {
-    const char *rotulo = l == 0 ? "Edit"
-                       : cloneOpcoesTemPin(cloneOpcoesSlot) ? clone01PinBotaoSet()
-                       : l == 1 ? clone01PinBotaoMudar()
-                       : clone01PinBotaoRemover();
+    int acaoId = cloneOpcoesAcaoDaLinha(cloneOpcoesSlot, l);
+    const char *rotulo = acaoId == CLONE01_OPCAO_EDIT ? "Edit"
+                       : acaoId == CLONE01_OPCAO_PIN
+                         ? (cloneOpcoesTemPin(cloneOpcoesSlot) ? clone01PinBotaoSet()
+                                                                : clone01PinBotaoMudar())
+                       : acaoId == CLONE01_OPCAO_REMOVER_PIN ? clone01PinBotaoRemover()
+                       : acaoId == CLONE01_OPCAO_COPIAR ? clone01OpcoesBotaoCopiar()
+                       : clone01OpcoesBotaoApagar();
     float fp = l < CLONE01_OPCOES_LINHAS_MAX ? cloneOpcoesFocoAnim[l] : 0.0f;
     float esc = 1.0f + (CLONE01_OPCOES_ESCALA_FOCO - 1.0f) * fp;
     GfxRect b1, b;
-    int fg = (int)(255.0f + (18.0f - 255.0f) * fp);
+    // The danger row (Delete) carries the official red label at rest; the
+    // focused white pill takes it to the same dark text as every other row.
+    int fgR = (int)(255.0f + (18.0f - 255.0f) * fp);
+    int fgG = acaoId == CLONE01_OPCAO_APAGAR
+                ? (int)(92.0f + (18.0f - 92.0f) * fp) : fgR;
     float bg = 0.141f + (1.0f - 0.141f) * fp;
     b1 = (GfxRect){ botao.x - botao.w * (esc - 1.0f) * 0.5f,
                     botao.y - botao.h * (esc - 1.0f) * 0.5f,
                     botao.w * esc, botao.h * esc };
     b = clone01OpcoesEscalaRetangulo(b1, cx, cy, s);
-    acao = txt_linha(TXT_CALLOUT, rotulo, fg, fg, fg, 255);
+    acao = txt_linha(TXT_CALLOUT, rotulo, fgR, fgG, fgG, 255);
     gfx_cor(b, 0.5f, bg, bg, bg, 1.0f * da);
     txt_desenhar_alpha(acao, b.x + CLONE01_OPCOES_BOTAO_PAD_X * s * esc,
                        b.y + (b.h - acao.h) * 0.5f, da);
     ponteiro_alvo(b.x, b.y, b.w, b.h, cloneOpcoesFocarAlvo,
                   cloneOpcoesAtivarAlvo, l, 0);
     botao.y += bh + CLONE01_OPCOES_GAP;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 10.15 Delete + Copy Settings dialogs (official NuvioDialog instances:
+// openDeleteDialog Methods-06:207-252 widthVw 43.75; the copy-source dialog
+// Methods-09 widthVw 45; the copy result Methods-09 widthVw 37.5).  All
+// share the Options shell above (backdrop 0.84, panel #1a1a1a radius 32,
+// 48px padding, 32px row gap, 150ms enter, subtitle 28/400 #b3b3b3 with
+// margin-top -16).  The moldura draws shell/title/subtitle and registers the
+// backdrop strips; each dialog then loops its rows like the Options one.
+static void clone01DialogoMoldura(float vwPct, const char *titulo,
+                                  const char *subtitulo, int linhas,
+                                  float abertura, float a,
+                                  void (*fundo)(int, int),
+                                  float *cxOut, float *cyOut, float *sOut,
+                                  float *daOut, GfxRect *linha0, float *bhOut) {
+  const float vw = NV_TELA_W, vh = NV_TELA_H;
+  const float w = vw * vwPct / 100.0f;
+  const float px = (vw - w) * 0.5f;
+  const float entra = anim_suave(abertura);
+  const float s = 0.9f + 0.1f * entra;
+  const float da = a * entra;
+  TxtLinha tit = txt_linha(CLONE01_OPCOES_TITULO, titulo, 255, 255, 255, 255);
+  TxtLinha med = txt_linha(TXT_CALLOUT, "Edit", 255, 255, 255, 255);
+  const float bh = clone01OpcoesBotaoH((float)med.h);
+  const float innerW = w - 2.0f * CLONE01_OPCOES_PAD;
+  float subH = 0.0f;
+  if (subtitulo && subtitulo[0])
+    subH = txt_bloco(TXT_DET_SIN, subtitulo, 179, 179, 179, 0, 0, innerW,
+                     1.45f, 0.0f, 0);
+  const float extra = subH > 0.0f
+                        ? subH - 16.0f + CLONE01_OPCOES_GAP
+                        : CLONE01_OPCOES_GAP;
+  const float topo = CLONE01_OPCOES_PAD + tit.h + extra
+                   + (float)linhas * bh
+                   + (linhas > 1 ? (float)(linhas - 1) * CLONE01_OPCOES_GAP : 0.0f)
+                   + CLONE01_OPCOES_PAD;
+  GfxRect base = { px, (vh - topo) * 0.5f, w, topo };
+  const float cx = base.x + base.w * 0.5f, cy = base.y + base.h * 0.5f;
+  GfxRect panel = clone01OpcoesEscalaRetangulo(base, cx, cy, s);
+  ponteiro_camada();
+  gfx_cor((GfxRect){0, 0, vw, vh}, 0.0f, 0.0f, 0.0f, 0.0f, CLONE01_OPCOES_BG * da);
+  gfx_cor(panel, CLONE01_OPCOES_RAIO / topo, 0.102f, 0.102f, 0.102f, 1.0f * da);
+  gfx_anel_fora(panel, CLONE01_OPCOES_RAIO / topo, 0.0f, 2.0f,
+                1.0f, 1.0f, 1.0f, 0.06f * da);
+  { GfxRect pt = clone01OpcoesEscalaRetangulo(
+        (GfxRect){ base.x + CLONE01_OPCOES_PAD, base.y + CLONE01_OPCOES_PAD, 0, 0 },
+        cx, cy, s);
+    txt_desenhar_alpha(tit, pt.x, pt.y, da);
+    if (subH > 0.0f) {
+      GfxRect ps = clone01OpcoesEscalaRetangulo(
+          (GfxRect){ base.x + CLONE01_OPCOES_PAD,
+                     base.y + CLONE01_OPCOES_PAD + tit.h - 16.0f, 0, 0 },
+          cx, cy, s);
+      txt_bloco(TXT_DET_SIN, subtitulo, 179, 179, 179, ps.x, ps.y, innerW,
+                1.45f, da, 0);
+    } }
+  ponteiro_alvo(0, 0, vw, panel.y, NULL, fundo, 0, 0);
+  ponteiro_alvo(0, panel.y + panel.h, vw, vh - (panel.y + panel.h),
+                NULL, fundo, 0, 0);
+  ponteiro_alvo(0, panel.y, panel.x, panel.h, NULL, fundo, 0, 0);
+  ponteiro_alvo(panel.x + panel.w, panel.y, vw - (panel.x + panel.w), panel.h,
+                NULL, fundo, 0, 0);
+  *cxOut = cx; *cyOut = cy; *sOut = s; *daOut = da;
+  *bhOut = bh;
+  *linha0 = (GfxRect){ base.x + CLONE01_OPCOES_PAD,
+                       base.y + CLONE01_OPCOES_PAD + tit.h + extra,
+                       innerW, bh };
+}
+
+static const ContaPerfil *clone01PerfilPorIndice(int indice) {
+  int i;
+  for (i = 0; i < perfis_n(); i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice == indice) return p;
+  }
+  return NULL;
+}
+static void clone01NomeDoIndice(char *dst, size_t tam, int indice) {
+  const ContaPerfil *p = clone01PerfilPorIndice(indice);
+  if (p && p->nome[0]) snprintf(dst, tam, "%s", p->nome);
+  else snprintf(dst, tam, "Profile %d", indice);
+}
+
+// --- Delete confirmation -----------------------------------------------------
+
+static void *fioApagar(void *u) {
+  ApagarTarefa *t = u;
+  int v = perfis_apagar(t->indice, t->sessao);
+  if (t->geracao == atomic_load(&apagarGeracao))
+    atomic_store(&resultadoApagar, v ? 1 : -1);
+  free(t);
+  return NULL;
+}
+
+// Official deleteProfile focus (Methods-06:338-346): the remaining profile
+// right before the deleted one, else the first remaining card.
+static int clone01FocoAposApagar(int apagado) {
+  int n = perfis_n(), melhor = -1, melhorIndice = 0, i;
+  for (i = 0; i < n; i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice < apagado && p->indice > melhorIndice) {
+      melhor = i;
+      melhorIndice = p->indice;
+    }
+  }
+  if (melhor >= 0) return melhor;
+  return n > 0 ? 0 : -1;
+}
+
+static void cloneApagarFechar(void) {
+  cloneApagarAberto = 0;
+  cloneApagarGravando = 0;
+  cloneApagarAbertura = 0.0f;
+  cloneApagarFocoAnim = 0.0f;
+  atomic_fetch_add(&apagarGeracao, 1);
+  foco = clone01OpcoesRestaurarFoco(cloneApagarIndice, perfis_n());
+}
+static void cloneApagarAbrir(int indice) {
+  cloneApagarAberto = 1;
+  cloneApagarIndice = indice;
+  cloneApagarGravando = 0;
+  cloneApagarAbertura = 0.0f;
+  cloneApagarFocoAnim = 0.0f;
+  psOpcoesSuprimir = 1;
+}
+static void cloneApagarConfirmar(void) {
+  ApagarTarefa *t;
+  if (!cloneApagarAberto || cloneApagarGravando) return;
+  t = malloc(sizeof *t);
+  if (!t) return;
+  t->geracao = atomic_load(&apagarGeracao);
+  t->sessao = perfis_sessao_geracao();
+  t->indice = cloneApagarIndice;
+  cloneApagarGravando = 1;
+  atomic_store(&resultadoApagar, 0);
+  if (pthread_create(&fioApagarT, NULL, fioApagar, t) != 0) {
+    free(t);
+    cloneApagarGravando = 0;
+  } else pthread_detach(fioApagarT);
+}
+// The RPC answer (Methods-06 deleteProfile): success or not, the dialog
+// closes over the reloaded list — focus lands on the fallback profile after
+// a delete, back on the same card after a refusal.
+static void cloneApagarResultadoConsome(void) {
+  int r = atomic_load(&resultadoApagar);
+  int indice;
+  if (!r) return;
+  atomic_store(&resultadoApagar, 0);
+  if (!cloneApagarAberto) return;
+  indice = cloneApagarIndice;
+  cloneApagarAberto = 0;
+  cloneApagarGravando = 0;
+  cloneApagarAbertura = 0.0f;
+  cloneApagarFocoAnim = 0.0f;
+  foco = r > 0 ? clone01FocoAposApagar(indice)
+               : clone01OpcoesRestaurarFoco(indice, perfis_n());
+}
+// Methods-05 Delete row (:158-172): a locked profile goes through the
+// verify-delete PIN stage first (:171); an unlocked one opens the
+// confirmation directly (openDeleteDialog, Methods-06:207-252).
+static void cloneOpcoesApagar(void) {
+  int slot = cloneOpcoesSlot;
+  int indice = cloneOpcoesIndice;
+  int travado;
+  if (!cloneOpcoesTemApagar(slot)) return;
+  travado = perfis_acao(slot) == PERFIL_ACAO_PIN;
+  cloneOpcoesFechar();
+  if (!perfis_item(slot)) return;
+  if (travado) {
+    pinDe = slot;
+    pin[0] = 0;
+    pinFoco = PS_PIN_INICIO;
+    pinErrado = pinRede = 0;
+    pinRascunho[0] = 0;
+    pinAtualTela[0] = 0;
+    pinMudar = 0;
+    pinRemover = 0;
+    pinApagar = 1;
+    pinSetEtapa = 0;
+  } else cloneApagarAbrir(indice);
+}
+static void cloneApagarFocarAlvo(int a, int b) { (void)a; (void)b; }
+static void cloneApagarAtivarAlvo(int a, int b) {
+  (void)a; (void)b;
+  if (cloneApagarAberto) cloneApagarConfirmar();
+}
+static void cloneApagarFundoAlvo(int a, int b) {
+  (void)a; (void)b;
+  if (cloneApagarAberto && !cloneApagarGravando) cloneApagarFechar();
+}
+static void cloneApagarEvento(const SDL_Event *e) {
+  SDL_Keycode k = e ? e->key.keysym.sym : SDLK_UNKNOWN;
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    if (!cloneApagarGravando) cloneApagarFechar();
+    return;
+  }
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !psOpcoesSuprimir &&
+      !e->key.repeat)
+    cloneApagarConfirmar();
+}
+static void cloneApagarDesenha(float a) {
+  float cx, cy, s, da, bh;
+  GfxRect botao;
+  float fp, esc;
+  GfxRect b1, b;
+  int fgR, fgG;
+  TxtLinha acao;
+  clone01DialogoMoldura(43.75f, clone01ApagarTitulo(), clone01ApagarSubtitulo(),
+                        1, cloneApagarAbertura, a, cloneApagarFundoAlvo,
+                        &cx, &cy, &s, &da, &botao, &bh);
+  fp = cloneApagarFocoAnim;
+  esc = 1.0f + (CLONE01_OPCOES_ESCALA_FOCO - 1.0f) * fp;
+  fgR = (int)(255.0f + (18.0f - 255.0f) * fp);
+  fgG = (int)(92.0f + (18.0f - 92.0f) * fp);
+  b1 = (GfxRect){ botao.x - botao.w * (esc - 1.0f) * 0.5f,
+                  botao.y - botao.h * (esc - 1.0f) * 0.5f,
+                  botao.w * esc, botao.h * esc };
+  b = clone01OpcoesEscalaRetangulo(b1, cx, cy, s);
+  acao = txt_linha(TXT_CALLOUT, clone01ApagarBotao(), fgR, fgG, fgG, 255);
+  gfx_cor(b, 0.5f, 0.141f + (1.0f - 0.141f) * fp,
+          0.141f + (1.0f - 0.141f) * fp, 0.141f + (1.0f - 0.141f) * fp, 1.0f * da);
+  txt_desenhar_alpha(acao, b.x + CLONE01_OPCOES_BOTAO_PAD_X * s * esc,
+                     b.y + (b.h - acao.h) * 0.5f, da);
+  ponteiro_alvo(b.x, b.y, b.w, b.h, cloneApagarFocarAlvo,
+                cloneApagarAtivarAlvo, 0, 0);
+}
+
+// --- Copy result notice ------------------------------------------------------
+static void cloneAvisoFechar(void) {
+  cloneAvisoAberto = 0;
+  cloneAvisoAbertura = 0.0f;
+  foco = clone01OpcoesRestaurarFoco(cloneAvisoAlvo, perfis_n());
+}
+static void cloneAvisoAbrir(const char *titulo, const char *subtitulo, int alvo) {
+  snprintf(cloneAvisoTitulo, sizeof cloneAvisoTitulo, "%s", titulo);
+  snprintf(cloneAvisoSubtitulo, sizeof cloneAvisoSubtitulo, "%s", subtitulo);
+  cloneAvisoAberto = 1;
+  cloneAvisoAlvo = alvo;
+  cloneAvisoAbertura = 0.0f;
+  psOpcoesSuprimir = 1;
+}
+static void cloneAvisoFocarAlvo(int a, int b) { (void)a; (void)b; }
+static void cloneAvisoAtivarAlvo(int a, int b) {
+  (void)a; (void)b;
+  if (cloneAvisoAberto) cloneAvisoFechar();
+}
+static void cloneAvisoFundoAlvo(int a, int b) {
+  (void)a; (void)b;
+  if (cloneAvisoAberto) cloneAvisoFechar();
+}
+static void cloneAvisoEvento(const SDL_Event *e) {
+  SDL_Keycode k = e ? e->key.keysym.sym : SDLK_UNKNOWN;
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    cloneAvisoFechar();
+    return;
+  }
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !psOpcoesSuprimir &&
+      !e->key.repeat)
+    cloneAvisoFechar();
+}
+static void cloneAvisoDesenha(float a) {
+  float cx, cy, s, da, bh;
+  GfxRect botao, b;
+  TxtLinha acao = txt_linha(TXT_CALLOUT, "Done", 255, 255, 255, 255);
+  clone01DialogoMoldura(37.5f, cloneAvisoTitulo, cloneAvisoSubtitulo, 1,
+                        cloneAvisoAbertura, a, cloneAvisoFundoAlvo,
+                        &cx, &cy, &s, &da, &botao, &bh);
+  b = clone01OpcoesEscalaRetangulo(botao, cx, cy, s);
+  gfx_cor(b, 0.5f, 0.141f, 0.141f, 0.141f, 1.0f * da);
+  txt_desenhar_alpha(acao, b.x + CLONE01_OPCOES_BOTAO_PAD_X * s,
+                     b.y + (b.h - acao.h) * 0.5f, da);
+  ponteiro_alvo(b.x, b.y, b.w, b.h, cloneAvisoFocarAlvo,
+                cloneAvisoAtivarAlvo, 0, 0);
+}
+
+// --- Copy Settings source picker ---------------------------------------------
+enum {
+  CLONE01_COPIA_FONTE = 0,
+  CLONE01_COPIA_CRED,
+  CLONE01_COPIA_APLICAR,
+  CLONE01_COPIA_CANCELAR,
+  CLONE01_COPIA_NOVO
+};
+// Pure row builder (Methods-09 renderCopySettingsDialog): Start Fresh only
+// in setup mode, credentials only with a source, Apply with a source (or
+// always in setup mode), Cancel always last.
+static int clone01CopiaMontaLinhas(int nFontes, int setup, int temFonte,
+                                   int *tipos) {
+  int n = 0, i;
+  if (setup) tipos[n++] = CLONE01_COPIA_NOVO;
+  for (i = 0; i < nFontes; i++) tipos[n++] = CLONE01_COPIA_FONTE;
+  if (temFonte) tipos[n++] = CLONE01_COPIA_CRED;
+  if (temFonte || setup) tipos[n++] = CLONE01_COPIA_APLICAR;
+  tipos[n++] = CLONE01_COPIA_CANCELAR;
+  return n;
+}
+
+static void *fioCopiar(void *u) {
+  CopiaTarefa *t = u;
+  int v = perfis_copiar_ajustes(t->origem, t->destino, t->cred, t->sessao);
+  if (t->geracao == atomic_load(&copiaGeracao))
+    atomic_store(&resultadoCopia, v ? 1 : -1);
+  free(t);
+  return NULL;
+}
+static int cloneCopiaFontes(int excluirIndice, int *slots, int max) {
+  int n = 0, i;
+  for (i = 0; i < perfis_n() && n < max; i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice != excluirIndice) slots[n++] = i;
+  }
+  return n;
+}
+static int cloneCopiaLinhasAtual(int *tipos) {
+  int slots[8];
+  int nf = cloneCopiaFontes(cloneCopiaSetup ? 0 : cloneCopiaAlvo, slots, 8);
+  return clone01CopiaMontaLinhas(nf, cloneCopiaSetup, cloneCopiaFonte > 0, tipos);
+}
+static void cloneCopiaFechar(void) {
+  cloneCopiaAberto = 0;
+  cloneCopiaGravando = 0;
+  cloneCopiaAbertura = 0.0f;
+  memset(cloneCopiaFocoAnim, 0, sizeof cloneCopiaFocoAnim);
+  atomic_fetch_add(&copiaGeracao, 1);
+  if (cloneCopiaSetup)
+    cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_COPY, 0);
+  else
+    foco = clone01OpcoesRestaurarFoco(cloneCopiaAlvo, perfis_n());
+}
+static void cloneCopiaAbrir(int setup, int alvo) {
+  cloneCopiaSetup = setup;
+  cloneCopiaAlvo = alvo;
+  cloneCopiaAberto = 1;
+  cloneCopiaGravando = 0;
+  cloneCopiaAbertura = 0.0f;
+  cloneCopiaFoco = 0;
+  memset(cloneCopiaFocoAnim, 0, sizeof cloneCopiaFocoAnim);
+  psOpcoesSuprimir = 1;
+  if (setup) {
+    cloneCopiaFonte = cloneEditorCopiaFonte;
+    cloneCopiaCred = cloneEditorCopiaCred;
+  } else {
+    int slots[8], nf = cloneCopiaFontes(alvo, slots, 8), i;
+    cloneCopiaCred = 0;
+    cloneCopiaFonte = 0;
+    // Preferred source: the primary profile, else the first other one
+    // (Methods-09 openProfileCopySourceDialog).
+    for (i = 0; i < nf; i++) {
+      const ContaPerfil *p = perfis_item(slots[i]);
+      if (p && p->indice == 1) cloneCopiaFonte = 1;
+    }
+    if (!cloneCopiaFonte && nf > 0) {
+      const ContaPerfil *p = perfis_item(slots[0]);
+      cloneCopiaFonte = p ? p->indice : 0;
+    }
+  }
+  if (!cloneCopiaFonte) cloneCopiaCred = 0;
+}
+static void cloneCopiaAbrirSetup(void) {
+  if (cloneCopiaAberto || !cloneEditorAberto || !cloneEditorCriar) return;
+  cloneCopiaAbrir(1, 0);
+}
+// Methods-05 Copy Settings row (:145-157): the dialog closes and the
+// source picker opens with this profile as the target.
+static void cloneOpcoesCopiar(void) {
+  int indice = cloneOpcoesIndice;
+  if (!cloneOpcoesTemCopiar()) return;
+  cloneOpcoesFechar();
+  cloneCopiaAbrir(0, indice);
+}
+static void cloneCopiaAplicar(void) {
+  CopiaTarefa *t;
+  if (cloneCopiaSetup) {
+    // Back to the editor draft (Methods-09 Apply in setup mode): nothing is
+    // copied yet — the create submit applies it after the RPC accepts.
+    cloneEditorCopiaFonte = cloneCopiaFonte;
+    cloneEditorCopiaCred = cloneCopiaFonte ? cloneCopiaCred : 0;
+    cloneCopiaFechar();
+    return;
+  }
+  if (!cloneCopiaFonte || cloneCopiaGravando) return;
+  t = malloc(sizeof *t);
+  if (!t) return;
+  t->geracao = atomic_load(&copiaGeracao);
+  t->sessao = perfis_sessao_geracao();
+  t->origem = cloneCopiaFonte;
+  t->destino = cloneCopiaAlvo;
+  t->cred = cloneCopiaCred;
+  cloneCopiaGravando = 1;
+  atomic_store(&resultadoCopia, 0);
+  if (pthread_create(&fioCopiaT, NULL, fioCopiar, t) != 0) {
+    free(t);
+    cloneCopiaGravando = 0;
+  } else pthread_detach(fioCopiaT);
+}
+static void cloneCopiaAtivarLinha(int linha) {
+  int slots[8], tipos[CLONE01_COPIA_MAX];
+  int nf = cloneCopiaFontes(cloneCopiaSetup ? 0 : cloneCopiaAlvo, slots, 8);
+  int n = clone01CopiaMontaLinhas(nf, cloneCopiaSetup, cloneCopiaFonte > 0, tipos);
+  int fi = 0, i;
+  if (cloneCopiaGravando || linha < 0 || linha >= n) return;
+  for (i = 0; i < linha; i++)
+    if (tipos[i] == CLONE01_COPIA_FONTE) fi++;
+  switch (tipos[linha]) {
+    case CLONE01_COPIA_NOVO:
+      cloneCopiaFonte = 0;
+      cloneCopiaCred = 0;
+      break;
+    case CLONE01_COPIA_FONTE: {
+      const ContaPerfil *p = perfis_item(slots[fi]);
+      if (p) cloneCopiaFonte = p->indice;
+      break;
+    }
+    case CLONE01_COPIA_CRED:
+      cloneCopiaCred = !cloneCopiaCred;
+      break;
+    case CLONE01_COPIA_APLICAR:
+      cloneCopiaAplicar();
+      break;
+    default:
+      cloneCopiaFechar();
+      break;
+  }
+}
+// The copy answer (Methods-09 applyProfileCopy): the picker closes and the
+// official success/error notice takes its place.
+static void cloneCopiaResultadoConsome(void) {
+  int r = atomic_load(&resultadoCopia);
+  char nomeFonte[80], nomeAlvo[80], sub[192];
+  int fonte, alvo;
+  if (!r) return;
+  atomic_store(&resultadoCopia, 0);
+  if (!cloneCopiaAberto || cloneCopiaSetup) return;
+  fonte = cloneCopiaFonte;
+  alvo = cloneCopiaAlvo;
+  cloneCopiaAberto = 0;
+  cloneCopiaGravando = 0;
+  cloneCopiaAbertura = 0.0f;
+  memset(cloneCopiaFocoAnim, 0, sizeof cloneCopiaFocoAnim);
+  atomic_fetch_add(&copiaGeracao, 1);
+  if (r > 0) {
+    clone01NomeDoIndice(nomeFonte, sizeof nomeFonte, fonte);
+    clone01NomeDoIndice(nomeAlvo, sizeof nomeAlvo, alvo);
+    snprintf(sub, sizeof sub, "Settings copied from %s to %s.",
+             nomeFonte, nomeAlvo);
+    cloneAvisoAbrir("Settings copied", sub, alvo);
+  } else {
+    cloneAvisoAbrir("Could not copy settings",
+                    "Could not copy settings. Try again.", alvo);
+  }
+}
+static void cloneCopiaFocarAlvo(int a, int b) {
+  (void)b;
+  if (cloneCopiaAberto && !cloneCopiaGravando) cloneCopiaFoco = a;
+}
+static void cloneCopiaAtivarAlvo(int a, int b) {
+  (void)b;
+  if (cloneCopiaAberto) cloneCopiaAtivarLinha(a);
+}
+static void cloneCopiaFundoAlvo(int a, int b) {
+  (void)a; (void)b;
+  if (cloneCopiaAberto && !cloneCopiaGravando) cloneCopiaFechar();
+}
+static void cloneCopiaEvento(const SDL_Event *e) {
+  SDL_Keycode k = e ? e->key.keysym.sym : SDLK_UNKNOWN;
+  int tipos[CLONE01_COPIA_MAX];
+  if (cloneCopiaGravando) return;
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    cloneCopiaFechar();
+    return;
+  }
+  if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int linhas = cloneCopiaLinhasAtual(tipos);
+    cloneCopiaFoco = clone01OpcoesFocoMover(
+        cloneCopiaFoco, linhas, k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : -1);
+    return;
+  }
+  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !psOpcoesSuprimir &&
+      !e->key.repeat)
+    cloneCopiaAtivarLinha(cloneCopiaFoco);
+}
+static void cloneCopiaDesenha(float a) {
+  float cx, cy, s, da, bh;
+  GfxRect botao;
+  int slots[8], tipos[CLONE01_COPIA_MAX];
+  int nf = cloneCopiaFontes(cloneCopiaSetup ? 0 : cloneCopiaAlvo, slots, 8);
+  int linhas = clone01CopiaMontaLinhas(nf, cloneCopiaSetup,
+                                       cloneCopiaFonte > 0, tipos);
+  char titulo[160], rot[192];
+  int l, fi = 0;
+  GfxRect b1, b;
+  if (cloneCopiaSetup) {
+    snprintf(titulo, sizeof titulo, "Profile Settings");
+  } else {
+    char nomeAlvo[80];
+    clone01NomeDoIndice(nomeAlvo, sizeof nomeAlvo, cloneCopiaAlvo);
+    snprintf(titulo, sizeof titulo, "Copy Settings to %s", nomeAlvo);
+  }
+  clone01DialogoMoldura(
+      45.0f, titulo,
+      cloneCopiaSetup
+          ? "Start fresh or copy TV settings from another profile once."
+          : "Choose a source profile. Its supported TV settings will replace this profile's settings once.",
+      linhas, cloneCopiaAbertura, a, cloneCopiaFundoAlvo,
+      &cx, &cy, &s, &da, &botao, &bh);
+  for (l = 0; l < linhas; l++) {
+    float fp = l < CLONE01_COPIA_MAX ? cloneCopiaFocoAnim[l] : 0.0f;
+    float esc = 1.0f + (CLONE01_OPCOES_ESCALA_FOCO - 1.0f) * fp;
+    int fg = (int)(255.0f + (18.0f - 255.0f) * fp);
+    float bg = 0.141f + (1.0f - 0.141f) * fp;
+    TxtLinha acao;
+    switch (tipos[l]) {
+      case CLONE01_COPIA_NOVO:
+        snprintf(rot, sizeof rot, "%sStart Fresh", cloneCopiaFonte ? "" : "✓ ");
+        break;
+      case CLONE01_COPIA_FONTE: {
+        const ContaPerfil *p = perfis_item(slots[fi++]);
+        const char *nome = p ? p->nome : "Profile";
+        if (p && p->indice == cloneCopiaFonte)
+          snprintf(rot, sizeof rot, "✓ %s", nome);
+        else
+          snprintf(rot, sizeof rot, "%s", nome);
+        break;
+      }
+      case CLONE01_COPIA_CRED:
+        snprintf(rot, sizeof rot, "%s",
+                 cloneCopiaCred ? "API Keys: Copy Missing Keys"
+                                : "API Keys: Do Not Copy");
+        break;
+      case CLONE01_COPIA_APLICAR:
+        snprintf(rot, sizeof rot, "Apply");
+        break;
+      default:
+        snprintf(rot, sizeof rot, "Cancel");
+        break;
+    }
+    b1 = (GfxRect){ botao.x - botao.w * (esc - 1.0f) * 0.5f,
+                    botao.y - botao.h * (esc - 1.0f) * 0.5f,
+                    botao.w * esc, botao.h * esc };
+    b = clone01OpcoesEscalaRetangulo(b1, cx, cy, s);
+    acao = txt_linha(TXT_CALLOUT, rot, fg, fg, fg, 255);
+    gfx_cor(b, 0.5f, bg, bg, bg, 1.0f * da);
+    txt_desenhar_alpha(acao, b.x + CLONE01_OPCOES_BOTAO_PAD_X * s * esc,
+                       b.y + (b.h - acao.h) * 0.5f, da);
+    ponteiro_alvo(b.x, b.y, b.w, b.h, cloneCopiaFocarAlvo,
+                  cloneCopiaAtivarAlvo, l, 0);
+    botao.y += bh + CLONE01_OPCOES_GAP;
+  }
+}
+
+// Enter/focus ramps for the three 10.15 dialogs, same contract as Options.
+static void cloneDialogosAnimar(float dt, int reduzida) {
+  float adt = dt > 0.0f ? (dt > 0.05f ? 0.05f : dt) : 0.0f;
+  int k;
+  cloneApagarAbertura = reduzida ? (cloneApagarAberto ? 1.0f : 0.0f)
+      : anim_rampa(cloneApagarAbertura, cloneApagarAberto ? 1.0f : 0.0f,
+                   adt, CLONE01_OPCOES_ENTRADA_MS);
+  cloneApagarFocoAnim = reduzida ? (cloneApagarAberto ? 1.0f : 0.0f)
+      : anim_rampa(cloneApagarFocoAnim, cloneApagarAberto ? 1.0f : 0.0f,
+                   adt, CLONE01_OPCOES_FOCO_MS);
+  cloneAvisoAbertura = reduzida ? (cloneAvisoAberto ? 1.0f : 0.0f)
+      : anim_rampa(cloneAvisoAbertura, cloneAvisoAberto ? 1.0f : 0.0f,
+                   adt, CLONE01_OPCOES_ENTRADA_MS);
+  cloneCopiaAbertura = reduzida ? (cloneCopiaAberto ? 1.0f : 0.0f)
+      : anim_rampa(cloneCopiaAbertura, cloneCopiaAberto ? 1.0f : 0.0f,
+                   adt, CLONE01_OPCOES_ENTRADA_MS);
+  for (k = 0; k < CLONE01_COPIA_MAX; k++) {
+    float alvo = (cloneCopiaAberto && k == cloneCopiaFoco) ? 1.0f : 0.0f;
+    cloneCopiaFocoAnim[k] = reduzida
+        ? alvo : anim_rampa(cloneCopiaFocoAnim[k], alvo, adt,
+                            CLONE01_OPCOES_FOCO_MS);
   }
 }
 
@@ -2459,7 +3165,8 @@ static int psSoltarOk(const SDL_Event *e) {
       clone01SeguroVenceu(psLeitura ? psLeitura : SDL_GetTicks(), desde),
       duracao);
   switch (clone01SoltarDecisao(
-      preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto,
+      preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto ||
+      cloneApagarAberto || cloneCopiaAberto || cloneAvisoAberto,
       longa, slot, foco, perfis_n())) {
     case PS_SOLTAR_ESCOLHER: escolher(foco); return 1;
     case PS_SOLTAR_OPCOES: cloneOpcoesAbrir(foco); return 1;
@@ -2498,6 +3205,9 @@ void perfilsel_evento(const SDL_Event *e) {
   if (preparando) return;
   k = e->key.keysym.sym;
 #ifdef NV_TPK_NUVIO_HOME
+  if (cloneAvisoAberto) { cloneAvisoEvento(e); return; }
+  if (cloneCopiaAberto) { cloneCopiaEvento(e); return; }
+  if (cloneApagarAberto) { cloneApagarEvento(e); return; }
   if (cloneEditorAberto) { cloneEditorEvento(e); return; }
   if (cloneOpcoesAberto) { cloneOpcoesEvento(e); return; }
 #endif
@@ -2552,6 +3262,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     // the release decision.
     psOkTentou = 1;
     if (!preparando && pinDe < 0 && !cloneEditorAberto && !cloneOpcoesAberto &&
+        !cloneApagarAberto && !cloneCopiaAberto && !cloneAvisoAberto &&
         foco >= 0 && foco < perfis_n() && psOkSlot == foco) {
       psOkDesde = 0;
       cloneOpcoesAbrir(foco);
@@ -2573,6 +3284,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
           ? alvo : anim_rampa(cloneOpcoesFocoAnim[k], alvo, adt, CLONE01_OPCOES_FOCO_MS);
     }
   }
+  cloneDialogosAnimar(dt, reduzida);
 #endif
 
   // Medir antes do limite para detectar lentidao real. Um intervalo longo e
@@ -2693,10 +3405,20 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     atomic_store(&resultadoPin, 0);
     verificando = 0;
 #ifdef NV_TPK_NUVIO_HOME
+    // Delete (Methods-06:97-105): a verified current PIN unlocks nothing —
+    // the overlay closes and the delete confirmation opens instead.
+    if (resultado == 1 && pinApagar) {
+      const ContaPerfil *pp = perfis_item(pinDe);
+      int indiceApagar = pp ? pp->indice : 0;
+      memset(pin, 0, sizeof pin);
+      pinApagar = 0;
+      pinDe = -1;
+      if (indiceApagar > 0) cloneApagarAbrir(indiceApagar);
+    }
     // Change PIN (Methods-06:107-115): a verified current PIN unlocks
     // nothing — the same overlay reopens as the set flow, carrying the
     // verified PIN into the save RPC.
-    if (resultado == 1 && pinMudar) pinMudarSeguir();
+    else if (resultado == 1 && pinMudar) pinMudarSeguir();
     else
 #endif
     if (resultado == 1) {
@@ -2749,6 +3471,8 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
       cloneEditorCriarResultado(resultado);
     }
   }
+  cloneApagarResultadoConsome();
+  cloneCopiaResultadoConsome();
   { int resultado = atomic_load(&resultadoPin);
   if (pinGravando && resultado) {
     atomic_store(&resultadoPin, 0);
@@ -2768,6 +3492,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
       pinRascunho[0] = 0;
       pinSetEtapa = 0;
       pinRemover = 0;
+      pinApagar = 0;
       pinAtualTela[0] = 0;
       pinDe = -1;
     } else {
@@ -2813,7 +3538,8 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // tela se fecharia sozinha no quadro seguinte.
   if (sync_estado() == SYNC_PRONTO && perfis_sem_escolha() && pinDe < 0
 #ifdef NV_TPK_NUVIO_HOME
-      && !cloneEditorAberto && !cloneOpcoesAberto
+      && !cloneEditorAberto && !cloneOpcoesAberto && !cloneApagarAberto &&
+      !cloneCopiaAberto && !cloneAvisoAberto
 #endif
      ) concluido = 1;
 }
@@ -2954,6 +3680,7 @@ static TxtLinha pinTitulo(const char *nome) {
   // headingVerifyRemove (PROFILE_PIN_TEXT).
   if (pinMudar) snprintf(t, sizeof t, "%s", clone01PinTituloMudar(nome));
   else if (pinRemover) snprintf(t, sizeof t, "%s", clone01PinTituloRemover(nome));
+  else if (pinApagar) snprintf(t, sizeof t, "%s", clone01PinTituloApagar(nome));
   else if (pinSetEtapa == 2) snprintf(t, sizeof t, "%s", clone01PinTituloConfirmar());
   else if (pinSetEtapa == 1) snprintf(t, sizeof t, "%s", clone01PinTituloCriar(nome));
   else snprintf(t, sizeof t, "%s", clone01PinTitulo(nome));
@@ -3214,6 +3941,8 @@ static void cloneEditorAtivarAlvo(int kind, int index) {
       "Profile name", "Enter a name for this profile.", 20, NULL, cloneEditorNome);
   else if (kind == CLONE01_EDITOR_TAB_AVATAR || kind == CLONE01_EDITOR_TAB_BACKGROUND)
     cloneEditorLayout.backgroundTab = kind == CLONE01_EDITOR_TAB_BACKGROUND;
+  else if (kind == CLONE01_EDITOR_COPY)
+    cloneCopiaAbrirSetup();
 }
 
 static void cloneEditorDesenha(Uint32 agora, float a) {
@@ -3349,6 +4078,31 @@ static void cloneEditorDesenha(Uint32 agora, float a) {
                                      cloneEditorFocarAlvo, cloneEditorAtivarAlvo,
                                      CLONE01_EDITOR_NAME, 0);
       py = field.y + field.h + CLONE01_EDITOR_PREVIEW_GAP;
+    }
+
+    if (cloneEditorCriar && cloneEditorLayout.hasCopy) {
+      // Create-only "Copy settings from" button (Methods-02:117-123): the
+      // label on the left, the chosen source (or "Start fresh") on the
+      // right, between the name field and Cancel.
+      const ContaPerfil *fonte = clone01PerfilPorIndice(cloneEditorCopiaFonte);
+      TxtLinha rotL = txt_linha(TXT_G30M, "Copy settings from", 238, 240, 245, 255);
+      TxtLinha valL = txt_linha(TXT_G30M, fonte ? fonte->nome : "Start fresh",
+                                238, 240, 245, 255);
+      GfxRect copiaBtn = { leftX, py, innerW, clone01EditorBotaoH() };
+      gfx_cor(copiaBtn, CLONE01_EDITOR_BTN_RADIUS / copiaBtn.h,
+              1.0f, 1.0f, 1.0f, 0.06f * a);
+      gfx_anel_fora(copiaBtn, CLONE01_EDITOR_BTN_RADIUS / copiaBtn.h, 0.0f,
+                    cloneEditorFoco.kind == CLONE01_EDITOR_COPY ? 4.0f : 1.0f,
+                    1.0f, 1.0f, 1.0f, 0.72f * a);
+      txt_desenhar_alpha(rotL, leftX + CLONE01_EDITOR_FIELD_PAD,
+                         copiaBtn.y + (copiaBtn.h - rotL.h) * 0.5f, a);
+      txt_desenhar_alpha(valL,
+                         copiaBtn.x + copiaBtn.w - CLONE01_EDITOR_FIELD_PAD - valL.w,
+                         copiaBtn.y + (copiaBtn.h - valL.h) * 0.5f, a);
+      if (!preparando) ponteiro_alvo(copiaBtn.x, copiaBtn.y, copiaBtn.w, copiaBtn.h,
+                                     cloneEditorFocarAlvo, cloneEditorAtivarAlvo,
+                                     CLONE01_EDITOR_COPY, 0);
+      py = copiaBtn.y + copiaBtn.h + CLONE01_EDITOR_PREVIEW_GAP;
     }
 
     { // .profile-editor-preview [data-action="cancel-editor"] { width: 100% }:
@@ -3778,8 +4532,11 @@ void perfilsel_desenhar(Uint32 agora) {
     cloneEditorDesenha(agora, a);
     if (teclado_aberto()) teclado_desenhar(agora);
   }
+  if (cloneCopiaAberto) cloneCopiaDesenha(a);
+  else if (cloneAvisoAberto) cloneAvisoDesenha(a);
+  else if (cloneApagarAberto) cloneApagarDesenha(a);
   else if (cloneOpcoesAberto) cloneOpcoesDesenha(a);
-  else if (animPin > 0.004f) desenhaPin();
+  else if (!cloneEditorAberto && animPin > 0.004f) desenhaPin();
   // .profile-pin-toast: screen-level action toast (mounted at
   // profileSelectionScreenMethods-01-mount.js:259), fixed bottom-center above
   // everything; the frame clock cleared pinAvisoOk at its 2600ms deadline.

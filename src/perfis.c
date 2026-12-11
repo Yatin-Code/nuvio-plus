@@ -631,6 +631,312 @@ int perfis_renomear(const char *nome, int indice, uint64_t geracao) {
   return perfisSalvarNome(nome, indice, geracao);
 }
 
+// Delete (official deleteProfile, Methods-06:316-340): the full profile list
+// goes up WITHOUT the target (sync_push_profiles, the same contract as
+// create/rename), then sync_delete_profile_data removes the stored data.
+// The local list changes only after the push is accepted; the data RPC is
+// best-effort, like the official deleteProfileData result being ignored.
+static int perfisApagarRemoto(int alvo, PedidoPerfis *pedido, unsigned locais) {
+  static const char *const campos[][2] = {
+    { "avatar_color_hex", "\"#1E88E5\"" },
+    { "avatar_id", "null" },
+    { "avatar_url", "null" },
+    { "profile_background_id", "null" },
+    { "profile_background_url", "null" },
+    { "uses_primary_addons", "false" },
+    { "uses_primary_plugins", "false" },
+  };
+  Jsw w;
+  unsigned usados = 0;
+  int st = 0, achou = 0, ok = 0;
+  char *listaRemota = rpcPerfis(pedido, "sync_pull_profiles", &st);
+  char *resposta = NULL;
+  const char *p = js_raiz_array(listaRemota);
+  if (!p || st < 200 || st >= 300) { free(listaRemota); return 0; }
+
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "p_client_max_profiles", CONTA_PERFIL_OFICIAL_MAX);
+  jsw_chave(&w, "p_profiles");
+  jsw_arr_ini(&w);
+  for (; p; ) {
+    const char *f = js_fim(p);
+    double index = js_num(p, f, "profile_index", 0);
+    if (*p != '{' || f == p || f[-1] != '}' ||
+        index < 1 || index > CONTA_PERFIL_OFICIAL_MAX || index != (int)index ||
+        (usados & (1u << (int)index))) goto fim;
+    usados |= 1u << (int)index;
+    if ((int)index == alvo) achou = 1;
+    else {
+      jsw_obj_ini(&w);
+      jsw_ci(&w, "profile_index", (int)index);
+      if (!perfilCopiarCampo(&w, p, f, "name", "null")) goto fim;
+      for (size_t i = 0; i < sizeof campos / sizeof campos[0]; ++i)
+        if (!perfilCopiarCampo(&w, p, f, campos[i][0], campos[i][1])) goto fim;
+      jsw_obj_fim(&w);
+    }
+    p = js_prox(f);
+    if (!p) {
+      const char *fimLista = f + strspn(f, " \t\r\n");
+      if (*fimLista != ']' || fimLista[1 + strspn(fimLista + 1, " \t\r\n")])
+        goto fim;
+    } else if (*(f + strspn(f, " \t\r\n")) != ',') goto fim;
+  }
+  if (usados != locais || !(usados & (1u << 1)) || !achou) goto fim;
+  jsw_arr_fim(&w);
+  jsw_obj_fim(&w);
+  const char *corpo = jsw_texto_final(&w);
+  if (corpo && pedidoPerfisAtual(pedido))
+    resposta = nuvem_rpc_com("sync_push_profiles", corpo, pedido->jwt, &st);
+
+fim:
+  jsw_livre(&w);
+  free(listaRemota);
+  ok = resposta && st >= 200 && st < 300;
+  free(resposta);
+  return ok;
+}
+
+int perfis_apagar(int indice, uint64_t geracao) {
+  PedidoPerfis pedido = { .sessao = geracao };
+  unsigned locais = 0;
+  int slot = -1, publicou = 0;
+  if (indice < 2 || indice > CONTA_PERFIL_OFICIAL_MAX) return 0;
+  pthread_mutex_lock(&sincronizacaoPerfis);
+  if (!sessao_identidade_local_copiar ||
+      !sessao_identidade_local_copiar(pedido.usuario, sizeof pedido.usuario,
+                                     pedido.jwt, sizeof pedido.jwt) ||
+      !perfis_sessao_travar(geracao)) goto fim;
+  int pronto = pedidoPerfisAtual(&pedido) && n > 1 && dono[0];
+  for (int i = 0; pronto && i < n; ++i) {
+    if (lista[i].indice < 1 || lista[i].indice > CONTA_PERFIL_OFICIAL_MAX)
+      pronto = 0;
+    else locais |= 1u << lista[i].indice;
+    if (lista[i].indice == indice) {
+      slot = i;
+      if (lista[i].primario) pronto = 0;
+    }
+  }
+  perfis_sessao_destravar();
+  if (!pronto || slot < 0) goto fim;
+  if (!perfisApagarRemoto(indice, &pedido, locais)) goto fim;
+  if (pedidoPerfisAtual(&pedido)) {
+    Jsw w;
+    int st = 0;
+    char *r = NULL;
+    jsw_iniciar(&w);
+    jsw_obj_ini(&w);
+    jsw_ci(&w, "p_profile_id", indice);
+    jsw_obj_fim(&w);
+    r = nuvem_rpc_com("sync_delete_profile_data", jsw_texto_final(&w),
+                      pedido.jwt, &st);
+    jsw_livre(&w);
+    if (!r || st < 200 || st >= 300)
+      printf("[perfis] sync_delete_profile_data(%d) nao confirmou (HTTP %d)\n",
+             indice, st);
+    free(r);
+  }
+  if (!perfis_sessao_travar(geracao)) goto fim;
+  if (pedidoPerfisAtual(&pedido)) {
+    int s = -1;
+    for (int i = 0; i < n; i++) if (lista[i].indice == indice) s = i;
+    if (s >= 0) {
+      memmove(&lista[s], &lista[s + 1], (size_t)(n - s - 1) * sizeof lista[0]);
+      n--;
+      memset(&lista[n], 0, sizeof lista[0]);
+      // A deleted active profile must not stay the sync target: profile 1
+      // takes over (perfis_esquecer does the same on sign-out).
+      if (perfis_ativo() == indice) {
+        ativo = 1;
+        dados_gravar(ARQ_ATIVO, "1\n");
+      }
+      gravarCache();
+      publicou = 1;
+    }
+  }
+  perfis_sessao_destravar();
+fim:
+  memset(pedido.jwt, 0, sizeof pedido.jwt);
+  pthread_mutex_unlock(&sincronizacaoPerfis);
+  return publicou;
+}
+
+// Copy Settings (ProfileSettingsCopyService.copyProfileSettings): the source
+// profile settings blob replaces the target's in the account, the per-profile
+// local file (ajustes-p<N>.txt, the keys that never enter the blob) follows
+// when the source has one on this TV, and provider credentials are copied
+// only into providers the target does not have yet — an existing target key
+// is never replaced. An empty "{}" remote blob counts as "no settings": it
+// must not wipe the target.
+static char *blobRemotoDe(int perfil) {
+  Jsw w;
+  char *r, *blob = NULL;
+  int st = 0;
+  const char *p;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "p_profile_id", perfil);
+  jsw_obj_fim(&w);
+  r = sessao_rpc("sync_pull_profile_settings_blob", jsw_texto_final(&w), &st);
+  jsw_livre(&w);
+  if (!r || st < 200 || st >= 300) { free(r); return NULL; }
+  p = js_raiz_array(r);
+  if (p) {
+    const char *fimObj = js_fim(p);
+    const char *k = fimObj ? strstr(p, "\"settings_json\"") : NULL;
+    if (k && k < fimObj) {
+      const char *v = strchr(k, ':');
+      if (v) {
+        v++;
+        while (*v && (unsigned char)*v <= ' ') v++;
+        if (*v == '{') {
+          const char *f = js_fim(v);
+          if (f && f > v + 2) {
+            size_t tam = (size_t)(f - v);
+            blob = (char *)malloc(tam + 1);
+            if (blob) { memcpy(blob, v, tam); blob[tam] = 0; }
+          }
+        }
+      }
+    }
+  }
+  free(r);
+  return blob;
+}
+
+static int credencialPresente(const char *pullJson, const char *provider) {
+  const char *p;
+  for (p = js_raiz_array(pullJson); p; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    char prov[48], cred[900];
+    size_t t;
+    if (!js_texto(p, f, "provider", prov, sizeof prov)) continue;
+    if (strcmp(prov, provider)) continue;
+    if (!js_bruto(p, f, "credential_json", cred, sizeof cred)) return 0;
+    t = strlen(cred);
+    while (t && (unsigned char)cred[t - 1] <= ' ') cred[--t] = 0;
+    // "{}" (or an empty string) means the row exists but holds no key.
+    return !(t <= 2);
+  }
+  return 0;
+}
+
+static void copiarCredencialUma(const char *provider, const char *credBruto,
+                                int destino) {
+  Jsw w;
+  char *r;
+  int st = 0;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "p_profile_id", destino);
+  jsw_cs(&w, "p_origin_client_id", dados_cliente_id());
+  jsw_chave(&w, "p_credentials");
+  jsw_arr_ini(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "provider", provider);
+  jsw_chave(&w, "credential_json");
+  jsw_bruto(&w, credBruto);
+  jsw_obj_fim(&w);
+  jsw_arr_fim(&w);
+  jsw_obj_fim(&w);
+  r = sessao_rpc("sync_push_provider_credentials", jsw_texto_final(&w), &st);
+  jsw_livre(&w);
+  if (!r || st < 200 || st >= 300)
+    printf("[perfis] copia de credencial %s nao confirmou (HTTP %d)\n",
+           provider, st);
+  free(r);
+}
+
+int perfis_copiar_ajustes(int origem, int destino, int copiarCredenciais,
+                          uint64_t geracao) {
+  static const char *const provedores[] = {
+    "debrid:torbox", "debrid:premiumize", "debrid:realdebrid",
+    "mdblist", "animeskip",
+  };
+  int ok = 0, temOrigem = 0, temDestino = 0;
+  char nome[40];
+  char *blob, *local;
+  if (origem == destino || origem < 1 || destino < 1 ||
+      origem > CONTA_PERFIL_OFICIAL_MAX || destino > CONTA_PERFIL_OFICIAL_MAX)
+    return 0;
+  pthread_mutex_lock(&sincronizacaoPerfis);
+  for (int i = 0; i < n; i++) {
+    if (lista[i].indice == origem) temOrigem = 1;
+    if (lista[i].indice == destino) temDestino = 1;
+  }
+  pthread_mutex_unlock(&sincronizacaoPerfis);
+  if (!temOrigem || !temDestino || !perfis_sessao_atual(geracao)) return 0;
+
+  blob = blobRemotoDe(origem);
+  if (blob) {
+    Jsw w;
+    char *r;
+    int st = 0;
+    if (!perfis_sessao_atual(geracao)) { free(blob); return 0; }
+    jsw_iniciar(&w);
+    jsw_obj_ini(&w);
+    jsw_ci(&w, "p_profile_id", destino);
+    jsw_cs(&w, "p_platform", "tv");
+    jsw_chave(&w, "p_settings_json");
+    jsw_bruto(&w, blob);
+    jsw_obj_fim(&w);
+    r = sessao_rpc("sync_push_profile_settings_blob", jsw_texto_final(&w), &st);
+    jsw_livre(&w);
+    free(blob);
+    ok = r && st >= 200 && st < 300;
+    free(r);
+    if (!ok) return 0;
+  }
+
+  snprintf(nome, sizeof nome, "ajustes-p%d.txt", origem);
+  local = dados_ler(nome);
+  if (local) {
+    char ndst[40];
+    snprintf(ndst, sizeof ndst, "ajustes-p%d.txt", destino);
+    if (dados_gravar(ndst, local)) ok = 1;
+    free(local);
+  }
+  if (!ok) return 0;
+
+  if (copiarCredenciais && perfis_sessao_atual(geracao)) {
+    Jsw w;
+    char *pullOrigem = NULL, *pullDestino = NULL;
+    int st = 0;
+    jsw_iniciar(&w);
+    jsw_obj_ini(&w);
+    jsw_ci(&w, "p_profile_id", origem);
+    jsw_obj_fim(&w);
+    pullOrigem = sessao_rpc("sync_pull_provider_credentials",
+                            jsw_texto_final(&w), &st);
+    jsw_livre(&w);
+    jsw_iniciar(&w);
+    jsw_obj_ini(&w);
+    jsw_ci(&w, "p_profile_id", destino);
+    jsw_obj_fim(&w);
+    pullDestino = sessao_rpc("sync_pull_provider_credentials",
+                             jsw_texto_final(&w), &st);
+    jsw_livre(&w);
+    if (pullOrigem && pullDestino) {
+      const char *p;
+      for (p = js_raiz_array(pullOrigem); p; p = js_prox(js_fim(p))) {
+        const char *f = js_fim(p);
+        char prov[48], cred[900];
+        size_t k;
+        if (!js_texto(p, f, "provider", prov, sizeof prov)) continue;
+        for (k = 0; k < sizeof provedores / sizeof provedores[0]; k++)
+          if (!strcmp(prov, provedores[k])) break;
+        if (k == sizeof provedores / sizeof provedores[0]) continue;
+        if (credencialPresente(pullDestino, prov)) continue;
+        if (!js_bruto(p, f, "credential_json", cred, sizeof cred)) continue;
+        copiarCredencialUma(prov, cred, destino);
+      }
+    }
+    free(pullOrigem);
+    free(pullDestino);
+  }
+  return ok;
+}
+
 #endif
 
 int           perfis_n(void)         { return n; }

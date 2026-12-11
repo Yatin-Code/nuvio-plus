@@ -47,6 +47,25 @@ int perfis_renomear(const char *nome, int indice, uint64_t geracao) {
   (void)indice;
   return perfis_criar(nome, geracao);
 }
+// Same stand-in shape for Delete (boolean: 1 deleted, 0 any failure) and
+// Copy Settings (boolean: 1 copied, 0 any failure) — perfis.c's contracts.
+static int clone01ApagarResposta = 1;
+static int clone01ApagarIndiceVisto;
+int perfis_apagar(int indice, uint64_t geracao) {
+  (void)geracao;
+  clone01ApagarIndiceVisto = indice;
+  return clone01ApagarResposta;
+}
+static int clone01CopiarResposta = 1;
+static int clone01CopiarOrigem, clone01CopiarDestino, clone01CopiarCred;
+int perfis_copiar_ajustes(int origem, int destino, int copiarCredenciais,
+                          uint64_t geracao) {
+  (void)geracao;
+  clone01CopiarOrigem = origem;
+  clone01CopiarDestino = destino;
+  clone01CopiarCred = copiarCredenciais;
+  return clone01CopiarResposta;
+}
 #endif
 
 int main(void) {
@@ -1038,6 +1057,144 @@ int main(void) {
     assert(pinGravando == 1 && !strcmp(pin, "9"));
     eventoPin(SDLK_ESCAPE);
     assert(pinGravando == 0 && pinDe == -1 && pinRemover == 0 && pin[0] == 0);
+  }
+  { // 10.15 Delete + Copy Settings (Methods-05:145-186 rows, Methods-06
+    // deleteProfile + verify-delete, Methods-09 copy-source dialog): the
+    // official row order, the verify-delete PIN stage, the confirmation and
+    // source-picker dialogs, and their worker results.
+    assert(!strcmp(clone01PinTituloApagar("Yatin"), "Enter current PIN to delete Yatin."));
+    assert(!strcmp(clone01PinTituloApagar(""), "Enter current PIN to delete profile."));
+    assert(!strcmp(clone01PinSuporteApagar(), "Enter the current 4-digit PIN before deleting this profile."));
+    assert(!strcmp(clone01OpcoesBotaoCopiar(), "Copy Settings"));
+    assert(!strcmp(clone01OpcoesBotaoApagar(), "Delete"));
+    assert(!strcmp(clone01ApagarTitulo(), "Delete Profile?"));
+    assert(strstr(clone01ApagarSubtitulo(), "cannot be undone"));
+    assert(!strcmp(clone01ApagarBotao(), "Delete Profile"));
+    // Support line in the verify-delete stage: its copy idle, the shared
+    // incorrectCurrent on a refusal (Methods-03/06).
+    { int v0 = verificando, e0 = pinErrado, a0 = pinApagar;
+      verificando = 0; pinErrado = 0; pinApagar = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Enter the current 4-digit PIN before deleting this profile."));
+      pinErrado = 1;
+      assert(!strcmp(clone01PinSuporteLinha(), "Current PIN is incorrect."));
+      verificando = v0; pinErrado = e0; pinApagar = a0; }
+    // Official buttons array order (Methods-05:113-186).
+    assert(clone01OpcoesAcao(1, 1, 1, 1, 0) == CLONE01_OPCAO_EDIT);
+    assert(clone01OpcoesAcao(1, 1, 1, 1, 1) == CLONE01_OPCAO_PIN);
+    assert(clone01OpcoesAcao(1, 1, 1, 1, 2) == CLONE01_OPCAO_REMOVER_PIN);
+    assert(clone01OpcoesAcao(1, 1, 1, 1, 3) == CLONE01_OPCAO_COPIAR);
+    assert(clone01OpcoesAcao(1, 1, 1, 1, 4) == CLONE01_OPCAO_APAGAR);
+    assert(clone01OpcoesAcao(1, 1, 1, 1, 5) == -1);
+    assert(clone01OpcoesAcao(1, 1, 1, 1, -1) == -1);
+    assert(clone01OpcoesAcao(1, 0, 1, 0, 2) == CLONE01_OPCAO_COPIAR);
+    assert(clone01OpcoesAcao(1, 0, 1, 0, 3) == -1);
+    assert(clone01OpcoesAcao(1, 1, 0, 0, 2) == CLONE01_OPCAO_REMOVER_PIN);
+    assert(clone01OpcoesAcao(0, 0, 0, 0, 0) == CLONE01_OPCAO_EDIT);
+    assert(clone01OpcoesAcao(0, 0, 0, 0, 1) == -1);
+    // Without a profile fixture no row beyond Edit exists and the delete
+    // focus fallback is the empty list.
+    assert(cloneOpcoesLinhas(0) == 1);
+    assert(cloneOpcoesTemApagar(0) == 0);
+    assert(clone01FocoAposApagar(3) == -1);
+    // Copy-source rows (Methods-09): credentials only with a source, Apply
+    // with a source or always in setup mode, Start Fresh setup-only.
+    { int tipos[8]; int n;
+      n = clone01CopiaMontaLinhas(2, 0, 1, tipos);
+      assert(n == 5 && tipos[0] == CLONE01_COPIA_FONTE && tipos[1] == CLONE01_COPIA_FONTE
+             && tipos[2] == CLONE01_COPIA_CRED && tipos[3] == CLONE01_COPIA_APLICAR
+             && tipos[4] == CLONE01_COPIA_CANCELAR);
+      n = clone01CopiaMontaLinhas(2, 0, 0, tipos);
+      assert(n == 3 && tipos[2] == CLONE01_COPIA_CANCELAR);
+      n = clone01CopiaMontaLinhas(2, 1, 0, tipos);
+      assert(n == 5 && tipos[0] == CLONE01_COPIA_NOVO && tipos[3] == CLONE01_COPIA_APLICAR);
+      n = clone01CopiaMontaLinhas(2, 1, 1, tipos);
+      assert(n == 6 && tipos[3] == CLONE01_COPIA_CRED && tipos[5] == CLONE01_COPIA_CANCELAR); }
+    // Delete confirmation: opens armed, Back dismisses without deleting,
+    // Enter reaches the worker, and its answer closes the dialog either way.
+    cloneApagarAberto = 0; cloneApagarGravando = 0; atomic_store(&resultadoApagar, 0);
+    cloneApagarAbrir(3);
+    assert(cloneApagarAberto == 1 && cloneApagarIndice == 3 && psOpcoesSuprimir == 1);
+    { SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN;
+      ev.key.keysym.sym = SDLK_AC_BACK;
+      cloneApagarEvento(&ev); }
+    assert(cloneApagarAberto == 0 && clone01ApagarIndiceVisto == 0);
+    cloneApagarAbrir(3);
+    { ApagarTarefa *t = malloc(sizeof *t); assert(t);
+      t->geracao = atomic_load(&apagarGeracao);
+      t->sessao = perfis_sessao_geracao(); t->indice = 3;
+      clone01ApagarResposta = 1;
+      fioApagar(t);
+      assert(clone01ApagarIndiceVisto == 3);
+      assert(atomic_load(&resultadoApagar) == 1);
+      perfilsel_atualizar(1.0f / 60.0f, 9500);
+      assert(cloneApagarAberto == 0 && cloneApagarGravando == 0); }
+    cloneApagarAbrir(3);
+    { ApagarTarefa *t = malloc(sizeof *t); assert(t);
+      t->geracao = atomic_load(&apagarGeracao);
+      t->sessao = perfis_sessao_geracao(); t->indice = 3;
+      clone01ApagarResposta = 0;
+      fioApagar(t);
+      assert(atomic_load(&resultadoApagar) == -1);
+      perfilsel_atualizar(1.0f / 60.0f, 9516);
+      assert(cloneApagarAberto == 0);
+      clone01ApagarResposta = 1; }
+    foco = 0;
+    // A verified verify-delete PIN (no profile fixture: the stage consumes
+    // and clears without opening the confirmation for a missing card).
+    pinApagar = 1; pinDe = 0; verificando = 1; pin[0] = 0;
+    atomic_store(&resultadoPin, 1);
+    perfilsel_atualizar(1.0f / 60.0f, 9532);
+    assert(pinApagar == 0 && pinDe == -1 && cloneApagarAberto == 0);
+    // Copy picker: target mode closes on Back; setup mode Apply writes the
+    // editor draft and returns to the editor's copy field.
+    cloneCopiaAberto = 0; cloneCopiaGravando = 0;
+    atomic_store(&resultadoCopia, 0);
+    cloneCopiaAbrir(0, 2);
+    assert(cloneCopiaAberto == 1 && cloneCopiaSetup == 0 && cloneCopiaAlvo == 2);
+    { SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN;
+      ev.key.keysym.sym = SDLK_ESCAPE;
+      cloneCopiaEvento(&ev); }
+    assert(cloneCopiaAberto == 0);
+    foco = 0;
+    cloneEditorAberto = 1; cloneEditorCriar = 1;
+    cloneEditorCopiaFonte = 0; cloneEditorCopiaCred = 0;
+    cloneCopiaAbrirSetup();
+    assert(cloneCopiaAberto == 1 && cloneCopiaSetup == 1);
+    // Rows with no fixture profiles: Start Fresh, Apply, Cancel.
+    cloneCopiaAtivarLinha(1);   // Apply
+    assert(cloneCopiaAberto == 0 && cloneEditorCopiaFonte == 0);
+    assert(cloneEditorFoco.kind == CLONE01_EDITOR_COPY);
+    cloneEditorAberto = 0; cloneEditorCriar = 0;
+    // The copy worker and its result notice (Methods-09 applyProfileCopy).
+    { CopiaTarefa *t = malloc(sizeof *t); assert(t);
+      t->geracao = atomic_load(&copiaGeracao);
+      t->sessao = perfis_sessao_geracao();
+      t->origem = 1; t->destino = 3; t->cred = 1;
+      clone01CopiarResposta = 1;
+      fioCopiar(t);
+      assert(clone01CopiarOrigem == 1 && clone01CopiarDestino == 3 && clone01CopiarCred == 1);
+      assert(atomic_load(&resultadoCopia) == 1);
+      cloneCopiaAberto = 1; cloneCopiaSetup = 0;
+      cloneCopiaFonte = 1; cloneCopiaAlvo = 3; cloneCopiaGravando = 1;
+      cloneCopiaResultadoConsome();
+      assert(cloneCopiaAberto == 0 && cloneAvisoAberto == 1);
+      assert(!strcmp(cloneAvisoTitulo, "Settings copied"));
+      assert(strstr(cloneAvisoSubtitulo, "Profile 1"));
+      assert(strstr(cloneAvisoSubtitulo, "Profile 3"));
+      { SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN;
+        ev.key.keysym.sym = SDLK_AC_BACK;
+        cloneAvisoEvento(&ev); }
+      assert(cloneAvisoAberto == 0);
+      foco = 0; }
+    cloneCopiaAberto = 1; cloneCopiaSetup = 0;
+    cloneCopiaFonte = 1; cloneCopiaAlvo = 3; cloneCopiaGravando = 1;
+    atomic_store(&resultadoCopia, -1);
+    cloneCopiaResultadoConsome();
+    assert(cloneAvisoAberto == 1);
+    assert(!strcmp(cloneAvisoTitulo, "Could not copy settings"));
+    cloneAvisoFechar();
+    assert(cloneAvisoAberto == 0);
+    foco = 0;
   }
   { // 10.9 Add Profile + the 2026-12-02 parity measures (review rows 1, 10,
     // 10.1; profile-comparison.png). The official row has fixed card sizes

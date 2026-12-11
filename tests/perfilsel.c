@@ -71,6 +71,8 @@ int ajustes_addons_do_principal(void) { return addonsDoPrincipal; }
 int dados_apagar(const char *nome) {
   char c[512]; caminho(c, sizeof c, nome); return remove(c) == 0;
 }
+// dados.c is not linked here; the credential copy only echoes this id.
+const char *dados_cliente_id(void) { return "cliente-de-teste"; }
 
 // --- servidor de mentira ------------------------------------------------------
 //
@@ -120,6 +122,11 @@ const char *sessao_usuario(void) { return "usuario-de-teste"; }
 static int respCriar;
 static char criarCorpo[4096], listaRemotaCriar[4096];
 static int catalogosPedidos;
+// Delete/copy (#10): canned per-profile blobs and credentials, plus the
+// bodies of the writes so the asserts can read what would have gone out.
+static int apagaDadosPedidos;
+static char blobPushCorpo[8192], credPushCorpo[8192];
+static int credPushes;
 #endif
 int sessao_identidade_local_copiar(char *usuario, size_t nUsuario, char *jwt, size_t nJwt) {
   snprintf(usuario, nUsuario, "%s", sessao_usuario());
@@ -196,6 +203,34 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
            && strstr(corpoJson, "1234"));
     r = "null";
   }
+  else if (!strcmp(funcao, "sync_delete_profile_data")) {
+    apagaDadosPedidos++;
+    assert(corpoJson && strstr(corpoJson, "\"p_profile_id\":"));
+    r = "null";
+  }
+  else if (!strcmp(funcao, "sync_pull_profile_settings_blob")) {
+    // Profile 1 has a real blob; profile 3 exists but never saved settings.
+    r = (corpoJson && strstr(corpoJson, "\"p_profile_id\":1"))
+          ? "[{\"settings_json\":{\"tema\":\"escuro\",\"volume\":7}}]"
+          : "[{\"settings_json\":{}}]";
+  }
+  else if (!strcmp(funcao, "sync_push_profile_settings_blob")) {
+    snprintf(blobPushCorpo, sizeof blobPushCorpo, "%s", corpoJson ? corpoJson : "");
+    r = "null";
+  }
+  else if (!strcmp(funcao, "sync_pull_provider_credentials")) {
+    // Source (1): torbox + mdblist keys. Target (3): mdblist already set —
+    // the copy must fill torbox only and never replace the mdblist key.
+    r = (corpoJson && strstr(corpoJson, "\"p_profile_id\":1"))
+          ? "[{\"provider\":\"debrid:torbox\",\"credential_json\":{\"api_key\":\"SRC-TORBOX\"}},"
+            "{\"provider\":\"mdblist\",\"credential_json\":{\"api_key\":\"SRC-MDB\"}}]"
+          : "[{\"provider\":\"mdblist\",\"credential_json\":{\"api_key\":\"DST-MDB\"}}]";
+  }
+  else if (!strcmp(funcao, "sync_push_provider_credentials")) {
+    credPushes++;
+    snprintf(credPushCorpo, sizeof credPushCorpo, "%s", corpoJson ? corpoJson : "");
+    r = "null";
+  }
 #endif
   return r ? strdup(r) : NULL;
 }
@@ -270,6 +305,56 @@ static void etapaUm(void) {
   assert(perfis_definir_pin(3, "12", NULL) == 0);
   assert(perfis_remover_pin(3, "1234") == 1);
   assert(perfis_item(2)->temPin == 0);
+
+  // Delete (#10): the primary profile is never deletable, a missing one is a
+  // no-op, and a real delete pushes the full list WITHOUT the target before
+  // the local list follows. The wipe RPC runs once, for the right profile.
+  respCriar = 1;
+  assert(perfis_sessao_geracao() > 0);
+  assert(perfis_apagar(1, perfis_sessao_geracao()) == 0);
+  assert(perfis_apagar(9, perfis_sessao_geracao()) == 0);
+  assert(perfis_n() == 3 && apagaDadosPedidos == 0);
+  assert(perfis_apagar(2, perfis_sessao_geracao()) == 1);
+  assert(perfis_n() == 2);
+  assert(perfis_item(0)->indice == 1 && perfis_item(1)->indice == 3);
+  assert(strstr(criarCorpo, "\"profile_index\":2") == NULL);
+  assert(strstr(criarCorpo, "Henrique") && strstr(criarCorpo, "Infantil"));
+  assert(apagaDadosPedidos == 1);
+  assert(perfis_apagar(2, perfis_sessao_geracao()) == 0);
+  assert(perfis_n() == 2);
+
+  // Copy Settings (#10): source blob replaces the target's, the local
+  // per-profile file follows, and credentials fill only what is missing.
+  assert(dados_gravar("ajustes-p1.txt", "chaveLocal 42\n") == 1);
+  assert(perfis_copiar_ajustes(1, 1, 0, perfis_sessao_geracao()) == 0);
+  assert(perfis_copiar_ajustes(1, 9, 0, perfis_sessao_geracao()) == 0);
+  assert(perfis_copiar_ajustes(1, 3, 1, perfis_sessao_geracao()) == 1);
+  assert(strstr(blobPushCorpo, "\"p_profile_id\":3"));
+  assert(strstr(blobPushCorpo, "\"tema\":\"escuro\""));
+  assert(strstr(blobPushCorpo, "\"volume\":7"));
+  { char *copiaLocal = dados_ler("ajustes-p3.txt");
+    assert(copiaLocal && !strcmp(copiaLocal, "chaveLocal 42\n"));
+    free(copiaLocal); }
+  assert(credPushes == 1);
+  assert(strstr(credPushCorpo, "debrid:torbox"));
+  assert(strstr(credPushCorpo, "SRC-TORBOX"));
+  assert(strstr(credPushCorpo, "\"p_profile_id\":3"));
+  assert(strstr(credPushCorpo, "SRC-MDB") == NULL);
+  assert(strstr(credPushCorpo, "DST-MDB") == NULL);
+  // Without the credentials flag nothing is pushed.
+  credPushes = 0;
+  assert(perfis_copiar_ajustes(1, 3, 0, perfis_sessao_geracao()) == 1);
+  assert(credPushes == 0);
+  // An empty source blob copies nothing remotely and must not wipe the
+  // target: with no local source file either, the copy reports failure.
+  assert(dados_apagar("ajustes-p3.txt") == 1);
+  assert(perfis_copiar_ajustes(3, 1, 0, perfis_sessao_geracao()) == 0);
+
+  // Restore the three-profile fixture: the delete above changed the local
+  // list (and its cache) for real, and the rest of etapaUm assumes it.
+  respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  assert(perfis_item(1)->indice == 2 && perfis_item(2)->indice == 3);
 #endif
 
   //    E O DEFEITO QUE ISTO GUARDA: sem rede, o resultado tem de ser -1 e NAO

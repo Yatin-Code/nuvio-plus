@@ -155,6 +155,16 @@ int  perfis_renomear(const char *nome, int indice, uint64_t geracao);
 // declarations keep the Legacy preprocessed source unchanged.
 int  perfis_definir_pin(int indice, const char *pin, const char *pin_atual);
 int  perfis_remover_pin(int indice, const char *pin_atual);
+// Official delete (deleteProfile): full-list push without the target, then
+// sync_delete_profile_data. Never the primary (index 1) profile. Returns 1
+// only after the server accepted the new list; the local list follows.
+int  perfis_apagar(int indice, uint64_t geracao);
+// Official Copy Settings (ProfileSettingsCopyService): the source profile's
+// settings blob replaces the target's (pull + push), the per-profile local
+// file (ajustes-p<N>.txt) follows when present, and provider credentials are
+// copied only into providers the target does not have yet. 1 = copied.
+int  perfis_copiar_ajustes(int origem, int destino, int copiarCredenciais,
+                           uint64_t geracao);
 #endif
 
 // Esquece os perfis, o dono e a escolha gravada. Chamado ao SAIR: manter a
