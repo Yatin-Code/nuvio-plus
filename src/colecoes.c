@@ -864,15 +864,21 @@ int col_carregar(const char *dir) {
   pthread_mutex_unlock(&colTrava);
   return n;
 }
+static const char *fundoColecao(const ColFolder *f) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (f->hasLocalGroupBackdrop) return f->localGroupBackdrop;
+#endif
+  return f->groupBackdrop;
+}
 const char *col_banner(const ColFolder *f) {
   if (!f) return "";
   if (f->hero[0]) return f->hero;
   if (f->cover[0]) return f->cover;
-  return f->groupBackdrop;
+  return fundoColecao(f);
 }
 const char *col_capa(const ColFolder *f) {
   if (!f) return "";
-  return f->cover[0] ? f->cover : f->groupBackdrop;
+  return f->cover[0] ? f->cover : fundoColecao(f);
 }
 void col_cor(const ColFolder *f,float *r,float *g,float *b) {
   *r=.16f;*g=.23f;*b=.30f;if(!f)return;
@@ -1361,6 +1367,9 @@ static int definirJson(const char *json) {
       snprintf(v.group, sizeof v.group, "%s", PASTA(i).group);
       snprintf(v.groupId, sizeof v.groupId, "%s", PASTA(i).groupId);
       snprintf(v.title, sizeof v.title, "%s", PASTA(i).title);
+#ifdef NV_TPK_NUVIO_HOME
+      memcpy(v.groupBackdrop, PASTA(i).groupBackdrop, sizeof v.groupBackdrop);
+#endif
       // A FORMA E DA CONTA: e escolha feita no editor do web, e o pacote nem
       // tem o campo.
       v.forma = PASTA(i).forma;
@@ -1587,6 +1596,17 @@ static int acharDispLocal(const char *gid) {
   for (int i = 0; i < nDispsLocais; i++) if (!strcmp(dispsLocais[i].grupoId, gid)) return i;
   return -1;
 }
+#ifdef NV_TPK_NUVIO_HOME
+static void aplicarFundoLocal(ColFolder *pasta, const ColLocalDisp *disp) {
+  pasta->hasLocalGroupBackdrop = disp != NULL;
+  memset(pasta->localGroupBackdrop, 0, sizeof pasta->localGroupBackdrop);
+  if (disp) snprintf(pasta->localGroupBackdrop, sizeof pasta->localGroupBackdrop, "%s", disp->backdrop);
+}
+static void aplicarFundoDaPasta(ColFolder *pasta) {
+  int j = acharDispLocal(pasta->groupId);
+  aplicarFundoLocal(pasta, j < 0 ? NULL : &dispsLocais[j]);
+}
+#endif
 static int acharOrdemCol(const char *chave) {
   for (int i = 0; i < nOrdensCol; i++) if (!strcmp(ordensCol[i].chave, chave)) return i;
   return -1;
@@ -1859,7 +1879,7 @@ static void aplicarOrdemLocal(void) {
 // Chamada com colTrava tomada, depois de aplicarExtras/aplicarNomes em toda
 // reconstrucao. Tira as pastas injetadas da vez anterior e as excluidas
 // (lapide de colecao ou de pasta), injeta as pastas locais vigentes e
-// reaplica a ordem gravada de cada grupo.
+// reaplica a ordem e o fundo gravados de cada grupo.
 static void aplicarLocal(void) {
   int w = 0, total = 0, off = 0, i;
   ColSource *bloco;
@@ -1869,6 +1889,9 @@ static void aplicarLocal(void) {
     if (foiInjetadaLocal(f) || (f->groupId[0] && acharExcluida(f->groupId) >= 0) ||
         acharPastaExcluida(f->groupId, f->id) >= 0 ||
         acharPastaLocal(f->groupId, f->id) >= 0) continue;   // copia local editada (#25) sombreia a da conta
+#ifdef NV_TPK_NUVIO_HOME
+    aplicarFundoDaPasta(f);
+#endif
     if (w != i) PASTA(w) = *f;
     w++;
   }
@@ -1889,6 +1912,9 @@ static void aplicarLocal(void) {
         acharPastaExcluida(e->pasta.groupId, e->pasta.id) >= 0) continue;
     if (!vagaPasta(count)) break;
     PASTA(count) = e->pasta;
+#ifdef NV_TPK_NUVIO_HOME
+    aplicarFundoDaPasta(&PASTA(count));
+#endif
     PASTA(count).extra = 1;    // acrescentada pelo app, como as de listas.c
     PASTA(count).local = 0;
     if (j >= 0 && colsLocais[j].titulo[0])
@@ -1991,10 +2017,17 @@ int col_local_disp(const char *groupId, char *backdrop, unsigned n, int *glow, i
 }
 int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, int view, int showAll) {
   int j;
+#ifdef NV_TPK_NUVIO_HOME
+  int nAnterior;
+  ColLocalDisp anterior;
+#endif
   if (!chaveValida(groupId)) return 0;
   if (view < 0 || view > 2) view = 0;
   pthread_mutex_lock(&colTrava);
   lerLocal();
+#ifdef NV_TPK_NUVIO_HOME
+  nAnterior = nDispsLocais;
+#endif
   j = acharDispLocal(groupId);
   if (j < 0) {
     if (nDispsLocais >= COL_LOCAL_DISP_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
@@ -2002,12 +2035,27 @@ int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, 
     memset(&dispsLocais[j], 0, sizeof dispsLocais[j]);
     snprintf(dispsLocais[j].grupoId, sizeof dispsLocais[j].grupoId, "%s", groupId);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  anterior = dispsLocais[j];
+#endif
   limparCampo(dispsLocais[j].backdrop, sizeof dispsLocais[j].backdrop, backdrop ? backdrop : "");
   dispsLocais[j].glow = glow ? 1 : 0;
   dispsLocais[j].view = view;
   dispsLocais[j].showAll = showAll ? 1 : 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (dados_gravar && !gravarLocal()) {
+    dispsLocais[j] = anterior;
+    nDispsLocais = nAnterior;
+    pthread_mutex_unlock(&colTrava);
+    return 0;
+  }
+  for (int i = 0; i < count; i++)
+    if (!strcmp(PASTA(i).groupId, groupId)) aplicarFundoLocal(&PASTA(i), &dispsLocais[j]);
+#endif
   revisao++;
+#ifndef NV_TPK_NUVIO_HOME
   gravarLocal();
+#endif
   pthread_mutex_unlock(&colTrava);
   return 1;
 }
@@ -2175,6 +2223,9 @@ static int pastaLocalAcrescentar(const ColFolder *pasta, const char *tituloColec
   e = &pastasLocais[nPastasLocais++];
   memset(e, 0, sizeof *e);
   e->pasta = *pasta;
+#ifdef NV_TPK_NUVIO_HOME
+  aplicarFundoLocal(&e->pasta, NULL);
+#endif
   e->pasta.sources = NULL;
   e->pasta.extra = 0;
   e->pasta.local = 0;

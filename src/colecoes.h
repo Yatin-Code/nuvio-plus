@@ -61,6 +61,12 @@ typedef struct {
      nao trouxe a sua. `hero` guarda so o heroBackdropUrl da PASTA. A escolha
      entre eles mora em col_banner/col_capa, na ordem do app web. */
   char groupBackdrop[512];
+#ifdef NV_TPK_NUVIO_HOME
+  /* Override aplicado nas pastas em memoria. O backdrop do snapshot fica
+     separado; um override vazio remove o fallback da colecao. */
+  char localGroupBackdrop[512];
+  int hasLocalGroupBackdrop;
+#endif
   char groupId[64];   /* id da colecao no web; a chave de ordem da conta e collection_<groupId> */
   char frameDir[600];
   char detailHero[512];
@@ -146,7 +152,8 @@ void col_local_ordem_definir(const char **chaves, int n); // substitui o conjunt
    focusGlowEnabled, viewMode (0=Tabs, 1=Rows, 2=Follow Layout) e showAllTab,
    gravadas por perfil no mesmo arquivo local. 0 sem registro (a tela usa os
    padroes do draft oficial: glow ligado, Tabs, showAll ligado, backdrop do
-   snapshot). So o editor grava; a renderizacao das pastas (#24) ainda nao le. */
+   snapshot). Na Home Nuvio um backdrop gravado vazio retira a arte de
+   fallback da colecao. */
 int col_local_disp(const char *groupId, char *backdrop, unsigned n, int *glow, int *view, int *showAll);
 int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, int view, int showAll);
 /* Colecoes criadas NESTE perfil (col_local_criar), na ordem do registro.
@@ -261,7 +268,8 @@ int col_diagnostico(const char *base, const char *type, const char *id,
 // normalizeCollectionFolderItem): o BANNER (fundo do destaque e da tela da
 // colecao) e heroBackdropUrl, depois coverImageUrl, depois o backdropImageUrl da
 // colecao; a CAPA do cartaz e coverImageUrl, depois o backdropImageUrl da
-// colecao. "" quando nenhum campo veio — nada e inventado.
+// colecao. Na Home Nuvio o override local substitui o backdropImageUrl da
+// colecao. "" quando nao houver arte aplicavel.
 const char *col_banner(const ColFolder *f);
 const char *col_capa(const ColFolder *f);
 void col_cor(const ColFolder *f, float *r, float *g, float *b);

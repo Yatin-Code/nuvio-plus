@@ -11,6 +11,9 @@ const char *addons_base_por_id(const char *id) { return id && !strcmp(id, "org.x
 // O nome real e colecoes-nomes-p<N>.txt; o perfil sai do proprio nome para o
 // teste provar o isolamento sem tocar em disco.
 static int perfilTeste = 1;
+#ifdef NV_TPK_NUVIO_HOME
+static int falharGravacaoLocal;
+#endif
 static char *nomesGravados[3];
 static char *formasGravadas[3], *locaisGravados[3];
 static int perfilDoArquivo(const char *nome) {
@@ -40,6 +43,9 @@ int dados_gravar(const char *nome, const char *conteudo) {
   int p = perfilDoArquivo(nome), t = tipoDoArquivo(nome);
   char *novo;
   if (!p || t < 0) return 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (t == 2 && falharGravacaoLocal) return 0;
+#endif
   novo = strdup(conteudo ? conteudo : "");
   if (!novo) return 0;
   if (t == 0) { free(nomesGravados[p]); nomesGravados[p] = novo; }
@@ -81,17 +87,75 @@ int main(void) {
   assert(!strcmp(f->sources[1].prov, "tmdb") && !strcmp(f->sources[1].tmdbTipo, "DISCOVER"));
   assert(!strcmp(f->sources[2].title, "Series") && !strcmp(f->sources[2].type, "series"));
   // Cadeia de arte da pasta, na ordem do web, ate o ultimo campo.
-  assert(col_definir_json("{\"collections\":[{\"id\":\"cc\",\"title\":\"C\",\"backdropImageUrl\":\"https://img/grupo.jpg\",\"folders\":["
+  const char *arte = "{\"collections\":[{\"id\":\"cc\",\"title\":\"C\",\"backdropImageUrl\":\"https://img/grupo.jpg\",\"folders\":["
     "{\"id\":\"a\",\"title\":\"So grupo\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
     "{\"id\":\"b\",\"title\":\"Com hero\",\"heroBackdropUrl\":\"https://img/h.jpg\",\"coverImageUrl\":\"https://img/c.jpg\","
       "\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
-    "{\"id\":\"n\",\"title\":\"Nada\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"n\",\"title\":\"So hero\",\"heroBackdropUrl\":\"https://img/hero.jpg\","
+      "\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
     "{\"id\":\"cd\",\"title\":\"D\",\"folders\":[{\"id\":\"z\",\"title\":\"Zero\","
-      "\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}") == 4);
+      "\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+  assert(col_definir_json(arte) == 4);
   assert(!strcmp(col_capa(col_folder(0)), "https://img/grupo.jpg") && !strcmp(col_banner(col_folder(0)), "https://img/grupo.jpg"));
   assert(!strcmp(col_banner(col_folder(1)), "https://img/h.jpg") && !strcmp(col_capa(col_folder(1)), "https://img/c.jpg"));
   assert(!col_banner(col_folder(3))[0] && !col_capa(col_folder(3))[0]);   // sem campo nenhum: nada inventado
   puts("ok  banner: heroBackdropUrl > coverImageUrl > backdropImageUrl da colecao; capa: cover > backdrop; vazio fica vazio");
+#ifdef NV_TPK_NUVIO_HOME
+  {
+    unsigned rev = col_revisao();
+    int glow, view, showAll;
+    char backdrop[512];
+    assert(col_local_disp_definir("cc", "https://img/local.jpg", 0, 2, 0));
+    assert(col_revisao() != rev);
+    assert(!strcmp(col_banner(col_folder(0)), "https://img/local.jpg"));
+    assert(!strcmp(col_capa(col_folder(0)), "https://img/local.jpg"));
+    assert(!strcmp(col_folder(0)->groupBackdrop, "https://img/grupo.jpg"));
+    assert(!strcmp(col_banner(col_folder(1)), "https://img/h.jpg") && !strcmp(col_capa(col_folder(1)), "https://img/c.jpg"));
+    assert(!strcmp(col_banner(col_folder(2)), "https://img/hero.jpg") && !strcmp(col_capa(col_folder(2)), "https://img/local.jpg"));
+    assert(!col_banner(col_folder(3))[0] && !col_capa(col_folder(3))[0]);
+    falharGravacaoLocal = 1;
+    rev = col_revisao();
+    assert(!col_local_disp_definir("cc", "https://img/falhou.jpg", 1, 0, 1));
+    assert(!col_local_disp_definir("cd", "https://img/falhou.jpg", 1, 0, 1));
+    assert(!col_local_disp("cd", NULL, 0, NULL, NULL, NULL));
+    assert(col_revisao() == rev && !strcmp(col_banner(col_folder(0)), "https://img/local.jpg"));
+    falharGravacaoLocal = 0;
+    assert(col_local_disp("cc", backdrop, sizeof backdrop, &glow, &view, &showAll));
+    assert(!strcmp(backdrop, "https://img/local.jpg") && !glow && view == 2 && !showAll);
+    assert(col_definir_json(arte) == 4 && col_revisao() == rev);
+    assert(!strcmp(col_banner(col_folder(0)), "https://img/local.jpg"));
+    assert(col_local_disp_definir("cc", "", 0, 2, 0));
+    assert(!col_banner(col_folder(0))[0] && !col_capa(col_folder(0))[0]);
+    assert(!strcmp(col_banner(col_folder(1)), "https://img/h.jpg") && !strcmp(col_capa(col_folder(1)), "https://img/c.jpg"));
+    perfilTeste = 2;
+    col_esquecer_perfil();
+    assert(col_definir_json(arte) == 4);
+    assert(!strcmp(col_banner(col_folder(0)), "https://img/grupo.jpg"));
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(arte) == 4);
+    assert(!col_banner(col_folder(0))[0] && !col_capa(col_folder(2))[0]);
+    assert(col_local_disp("cc", backdrop, sizeof backdrop, &glow, &view, &showAll));
+    assert(!backdrop[0] && !glow && view == 2 && !showAll);
+    puts("ok  backdrop local: fallback, precedencia da pasta, escrita falha, sync, perfil e remocao explicita");
+  }
+#else
+  {
+    char backdrop[512];
+    int glow, view, showAll;
+    assert(col_local_disp_definir("cc", "https://img/local.jpg", 0, 2, 0));
+    assert(!strcmp(col_banner(col_folder(0)), "https://img/grupo.jpg"));
+    assert(!strcmp(col_capa(col_folder(2)), "https://img/grupo.jpg"));
+    col_esquecer_perfil();
+    assert(col_definir_json(arte) == 4);
+    assert(col_local_disp("cc", backdrop, sizeof backdrop, &glow, &view, &showAll));
+    assert(!strcmp(backdrop, "https://img/local.jpg") && !glow && view == 2 && !showAll);
+    assert(!strcmp(col_banner(col_folder(0)), "https://img/grupo.jpg"));
+    assert(col_local_disp_definir("cc", "", 0, 2, 0));
+    assert(!strcmp(col_banner(col_folder(0)), "https://img/grupo.jpg"));
+    puts("ok  backdrop legado: a arte da conta continua com ou sem uma preferencia local gravada");
+  }
+#endif
   assert(col_definir_json(web) == 1);
   puts("ok  shape do web: linha da RPC, manifest.json cortado, fonte tmdb entra, genre None vazio");
 
@@ -195,12 +259,14 @@ int main(void) {
   // arte curada na hora (o casamento e refeito com a ultima resposta).
   { char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-colarte-XXXXXX"); char caminho[300]; FILE *f;
     const char *conta =
-      "{\"collections\":[{\"id\":\"c1\",\"title\":\"S\",\"folders\":["
+      "{\"collections\":[{\"id\":\"c1\",\"title\":\"S\",\"backdropImageUrl\":\"https://cdn/grupo.jpg\",\"folders\":["
       "{\"id\":\"f1\",\"title\":\"Netflix\",\"coverImageUrl\":\"https://cdn/nf.webp\","
         "\"heroBackdropUrl\":\"https://cdn/nf-hero.jpg\",\"titleLogoUrl\":\"https://cdn/nf-logo.png\","
         "\"focusGifUrl\":\"https://cdn/nf.gif\","
         "\"sources\":[{\"addonId\":\"x\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
       "{\"id\":\"f2\",\"title\":\"Prime\",\"titleLogoUrl\":\"https://cdn/pv-logo.png\","
+        "\"sources\":[{\"addonId\":\"x\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
+      "{\"id\":\"f3\",\"title\":\"Sem arte\","
         "\"sources\":[{\"addonId\":\"x\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
     assert(mkdtemp(dir));
     snprintf(caminho, sizeof caminho, "%s/collections.json", dir); f = fopen(caminho, "w");
@@ -208,15 +274,24 @@ int main(void) {
           "{\"id\":\"f1\",\"title\":\"Netflix\",\"cover\":\"c/f1.jpg\",\"hero\":\"c/f1h.jpg\",\"logo\":\"c/f1l.png\",\"frames\":12,"
             "\"sources\":[{\"title\":\"M\",\"base\":\"https://a\",\"type\":\"movie\",\"catId\":\"k\"}]},"
           "{\"id\":\"f2\",\"title\":\"Prime\",\"cover\":\"c/f2.jpg\",\"hero\":\"c/f2h.jpg\",\"logo\":\"c/f2l.png\","
+            "\"sources\":[{\"title\":\"M\",\"base\":\"https://a\",\"type\":\"movie\",\"catId\":\"k\"}]},"
+          "{\"id\":\"f3\",\"title\":\"Sem arte\","
             "\"sources\":[{\"title\":\"M\",\"base\":\"https://a\",\"type\":\"movie\",\"catId\":\"k\"}]}]}]}", f);
     fclose(f);
     col_arte_conta(0);
-    assert(col_carregar(dir) == 2);
-    assert(col_definir_json(conta) == 2);
+    assert(col_carregar(dir) == 3);
+    assert(col_definir_json(conta) == 3);
     assert(strstr(col_folder(0)->cover, "c/f1.jpg") && col_folder(0)->frames == 12);
     assert(strstr(col_folder(1)->logo, "c/f2l.png"));
+    assert(col_folder(2)->local);
+#ifdef NV_TPK_NUVIO_HOME
+    assert(!strcmp(col_banner(col_folder(2)), "https://cdn/grupo.jpg") &&
+           !strcmp(col_capa(col_folder(2)), "https://cdn/grupo.jpg"));
+#else
+    assert(!col_banner(col_folder(2))[0] && !col_capa(col_folder(2))[0]);
+#endif
     col_arte_conta(1);   // refaz na hora, sem nova resposta da conta
-    assert(col_n() == 2 && col_folder(0)->local && col_folder(1)->local);
+    assert(col_n() == 3 && col_folder(0)->local && col_folder(1)->local);
     assert(!strcmp(col_folder(0)->cover, "https://cdn/nf.webp") && col_folder(0)->frames == 0 &&
            !strcmp(col_folder(0)->focusGif, "https://cdn/nf.gif"));
     assert(!strcmp(col_folder(0)->hero, "https://cdn/nf-hero.jpg") && !col_folder(0)->editorial);
@@ -224,7 +299,7 @@ int main(void) {
     // So o logo na conta: capa e fundo continuam os do pacote.
     assert(strstr(col_folder(1)->cover, "c/f2.jpg") && strstr(col_folder(1)->hero, "c/f2h.jpg") &&
            !strcmp(col_folder(1)->logo, "https://cdn/pv-logo.png"));
-    assert(col_definir_json(conta) == 2);   // ciclo de sync com o ajuste ligado: estavel
+    assert(col_definir_json(conta) == 3);   // ciclo de sync com o ajuste ligado: estavel
     assert(!strcmp(col_folder(0)->cover, "https://cdn/nf.webp"));
     col_arte_conta(0);   // desligar devolve a arte curada
     assert(strstr(col_folder(0)->cover, "c/f1.jpg") && col_folder(0)->frames == 12 &&
@@ -562,6 +637,9 @@ int main(void) {
     { char bd[512] = ""; int gl = -1, vw = -1, sa = -1;
       assert(col_local_disp("c1", bd, sizeof bd, &gl, &vw, &sa) &&
              !strcmp(bd, "https://img/bd.jpg") && gl == 0 && vw == 1 && sa == 0); }
+#ifdef NV_TPK_NUVIO_HOME
+    assert(!strcmp(col_banner(acharCol("c1", "f2")), "https://img/bd.jpg"));
+#endif
     // Apagar a colecao local esconde sem destruir; restaurar reinjeta.
     assert(col_local_apagar("minha") && !acharCol("minha", "lf1"));
     assert(col_local_restaurar("minha") && acharCol("minha", "lf1"));
@@ -582,6 +660,9 @@ int main(void) {
     assert(col_definir_json(conta2) == 3);
     assert(col_local_tem("minha") && !acharCol("minha", "lf1") && !acharCol("c1", "f1") &&
            col_local_pin("c1") && acharCol("c1", "f2"));
+#ifdef NV_TPK_NUVIO_HOME
+    assert(!strcmp(col_capa(acharCol("c1", "f2")), "https://img/bd.jpg"));
+#endif
     puts("ok  escrita local: cria/renomeia/apaga/restaura colecao, pasta entra/sai/reordena, pin persiste apos sync e isola por perfil"); }
 
   puts("colecoes: tudo ok");
