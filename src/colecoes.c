@@ -4,6 +4,7 @@
 #include "fileiras.h"
 #include "rede.h"
 #include "js.h"
+#include "jsw.h"
 #include "addons.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -139,6 +140,40 @@ int col_n(void) { int n; pthread_mutex_lock(&colTrava); n = count; pthread_mutex
 // numero igual e a home errada.
 static unsigned revisao;
 unsigned col_revisao(void) { unsigned n; pthread_mutex_lock(&colTrava); n = revisao; pthread_mutex_unlock(&colTrava); return n; }
+// EDIT EDITS LOCAIS vs RECONSTRUCAO: revisao sobe nas duas; revLocal so nas
+// escritas locais (gravarLocal/gravarNomes/gravarFormas, os tres pontos de
+// escrita por perfil). E a chave do push para a conta (sync_push_collections):
+// um pull que reconstrói o conjunto nao publica nada de volta.
+static unsigned revLocal;
+unsigned col_rev_local(void) { unsigned n; pthread_mutex_lock(&colTrava); n = revLocal; pthread_mutex_unlock(&colTrava); return n; }
+// A disp DA CONTA por colecao (pin/view/glow/showAll/backdrop): o parser le o
+// backdrop para as pastas, mas pin/view/glow/showAll nao tinham onde morar —
+// sem este cache um push sobrescreveria os valores da conta com os padroes.
+// Reconstruido a cada col_definir_json valido, em lerColecaoWeb.
+typedef struct { char grupoId[64]; char backdrop[512]; int pin, glow, view, showAll; } ColContaDisp;
+#define COL_CONTA_DISP_MAX 64
+static ColContaDisp dispsConta[COL_CONTA_DISP_MAX];
+static int nDispsConta;
+// focusGifUrl crua da conta por pasta: o parser limpa a URL quando
+// focusGifEnabled e false (a Home nao anima), mas o campo oficial guarda a
+// URL e a flag separados — o export precisa dos dois.
+typedef struct { char grupoId[64]; char pastaId[96]; char url[512]; } ColContaGif;
+#define COL_CONTA_GIF_MAX 128
+static ColContaGif gifsConta[COL_CONTA_GIF_MAX];
+static int nGifsConta;
+static const ColContaDisp *acharDispConta(const char *gid) {
+  int i;
+  for (i = 0; i < nDispsConta; i++)
+    if (!strcmp(dispsConta[i].grupoId, gid)) return &dispsConta[i];
+  return NULL;
+}
+static const char *acharGifConta(const char *gid, const char *pid) {
+  int i;
+  for (i = 0; i < nGifsConta; i++)
+    if (!strcmp(gifsConta[i].grupoId, gid) && !strcmp(gifsConta[i].pastaId, pid))
+      return gifsConta[i].url;
+  return NULL;
+}
 int col_tem_conta(void) { int n; pthread_mutex_lock(&colTrava); n = contaAplicada; pthread_mutex_unlock(&colTrava); return n; }
 // Tira as extras que estao em folders[] e poe de volta as de agora. Chamada
 // depois de TODA reconstrucao (pacote ou conta) e a cada troca do conjunto.
@@ -221,6 +256,7 @@ static void lerNomes(void) {
     free(b); }
 }
 static int gravarNomes(void) {
+  revLocal++;   // o titulo exportado muda junto (push da conta)
   char arq[96], txt[COL_NOMES_MAX * (COL_NOME_MAX * 2 + 4) + 160];
   size_t k = 0;
   if (!dados_gravar) return 0;
@@ -367,6 +403,7 @@ static void lerFormas(void) {
     free(b); }
 }
 static int gravarFormas(void) {
+  revLocal++;   // a tileShape exportada muda junto (push da conta)
   char arq[96], txt[COL_NOMES_MAX * (COL_NOME_MAX + 6) + 160];
   size_t k = 0;
   if (!dados_gravar) return 0;
@@ -922,6 +959,28 @@ static int lerColecaoWeb(const char *c, const char *ce) {
   js_texto_raiz_em(c, ce, "backdropImageUrl", fundo, sizeof fundo);
   if (!group[0]) return 1;
   ColViewMode modo = lerModoPasta(c, ce);
+  // A disp da colecao na conta (pin/view/glow/showAll): sem morar em lugar
+  // nenhum, o export devolveria os padroes por cima dos valores da conta.
+  if (groupId[0]) {
+    ColContaDisp *dc = NULL;
+    char vm[24] = "", b[8];
+    int i;
+    for (i = 0; i < nDispsConta; i++)
+      if (!strcmp(dispsConta[i].grupoId, groupId)) dc = &dispsConta[i];
+    if (!dc && nDispsConta < COL_CONTA_DISP_MAX) {
+      dc = &dispsConta[nDispsConta++];
+      memset(dc, 0, sizeof *dc);
+      snprintf(dc->grupoId, sizeof dc->grupoId, "%s", groupId);
+    }
+    if (dc) {
+      snprintf(dc->backdrop, sizeof dc->backdrop, "%s", fundo);
+      dc->pin = js_bruto(c, ce, "pinToTop", b, sizeof b) && strstr(b, "true") ? 1 : 0;
+      dc->glow = !(js_bruto(c, ce, "focusGlowEnabled", b, sizeof b) && strstr(b, "false"));
+      dc->showAll = !(js_bruto(c, ce, "showAllTab", b, sizeof b) && strstr(b, "false"));
+      js_texto_raiz_em(c, ce, "viewMode", vm, sizeof vm);
+      dc->view = !strcasecmp(vm, "ROWS") ? 1 : !strcasecmp(vm, "FOLLOW_LAYOUT") ? 2 : 0;
+    }
+  }
   for (const char *p = js_array(c, ce, "folders"), *pe = NULL; p; p = js_prox(pe)) {
     if (!vagaPasta(count)) return 0;
     pe = js_fim(p); ColFolder *v = &PASTA(count); memset(v, 0, sizeof *v);
@@ -944,6 +1003,15 @@ static int lerColecaoWeb(const char *c, const char *ce) {
     // focusGifEnabled:false DESLIGA a animacao mesmo com a URL presente, que e
     // a mesma regra de tools/import-collections.mjs. Ausente vale como ligado.
     js_texto(p, pe, "focusGifUrl", v->focusGif, sizeof v->focusGif);
+    // A URL crua fica no cache da conta: o clear logo abaixo (enabled=false)
+    // e so para a Home nao animar; o export devolve URL + flag separados.
+    if (v->focusGif[0] && groupId[0] && v->id[0] && nGifsConta < COL_CONTA_GIF_MAX) {
+      ColContaGif *gc = &gifsConta[nGifsConta++];
+      memset(gc, 0, sizeof *gc);
+      snprintf(gc->grupoId, sizeof gc->grupoId, "%s", groupId);
+      snprintf(gc->pastaId, sizeof gc->pastaId, "%s", v->id);
+      snprintf(gc->url, sizeof gc->url, "%s", v->focusGif);
+    }
     // URL QUE NAO COUBE (#141): js_texto corta calado no tamanho do campo, e
     // uma URL cortada nao e URL — baixaria um 404 ou outra coisa, e o cartaz
     // ficaria parado sem dizer nada. Cheia ate o ultimo byte = cortada:
@@ -1295,6 +1363,10 @@ static int definirJson(const char *json) {
     printf("[collections] missing or incomplete account snapshot retained\n");
     free(solto); return 0;
   }
+  // O cache de disp/gif DA CONTA nasce deste snapshot (lerColecaoWeb o
+  // preenche); um snapshot invalido nao chega aqui e o antigo fica valendo.
+  nDispsConta = 0;
+  nGifsConta = 0;
   int antesTela = count;
   int recarregou = 0;
   // O QUE ESTA NA TELA, antes de mexer: decide no fim se a Home remonta.
@@ -1788,6 +1860,7 @@ static int txtLocalAdd(ColTxtLocal *t, const char *s) {
   return 1;
 }
 static int gravarLocal(void) {
+  revLocal++;   // escrita local por perfil: o push para a conta deve a ela
   ColTxtLocal t = {0};
   char arq[96], linha[4096];
   int i, s, ok = 1;
@@ -2059,6 +2132,188 @@ int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, 
   pthread_mutex_unlock(&colTrava);
   return 1;
 }
+// ------------------------------------------------------- export p/ a conta
+// O push que faltava (checkpoint 25): sync_push_collections com o MESMO
+// formato normalizado do exportCurrentProfileJson oficial (collectionsStore
+// normalizeCollection/normalizeFolder/normalizeCollectionSource), montado do
+// estado EFETIVO: o snapshot da conta/pacote ja com o overlay local reaplicado
+// (lapides fora, sombras de pasta dentro), os overrides locais de
+// nome/disp/pin/forma por cima, e os campos de disp da conta preservados pelo
+// cache dispsConta. Pastas `extra` (acrescentadas pelo app: listas fixadas da
+// Biblioteca) NAO saem: sao deste aparelho, nao colecoes do usuario.
+static void colCampoStr(Jsw *w, const char *chave, const char *valor) {
+  jsw_cs(w, chave, (valor && valor[0]) ? valor : NULL);
+}
+static void colExportarFonte(Jsw *w, const ColSource *s, int catalogoSo) {
+  if (!strcasecmp(s->prov, "tmdb")) {
+    char titulo[160];
+    if (catalogoSo) return;
+    if (!s->title[0]) {
+      if (s->tmdbTipo[0]) snprintf(titulo, sizeof titulo, "%s", s->tmdbTipo);
+      else snprintf(titulo, sizeof titulo, "Discover");
+    } else snprintf(titulo, sizeof titulo, "%s", s->title);
+    jsw_obj_ini(w);
+    jsw_cs(w, "provider", "tmdb");
+    jsw_cs(w, "tmdbSourceType", s->tmdbTipo[0] ? s->tmdbTipo : "DISCOVER");
+    jsw_cs(w, "title", titulo);
+    if (s->tmdbId) jsw_ci(w, "tmdbId", (long long)s->tmdbId);
+    else jsw_cs(w, "tmdbId", NULL);
+    jsw_cs(w, "mediaType", s->midia[0] ? s->midia : "MOVIE");
+    jsw_cs(w, "sortBy", s->ordenar[0] ? s->ordenar : "popularity.desc");
+    jsw_chave(w, "filters");
+    if (s->filtros[0] == '{') jsw_bruto(w, s->filtros);
+    else { jsw_obj_ini(w); jsw_obj_fim(w); }
+    jsw_obj_fim(w);
+    return;
+  }
+  if (!strcasecmp(s->prov, "trakt")) {
+    char titulo[160];
+    if (catalogoSo) return;
+    if (!s->title[0]) snprintf(titulo, sizeof titulo, "List %ld", s->traktLista);
+    else snprintf(titulo, sizeof titulo, "%s", s->title);
+    jsw_obj_ini(w);
+    jsw_cs(w, "provider", "trakt");
+    jsw_cs(w, "title", titulo);
+    jsw_ci(w, "traktListId", (long long)s->traktLista);
+    jsw_cs(w, "mediaType", s->midia[0] ? s->midia : "MOVIE");
+    jsw_cs(w, "sortBy", s->ordenar[0] ? s->ordenar : "rank");
+    jsw_cs(w, "sortHow", s->ordem[0] ? s->ordem : "asc");
+    jsw_obj_fim(w);
+    return;
+  }
+  jsw_obj_ini(w);
+  if (!catalogoSo) jsw_cs(w, "provider", "addon");
+  jsw_cs(w, "addonId", s->addonId[0] ? s->addonId : s->base);
+  colCampoStr(w, "addonBaseUrl", s->base);
+  jsw_cs(w, "addonName", NULL);
+  jsw_cs(w, "type", s->type);
+  jsw_cs(w, "catalogId", s->catId);
+  colCampoStr(w, "catalogName", s->title);
+  colCampoStr(w, "title", s->title);
+  colCampoStr(w, "genre", s->genre);
+  jsw_obj_fim(w);
+}
+static void colExportarPasta(Jsw *w, const ColFolder *f, int formaGrupo) {
+  static const char *const FORMAS[COL_FORMA_N] = { "LANDSCAPE", "SQUARE", "POSTER" };
+  static const char *const VIEWS[3] = { "TABBED_GRID", "ROWS", "FOLLOW_LAYOUT" };
+  (void)VIEWS;
+  jsw_obj_ini(w);
+  jsw_cs(w, "id", f->id);
+  jsw_cs(w, "title", f->title);
+  colCampoStr(w, "coverImageUrl", f->cover);
+  colCampoStr(w, "focusGifUrl",
+              f->focusGif[0] ? f->focusGif : acharGifConta(f->groupId, f->id));
+  jsw_cb(w, "focusGifEnabled", f->focusGifOn);
+  colCampoStr(w, "coverEmoji", f->coverEmoji);
+  jsw_cs(w, "tileShape",
+         FORMAS[formaGrupo >= 0 && formaGrupo < COL_FORMA_N ? formaGrupo
+                : (f->forma >= 0 && f->forma < COL_FORMA_N ? f->forma
+                                                           : COL_FORMA_QUADRADO)]);
+  jsw_cb(w, "hideTitle", f->hideTitle);
+  jsw_chave(w, "sources");
+  jsw_arr_ini(w);
+  if (f->sources)
+    for (int i = 0; i < f->nSources; i++) colExportarFonte(w, &f->sources[i], 0);
+  jsw_arr_fim(w);
+  jsw_chave(w, "catalogSources");
+  jsw_arr_ini(w);
+  if (f->sources)
+    for (int i = 0; i < f->nSources; i++)
+      if (!strcasecmp(f->sources[i].prov, "tmdb") ||
+          !strcasecmp(f->sources[i].prov, "trakt")) continue;
+      else colExportarFonte(w, &f->sources[i], 1);
+  jsw_arr_fim(w);
+  colCampoStr(w, "heroBackdropUrl", f->hero);
+  colCampoStr(w, "heroVideoUrl", f->heroVideo);
+  colCampoStr(w, "titleLogoUrl", f->logo);
+  jsw_obj_fim(w);
+}
+
+char *col_exportar_json(unsigned *revLocalOut) {
+  static const char *const VIEWS[3] = { "TABBED_GRID", "ROWS", "FOLLOW_LAYOUT" };
+  char grupos[160][64];
+  int nGrupos = 0, i, j;
+  Jsw w;
+  char *saida = NULL;
+  pthread_mutex_lock(&colTrava);
+  lerLocal();
+  lerNomes();
+  lerFormas();
+  for (i = 0; i < count; i++) {
+    const ColFolder *f = &PASTA(i);
+    if (f->extra || !f->groupId[0]) continue;
+    for (j = 0; j < nGrupos; j++)
+      if (!strcmp(grupos[j], f->groupId)) break;
+    if (j == nGrupos && nGrupos < 160) {
+      memset(grupos[nGrupos], 0, sizeof grupos[0]);
+      snprintf(grupos[nGrupos], sizeof grupos[0], "%s", f->groupId);
+      nGrupos++;
+    }
+  }
+  // Colecao local sem pasta em cena nao existe no snapshot, mas existe no
+  // store oficial (normalizeCollection aceita folders vazio): entra no fim.
+  for (i = 0; i < nColsLocais; i++) {
+    if (acharExcluida(colsLocais[i].grupoId) >= 0) continue;
+    for (j = 0; j < nGrupos; j++)
+      if (!strcmp(grupos[j], colsLocais[i].grupoId)) break;
+    if (j == nGrupos && nGrupos < 160) {
+      memset(grupos[nGrupos], 0, sizeof grupos[0]);
+      snprintf(grupos[nGrupos], sizeof grupos[0], "%s", colsLocais[i].grupoId);
+      nGrupos++;
+    }
+  }
+  jsw_iniciar(&w);
+  jsw_arr_ini(&w);
+  for (j = 0; j < nGrupos; j++) {
+    const char *gid = grupos[j];
+    const ColContaDisp *dc = acharDispConta(gid);
+    int jd = acharDispLocal(gid);
+    int jp = acharPinLocal(gid);
+    int jf = acharFormaLocal(gid);
+    const ColFolder *primeira = NULL;
+    const char *backdrop;
+    int glow, view, showAll, pin;
+    jsw_obj_ini(&w);
+    jsw_cs(&w, "id", gid);
+    for (i = 0; i < count; i++)
+      if (!strcmp(PASTA(i).groupId, gid) && !PASTA(i).extra) { primeira = &PASTA(i); break; }
+    if (primeira && primeira->group[0]) jsw_cs(&w, "title", primeira->group);
+    else {
+      int jc = acharColecaoLocal(gid);
+      jsw_cs(&w, "title", jc >= 0 ? colsLocais[jc].titulo : gid);
+    }
+    backdrop = jd >= 0 && dispsLocais[jd].backdrop[0] ? dispsLocais[jd].backdrop
+               : dc && dc->backdrop[0] ? dc->backdrop
+               : primeira ? primeira->groupBackdrop : "";
+    colCampoStr(&w, "backdropImageUrl", backdrop);
+    pin = jp >= 0 ? pinsLocais[jp].pin : (dc ? dc->pin : 0);
+    jsw_cb(&w, "pinToTop", pin);
+    glow = jd >= 0 ? dispsLocais[jd].glow : (dc ? dc->glow : 1);
+    jsw_cb(&w, "focusGlowEnabled", glow);
+    view = jd >= 0 ? dispsLocais[jd].view : (dc ? dc->view : 0);
+    if (view < 0 || view > 2) view = 0;
+    jsw_cs(&w, "viewMode", VIEWS[view]);
+    showAll = jd >= 0 ? dispsLocais[jd].showAll : (dc ? dc->showAll : 1);
+    jsw_cb(&w, "showAllTab", showAll);
+    jsw_chave(&w, "folders");
+    jsw_arr_ini(&w);
+    for (i = 0; i < count; i++) {
+      const ColFolder *f = &PASTA(i);
+      if (f->extra || strcmp(f->groupId, gid)) continue;
+      colExportarPasta(&w, f, jf >= 0 ? formasLocais[jf].forma : -1);
+    }
+    jsw_arr_fim(&w);
+    jsw_obj_fim(&w);
+  }
+  jsw_arr_fim(&w);
+  { const char *txt = jsw_texto_final(&w);
+    if (txt) saida = strdup(txt); }
+  jsw_livre(&w);
+  if (revLocalOut) *revLocalOut = revLocal;
+  pthread_mutex_unlock(&colTrava);
+  return saida;
+}
+
 int col_local_n(void) {
   int n;
   pthread_mutex_lock(&colTrava);

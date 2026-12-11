@@ -156,6 +156,16 @@ void col_local_ordem_definir(const char **chaves, int n); // substitui o conjunt
    fallback da colecao. */
 int col_local_disp(const char *groupId, char *backdrop, unsigned n, int *glow, int *view, int *showAll);
 int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, int view, int showAll);
+/* EXPOR PARA A CONTA (checkpoint 25, o push que faltava): o estado efetivo
+   como o exportCurrentProfileJson oficial (normalizeCollection/Folder/
+   Source) — snapshot da conta com o overlay local reaplicado, overrides de
+   nome/disp/pin/forma por cima, disp da conta preservada pelo cache do
+   parser, pastas `extra` do app fora. String JSON do array de colecoes
+   (malloc, free do chamador) ou NULL sem texto; *revLocalOut recebe o
+   contador de edicoes locais da foto, para o push confirmar so a revisao
+   que enviou (edicao durante o upload fica pendente para o ciclo seguinte). */
+char *col_exportar_json(unsigned *revLocalOut);
+unsigned col_rev_local(void);   // contador de edicoes locais (push da conta)
 /* Colecoes criadas NESTE perfil (col_local_criar), na ordem do registro.
    Uma colecao local ainda sem pasta nao aparece em col_folder(); a lista
    de colecoes a completa por aqui (0 pastas ate o editor #25 lhe dar uma). */

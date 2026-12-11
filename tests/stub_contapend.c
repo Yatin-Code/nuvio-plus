@@ -12,6 +12,14 @@ int  contapend_lista(const char *i, const char *t, const char *n, const char *p,
   (void)i; (void)t; (void)n; (void)p; (void)s; return 0;
 }
 void contapend_chutar(void) {}
+// sync_push_collections (#25): harnesses that link sync.c without
+// colecoes.c get neutral weak stubs (no account snapshot -> no push);
+// harnesses with the real colecoes.c override them.
+__attribute__((weak)) int col_tem_conta(void) { return 0; }
+__attribute__((weak)) char *col_exportar_json(unsigned *revLocalOut) {
+  if (revLocalOut) *revLocalOut = 0;
+  return 0;
+}
 // Salvos sem migracao pendente (o modulo tem teste proprio: tests/salvos.sh).
 // So para quem NAO linka src/salvos.c.
 #ifndef STUB_CONTAPEND_COM_SALVOS
