@@ -637,6 +637,13 @@ static const char *FS_CORPO[GFX_NMODOS] = {
 #endif
   "  vec3 bg = uFundo;\n"   // #0d0d0d fora do estilizado
   "  float y = vUv.y;\n"
+#ifdef NV_TPK_NUVIO_HOME
+  // Measured on the matched pair: the official bottom ramp sits ~0.013 of
+  // the media height (~8px at 650) above the CSS stops — implied alpha at
+  // v=0.838 is 0.103 vs 0.063 from the stops (strip MAE 4.7 -> 0.7 with
+  // the shift). Flagged modern strip only; Legacy ramp unchanged.
+  "  if (uPar.y > 0.5) y += 0.013;\n"
+#endif
   "  float av = clamp((y-0.820)/0.072,0.0,1.0)*0.25\n"
   "           + clamp((y-0.892)/0.063,0.0,1.0)*0.40\n"
   "           + clamp((y-0.955)/0.045,0.0,1.0)*0.35;\n"
