@@ -67,6 +67,21 @@ typedef struct {
      conta nao mandou o campo ou mandou focusGifEnabled:false. Ver src/gif.h
      para onde isso anima (Tizen) e onde nao anima (webOS). */
   char focusGif[512];
+  /* Campos do EDITOR DE PASTA (#25, collectionEditorScreen.js
+     renderFolderEditor), lidos do JSON da conta e gravados no registro
+     local `pasta` (campos acrescentados no fim da linha, compativeis com
+     arquivos antigos):
+     - coverEmoji: coverEmoji oficial (capa emoji; quando presente vence a
+       coverImageUrl no coverModeOf do editor).
+     - heroVideo: heroVideoUrl oficial (video do hero; a renderizacao #24
+       ainda nao o usa).
+     - focusGifOn: focusGifEnabled oficial como FLAG propria — o parser da
+       conta continua limpando `focusGif` quando vem false (comportamento
+       atual da Home), mas o editor guarda URL e liga/desliga separados:
+       1 = Play GIF on Focus ligado (padrao oficial !== false). */
+  char coverEmoji[32];
+  char heroVideo[512];
+  int focusGifOn;
   int editorial; /* 1: legacy vector export; 2: approved cinematic image pair */
   int local;     /* 1: veio do collections.json do pacote (arte e ajustes curados aqui) */
   /* 1: pasta ACRESCENTADA PELO APP, nao vinda da conta nem do pacote. Ver
@@ -123,6 +138,13 @@ int col_local_pin(const char *groupId);                  // 1 com pin local
    registro a colecao fica na ordem em que ja estava (estavel). */
 int col_local_ordem_pos(const char *chave);              // 1<<28 sem registro
 void col_local_ordem_definir(const char **chaves, int n); // substitui o conjunto
+/* Opcoes de exibicao da colecao (#25, editor oficial): backdropImageUrl,
+   focusGlowEnabled, viewMode (0=Tabs, 1=Rows, 2=Follow Layout) e showAllTab,
+   gravadas por perfil no mesmo arquivo local. 0 sem registro (a tela usa os
+   padroes do draft oficial: glow ligado, Tabs, showAll ligado, backdrop do
+   snapshot). So o editor grava; a renderizacao das pastas (#24) ainda nao le. */
+int col_local_disp(const char *groupId, char *backdrop, unsigned n, int *glow, int *view, int *showAll);
+int col_local_disp_definir(const char *groupId, const char *backdrop, int glow, int view, int showAll);
 /* Colecoes criadas NESTE perfil (col_local_criar), na ordem do registro.
    Uma colecao local ainda sem pasta nao aparece em col_folder(); a lista
    de colecoes a completa por aqui (0 pastas ate o editor #25 lhe dar uma). */
@@ -134,6 +156,16 @@ const char *col_local_titulo(int i);  // NULL fora do intervalo
 // do snapshot. Cria a colecao local se ela ainda nao existir (titulo do
 // modelo, ou o groupId). 0 para modelo invalido ou pasta duplicada.
 int col_local_pasta_adicionar(const ColFolder *pasta);
+/* SUBSTITUI a pasta (groupId, origemId) pela copia dada (#25 folder editor):
+   apaga o registro local de origem quando existe; quando a origem e pasta
+   da conta/pacote, o registro local a SOBREPOE (sombra em aplicarLocal) em
+   vez de lapide+id novo, entao o id da pasta fica estavel para o #24. A
+   copia passa pela mesma validacao do adicionar (titulo, >=1 fonte), mas
+   pode repetir o id ja exibido porque ela e a propria pasta editada.
+   Limpa a lapide de (groupId, pasta->id) se houver. 0 sem efeito quando a
+   origem nao esta na tela nem no registro, ou a copia e invalida. */
+int col_local_pasta_substituir(const char *groupId, const char *origemId,
+                               const ColFolder *pasta);
 // Tira a pasta: a local sai do registro; a da conta ganha lapide de pasta.
 int col_local_pasta_remover(const char *groupId, const char *folderId);
 // Move a pasta um lugar dentro do seu grupo (direcao <0 sobe, >0 desce) e

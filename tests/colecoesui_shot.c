@@ -102,10 +102,16 @@ int main(int argc, char **argv) {
   quadro(win, argv[1], "01-lista-acoes");
   evento(SDLK_RETURN);          // abre o editor local
   assert(colecoesui_editando());
-  evento(SDLK_DOWN); evento(SDLK_DOWN);   // campo Pin to Top
+  evento(SDLK_DOWN); evento(SDLK_DOWN);   // campo Pin Above Catalogs (2)
   evento(SDLK_RIGHT);                     // Off -> On (ainda nao salvo)
   quadro(win, argv[1], "02-editor-pin");
-  evento(SDLK_AC_BACK);         // cancela o editor sem salvar
+  evento(SDLK_AC_BACK);         // sujo: dialogo oficial de nao-salvo (#25)
+  assert(colecoesui_editor_dialogo()==1);
+  quadro(win, argv[1], "02b-editor-naosalvo");
+  evento(SDLK_AC_BACK);         // Back fecha o dialogo, segue no editor
+  assert(colecoesui_editando());
+  evento(SDLK_AC_BACK);         // dialogo de novo; Cancel descarta
+  evento(SDLK_DOWN); evento(SDLK_RETURN);
   assert(!colecoesui_editando());
   evento(SDLK_RIGHT);           // edit -> delete
   evento(SDLK_RETURN);          // abre o dialogo oficial de confirmacao
