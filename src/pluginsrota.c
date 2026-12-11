@@ -4,9 +4,9 @@
 // os provedores do repositorio expandido. O grafo de foco achata os botoes
 // de acao do cartao do repositorio em Left/Right sobre o cabecalho (o mesmo
 // padrao de acoes de cartao do colecoesui.c), porque o controle nativo e
-// uma lista de paradas, nao botoes 2D. Sem teste por provedor: nao existe
-// API por scraper no backend (plugins_consultar roda o conjunto ligado), e
-// o diagnostico mostra os dados locais do manifesto. Registrado no plano.
+// uma lista de paradas, nao botoes 2D. O teste por provedor (29) roda UM
+// scraper via plugins_testar_scraper (TMDB 603, diagnostico do resultado);
+// o diagnostico de linha segue mostrando os dados locais do manifesto.
 #ifdef NV_TPK_NUVIO_HOME
 #include "pluginsrota.h"
 #include "plugins.h"
@@ -19,6 +19,9 @@
 #include <string.h>
 #include <stdio.h>
 #include <strings.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 #define PR_X       96.0f
 #define PR_W       (NV_TELA_W - 192.0f)
@@ -33,12 +36,26 @@
 #define PR_ALT_DIAG 118.0f
 
 enum { PR_ACAO_ABRIR = 0, PR_ACAO_TODOS, PR_ACAO_ATUALIZAR, PR_ACAO_REMOVER, PR_ACAO_N };
-enum { PR_P_ACAO_TOGGLE = 0, PR_P_ACAO_DIAG, PR_P_ACAO_N };
+// Acoes da linha do provedor: toggle (padrao), diagnostico do manifesto,
+// teste e — so com resultado em cena — o diagnostico do teste. A ordem
+// mantem o Diagnostico a um Right do toggle, como a rota sempre foi.
+enum { PR_P_ACAO_TOGGLE = 0, PR_P_ACAO_DIAG, PR_P_ACAO_TESTE, PR_P_ACAO_TESTEDIAG, PR_P_ACAO_N };
 
 static int aberto, sair, foco, expandido, acaoRepo, acaoProv;
 static int confirmando;          // 0 = nao; senao repo+1 aguardando confirmacao
 static int confirmarFoco;        // 0 = Nao (padrao oficial), 1 = Sim
 static int diagRepo, diagProv;   // provedor com diagnostico aberto (-1 = nenhum)
+// Teste por provedor (29): o resultado em cena pertence a UM provedor
+// (testeRepo/testeProv, -1 = nenhum — o mount oficial limpa o testResult) e
+// o diagnostico dele abre/recolhe como o toggle oficial sob a linha.
+static PlugTeste testeAtual;
+static int testeRepo = -1, testeProv = -1, testeDiagAberto;
+static int testeRodando, testeAlvoRepo = -1, testeAlvoProv = -1;
+static _Atomic unsigned testeGeracao;
+static _Atomic int resultadoTeste;   // 0 = nada; senao estado+10 do PlugTeste
+static PlugTeste testeCaixa;
+static pthread_mutex_t testeTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t fioTesteT;
 static char status[192];
 static int statusClasse;         // 0 neutro, 1 sucesso, 2 erro (pluginsScreen.js)
 static float statusTtl;
@@ -87,6 +104,39 @@ static int provedoresDoRepo(int repo) {
   return n > 0 ? n : 0;
 }
 
+// O resultado do teste em cena pertence a este provedor?
+static int testeVisivel(int repo, int prov) {
+  return testeRepo == repo && testeProv == prov;
+}
+// testable oficial (methods-02): executavel, ligado, codigo disponivel e
+// ninguem testando agora. O codigo em si o backend resolve ao rodar.
+static int testePermitido(int repo, int prov) {
+  PlugScraper sc;
+  if (testeRodando || !plugins_disponivel()) return 0;
+  if (!plugins_scraper(repo, prov, &sc) || !sc.ativo) return 0;
+  return plugins_repo_estado(repo) == 1;
+}
+// Quantas acoes a linha do provedor cicla hoje (o diagnostico do teste so
+// existe com um resultado em cena para ele).
+static int acaoProvMax(int repo, int prov) {
+  // Contagem de acoes (maior indice + 1): sem resultado sao toggle,
+  // diagnostico e teste; com resultado em cena entra o diagnostico dele.
+  return (testeVisivel(repo, prov) && testeAtual.nPassos > 0)
+           ? PR_P_ACAO_N : PR_P_ACAO_TESTEDIAG;
+}
+static float testePainelH(void) {
+  int linhas = testeAtual.n > 0
+                 ? (testeAtual.n > PLUG_TESTE_LINHAS ? PLUG_TESTE_LINHAS : testeAtual.n)
+                 : 1;
+  float h = 34.0f + (float)linhas * 32.0f
+          + (testeAtual.n > PLUG_TESTE_LINHAS ? 32.0f : 0.0f);
+  if (testeAtual.nPassos > 0) {
+    h += 36.0f;
+    if (testeDiagAberto) h += (float)testeAtual.nPassos * 26.0f + 8.0f;
+  }
+  return h + 12.0f;
+}
+
 // Descreve a parada `stop`: tipo 0 add, 1 global, 2 agrupar, 3 repo, 4 provedor.
 static void paradaInfo(int stop, int *tipo, int *repo, int *prov) {
   int i, n;
@@ -126,6 +176,17 @@ int pluginsrota_diag_foco(void) {
   paradaInfo(foco, &tipo, &repo, &prov);
   return tipo == 4 && diagRepo == repo && diagProv == prov;
 }
+int pluginsrota_teste_rodando(void) { return testeRodando; }
+int pluginsrota_teste_diag_foco(void) {
+  int tipo, repo, prov;
+  paradaInfo(foco, &tipo, &repo, &prov);
+  return tipo == 4 && testeVisivel(repo, prov) && testeDiagAberto;
+}
+int pluginsrota_teste_estado(void) {
+  int tipo, repo, prov;
+  paradaInfo(foco, &tipo, &repo, &prov);
+  return (tipo == 4 && testeVisivel(repo, prov)) ? testeAtual.estado : -99;
+}
 const char *pluginsrota_status(void) { return status; }
 int pluginsrota_status_classe(void) { return statusClasse; }
 int pluginsrota_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
@@ -153,7 +214,8 @@ static void paradaLayout(int stop, float *yy, float *hh) {
       if (i == repo && tipo == 4) {
         y += prov * (PR_ALT_PROV + 12.0f);
         *yy = y;
-        *hh = PR_ALT_PROV + (diagRepo == i && diagProv == prov ? PR_ALT_DIAG : 0.0f);
+        *hh = PR_ALT_PROV + (diagRepo == i && diagProv == prov ? PR_ALT_DIAG : 0.0f)
+                          + (testeVisivel(i, prov) ? testePainelH() : 0.0f);
         return;
       }
       y += provedoresDoRepo(i) * (PR_ALT_PROV + 12.0f);
@@ -197,9 +259,54 @@ static void abrirTecladoAdd(void) {
   teclado_tipo(TECLADO_TIPO_TEXTO);
 }
 
+typedef struct { unsigned geracao; char id[64]; } TesteTarefa;
+static void *fioTestar(void *u) {
+  TesteTarefa *t = u;
+  PlugTeste r;
+  plugins_testar_scraper(t->id, &r);
+  if (t->geracao == atomic_load(&testeGeracao)) {
+    pthread_mutex_lock(&testeTrava);
+    testeCaixa = r;
+    pthread_mutex_unlock(&testeTrava);
+    atomic_store(&resultadoTeste, r.estado + 10);
+  }
+  free(t);
+  return NULL;
+}
+// testScraper oficial (methods-04): enquanto roda, o status e o rotulo do
+// botao e nada mais e editavel; a resposta chega pelo resultadoTeste, que o
+// atualizar consome no fio do desenho (a geracao separa a visita antiga).
+static void lancarTeste(int repo, int prov) {
+  PlugScraper sc;
+  TesteTarefa *t;
+  if (!testePermitido(repo, prov)) {
+    definirStatus(i18n("Teste indisponível para este provedor"), 2);
+    return;
+  }
+  if (!plugins_scraper(repo, prov, &sc)) return;
+  t = malloc(sizeof *t);
+  if (!t) return;
+  t->geracao = atomic_load(&testeGeracao);
+  snprintf(t->id, sizeof t->id, "%s", sc.id);
+  testeAlvoRepo = repo;
+  testeAlvoProv = prov;
+  testeRodando = 1;
+  testeRepo = -1;
+  testeProv = -1;
+  testeDiagAberto = 0;
+  memset(&testeAtual, 0, sizeof testeAtual);
+  definirStatus(i18n("Test"), 0);
+  atomic_store(&resultadoTeste, 0);
+  if (pthread_create(&fioTesteT, NULL, fioTestar, t) != 0) {
+    free(t);
+    testeRodando = 0;
+  } else pthread_detach(fioTesteT);
+}
+
 static void executarOk(void) {
   int tipo, repo, prov;
   if (!plugins_disponivel()) return;
+  if (testeRodando) return;   // busy oficial: nenhuma acao enquanto testa
   paradaInfo(foco, &tipo, &repo, &prov);
   if (tipo == 0) { abrirTecladoAdd(); return; }
   if (tipo == 1) { plugins_definir_ligado(!plugins_ligado()); return; }
@@ -224,6 +331,10 @@ static void executarOk(void) {
     if (acaoProv == PR_P_ACAO_DIAG) {
       if (diagRepo == repo && diagProv == prov) { diagRepo = -1; }
       else { diagRepo = repo; diagProv = prov; }
+    } else if (acaoProv == PR_P_ACAO_TESTE) {
+      lancarTeste(repo, prov);
+    } else if (acaoProv == PR_P_ACAO_TESTEDIAG) {
+      if (testeVisivel(repo, prov)) testeDiagAberto = !testeDiagAberto;
     } else {
       plugins_alternar_scraper(repo, prov);
     }
@@ -235,6 +346,11 @@ int pluginsrota_abrir(void) {
   aberto = 1; sair = 0; foco = 0;   // foco inicial: o botao Adicionar (methods-01)
   expandido = -1; acaoRepo = PR_ACAO_ABRIR; acaoProv = PR_P_ACAO_TOGGLE;
   confirmando = 0; confirmarFoco = 0; diagRepo = -1; diagProv = -1;
+  // mount oficial: testResult limpo e a visita antiga nao responde mais
+  testeRodando = 0; testeRepo = -1; testeProv = -1; testeDiagAberto = 0;
+  memset(&testeAtual, 0, sizeof testeAtual);
+  atomic_fetch_add(&testeGeracao, 1);
+  atomic_store(&resultadoTeste, 0);
   status[0] = 0; statusClasse = 0; statusTtl = 0;
   pediuRelogio = 0; estavaAtualizando = 0; rolagem = 0;
   if (plugins_disponivel()) plugins_atualizar();
@@ -290,7 +406,7 @@ void pluginsrota_evento(const SDL_Event *e) {
     case SDLK_RIGHT:
       paradaInfo(foco, &tipo, &repo, &prov);
       if (tipo == 3 && acaoRepo < PR_ACAO_N - 1) acaoRepo++;
-      else if (tipo == 4 && acaoProv < PR_P_ACAO_N - 1) acaoProv++;
+      else if (tipo == 4 && acaoProv < acaoProvMax(repo, prov) - 1) acaoProv++;
       break;
     case SDLK_RETURN: case SDLK_KP_ENTER:
       if (!e->key.repeat) executarOk();
@@ -317,6 +433,37 @@ void pluginsrota_atualizar(float dt, Uint32 agora) {
     else if (r == -2) definirStatus(i18n("Lista cheia (24 repositórios)"), 2);
     else definirStatus(i18n("Por favor, insira uma URL válida"), 2);
   }
+  { int rt = atomic_load(&resultadoTeste);
+    if (rt) {
+      atomic_store(&resultadoTeste, 0);
+      if (rt - 10 == -2) {
+        testeRodando = 0;   // cancelado na troca: descarta em silencio
+      } else if (testeRodando) {
+        PlugTeste r;
+        pthread_mutex_lock(&testeTrava);
+        r = testeCaixa;
+        pthread_mutex_unlock(&testeTrava);
+        testeRodando = 0;
+        if (r.estado == -1) {
+          char buf[224];
+          snprintf(buf, sizeof buf, "%s: %s", i18n("Test failed"),
+                   r.nPassos > 0 ? r.passos[0] : "");
+          definirStatus(buf, 2);
+        } else {
+          char buf[128];
+          testeAtual = r;
+          testeRepo = testeAlvoRepo;
+          testeProv = testeAlvoProv;
+          testeDiagAberto = 0;
+          if (r.n > 0) {
+            snprintf(buf, sizeof buf, i18n("Resultados do teste (%d fluxos)"), r.n);
+            definirStatus(buf, 1);
+          } else {
+            definirStatus(i18n("Nenhum resultado encontrado"), 0);
+          }
+        }
+      }
+    } }
   if (estavaAtualizando && !rodando && statusClasse == 0 && status[0])
     definirStatus(i18n("Repositório atualizado"), 1);
   estavaAtualizando = rodando;
@@ -507,7 +654,8 @@ void pluginsrota_desenhar(Uint32 agora) {
       for (j = 0; j < totP; j++) {
         PlugScraper sc;
         int foc = (focTipo == 4 && focRepo == i && focProv == j);
-        float ph = PR_ALT_PROV + (diagRepo == i && diagProv == j ? PR_ALT_DIAG : 0);
+        float ph = PR_ALT_PROV + (diagRepo == i && diagProv == j ? PR_ALT_DIAG : 0)
+                 + (testeVisivel(i, j) ? testePainelH() : 0.0f);
         memset(&sc, 0, sizeof sc);
         if (!plugins_scraper(i, j, &sc)) continue;
         cartao(y, ph, foc);
@@ -516,6 +664,22 @@ void pluginsrota_desenhar(Uint32 agora) {
         { TxtLinha t = txt_linha(TXT_V2_24, i18n(sc.filme && sc.serie ? "Filmes e séries" : sc.filme ? "Filmes" : "Séries"), 179, 179, 179, 255);
           txt_desenhar_alpha(t, x + 32, y + 54, 1); }
         alternador(x + w - 136, y + 16, sc.ativo);
+        if ((foc && acaoProv == PR_P_ACAO_TESTE) ||
+            (testeRodando && testeAlvoRepo == i && testeAlvoProv == j)) {
+          // O botao Test oficial (methods-02) na pilula de acao da linha:
+          // com o toggle desligado ele nasce desabilitado (testable).
+          int podeTeste = !(foc && acaoProv == PR_P_ACAO_TESTE) ||
+                          testePermitido(i, j) ||
+                          (testeRodando && testeAlvoRepo == i && testeAlvoProv == j);
+          float aw = 210, ax = x + 32, ay = y + PR_ALT_PROV - 44;
+          float bg = foc && acaoProv == PR_P_ACAO_TESTE ? .30f : .18f;
+          const char *rot = (testeRodando && testeAlvoRepo == i && testeAlvoProv == j)
+                              ? i18n("Testando…") : i18n("Test");
+          gfx_cor((GfxRect){ ax, ay, aw, 36 }, 12.0f / 36, bg, bg, bg, 1);
+          { int fg = podeTeste ? 255 : 150;
+            TxtLinha t = txt_linha(TXT_V2_24, rot, fg, fg, fg, 255);
+            txt_desenhar_alpha(t, ax + 20, ay + 7, 1); }
+        }
         if (diagRepo == i && diagProv == j) {
           char diag[256];
           snprintf(diag, sizeof diag, "id: %s · %s · %s", sc.id,
@@ -525,6 +689,60 @@ void pluginsrota_desenhar(Uint32 agora) {
             txt_desenhar_alpha(t, x + 32, y + PR_ALT_PROV + 6, 1); }
           { TxtLinha t = txt_linha(TXT_V2_24, rp.url, 120, 140, 160, 255);
             txt_desenhar_alpha(t, x + 32, y + PR_ALT_PROV + 40, 1); }
+        }
+        if (testeVisivel(i, j)) {
+          // .plugins-test-result (methods-02): titulo, ate 3 fluxos com
+          // "… e N mais", e o toggle do diagnostico com os passos.
+          float ty = y + PR_ALT_PROV
+                   + (diagRepo == i && diagProv == j ? PR_ALT_DIAG : 0.0f) + 10.0f;
+          char cab[96];
+          snprintf(cab, sizeof cab, i18n("Resultados do teste (%d fluxos)"),
+                   testeAtual.n);
+          { TxtLinha t = txt_linha(TXT_V2_ROT, cab, 255, 255, 255, 255);
+            txt_desenhar_alpha(t, x + 32, ty, 1); }
+          ty += 36.0f;
+          if (testeAtual.n > 0) {
+            int nl = testeAtual.n > PLUG_TESTE_LINHAS ? PLUG_TESTE_LINHAS : testeAtual.n;
+            int k;
+            for (k = 0; k < nl; k++) {
+              TxtLinha t = txt_linha(TXT_V2_24, testeAtual.linhas[k], 179, 179, 179, 255);
+              txt_desenhar_alpha(t, x + 32, ty, 1);
+              ty += 32.0f;
+            }
+            if (testeAtual.n > PLUG_TESTE_LINHAS) {
+              char mais[64];
+              TxtLinha t;
+              snprintf(mais, sizeof mais, "… e %d mais",
+                       testeAtual.n - PLUG_TESTE_LINHAS);
+              t = txt_linha(TXT_V2_24, mais, 179, 179, 179, 255);
+              txt_desenhar_alpha(t, x + 32, ty, 1);
+              ty += 32.0f;
+            }
+          } else {
+            TxtLinha t = txt_linha(TXT_V2_24, i18n("Nenhum resultado encontrado"),
+                                   179, 179, 179, 255);
+            txt_desenhar_alpha(t, x + 32, ty, 1);
+            ty += 32.0f;
+          }
+          if (testeAtual.nPassos > 0) {
+            TxtLinha t = txt_linha(TXT_V2_24,
+                                   testeDiagAberto
+                                     ? i18n("Diagnóstico (toque para recolher)")
+                                     : i18n("Diagnóstico (toque para expandir)"),
+                                   150, 190, 220, 255);
+            txt_desenhar_alpha(t, x + 32, ty, 1);
+            ty += 36.0f;
+            if (testeDiagAberto) {
+              int k;
+              for (k = 0; k < testeAtual.nPassos; k++) {
+                TxtLinha p = txt_linha(TXT_V2_18, testeAtual.passos[k],
+                                       150, 190, 220, 255);
+                txt_desenhar_alpha(p, x + 32, ty, 1);
+                ty += 26.0f;
+              }
+              ty += 8.0f;
+            }
+          }
         }
         y += ph + 12;
       }

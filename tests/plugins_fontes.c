@@ -134,6 +134,31 @@ int main(int argc, char **argv) {
     CONFERE(agoraMs() - t0 < 10000, "consulta termina");
     free(c.l); }
 
+  // teste por provedor (29): UM scraper contra o TMDB 603 fixo, com o
+  // diagnostico oficial; independente do liga/desliga global, mas um
+  // provedor desligado ou um id desconhecido recusa antes de rodar.
+  { PlugTeste tr; PlugScraper sc0;
+    CONFERE(plugins_scraper(0, 0, &sc0) && !strcmp(sc0.id, "bom"), "provedor 0 e o Bom");
+    CONFERE(plugins_testar_scraper("bom", &tr) == 1 && tr.estado == 1 && tr.n == 1, "teste bom: 1 fonte");
+    CONFERE(tr.nPassos == 4 && strstr(tr.passos[1], "603") && strstr(tr.passos[2], "Executing") &&
+            strstr(tr.passos[3], "Result: 1"), "teste bom: diagnostico");
+    CONFERE(strstr(tr.linhas[0], "1080p") != NULL, "teste bom: linha com qualidade");
+    CONFERE(plugins_testar_scraper("inexistente", &tr) == 0 && tr.estado == -1, "teste recusado: id sem scraper");
+    plugins_alternar_scraper(0, 0);
+    CONFERE(plugins_testar_scraper("bom", &tr) == 0 && tr.estado == -1, "teste recusado: provedor desligado");
+    plugins_alternar_scraper(0, 0);
+    plugins_definir_ligado(0);
+    CONFERE(plugins_testar_scraper("bom", &tr) == 1 && tr.estado == 1, "teste ignora o liga/desliga global");
+    plugins_definir_ligado(1); }
+  // o scraper que lanca: excecao zera as fontes e vira passo de diagnostico
+  { PlugTeste tr; char man2[260];
+    snprintf(man2, sizeof man2, "%s/manifest-quebra.json", base);
+    CONFERE(plugins_adicionar_repo(man2) == 1, "repositorio quebra adicionado");
+    esperarManifestos();
+    CONFERE(plugins_testar_scraper("quebra", &tr) == 1 && tr.estado == 0 && tr.n == 0, "teste quebra: excecao sem fontes");
+    CONFERE(tr.nPassos == 4 && strstr(tr.passos[3], "Exception:") && strstr(tr.passos[3], "boom-quebra"), "teste quebra: diagnostico da excecao");
+    CONFERE(plugins_remover_repo(1) == 1 && plugins_n_repos() == 1, "repositorio quebra removido"); }
+
   // troca de perfil NO MEIO da consulta (o scraper Lento espera 4 s)
   { pthread_t t;
     Consulta c = { "tmdb:603", "movie", NULL, 0, {0} };

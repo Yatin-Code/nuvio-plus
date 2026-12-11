@@ -36,6 +36,23 @@ void plugins_definir_agrupar(int agrupar);
 // quando o id nao existe; o nome do repositorio (pode vir vazio antes do
 // manifesto) sai em nomeRepo quando o buffer existe.
 int  plugins_scraper_repositorio(const char *idScraper, char *nomeRepo, size_t cap);
+// Teste por provedor (pluginManager.js testScraper, pluginsScreenMethods-04
+// testScraper): runs ONE scraper against the fixed TMDB 603 probe (movie
+// when supported, else series 1x1) and reports the stream count, the first
+// lines and the diagnostics steps. Independent of the global on/off toggle,
+// like the official explicit test; a disabled scraper or a dead repository
+// is refused before anything runs. BLOQUEIA — call from its own thread; the
+// JS itself runs on an internal thread with the engine stack.
+#define PLUG_TESTE_LINHAS 3
+#define PLUG_TESTE_PASSOS 8
+typedef struct {
+  int estado;   // 1 ran clean, 0 ran with exception (n=0), -1 refused, -2 cancelled
+  int n;        // streams found
+  char linhas[PLUG_TESTE_LINHAS][160];
+  int nPassos;
+  char passos[PLUG_TESTE_PASSOS][160];
+} PlugTeste;
+int  plugins_testar_scraper(const char *idScraper, PlugTeste *saida);
 unsigned plugins_geracao(void);          // muda a cada troca de conta/perfil
 // Current target's last foreground round. Cut counts include unstarted scrapers.
 typedef struct { int enfileirados, terminados, cortados; } PlugResumo;

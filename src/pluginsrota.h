@@ -20,6 +20,9 @@ int  pluginsrota_acao(void);       // acao do cabecalho focado (Left/Right)
 int  pluginsrota_confirmando(void); // 0 nao, 1 remover repo (foco comeca em Nao)
 int  pluginsrota_confirmar_foco(void);
 int  pluginsrota_diag_foco(void);  // 1 quando o diagnostico do provedor focado esta aberto
+int  pluginsrota_teste_rodando(void);    // 1 enquanto o teste por provedor corre
+int  pluginsrota_teste_diag_foco(void);  // 1 quando o diagnostico do teste focado esta aberto
+int  pluginsrota_teste_estado(void);     // estado do teste em cena no focado (-99 nenhum)
 const char *pluginsrota_status(void);
 int  pluginsrota_status_classe(void); // 0 nenhum, 1 sucesso, 2 erro
 int  pluginsrota_pediu_relogio(void);

@@ -33,6 +33,12 @@ async function getStreams() {
 }
 module.exports = { getStreams };
 """,
+    "quebra": """
+async function getStreams() {
+  throw new Error('boom-quebra');
+}
+module.exports = { getStreams };
+""",
 }
 
 
@@ -106,6 +112,9 @@ class H(BaseHTTPRequestHandler):
                                   b'{"id":"lento","name":"Lento","filename":"prov/lento.js","supportedTypes":["movie"]}]}')
             if p == "/manifest-vazio":
                 return self.corpo(b'{"name":"Vazio","scrapers":[]}')
+            if p in ("/manifest-quebra", "/manifest-quebra.json"):
+                return self.corpo(b'{"name":"Repo Quebra","scrapers":['
+                                  b'{"id":"quebra","name":"Quebra","filename":"prov/quebra.js","supportedTypes":["movie"]}]}')
             if p.startswith("/prov/") and p.endswith(".js"):
                 nome = p[6:-3]
                 if nome in CODIGOS:

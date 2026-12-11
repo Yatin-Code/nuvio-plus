@@ -885,6 +885,7 @@ typedef struct {
   const PluginsConsulta *capturada;
   DebridContexto debrid;
   int incompleta;          // atomico: o preparo nao aceita resposta parcial
+  char (*erros)[160];      // por scraper, so no teste (rodarScrapers preenche)
 } Rodada;
 
 static int rodadaParou(Rodada *r) {
@@ -927,6 +928,7 @@ static void rodarScrapers(Rodada *r) {
     s = &r->lista[i];
     cod = r->capturada ? codigoDeCapturado(s, r->job) : codigoDe(s, r->job);
     if (!cod) {
+      if (r->erros) snprintf(r->erros[i], sizeof r->erros[i], "code unavailable");
       if (r->capturada) __atomic_store_n(&r->incompleta, 1, __ATOMIC_RELEASE);
       if (!rodadaParou(r)) __atomic_add_fetch(&r->terminados, 1, __ATOMIC_RELAXED);
       printf("[plugins] %s: sem codigo\n", s->nome);
@@ -944,6 +946,8 @@ static void rodarScrapers(Rodada *r) {
     p.cancelado = &r->cancel;
     p.job = r->job; p.grupo = r->capturada ? r->capturada->grupo : grupoDe();
     pj_executar(&p, &res);
+    if (r->erros && res.erro[0])
+      snprintf(r->erros[i], sizeof r->erros[i], "%s", res.erro);
     if (r->capturada && (!arrayCapturadoValido(res.json, "streams") || res.cancelado || res.estourou || res.semMemoria || res.erro[0]))
       __atomic_store_n(&r->incompleta, 1, __ATOMIC_RELEASE);
     free(cod);
@@ -1095,6 +1099,133 @@ int plugins_consultar(const char *id, const char *tipo, int (*cancelado)(void *)
   fflush(stdout);
   *saida = todos;
   return total;
+}
+
+// ------------------------------------------------------------ teste (29)
+// The explicit per-provider test (pluginManager.js testScraper:2149): one
+// scraper, the fixed TMDB 603 probe, movie first (series 1x1 only when the
+// scraper has no movie support). Unlike plugins_consultar it ignores the
+// global on/off toggle — the official test is independent of it — but a
+// per-scraper toggle OFF or a dead repository refuses before anything runs.
+static void plugTestePasso(PlugTeste *s, const char *txt) {
+  if (s->nPassos < PLUG_TESTE_PASSOS)
+    snprintf(s->passos[s->nPassos++], sizeof s->passos[0], "%s", txt);
+}
+static void *fioTesteUnico(void *u) {
+  rodarScrapers(u);
+  return NULL;
+}
+
+int plugins_testar_scraper(const char *idScraper, PlugTeste *saida) {
+  Rodada r;
+  Scraper copia;
+  char tipoRepo[24] = "NUVIO_JS";
+  int serie, k;
+  pthread_t f;
+  pthread_attr_t a;
+  if (!saida) return 0;
+  memset(saida, 0, sizeof *saida);
+  saida->estado = -1;
+  if (!idScraper || !*idScraper || !plugins_disponivel()) {
+    plugTestePasso(saida, "JS scraper is unavailable on this TV runtime");
+    return 0;
+  }
+  memset(&copia, 0, sizeof copia);
+  pthread_mutex_lock(&trava);
+  for (k = 0; k < E.nScr; k++) {
+    const Scraper *s = &E.scr[k];
+    if (strcmp(s->id, idScraper)) continue;
+    if (!s->ativo || s->repo < 0 || s->repo >= E.nRepos || !E.repos[s->repo].r.ativo ||
+        (!s->filme && !s->serie)) {
+      pthread_mutex_unlock(&trava);
+      plugTestePasso(saida, "JS scraper is unavailable on this TV runtime");
+      return 0;
+    }
+    copia = *s;
+    if (E.repos[s->repo].r.tipo[0])
+      snprintf(tipoRepo, sizeof tipoRepo, "%s", E.repos[s->repo].r.tipo);
+    break;
+  }
+  pthread_mutex_unlock(&trava);
+  if (!copia.id[0]) {
+    plugTestePasso(saida, "JS scraper is unavailable on this TV runtime");
+    return 0;
+  }
+  serie = !copia.filme;
+  memset(&r, 0, sizeof r);
+  r.job = rede_job_criar(grupoDe());
+  if (!r.job) { saida->estado = -2; return -1; }
+  r.lista = malloc(sizeof *r.lista);
+  r.res = calloc(1, sizeof(Stream *));
+  r.nRes = calloc(1, sizeof(int));
+  r.erros = calloc(1, sizeof *r.erros);
+  if (!r.lista || !r.res || !r.nRes || !r.erros) {
+    free(r.lista); free(r.res); free(r.nRes); free(r.erros);
+    rede_job_soltar(r.job);
+    saida->estado = -2;
+    return -1;
+  }
+  r.lista[0] = copia;
+  r.n = 1;
+  snprintf(r.tmdb, sizeof r.tmdb, "603");
+  r.tipo = serie ? "tv" : "movie";
+  r.t = serie ? 1 : 0;
+  r.e = serie ? 1 : 0;
+  pthread_mutex_init(&r.m, NULL);
+  { char passo[192];
+    snprintf(passo, sizeof passo, "Scraper: %s (type=%s)", copia.nome, tipoRepo);
+    plugTestePasso(saida, passo);
+    snprintf(passo, sizeof passo, "Test: TMDB 603 (%s)", serie ? "series" : "movie");
+    plugTestePasso(saida, passo);
+    plugTestePasso(saida, "Executing JS scraper..."); }
+  pthread_attr_init(&a);
+  pthread_attr_setstacksize(&a, pj_pilha());
+  if (pthread_create(&f, &a, fioTesteUnico, &r) != 0) {
+    pthread_attr_destroy(&a);
+    pthread_mutex_destroy(&r.m);
+    free(r.lista); free(r.res); free(r.nRes); free(r.erros);
+    rede_job_soltar(r.job);
+    plugTestePasso(saida, "Exception: sem fio para o scraper");
+    return 0;
+  }
+  pthread_attr_destroy(&a);
+  pthread_join(f, NULL);
+  pthread_mutex_destroy(&r.m);
+  if (rede_job_estado(r.job) != REDE_OK) {
+    saida->estado = -2;
+    free(r.res[0]);
+    free(r.res); free(r.nRes); free(r.erros); free(r.lista);
+    rede_job_soltar(r.job);
+    return -1;
+  }
+  saida->n = r.nRes[0];
+  for (k = 0; k < saida->n && k < PLUG_TESTE_LINHAS; k++) {
+    const Stream *st = &r.res[0][k];
+    if (st->altura > 0)
+      snprintf(saida->linhas[k], sizeof saida->linhas[k], "%s · %dp",
+               st->rotulo[0] ? st->rotulo : st->provedor, st->altura);
+    else
+      snprintf(saida->linhas[k], sizeof saida->linhas[k], "%s",
+               st->rotulo[0] ? st->rotulo : st->provedor);
+  }
+  { char passo[192];
+    if (r.erros[0][0]) {
+      // throwOnError oficial: excecao zera os resultados, mesmo que um JSON
+      // parcial tenha valido streams no caminho normal.
+      saida->estado = 0;
+      saida->n = 0;
+      snprintf(passo, sizeof passo, "Exception: %s", r.erros[0]);
+    } else {
+      saida->estado = 1;
+      snprintf(passo, sizeof passo, "Result: %d streams", saida->n);
+    }
+    plugTestePasso(saida, passo); }
+  free(r.res[0]);
+  free(r.res); free(r.nRes); free(r.erros); free(r.lista);
+  rede_job_soltar(r.job);
+  printf("[plugins] teste %s: %d fontes (%s)\n", copia.id, saida->n,
+         saida->estado == 1 ? "ok" : "erro");
+  return saida->estado == 1 || saida->estado == 0;
 }
 
 int plugins_consulta_consultar(const PluginsConsulta *c, const char *id, const char *tipo,

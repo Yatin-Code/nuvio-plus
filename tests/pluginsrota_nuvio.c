@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 // ---- dublê do backend plugins.c -------------------------------------------
 static int disp = 1, ligado, agruparSet, addCodigo = 1, atualizarCalls;
@@ -58,6 +59,24 @@ int plugins_adicionar_repo(const char *url) {
   return addCodigo;
 }
 void plugins_atualizar(void) { atualizarCalls++; }
+// Dublê do teste por provedor (29): devolve a resposta enlatada e anota o id.
+static int testeCalls;
+static char testeIdVisto[64];
+static PlugTeste testeResp;
+int plugins_testar_scraper(const char *idScraper, PlugTeste *saida) {
+  testeCalls++;
+  snprintf(testeIdVisto, sizeof testeIdVisto, "%s", idScraper ? idScraper : "");
+  *saida = testeResp;
+  return saida->estado >= 0;
+}
+static void esperarTeste(void) {
+  int i;
+  for (i = 0; i < 200 && pluginsrota_teste_rodando(); i++) {
+    struct timespec ts = { 0, 10 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    pluginsrota_atualizar(0.016f, 1000 + (unsigned)i * 16);
+  }
+}
 int plugins_atualizando(void) { return 0; }
 int plugins_ligado(void) { return ligado; }
 void plugins_definir_ligado(int l) { ligado = l ? 1 : 0; }
@@ -229,6 +248,51 @@ int main(void) {
   assert(pluginsrota_diag_foco() == 0);
   pluginsrota_desenhar(0);
   assert(clipLevel == 0);
+
+  // Teste por provedor (29): Right ate a acao Test (toggle -> diagnostico ->
+  // teste), OK lanca no fio proprio e bloqueia as acoes enquanto roda; a
+  // resposta abre o painel no provedor e o diagnostico dele alterna.
+  memset(&testeResp, 0, sizeof testeResp);
+  testeResp.estado = 1; testeResp.n = 2;
+  snprintf(testeResp.linhas[0], sizeof testeResp.linhas[0], "Fonte A · 1080p");
+  snprintf(testeResp.linhas[1], sizeof testeResp.linhas[1], "Fonte B · 720p");
+  testeResp.nPassos = 4;
+  snprintf(testeResp.passos[0], sizeof testeResp.passos[0], "Scraper: Beta (type=NUVIO_JS)");
+  snprintf(testeResp.passos[1], sizeof testeResp.passos[1], "Test: TMDB 603 (movie)");
+  snprintf(testeResp.passos[2], sizeof testeResp.passos[2], "Executing JS scraper...");
+  snprintf(testeResp.passos[3], sizeof testeResp.passos[3], "Result: 2 streams");
+  testeCalls = 0; testeIdVisto[0] = 0;
+  tecla(SDLK_RIGHT);   // diagnostico
+  tecla(SDLK_RIGHT);   // teste
+  assert(acaoProv == PR_P_ACAO_TESTE);
+  tecla(SDLK_RETURN);
+  assert(pluginsrota_teste_rodando() == 1);
+  tecla(SDLK_RETURN);                     // busy: nao relanca nem alterna
+  esperarTeste();
+  assert(pluginsrota_teste_rodando() == 0);
+  assert(testeCalls == 1 && !strcmp(testeIdVisto, "b"));
+  assert(pluginsrota_teste_estado() == 1);
+  assert(pluginsrota_status_classe() == 1);
+  assert(strstr(pluginsrota_status(), "2"));
+  // O diagnostico do teste so entra no ciclo com o resultado em cena ($3).
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  assert(pluginsrota_teste_diag_foco() == 0);
+  tecla(SDLK_RETURN);
+  assert(pluginsrota_teste_diag_foco() == 1);
+  pluginsrota_desenhar(0);
+  assert(clipLevel == 0);
+  // Recusa (estado -1): status de erro, nenhum painel fica em cena.
+  memset(&testeResp, 0, sizeof testeResp);
+  testeResp.estado = -1; testeResp.nPassos = 1;
+  snprintf(testeResp.passos[0], sizeof testeResp.passos[0],
+           "JS scraper is unavailable on this TV runtime");
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  assert(acaoProv == PR_P_ACAO_TESTE);
+  tecla(SDLK_RETURN);
+  esperarTeste();
+  assert(pluginsrota_teste_estado() == -99);
+  assert(pluginsrota_status_classe() == 2);
+  assert(strstr(pluginsrota_status(), "Test failed"));
 
   // Remover: a confirmacao foca Nao; OK nao remove. Sim remove e avisa.
   for (int i = 0; i < 5; i++) tecla(SDLK_UP);
