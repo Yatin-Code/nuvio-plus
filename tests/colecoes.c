@@ -581,6 +581,76 @@ int main(void) {
            col_local_pin("c1") && acharCol("c1", "f2"));
     puts("ok  escrita local: cria/renomeia/apaga/restaura colecao, pasta entra/sai/reordena, pin persiste apos sync e isola por perfil"); }
 
+  { // Export para a conta (#25): o snapshot sai no formato normalizado
+    // oficial, com a disp DA CONTA preservada pelo cache do parser (pin/
+    // glow/view/showAll que o parser nao lia), a URL crua do GIF mesmo com
+    // enabled=false, e os overrides locais (disp/pin/lapide) vencendo.
+    static const char *contaExp =
+      "{\"collections\":["
+      "{\"id\":\"ec1\",\"title\":\"Exporta\",\"backdropImageUrl\":\"https://img/conta-bg.jpg\","
+      "\"pinToTop\":true,\"focusGlowEnabled\":false,\"viewMode\":\"ROWS\",\"showAllTab\":false,"
+      "\"folders\":[{\"id\":\"ef1\",\"title\":\"Pasta Um\",\"coverImageUrl\":\"https://img/capa.jpg\","
+      "\"focusGifUrl\":\"https://img/g.gif\",\"focusGifEnabled\":false,\"coverEmoji\":\"ESTRELA\","
+      "\"tileShape\":\"POSTER\",\"hideTitle\":true,\"heroBackdropUrl\":\"https://img/hero.jpg\","
+      "\"heroVideoUrl\":\"https://img/v.mp4\",\"titleLogoUrl\":\"https://img/logo.png\","
+      "\"sources\":["
+      "{\"provider\":\"addon\",\"addonId\":\"org.x\",\"addonBaseUrl\":\"https://addon/base\","
+      "\"type\":\"movie\",\"catalogId\":\"nf_movies\",\"title\":\"NF Movies\",\"genre\":\"Drama\"},"
+      "{\"provider\":\"tmdb\",\"tmdbSourceType\":\"LIST\",\"title\":\"Minha Lista\",\"tmdbId\":77,"
+      "\"mediaType\":\"TV\",\"sortBy\":\"rating.desc\",\"filters\":{\"with_genres\":\"18\"}},"
+      "{\"provider\":\"trakt\",\"title\":\"Lista Trakt\",\"traktListId\":1234,"
+      "\"mediaType\":\"TV\",\"sortBy\":\"rank\",\"sortHow\":\"desc\"}]}]},"
+      "{\"id\":\"ec2\",\"title\":\"Some\",\"folders\":[{\"id\":\"ef2\",\"title\":\"Pasta Dois\","
+      "\"sources\":[{\"addonId\":\"a\",\"type\":\"series\",\"catalogId\":\"k\"}]}]}"
+      "]}";
+    unsigned revExp = 0;
+    char *exp1, *exp2, *exp3;
+    assert(col_definir_json(contaExp) == 2);
+    exp1 = col_exportar_json(&revExp);
+    assert(exp1 && revExp == col_rev_local());
+    assert(strstr(exp1, "\"id\":\"ec1\""));
+    assert(strstr(exp1, "\"pinToTop\":true"));
+    assert(strstr(exp1, "\"focusGlowEnabled\":false"));
+    assert(strstr(exp1, "\"viewMode\":\"ROWS\""));
+    assert(strstr(exp1, "\"showAllTab\":false"));
+    assert(strstr(exp1, "\"backdropImageUrl\":\"https://img/conta-bg.jpg\""));
+    assert(strstr(exp1, "\"focusGifUrl\":\"https://img/g.gif\""));   // URL crua do cache
+    assert(strstr(exp1, "\"focusGifEnabled\":false"));
+    assert(strstr(exp1, "\"tileShape\":\"POSTER\""));
+    assert(strstr(exp1, "\"hideTitle\":true"));
+    assert(strstr(exp1, "\"coverEmoji\":\"ESTRELA\"") != NULL);
+    assert(strstr(exp1, "\"tmdbId\":77"));
+    assert(strstr(exp1, "\"tmdbSourceType\":\"LIST\""));
+    assert(strstr(exp1, "\"with_genres\":\"18\""));
+    assert(strstr(exp1, "\"traktListId\":1234"));
+    assert(strstr(exp1, "\"sortHow\":\"desc\""));
+    assert(strstr(exp1, "\"catalogId\":\"nf_movies\""));
+    // catalogSources so tem fontes addon (sem a chave provider): os dois
+    // fontes addon do fixture (ec1 + ec2) dao exatamente 2 ocorrencias.
+    { const char *p = exp1; int n = 0;
+      while ((p = strstr(p, "\"provider\":\"addon\"")) != NULL) { n++; p++; }
+      assert(n == 2); }
+    free(exp1);
+    // Override local vence a conta: disp novo e pin explicito desligado.
+    assert(col_local_disp_definir("ec1", "https://img/local-bg.jpg", 1, 2, 1));
+    assert(col_local_pin_definir("ec1", 0));
+    exp2 = col_exportar_json(NULL);
+    assert(exp2);
+    assert(strstr(exp2, "\"backdropImageUrl\":\"https://img/local-bg.jpg\""));
+    assert(strstr(exp2, "\"focusGlowEnabled\":true"));
+    assert(strstr(exp2, "\"viewMode\":\"FOLLOW_LAYOUT\""));
+    assert(strstr(exp2, "\"showAllTab\":true"));
+    assert(strstr(exp2, "\"pinToTop\":false"));
+    free(exp2);
+    // Lapide: a colecao some do export (e o push a apaga na conta).
+    assert(col_local_apagar("ec2"));
+    exp3 = col_exportar_json(NULL);
+    assert(exp3 && strstr(exp3, "\"id\":\"ec2\"") == NULL);
+    assert(strstr(exp3, "\"id\":\"ec1\""));
+    free(exp3);
+    assert(col_rev_local() > 0);
+    puts("ok  exportar (#25): formato oficial, disp da conta preservada, override local vence, lapide sai do push"); }
+
   puts("colecoes: tudo ok");
   return 0;
 }

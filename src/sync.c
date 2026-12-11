@@ -1181,6 +1181,51 @@ static void empurrarAjustes(void) {
   nv_perfil_sessao_destravar();
 }
 
+static unsigned ultimaRevColecoesPush;
+// COLECOES DESTA TV -> CONTA (checkpoint 25, o sync_push_collections que o
+// Tizen nao tinha portado): sobe o estado efetivo exportado por colecoes.c
+// quando houve edicao LOCAL desde o ultimo push confirmado (revLocal). Sem
+// snapshot da conta aplicado neste arranque nao sobe nada — o export seria o
+// pacote do aparelho por cima da conta que nunca foi lida. A confirmacao e
+// por revisao, como a dos plugins: edicao durante o upload fica pendente.
+static void empurrarColecoes(void) {
+  unsigned rev = 0;
+  char *json, *r;
+  Jsw w;
+  int st = 0;
+  if (jaAusente("sync_push_collections")) return;
+  if (!col_tem_conta()) return;
+  json = col_exportar_json(&rev);
+  if (!json) return;
+  if (!rev || rev == ultimaRevColecoesPush) { free(json); return; }
+  if (!perfilDoCicloAtual()) { free(json); return; }
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_ci(&w, "p_profile_id", perfilDoCiclo);
+  jsw_chave(&w, "p_collections_json");
+  jsw_bruto(&w, json);
+  jsw_obj_fim(&w);
+  r = rpcDoCiclo("sync_push_collections", jsw_texto_final(&w), &st);
+  jsw_livre(&w);
+  free(json);
+  if (ok2xx(r, st) && perfilDoCicloAtual()) {
+    ultimaRevColecoesPush = rev;
+    printf("[sync] colecoes desta TV guardadas na conta\n");
+  } else {
+    if (r && nuvem_erro_ausente(r)) {
+      printf("[sync] sync_push_collections nao existe neste servidor: "
+             "colecoes ficam so nesta TV\n");
+      if (nAusentes < SY_AUSENTES)
+        ausentes[nAusentes++] = "sync_push_collections";
+    } else {
+      printf("[sync] push de colecoes falhou (HTTP %d)\n", st);
+    }
+    free(r);
+    return;
+  }
+  free(r);
+}
+
 // A resposta inteira e guardada, nao interpretada aqui: quem le e catordem.c,
 // no fio principal. Interpretar neste fio e mexer na ordem das fileiras no meio
 // de um quadro que ja esta desenhando a home — a mesma razao que faz os addons
@@ -1440,6 +1485,7 @@ static void *rodar(void *u) {
   // DEPOIS de puxarSoLeitura, pelo mesmo motivo dos addons e com um agravante:
   // a base da costura e o blob que acabou de chegar. Ver empurrarAjustes.
   empurrarAjustes();
+  empurrarColecoes();
   sincronizarPlugins();
   // Sempre, nao so quando `sujoProgresso`: linhas migradas do formato antigo
   // nascem pendentes sem ninguem ter marcado nada.
