@@ -514,6 +514,8 @@ static int clone01EditorMove(Clone01EditorLayout l, Clone01EditorFocus current,
 #define PS_HOME_ANEL_FOCO    6.0f   // .profile-card.focused .profile-avatar-ring border-width
 #define PS_HOME_VAO         56.0f   // .profile-grid gap
 #define PS_HOME_VAO_COMPACTO 24.0f  // .profile-grid-compact gap
+#define PS_HOME_CARTAO          304.0f  // .profile-card width
+#define PS_HOME_CARTAO_COMPACTO 248.0f  // .profile-grid-compact .profile-card
 #define PS_HOME_MARCA_H     88.0f   // .profile-logo height
 #define PS_HOME_MARCA_RAZAO (1085.0f / 344.0f)  // components-02.css:365
 #define PS_HOME_MARCA_VAO   56.0f   // .profile-brand-lockup margin-bottom
@@ -554,6 +556,12 @@ static int clone01UltimoSlot(int m) {
 // Foco cresce para o cartao novo; a contagem decide o modo compacto. Sem
 // perfil nenhum nao ha slot (o card so existe com a fila na tela).
 static int clone01Itens(int m) { return m + (m > 0 && m < PS_HOME_MAX ? 1 : 0); }
+// Card pitch is the fixed card width plus the grid gap (304+56, compact
+// 248+24), not the avatar diameter: avatars are centred inside their card.
+static float clone01Passo(int m) {
+  return clone01Itens(m) >= 5 ? PS_HOME_CARTAO_COMPACTO + PS_HOME_VAO_COMPACTO
+                              : PS_HOME_CARTAO + PS_HOME_VAO;
+}
 // .profile-name (components-03.css): 34/500, compacto 26/500 — nao o
 // TXT_HEADLINE (38) generico, que truncava "Add Profile" no modo compacto.
 static TxtEstilo clone01NomeEstilo(int m) {
@@ -1347,8 +1355,18 @@ static void montarCena(PSCena *c, int reduzida) {
   const ContaPerfil *p = m > 0 && foco >= 0 && foco < m ? perfis_item(foco) : NULL;
   memcpy(c->luz, muralLuz, sizeof c->luz);
   { float d = diametro(m), vao = vaoDe(m, d), larg = (float)m * d + (float)(m - 1) * vao;
+#ifdef NV_TPK_NUVIO_HOME
+    float passo = clone01Passo(m);
+    float largCasa = (float)clone01Itens(m) * passo - vao;
+    float desloca = ((passo - vao) - d) * 0.5f;
+    c->xFoco = m > 0 ? (NV_TELA_W - largCasa) * 0.5f + desloca
+                       + (float)foco * passo + d * 0.5f
+                     : NV_TELA_W * 0.5f;
+#else
     c->xFoco = m > 0 ? (NV_TELA_W - larg) * 0.5f + (float)foco * (d + vao) + d * 0.5f
-                     : NV_TELA_W * 0.5f; }
+                     : NV_TELA_W * 0.5f;
+#endif
+    (void)larg; }
   c->perfil = p ? p->indice : 0;
   c->semParede = p ? p->temPin : 1;
   for (i = 0; i < muralN && i < PS_MURAL_MAX; i++) muralUrls[i] = muralCapas[i].url;
@@ -4236,7 +4254,7 @@ static void cloneEditorDesenha(Uint32 agora, float a) {
 
 void perfilsel_desenhar(Uint32 agora) {
   int i, m = perfis_n();
-  float d, vao, largura, x, subida, a;
+  float d, vao, largura, x, subida, a, passo, nomeW;
   int reduzida = ajustes_animacoes_reduzidas();
 
   ponteiro_camada();
@@ -4334,16 +4352,25 @@ void perfilsel_desenhar(Uint32 agora) {
 
   d = diametro(m);
   vao = vaoDe(m, d);
+  passo = d + vao;
+  nomeW = d + vao * 0.9f;
 #ifdef NV_TPK_NUVIO_HOME
   // A fileira centrada inclui o cartao "Add Profile" (Methods-01 render).
-  largura = (float)clone01Itens(m) * d + (float)(clone01Itens(m) - 1) * vao;
+  // O passo e a largura do cartao fixo + gap; o avatar vai centrado no
+  // cartao, por isso a fileira anda deslocada de (cartao - avatar)/2.
+  passo = clone01Passo(m);
+  nomeW = (passo - vao) * 0.9f;
+  largura = (float)clone01Itens(m) * passo - vao;
 #else
   largura = (float)m * d + (float)(m - 1) * vao;
 #endif
   x = (NV_TELA_W - largura) * 0.5f;
+#ifdef NV_TPK_NUVIO_HOME
+  x += ((passo - vao) - d) * 0.5f;
+#endif
 #ifdef NV_TOUCH_UI
   psToqueMaximo = fmaxf(0.0f, largura - (NV_TELA_W - 2.0f * NV_MARGEM_X));
-  psToquePasso = d + vao;
+  psToquePasso = passo;
   psToqueX = anim_clamp(psToqueX, 0.0f, psToqueMaximo);
   if (psToqueMaximo > 0.0f) {
     if (!psToqueLivre) {
@@ -4360,7 +4387,7 @@ void perfilsel_desenhar(Uint32 agora) {
   for (i = 0; i < m; i++) {
     const ContaPerfil *p = perfis_item(i);
     float f = animFoco[i];
-    float px = x + (float)i * (d + vao);
+    float px = x + (float)i * passo;
     float cresce = d * NV_FOCO_ESCALA_P * f;
     float y = PS_FILA_Y + subida;
 #ifdef NV_TPK_NUVIO_HOME
@@ -4406,7 +4433,7 @@ void perfilsel_desenhar(Uint32 agora) {
 #else
         d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE,
 #endif
-                           p->nome, c, c, c + 6 > 255 ? 255 : c + 6, 255, d + vao * 0.9f);
+                           p->nome, c, c, c + 6 > 255 ? 255 : c + 6, 255, nomeW);
     if (!preparando && pinDe < 0)
       ponteiro_alvo(av.x, av.y, av.w,
                     av.h + PS_NOME_GAP + (float)nome.h + PS_CONT_NOME_GAP + contAltura(),
@@ -4421,7 +4448,7 @@ void perfilsel_desenhar(Uint32 agora) {
 #else
         d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE,
 #endif
-                             p->nome, 0, 0, 0, 220, d + vao * 0.9f);
+                             p->nome, 0, 0, 0, 220, nomeW);
     txt_desenhar_alpha(sombra, px + (d - sombra.w) * 0.5f + 2.0f,
                        y + d + PS_NOME_GAP + 3.0f - NV_FOCO_LIFT * f * 0.5f,
                        a * 0.90f);
@@ -4457,9 +4484,9 @@ void perfilsel_desenhar(Uint32 agora) {
       float cy = y + d + PS_NOME_GAP + (float)nome.h + PS_CONT_NOME_GAP
                  - NV_FOCO_LIFT * f * 0.5f;
 #ifdef NV_TPK_NUVIO_HOME
-      contDesenhar(i, px + d * 0.5f, cy, f, a, d + vao, clone01ContNada(!p->temPin));
+      contDesenhar(i, px + d * 0.5f, cy, f, a, passo, clone01ContNada(!p->temPin));
 #else
-      contDesenhar(i, px + d * 0.5f, cy, f, a, d + vao, !p->temPin);
+      contDesenhar(i, px + d * 0.5f, cy, f, a, passo, !p->temPin);
 #endif
     }
   }
@@ -4475,7 +4502,7 @@ void perfilsel_desenhar(Uint32 agora) {
   if (!preparando && pinDe < 0 && m > 0 && m < PS_HOME_MAX) {
     int j = m;
     float f = animFoco[j];
-    float px = x + (float)j * (d + vao);
+    float px = x + (float)j * passo;
     float cresce = d * ((clone01Itens(m) >= 5 ? PS_HOME_COMP_FOCO / PS_HOME_COMPACTO
                                               : PS_HOME_AV_FOCO / PS_HOME_AVATAR) - 1.0f) * f;
     float y = PS_HOME_FILA_Y + subida;
@@ -4499,9 +4526,9 @@ void perfilsel_desenhar(Uint32 agora) {
             1.5f / pv, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
     nome = txt_linha_corta(clone01NomeEstilo(m), clone01Adicionar(),
                            fo ? 255 : 128, fo ? 255 : 128, fo ? 255 : 128, 255,
-                           d + vao * 0.9f);
+                           nomeW);
     sombra = txt_linha_corta(clone01NomeEstilo(m), clone01Adicionar(), 0, 0, 0, 220,
-                             d + vao * 0.9f);
+                             nomeW);
     txt_desenhar_alpha(sombra, px + (d - sombra.w) * 0.5f + 2.0f,
                        y + d + PS_NOME_GAP + 3.0f - NV_FOCO_LIFT * f * 0.5f, a * 0.90f);
     txt_desenhar_alpha(nome, px + (d - nome.w) * 0.5f,

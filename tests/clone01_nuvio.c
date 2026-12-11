@@ -1225,6 +1225,11 @@ int main(void) {
     assert(PS_HOME_ANEL_FOCO == 6.0f);
     assert(diametro(0) == 192.0f && diametro(3) == 192.0f && diametro(4) == 146.0f);
     assert(vaoDe(3, 192.0f) == 56.0f && vaoDe(4, 146.0f) == 24.0f);
+    // Card pitch is card width + gap (304+56, compacto 248+24), not the
+    // avatar diameter: avatars are centred inside their fixed cards.
+    assert(PS_HOME_CARTAO == 304.0f && PS_HOME_CARTAO_COMPACTO == 248.0f);
+    assert(clone01Passo(1) == 360.0f && clone01Passo(3) == 360.0f);
+    assert(clone01Passo(4) == 272.0f && clone01Passo(6) == 272.0f);
     // .profile-name: 34/500 (TXT_PAINEL_TITULO), compacto 26/500
     // (TXT_PG_RELOGIO) — o 38 generico truncava "Add Profile" no compacto.
     assert(clone01NomeEstilo(1) == TXT_PAINEL_TITULO);
