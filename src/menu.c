@@ -492,7 +492,9 @@ static void desenhaMenuNuvioCompacto(void) {
   const GfxRect painel = { NV_NUVIO(28), NV_NUVIO(32), NV_NUVIO(416),
                            NV_TELA_H - NV_NUVIO(56) };
   const GfxRect botao = { NV_NUVIO(30), NV_NUVIO(20), NV_NUVIO(92), NV_NUVIO(88) };
-  const GfxRect perfil = { NV_NUVIO(68), NV_NUVIO(89), NV_NUVIO(336), NV_NUVIO(108) };
+  // components-07/08: botoes a 92% da largura util do painel (368 -> 339),
+  // altura 108 (min-height do token), padding 20/28.
+  const GfxRect perfil = { NV_NUVIO(67), NV_NUVIO(89), NV_NUVIO(339), NV_NUVIO(108) };
   const ContaPerfil *ativo = perfis_item_ativo();
 
   if (e < 0.999f) {
@@ -507,7 +509,8 @@ static void desenhaMenuNuvioCompacto(void) {
                                 NULL, ponteiroLinha, MENU_INICIO, 0);
   }
   if (e <= 0.001f) return;
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.5f * e);
+  // A sidebar moderna NAO tem scrim (o ::before com rgba(0,0,0,.5) e so da
+  // legacy, components-07.css:636-649): o painel flutua sobre o conteudo.
   gfx_cor(painel, NV_NUVIO(60) / painel.h, 0.12f, 0.12f, 0.12f, 0.98f * e);
   gfx_anel(painel, NV_NUVIO(60) / painel.h, NV_NUVIO(2), 0.20f, 0.20f, 0.20f, e);
   if (aberto) {
@@ -515,32 +518,44 @@ static void desenhaMenuNuvioCompacto(void) {
     ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
   }
   if (ativo) {
-    const GfxRect avatar = { NV_NUVIO(100), NV_NUVIO(109), NV_NUVIO(68), NV_NUVIO(68) };
+    // padding-left 28 + avatar 68 + gap 36 (components-08.css:169-220):
+    // avatar em x96, nome em x200.
+    const GfxRect avatar = { NV_NUVIO(96), NV_NUVIO(109), NV_NUVIO(68), NV_NUVIO(68) };
     TxtLinha nome = txt_linha_corta(TXT_HEADLINE, ativo->nome, 255, 255, 255, 255,
-                                   NV_NUVIO(194));
+                                   NV_NUVIO(200));
     if (linha == MENU_RODAPE && aberto)
       gfx_cor(perfil, 0.5f, 1, 1, 1, 0.12f * e);
     tvAvatar(avatar, e);
-    txt_desenhar_alpha(nome, NV_NUVIO(204), avatar.y + (avatar.h - nome.h) * 0.5f, e);
+    txt_desenhar_alpha(nome, NV_NUVIO(200), avatar.y + (avatar.h - nome.h) * 0.5f, e);
     if (aberto) ponteiro_alvo(perfil.x, perfil.y, perfil.w, perfil.h,
                                ponteiroLinha, NULL, MENU_RODAPE, 0);
   }
-  int y0 = visiveis() == 5 ? 296 : 359;
+  // Itens a 92% (339) x 108 com gap da lista de 12 (passo 120), centrados na
+  // area abaixo do perfil (centro em y605, como antes); icone 44 no circulo
+  // de 68 com padding 12 (deslocamento 28+12=40, centro vertical +32);
+  // rotulo em 28 padding + 68 circulo + 28 gap = 124 do inicio do item.
+  // Foco oficial: fundo .12 e scale(1.1) — sem anel (components-08.css:253-267);
+  // selecionado+focado soma .28.
+  int y0 = visiveis() == 5 ? 311 : 377;
   for (int k = 0, pos = 0; k < (int)(sizeof nuvioRotas / sizeof *nuvioRotas); k++) {
     const int rota = nuvioRotas[k];
     if (!mostra(rota)) continue;
     const float f = animFoco[rota];
-    const GfxRect item = { NV_NUVIO(69), NV_NUVIO(y0 + pos++ * 126),
-                           NV_NUVIO(334), NV_NUVIO(114) };
-    GfxRect icone = { NV_NUVIO(114), item.y + NV_NUVIO(37), NV_NUVIO(40), NV_NUVIO(40) };
+    GfxRect item = { NV_NUVIO(67), NV_NUVIO(y0 + pos++ * 120),
+                     NV_NUVIO(339), NV_NUVIO(108) };
+    float escF = 1.0f + 0.1f * f;
+    item.w *= escF; item.h *= escF;
+    item.x -= (item.w - NV_NUVIO(339)) * 0.5f;
+    item.y -= (item.h - NV_NUVIO(108)) * 0.5f;
+    GfxRect icone = { item.x + NV_NUVIO(40) * escF, item.y + NV_NUVIO(32) * escF,
+                      NV_NUVIO(44) * escF, NV_NUVIO(44) * escF };
     TxtLinha nome = txt_linha_corta(TXT_V3_LN, nuvioRotulo(rota), 247, 247, 247, 255,
-                                   NV_NUVIO(181));
+                                   NV_NUVIO(183));
     if (rota == destino || f > 0.01f)
-      gfx_cor(item, 0.5f, 1, 1, 1, (rota == destino ? 0.15f : 0.12f * f) * e);
-    if (f > 0.01f)
-      gfx_anel(item, 0.5f, NV_NUVIO(2), 1, 1, 1, f * e);
+      gfx_cor(item, 0.5f, 1, 1, 1,
+              (rota == destino ? (0.15f + 0.13f * f) : 0.12f * f) * e);
     gfx_icone(icone, nuvioIcones[k], 1, 1, 1, e);
-    txt_desenhar_alpha(nome, NV_NUVIO(195), item.y + (item.h - nome.h) * 0.5f, e);
+    txt_desenhar_alpha(nome, item.x + NV_NUVIO(124) * escF, item.y + (item.h - nome.h) * 0.5f, e);
     if (aberto) ponteiro_alvo(item.x, item.y, item.w, item.h, ponteiroLinha, NULL, rota, 0);
   }
 }
@@ -555,6 +570,19 @@ static void desenhaBarraNuvio(void) {
   float listaH = n * NV_NUVIO_ITEM_H + (n - 1) * NV_NUVIO_GAP;
   float y0 = (NV_TELA_H - listaH) * 0.5f;
   int k;
+#ifdef NV_TPK_NUVIO_HOME
+  // A pilula de perfil ocupa o topo da sidebar expandida (margem 60/20,
+  // altura 104: components-07.css:832-902) e a lista (.home-nav-list flex:1
+  // justify-center) centra SÓ na area abaixo dela — com perfil ativo a
+  // primeira item nasce em y≈394, nao no centro da tela.
+  const ContaPerfil *perfilAtivo = perfis_item_ativo();
+  int comPerfil = e > 0.5f && perfilAtivo != NULL;
+  if (comPerfil) {
+    float areaTopo = NV_NUVIO(24.0f + 60.0f + 104.0f + 20.0f);
+    float areaFim = NV_TELA_H - NV_NUVIO(24.0f);
+    y0 = areaTopo + (areaFim - areaTopo - listaH) * 0.5f;
+  }
+#endif
 
   if (w <= 0.01f) return;
   // .home-shell::before sits BELOW the rail (z-index 5 vs 6).
@@ -567,14 +595,25 @@ static void desenhaBarraNuvio(void) {
 #ifdef NV_TPK_NUVIO_HOME
   // CLONE-01 (photo 08): expanded sidebar has a header with the active
   // profile's circular avatar and name above the four entries.
-  if (e > 0.5f) {
-    const ContaPerfil *p = perfis_item_ativo();
-    GfxRect av = { NV_NUVIO_PAD, 64.0f, 64.0f, 64.0f };
+  // .home-profile-pill (components-07.css:832-902 + components-08.css:1-13):
+  // 296x104 centrada (x48), margem-topo 60 sobre o padding 24 (y84),
+  // padding-left 36, avatar 68 (--sidebar-leading-visual-size), gap 16,
+  // nome 40/600 (lh 56). Antes: avatar 64 em (24,64), nome 28px — a pilula
+  // oficial e maior, mais embaixo e o nome e bem maior.
+  if (comPerfil) {
+    const ContaPerfil *p = perfilAtivo;
+    GfxRect pilula = { NV_NUVIO(48.0f), NV_NUVIO(84.0f),
+                       NV_NUVIO(296.0f), NV_NUVIO(104.0f) };
+    GfxRect av = { pilula.x + NV_NUVIO(36.0f),
+                   pilula.y + (pilula.h - NV_NUVIO(68.0f)) * 0.5f,
+                   NV_NUVIO(68.0f), NV_NUVIO(68.0f) };
     TxtLinha nome;
+    if (linha == MENU_RODAPE)
+      gfx_cor(pilula, 0.5f, 48.0f / 255.0f, 48.0f / 255.0f, 48.0f / 255.0f, e);
     tvAvatar(av, e);
-    nome = txt_linha_corta(TXT_V2_28, p ? p->nome : "", 255, 255, 255, 255,
-                           w - av.x - av.w - 40.0f);
-    txt_desenhar_alpha(nome, av.x + av.w + 20.0f,
+    nome = txt_linha_corta(TXT_LOGIN_CARD, p->nome, 255, 255, 255, 255,
+                           (int)(pilula.x + pilula.w - (av.x + av.w + NV_NUVIO(16.0f))));
+    txt_desenhar_alpha(nome, av.x + av.w + NV_NUVIO(16.0f),
                        av.y + (av.h - (float)nome.h) * 0.5f, e);
   }
 #endif
@@ -625,8 +664,12 @@ static void desenhaBarraNuvio(void) {
       int c = f > 0.5f ? 255 : (atual ? 17 : 179);
       TxtLinha l = txt_linha_corta(TXT_V3_LN, nuvioRotulo(i), c, c, c, 255,
                                    NV_NUVIO_ITEM_EXP - NV_NUVIO_LABEL - NV_NUVIO(28.0f));
-      // --legacy-sidebar-label-start: 26 + 44 icon + 38 gap = 108 from the row.
-      txt_desenhar_alpha(l, rx + NV_NUVIO_LABEL * esc, icy - l.h * 0.5f, e);
+      // O rotulo nasce no flex oficial: padding-left 26 (leading-offset) +
+      // icone 44 + gap 16 = 86 do inicio da linha — o token
+      // --legacy-sidebar-label-start (108) so entra na LARGURA do rotulo
+      // (296-108-28), nao na posicao. Desenhar em 108 punha o texto 22px a
+      // direita do oficial (components-07.css:712,749,783).
+      txt_desenhar_alpha(l, rx + NV_NUVIO(86.0f) * esc, icy - l.h * 0.5f, e);
     }
     ponteiro_alvo(rx, ry, rw, rh, ponteiroLinha, NULL, i, 0);
   }

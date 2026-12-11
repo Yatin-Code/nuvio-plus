@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Διεύθυνση επιλογής"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "Διεύθυνση της εγκατάστασης του SpatialPosters. Κενό χρησιμοποιεί τη δημόσια (spatial-posters.vercel.app), που είναι δωρεάν και κοινή· για πολλές αφίσες, τρέξτε τη δική σας με Docker."),
   T("Endereço da lista M3U", "Διεύθυνση λίστας M3U"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Διεύθυνση ενός JSON με πρόταση ταινίας. Κενό διαγράφει."),
   T("Endereço do Emby", "Διεύθυνση Emby"),
   T("Endereço do Jellyfin", "Διεύθυνση Jellyfin"),

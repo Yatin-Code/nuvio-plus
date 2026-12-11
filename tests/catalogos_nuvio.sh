@@ -24,7 +24,11 @@ for source in src/*.c src/dts/*.c; do
   # e addonsui.c sao recompilados POR MODO (o estado do perfil, a tabela de
   # opcoes e a rota oficial de addons sao codigo guardado — o padrao do
   # essencial e do addons_manager). main.c nao roda em teste.
-  case "$source" in src/main.c|src/experiencia.c|src/catalogos.c|src/ajustes.c|src/addonsui.c) continue;; esac
+  # jellyfin.c/sync.c/registro.c idem: as definicoes media_* / sync_visao_* /
+  # registro_abrir_console que o clone02 de ajustes.c chama vivem sob
+  # NV_TPK_NUVIO_HOME — compilados sem a flag, o link do modo on quebrava
+  # (pre-existente em ca353eb). Por modo, como ajustes.c.
+  case "$source" in src/main.c|src/experiencia.c|src/catalogos.c|src/ajustes.c|src/addonsui.c|src/jellyfin.c|src/sync.c|src/registro.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -35,9 +39,13 @@ for modo in off on; do
   cc "${base[@]}" "${opt[@]}" -c src/ajustes.c -o "$work/ajustes-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/experiencia.c -o "$work/experiencia-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c src/addonsui.c -o "$work/addonsui-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/jellyfin.c -o "$work/jellyfin-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/sync.c -o "$work/sync-$modo.o"
+  cc "${base[@]}" "${opt[@]}" -c src/registro.c -o "$work/registro-$modo.o"
   cc "${base[@]}" "${opt[@]}" -c tests/catalogos_nuvio.c -o "$work/test-$modo.o"
   cc "${objects[@]}" "$work/ajustes-$modo.o" "$work/experiencia-$modo.o" \
-    "$work/addonsui-$modo.o" "$work/test-$modo.o" \
+    "$work/addonsui-$modo.o" "$work/jellyfin-$modo.o" "$work/sync-$modo.o" \
+    "$work/registro-$modo.o" "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz -lGL "${sdlLibs[@]}"
   echo "== catalogos flag=$modo"
   "$work/test-$modo"

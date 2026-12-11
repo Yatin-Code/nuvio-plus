@@ -73,7 +73,10 @@ static float vtCardAltura(void);
 #define VT_GAP_X    (vtTelefone() || seeAllNuvio() || folderNuvio() ? 16.0f : 28.0f / gfx_escala_txt())
 #define VT_GAP_Y    (20.0f + 40.0f)       // gap + a linha de titulo sob o cartaz
 // GRADE na TV: sem o nome sob o cartaz (o painel ja diz tudo), so o vao.
-#define VT_GRADE_GAP_Y ((seeAllNuvio() || folderNuvio()) ? (ajustes_rotulos_poster() ? 91.0f : 28.0f) : vtTelefone() ? VT_GAP_Y : 44.0f)
+// Rotulos ligados: poster 372 + margem 8 + titulo 28x1.2 (33.6) + margem 4
+// + ano ~24 + gap 20 = passo 461.6 (medido no render oficial: fileira 2 em
+// y570.1, fileira 1 em y108.5). Era 463 (91.0) — 1.4px por fileira abaixo.
+#define VT_GRADE_GAP_Y ((seeAllNuvio() || folderNuvio()) ? (ajustes_rotulos_poster() ? 89.6f : 28.0f) : vtTelefone() ? VT_GAP_Y : 44.0f)
 #ifdef NV_TPK_NUVIO_HOME
 #define VT_TOPO    (seeAllNuvio() ? seeAllTopo() : folderNuvio() ? folderTopo() : collection ? 332.0f : 244.0f)
 #else
@@ -229,8 +232,10 @@ static int seeAllTemSubtitulo(void) {
 }
 
 // .seeall-title: 56px × 1.08. A subtitle adds 6px + 20px × 1.25.
+// Shell padding-top 24 + title box 60.48 + header margin-bottom 24 = 108.48
+// (measured on the official render: first card row at y=108.5).
 static float seeAllTopo(void) {
-  return 108.0f + (seeAllTemSubtitulo() ? 31.0f : 0.0f);
+  return 108.48f + (seeAllTemSubtitulo() ? 31.0f : 0.0f);
 }
 #endif
 static float vtEscala(void) { return vtTelefone() ? gfx_escala_ui() : gfx_escala_txt(); }
@@ -249,11 +254,14 @@ static float vtInicio(void) {
 static float vtFim(void) {
   if (vtTelefone()) return NV_TELA_W - 48.0f;
 #ifdef NV_TPK_NUVIO_HOME
-  // Official see-all/folder frames (1080p): tracks end at x=1856 — content
-  // width 1808 (48 left + 64 right), pitch 304. Measured, not the shell's
-  // nominal 48/48 (1824): card x positions 48/352/656/960/1265/1569.
+  // Folder tracks end at x=1856 (the 15px scrollbar gutter of the folder
+  // shell): card x 48/352/656/960/1265/1569, pitch 304 — measured on the
+  // official folder frame. The see-all shell has NO gutter (scrollbar
+  // hidden): padding 48/48, content 1824, and the CSS grid track pitch is
+  // (1824+16)/6 = 306.67 — measured on the official render's DOM rects
+  // (cards at x 48/354.7/661.3/968/1274.7/1581.3).
   if (folderNuvio()) return NV_TELA_W - (FD_PAD_X + 15.0f);
-  if (seeAllNuvio()) return NV_TELA_W - 64.0f;
+  if (seeAllNuvio()) return NV_TELA_W - 48.0f;
 #endif
   return VT_PAN_X - VT_PAN_VAO;
 }
@@ -3671,7 +3679,8 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
         int tinta = sel ? 209 : 179;
         snprintf(textoAno, sizeof textoAno, "%d", ano);
         TxtLinha meta = txt_linha_corta(TXT_CAPTION2, textoAno, tinta, tinta, tinta, 255, w - 4.0f);
-        txt_desenhar_alpha(meta, cx + 2.0f, cy + h + 44.0f, ac);
+        // 8 (margem do poster) + 33.6 (titulo 28/1.2) + 4 (margem do ano).
+        txt_desenhar_alpha(meta, cx + 2.0f, cy + h + 45.6f, ac);
       }
     }
     return;

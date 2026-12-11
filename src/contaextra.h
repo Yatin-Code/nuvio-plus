@@ -60,6 +60,11 @@ float contaextra_lista_largura(float telaW);
 float contaextra_lista_altura(int nCartoes);
 float contaextra_lista_topo(float telaH, int nCartoes);
 
+// Tela do codigo de sincronia (syncCodeScreen.js): o mesmo auth-simple-shell
+// com UM subtitulo no hero — altura/topo proprios, mesma largura de 920px.
+float contaextra_sync_altura(void);
+float contaextra_sync_topo(float telaH);
+
 // Dialogos do servidor (settings-text-dialog): largura min(720, vw-96),
 // padding 48, gap 32 entre os filhos; as alturas somam titulo 48, mensagem
 // (margem 12), cartoes de 78 / aviso e botoes de 80 medidos.

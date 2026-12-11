@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "キュレーションのアドレス"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "SpatialPosters インスタンスのアドレス。空にすると公開インスタンス (spatial-posters.vercel.app) を使います。無料で共有です。ポスターが多い場合は Docker で自前のものを動かしてください。"),
   T("Endereço da lista M3U", "M3Uリストのアドレス"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "映画のおすすめを含むJSONのアドレス。空にすると消えます。"),
   T("Endereço do Emby", "Emby のアドレス"),
   T("Endereço do Jellyfin", "Jellyfin のアドレス"),

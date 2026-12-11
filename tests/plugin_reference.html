@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Plugin addons reference loading</title>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { margin: 0; overflow: hidden; }
+  #root { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<div id="root"><div id="plugin"></div></div>
+<script type="module">
+import { PluginScreen } from "./js/ui/screens/plugin/pluginScreen.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { I18n } from "./js/i18n/index.js";
+
+await I18n.init("en");
+
+// Match tests/addons_manager_shot.c: signed-out, 0 addons linked.
+// ?mode=essential | ?row=4 | ?qr=1
+const params = new URLSearchParams(location.search);
+const container = document.getElementById("plugin");
+ScreenUtils.show(container);
+const screen = Object.assign(Object.create(PluginScreen), {
+  container,
+  model: {
+    isEssential: params.has("mode") && params.get("mode") === "essential",
+    addonCount: 0,
+    phoneManagerUrl: "https://nuvio.tv/account?tab=addons"
+  },
+  syncing: false,
+  qrOverlayOpen: params.has("qr"),
+  pluginRouteEnterPending: false,
+  contentRow: Number(params.get("row") || 0), contentCol: 0,
+  buildSyncStatusText: () => "Sign in on your phone to link addons.",
+  bindContentEvents() {}, renderQrCode() {}, ensureMainVisibility() {}
+});
+screen.render({ refreshModel: false });
+await document.fonts.load('48px "Material Icons"');
+if (!(await document.fonts.load("600 28px Inter")).length) throw new Error("Inter is required");
+document.title = "Plugin addons reference ready";
+</script>
+</html>

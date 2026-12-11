@@ -27,14 +27,14 @@ if [ "$(uname -s)" = Linux ]; then
   export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}" LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
   bin="${NUVIO_SHOT_BIN:-$NUVIO_DADOS/shot}"
   cc "${sources[@]}" tests/vertudo_shot.c -Isrc -o "$bin" \
-    -O1 -g -DNV_LINUX_DESKTOP "${extra[@]}" \
+    -O1 -g -DNV_LINUX_DESKTOP -DNV_SHOT_HOOKS "${extra[@]}" \
     $(pkg-config --cflags sdl2 SDL2_image SDL2_ttf) \
     -lGLESv2 $(pkg-config --libs sdl2 SDL2_image SDL2_ttf) -lz -pthread -lm \
     -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
   "$bin" "$@"
 else
   cc "${sources[@]}" tests/vertudo_shot.c -Isrc -o "${NUVIO_SHOT_BIN:-${TMPDIR:-/tmp}/nuvio-vertudo-shot}" \
-    -O1 -g "${extra[@]}" \
+    -O1 -g -DNV_SHOT_HOOKS "${extra[@]}" \
     -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
     -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
     -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined

@@ -2399,14 +2399,90 @@ static void ajOfQrTexOficial(const char *texto) {
   snprintf(ajOfQrDe, sizeof ajOfQrDe, "%s", texto);
 }
 
+// Quebra por palavras ALINHADA A ESQUERDA (a copia <small> das linhas e
+// white-space normal na largura da coluna, 640px: subs longos quebram em 2
+// linhas dentro da linha de 144px, nao cortam com reticencias). alpha 0 so
+// mede. Devolve o numero de linhas (limitado a maxLinhas quando > 0).
+static int ajOfQuebraEsq(TxtEstilo e, const char *s, float x, float y, float maxW,
+                         float lh, int tr, int tg, int tb, float a, int maxLinhas) {
+  char lin[256];
+  const char *p = s;
+  size_t nl = 0;
+  int linhas = 0;
+  if (!s || !s[0]) return 0;
+  lin[0] = 0;
+  while (*p) {
+    size_t np = strcspn(p, " ");
+    TxtLinha cand;
+    if (np >= sizeof lin - 1) np = sizeof lin - 1;
+    if (nl) { lin[nl++] = ' '; memcpy(lin + nl, p, np); nl += np; lin[nl] = 0; }
+    else    { memcpy(lin, p, np); nl = np; lin[nl] = 0; }
+    cand = txt_linha(e, lin, tr, tg, tb, 255);
+    if (cand.w > maxW && nl > np + 1) {
+      char guarda = lin[nl - np - 1];
+      lin[nl - np - 1] = 0;
+      { TxtLinha l = txt_linha(e, lin, tr, tg, tb, 255);
+        if (a > 0.0f) txt_desenhar_alpha(l, x, y, a); }
+      linhas++; y += lh;
+      if (maxLinhas > 0 && linhas >= maxLinhas) return linhas;
+      lin[nl - np - 1] = guarda;
+      memmove(lin, lin + nl - np, np + 1);
+      nl = np; lin[nl] = 0;
+    } else if (cand.w > maxW) {
+      TxtLinha l = txt_linha(e, lin, tr, tg, tb, 255);
+      if (a > 0.0f) txt_desenhar_alpha(l, x, y, a);
+      linhas++; y += lh;
+      if (maxLinhas > 0 && linhas >= maxLinhas) return linhas;
+      nl = 0; lin[0] = 0;
+    }
+    p += np;
+    while (*p == ' ') p++;
+  }
+  if (nl) {
+    TxtLinha l = txt_linha(e, lin, tr, tg, tb, 255);
+    if (a > 0.0f && (maxLinhas <= 0 || linhas < maxLinhas))
+      txt_desenhar_alpha(l, x, y, a);
+    linhas++;
+  }
+  return linhas;
+}
+
 void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
                                      int nAddons, int rodando,
                                      const char *status, const char *url) {
-  float cx = NV_TELA_W * 0.5f, y = 56.0f;   // padding-top do .addons-route-shell
+  float cx = NV_TELA_W * 0.5f;
   int i, linhas = addonsui_linhas();
+  static float ajOfScroll;   // scrollTop do .addons-main (persiste entre frames)
+  float ledeH, heroH, totalH, y;
   (void)essencial;   // a copia das linhas/instrucao ja sai por modo dos acessores
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
           AJ_OF_FUNDO, AJ_OF_FUNDO, AJ_OF_FUNDO, 1.0f);
+
+  // O .addons-main e flex centrado com padding 56 (addons-main-centered) e
+  // overflow-y:auto: painel que CABE fica centrado na vertical (o Essential
+  // de 2 linhas flutuava colado no topo aqui); o que nao cabe (Advanced de 5)
+  // comeca no padding-top 56 e rola mantendo a linha focada visivel com 56px
+  // de respiro (ensureMainVisibility). Antes nao havia nem centro nem scroll:
+  // a linha Refresh nascia cortada 82px abaixo da tela, invisivel no foco.
+  ledeH = ajOfCentro(TXT_V2_28, addonsui_linha_sub(0), cx, 0.0f, 760.0f, 40.0f,
+                     179, 179, 179, 0.0f);
+  heroH = 64.0f + 16.0f + ledeH + 20.0f + 32.0f + 8.0f + 26.0f;
+  totalH = heroH + (float)linhas * (28.0f + 144.0f);
+  if (56.0f + totalH + 56.0f <= NV_TELA_H) {
+    ajOfScroll = 0.0f;
+    y = 56.0f + (NV_TELA_H - 112.0f - totalH) * 0.5f;
+  } else {
+    float maxScroll = 56.0f + totalH + 56.0f - NV_TELA_H;
+    float rowTop = heroH + (float)linha * (28.0f + 144.0f) + 28.0f;
+    float rowBot = rowTop + 144.0f;
+    if (rowTop - ajOfScroll < 56.0f) ajOfScroll = rowTop - 56.0f;
+    if (rowBot - ajOfScroll > NV_TELA_H - 56.0f)
+      ajOfScroll = rowBot - (NV_TELA_H - 56.0f);
+    if (ajOfScroll < 0.0f) ajOfScroll = 0.0f;
+    if (ajOfScroll > maxScroll) ajOfScroll = maxScroll;
+    y = 56.0f - ajOfScroll;
+  }
+  gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H);
 
   { // O PAINEL: .addons-hero-card de 960px centrado, coluna ao centro.
     TxtLinha t = txt_linha(TXT_V2_A3TIT, "Addons", 255, 255, 255, 255);
@@ -2423,7 +2499,8 @@ void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
     txt_desenhar_alpha(t, cx - t.w * 0.5f, y + 20.0f, 1.0f);
   }
   y += 20.0f + 32.0f;
-  { TxtLinha t = txt_linha(TXT_AJ_ESTADO, status ? status : "", 128, 128, 128, 255);
+  // .addons-sync-status: opacidade .85 sobre o terciario (128 * .85 = 109).
+  { TxtLinha t = txt_linha(TXT_AJ_ESTADO, status ? status : "", 109, 109, 109, 255);
     txt_desenhar_alpha(t, cx - t.w * 0.5f, y + 8.0f, 1.0f); }
   y += 8.0f + 26.0f;
 
@@ -2443,17 +2520,27 @@ void ajustes_desenhar_addons_oficial(int linha, int overlay, int essencial,
     if (f) gfx_anel(b, 36.0f / 144.0f, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f);
     gfx_icone((GfxRect){ b.x + 44.0f, b.y + 48.0f, 48.0f, 48.0f }, ic,
               f ? 1.0f : AJ_OF_SEC, f ? 1.0f : AJ_OF_SEC, f ? 1.0f : AJ_OF_SEC, 1.0f);
-    { TxtLinha t = txt_linha_corta(TXT_G28B, addonsui_linha_titulo(i) ? addonsui_linha_titulo(i) : "",
-                                   255, 255, 255, 255, b.w - 128.0f - 100.0f);
-      txt_desenhar_alpha(t, b.x + 128.0f, b.y + 38.0f, 1.0f); }
-    { TxtLinha t = txt_linha_corta(TXT_V3_BEN, addonsui_linha_sub(i) ? addonsui_linha_sub(i) : "",
-                                   179, 179, 179, 255, b.w - 128.0f - 100.0f);
-      txt_desenhar_alpha(t, b.x + 128.0f, b.y + 78.0f, 1.0f); }
+    { // A copia e centrada como bloco na linha (align-items:center): titulo
+      // 28/36 + margem 4 + sub 20/28 por linha ate 2. Largura da coluna de
+      // copia oficial: 880 - 80 (padding) - 56 (icone) - 40 (tail) - 64
+      // (gaps) = 640. Antes o sub cortava com reticencias numa linha so.
+      const char *sub = addonsui_linha_sub(i) ? addonsui_linha_sub(i) : "";
+      int subLinhas = ajOfQuebraEsq(TXT_V3_BEN, sub, b.x + 128.0f, 0.0f, 640.0f,
+                                    28.0f, 179, 179, 179, 0.0f, 2);
+      float copiaH = 36.0f + 4.0f + (float)subLinhas * 28.0f;
+      float titY = b.y + (b.h - copiaH) * 0.5f;
+      TxtLinha t = txt_linha_corta(TXT_G28B, addonsui_linha_titulo(i) ? addonsui_linha_titulo(i) : "",
+                                   255, 255, 255, 255, 640);
+      txt_desenhar_alpha(t, b.x + 128.0f, titY, 1.0f);
+      ajOfQuebraEsq(TXT_V3_BEN, sub, b.x + 128.0f, titY + 40.0f, 640.0f,
+                    28.0f, 179, 179, 179, 1.0f, 2);
+    }
     gfx_icone((GfxRect){ b.x + b.w - 40.0f - 42.0f, b.y + (b.h - 42.0f) * 0.5f, 42.0f, 42.0f },
               tail, f ? 1.0f : AJ_OF_SEC, f ? 1.0f : AJ_OF_SEC,
               f ? 1.0f : AJ_OF_SEC, 1.0f);
     y += 28.0f + 144.0f;
   }
+  gfx_sem_recorte();
 
   if (overlay) {   // .addons-qr-overlay: preto 0.85, caixa centrada na tela
     float h = 40.0f + 20.0f + 440.0f + 14.0f + 40.0f + 22.0f + 80.0f;

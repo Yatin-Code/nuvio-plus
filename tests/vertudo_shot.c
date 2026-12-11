@@ -174,6 +174,38 @@ int main(int argc, char **argv) {
   snprintf(titulo, sizeof titulo, "%s", pasta.title);
   aberta = 1; anim = 1.0f; source = 0;
 
+  // Catalog See All (passo 19): a mesma grade de 12 itens do folder_reference,
+  // aberta como catalogSeeAll (sem pasta, sem painel, sem rail) para o diff
+  // 1080p contra tests/seeall_reference.html.
+  if (getenv("NUVIO_SEEALL")) {
+    char config[600];
+    dados_iniciar("deploy/app/art");
+    snprintf(config, sizeof config, "%s/ajustes.txt", dados_dir());
+    FILE *f = fopen(config, "w"); assert(f);
+    fputs("idioma 1\nselected_theme 0\nposterLabelsEnabled 1\n"
+          "catalogTypeSuffixEnabled 1\n", f);
+    fclose(f); ajustes_dir(dados_dir());
+    if (!getenv("NUVIO_SEEALL_NOLABELS")) {
+      // V_LIGA: valor 0 = ligado (a chave do ajustes.txt e posterLabelsEnabled).
+      assert(ajustes_shot_valor("posterLabelsEnabled", 0));
+      assert(ajustes_rotulos_poster());
+    }
+    shotGrade = 12;
+    catalogoSeeAll = 1;
+    collection = NULL;
+    snprintf(titulo, sizeof titulo, "Movies");
+    aberta = 1; anim = 1.0f; source = tabCursor = tabFocus = 0; foco = 0;
+    layEscolha = VT_LAY_GRADE; lay = VT_LAY_GRADE; semVitrineAuto = 1;
+    scrollY = 0.0f;
+    setenv("NUVIO_FOLDER_MODE", "seeall", 1);   // sem rail na captura oficial
+    setenv("NUVIO_FOLDER_SETTLED", "1", 1);
+    assert(seeAllNuvio());
+    snprintf(nome, sizeof nome, "%s-seeall.png", saida); captura(nome, w);
+    { SDL_Event e = {.type = SDL_KEYDOWN}; e.key.keysym.sym = SDLK_ESCAPE;
+      vertudo_evento(&e); assert(!aberta); }
+    goto fim;
+  }
+
   const char *modo = getenv("NUVIO_FOLDER_MODE");
   if (modo) {
     char config[600], json[1200];

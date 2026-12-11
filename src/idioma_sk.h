@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Adresa výberu"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "Adresa inštancie SpatialPosters. Prázdne pole použije verejnú (spatial-posters.vercel.app), ktorá je bezplatná a zdieľaná; pre veľa plagátov si spustite vlastnú v Dockeri."),
   T("Endereço da lista M3U", "Adresa zoznamu M3U"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Adresa JSON s filmovým odporúčaním. Prázdne zmaže."),
   T("Endereço do Emby", "Adresa Emby"),
   T("Endereço do Jellyfin", "Adresa Jellyfin"),

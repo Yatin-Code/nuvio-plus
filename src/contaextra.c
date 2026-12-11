@@ -589,31 +589,10 @@ void contaextra_atualizar(float dt, Uint32 agora) {
 }
 
 // ---- desenho ---------------------------------------------------------------
-#define CE_X 440.0f
-#define CE_W (NV_TELA_W - 880.0f)
 #define CE_FUNDO .051f
 #define CE_CARD .133f
 #define CE_FOCO .188f
 
-static void ceCartao(float y, float h, int focado) {
-  float bg = focado ? CE_FOCO : CE_CARD;
-  gfx_cor((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), bg, bg, bg, 1);
-  if (focado) gfx_anel((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), 2, 1, 1, 1, 1);
-}
-static void ceTitulo(const char *t, float y) {
-  TxtLinha l = txt_linha(TXT_V2_TIT, t, 255, 255, 255, 255);
-  txt_desenhar_alpha(l, CE_X + (CE_W - l.w) * .5f, y, 1);
-}
-static void ceSub(const char *t, float y) {
-  TxtLinha l = txt_linha_corta(TXT_V2_24, t, 179, 179, 179, 255, (int)CE_W);
-  txt_desenhar_alpha(l, CE_X + (CE_W - l.w) * .5f, y, 1);
-}
-static void ceAcao(float y, const char *rot, int focado) {
-  ceCartao(y, 96, focado);
-  { TxtLinha t = txt_linha(TXT_V2_ROT, rot, 255, 255, 255, 255);
-    float tw = t.w;
-    txt_desenhar_alpha(t, CE_X + (CE_W - tw) * .5f, y + 30, 1); }
-}
 // Lista auth-simple (components-02.css:82-143 + base.css): shell com
 // padding 56/72 e justify-center, hero max-width 760 (titulo 48/1.08,
 // subtitulos 22/1.4 com margem 14, margem inferior do hero 34), actions
@@ -648,6 +627,19 @@ float contaextra_lista_topo(float telaH, int nCartoes) {
   return topo > 0.0f ? topo : 0.0f;
 }
 
+// Sync code (syncCodeScreen.js): hero com um subtitulo so (titulo + 14 +
+// 22/1.4 + margem 34) e os mesmos 3 cartoes de 92 com gap 16 da lista.
+float contaextra_sync_altura(void) {
+  return CE_LISTA_TITULO_LH + CE_LISTA_SUB_VAO + CE_LISTA_SUB_LH
+       + CE_LISTA_HERO_VAO
+       + 3.0f * CE_LISTA_CARTAO_H + 2.0f * CE_LISTA_CARTAO_GAP;
+}
+
+float contaextra_sync_topo(float telaH) {
+  float topo = (telaH - contaextra_sync_altura()) * 0.5f;
+  return topo > 0.0f ? topo : 0.0f;
+}
+
 static void ceListaCartao(float x, float y, float w, int focado) {
   float bg = focado ? CE_FOCO : CE_CARD;
   float raio = 24.0f / CE_LISTA_CARTAO_H;
@@ -664,6 +656,49 @@ static void ceListaAcao(float x, float y, float w, const char *rot, int focado) 
 
 static void ceVeu(void) {
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .72f);
+}
+
+// Bloco CENTRADO por linha (o erro do dialogo de entrada: .auth-message tem
+// text-align:center). txt_bloco alinha a esquerda; aqui cada linha quebrada
+// na mesma largura e desenhada no centro — o erro oficial nao encosta na
+// esquerda do painel.
+static void ceBlocoCentro(TxtEstilo estilo, const char *s, int r, int g, int b,
+                          float x, float y, float larg, float lh, float alpha) {
+  char lin[256];
+  const char *p = s;
+  size_t nl = 0;
+  if (!s || !s[0]) return;
+  lin[0] = 0;
+  while (*p) {
+    size_t np = strcspn(p, " ");
+    TxtLinha cand;
+    if (np >= sizeof lin - 1) np = sizeof lin - 1;
+    if (nl) { lin[nl++] = ' '; memcpy(lin + nl, p, np); nl += np; lin[nl] = 0; }
+    else    { memcpy(lin, p, np); nl = np; lin[nl] = 0; }
+    cand = txt_linha(estilo, lin, r, g, b, 255);
+    if (cand.w > larg && nl > np + 1) {   // estourou com a palavra nova
+      char guarda = lin[nl - np - 1];
+      lin[nl - np - 1] = 0;
+      { TxtLinha l = txt_linha(estilo, lin, r, g, b, 255);
+        txt_desenhar_alpha(l, x + (larg - l.w) * 0.5f, y, alpha); }
+      y += lh;
+      lin[nl - np - 1] = guarda;
+      memmove(lin, lin + nl - np, np + 1);
+      nl = np;
+      lin[nl] = 0;
+    } else if (cand.w > larg) {            // palavra sozinha maior que a linha
+      TxtLinha l = txt_linha_corta(estilo, lin, r, g, b, 255, (int)larg);
+      txt_desenhar_alpha(l, x + (larg - l.w) * 0.5f, y, alpha);
+      y += lh;
+      nl = 0; lin[0] = 0;
+    }
+    p += np;
+    while (*p == ' ') p++;
+  }
+  if (nl) {
+    TxtLinha l = txt_linha(estilo, lin, r, g, b, 255);
+    txt_desenhar_alpha(l, x + (larg - l.w) * 0.5f, y, alpha);
+  }
 }
 
 // Dialogos settings-text-dialog (components-24/25.css): painel de 720px
@@ -826,18 +861,19 @@ static void ceDesenharServidor(void) {
       float bg = focado ? .961f : .063f;
       float borda = focado ? .961f : .2f;
       int fg = focado ? 17 : 255;
-      const char *mostra = ceEntrada[0] ? ceEntrada : i18n("https://backend.example.com");
       TxtLinha t;
       gfx_cor((GfxRect){ x + CE_DLG_PAD, fy, contW, CE_DLG_CAMPO_H }, 20.0f / CE_DLG_CAMPO_H, bg, bg, bg, 1);
       gfx_anel((GfxRect){ x + CE_DLG_PAD, fy, contW, CE_DLG_CAMPO_H }, 20.0f / CE_DLG_CAMPO_H, 2, borda, borda, borda, 1);
-      t = txt_linha_corta(TXT_V2_26, mostra, ceEntrada[0] ? fg : (focado ? 17 : 128),
-                          ceEntrada[0] ? fg : (focado ? 17 : 128),
-                          ceEntrada[0] ? fg : (focado ? 17 : 128), 255, (int)contW - 44);
-      txt_desenhar_alpha(t, x + CE_DLG_PAD + 22.0f, fy + (CE_DLG_CAMPO_H - t.h) * 0.5f, 1); }
+      // Placeholder oficial do campo (serverConnectionScreen.js:205-206):
+      // "https://backend.example.com" em cinza ate digitar.
+      { const char *mostra = ceEntrada[0] ? ceEntrada : i18n("https://backend.example.com");
+        int tom = ceEntrada[0] ? fg : (focado ? 17 : 128);
+        t = txt_linha_corta(TXT_V2_26, mostra, tom, tom, tom, 255, (int)contW - 44);
+        txt_desenhar_alpha(t, x + CE_DLG_PAD + 22.0f, fy + (CE_DLG_CAMPO_H - t.h) * 0.5f, 1); } }
     if (ceErroTxt[0])
-      txt_bloco_corta(TXT_AJ_ESTADO, ceErroTxt, 255, 138, 128,
-                      x + CE_DLG_PAD, fy + CE_DLG_CAMPO_H + CE_DLG_GAP + 4.0f,
-                      contW, CE_DLG_ERRO_LH, 1, 0);
+      ceBlocoCentro(TXT_AJ_ESTADO, ceErroTxt, 255, 138, 128,
+                    x + CE_DLG_PAD, fy + CE_DLG_CAMPO_H + CE_DLG_GAP + 4.0f,
+                    contW, CE_DLG_ERRO_LH, 1);
     ceBotoesDialogo(py + H - CE_DLG_PAD - CE_DLG_BOTAO_H, i18n("Cancelar"),
                     contaextra_descobrindo() ? i18n("Verificando…") : i18n("Verificar servidor"),
                     ceFoco - 1, contaextra_descobrindo());
@@ -899,16 +935,40 @@ static void ceDesenharServidor(void) {
   }
 }
 
+// A tela do codigo de sincronia e o MESMO .auth-simple-shell da lista de
+// servidores (syncCodeScreen.js:26-36, components-02.css:82-143): hero com
+// UM subtitulo (titulo 48/1.08 + 14 + 22/1.4 + margem 34) e os tres cartoes
+// de 92px com gap 16 na largura min(920px, 100%). Os cartoes sao <div>s (nao
+// <button> como os da lista): o rotulo herda a fonte do html (22px/400,
+// clamp(18px,1.18vw,24px) = 22,66px a 1920) alinhado a esquerda no padding
+// 22/26 — nao o tratamento centrado de 13px dos botoes da lista.
 static void ceDesenharSync(void) {
-  float y = 120;
+  float larg = contaextra_lista_largura(NV_TELA_W);
+  float x = (NV_TELA_W - larg) * 0.5f;
+  float heroW = larg < 760.0f ? larg : 760.0f;
+  float heroX = (NV_TELA_W - heroW) * 0.5f;
+  float y = contaextra_sync_topo(NV_TELA_H);
   const char *cod = syncode_codigo();
   char atual[600];
-  ceTitulo(i18n("Código de Sincronia"), y); y += 84;
+  int i;
+  static const char *rotulos[3];
+  { TxtLinha t = txt_linha(TXT_TITULO3, i18n("Código de Sincronia"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_TITULO_LH + CE_LISTA_SUB_VAO;
   snprintf(atual, sizeof atual, i18n("Código atual: %s"), cod[0] ? cod : i18n("(vazio)"));
-  ceSub(atual, y); y += 76;
-  ceAcao(y, i18n("Definir código"), ceFoco == 0); y += 116;
-  ceAcao(y, i18n("Limpar código"), ceFoco == 1); y += 116;
-  ceAcao(y, i18n("Voltar"), ceFoco == 2);
+  { TxtLinha t = txt_linha_corta(TXT_CAPTION, atual, 179, 179, 179, 255, (int)heroW);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_SUB_LH + CE_LISTA_HERO_VAO;
+  rotulos[0] = i18n("Definir código");
+  rotulos[1] = i18n("Limpar código");
+  rotulos[2] = i18n("Voltar");
+  for (i = 0; i < 3; i++) {
+    ceListaCartao(x, y, larg, ceFoco == i);
+    { TxtLinha t = txt_linha_corta(TXT_CAPTION, rotulos[i], 255, 255, 255, 255,
+                                   (int)(larg - 52.0f));
+      txt_desenhar_alpha(t, x + 26.0f, y + 22.0f, 1); }
+    y += CE_LISTA_CARTAO_H + CE_LISTA_CARTAO_GAP;
+  }
 }
 
 #ifdef NV_SHOT_HOOKS

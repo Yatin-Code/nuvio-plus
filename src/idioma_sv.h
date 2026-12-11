@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Kurateringsadress"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "Adress till SpatialPosters-instansen. Tomt använder den publika (spatial-posters.vercel.app), som är gratis och delad; för många affischer, kör din egen med Docker."),
   T("Endereço da lista M3U", "Adress till M3U-listan"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Adress till en JSON med en filmrekommendation. Tomt raderar."),
   T("Endereço do Emby", "Emby-adress"),
   T("Endereço do Jellyfin", "Jellyfin-adress"),

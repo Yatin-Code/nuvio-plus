@@ -275,9 +275,10 @@ int main(void) {
   }
 
   // 06.1: series season tabs and episode track. Official components-53.css at
-  // 1920: 80px tabs, 19/40 padding, radius 40, 32px text, 24px gap; 640x414
+  // 1920: 86px tabs (19px padding + 48 line-height beats the 80 min-height),
+  // radius 40, 32px text, 24px gap; 640x414
   // cards, 32px gap, copy inside the thumb. Legacy keeps 60/26/20.
-  assert(fabsf(nuvioTempH() - 80.0f) < 0.01f);
+  assert(fabsf(nuvioTempH() - 86.0f) < 0.01f);
   assert(fabsf(nuvioTempGap() - 24.0f) < 0.01f);
   assert(nuvioTempFonte() == TXT_V3_LN);
   assert(NV_DETP_EP_W == 640.0f && NV_DETP_EP_H == 414.0f);

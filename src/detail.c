@@ -259,9 +259,10 @@ static int  idxTemCopia;
 TxtEstilo nuvioRodapeEstilo(void) { return TXT_V2_24; }
 #endif
 // 06.1 — official 1.4.9 series season tabs at 1920 (components-53.css):
-// 80px tall, 19px/40px padding, radius 40, 32px text, 24px gap. The shared
-// Glass constants are 60px/26px/20px, so the opt-in path uses these instead.
-#define NV_NUVIO_TEMP_H     80.0f
+// min-height 80, but padding 19px top/bottom + line-height 48 wins the box
+// at 86px; radius 40, 32px text, 24px gap. The shared Glass constants are
+// 60px/26px/20px, so the opt-in path uses these instead.
+#define NV_NUVIO_TEMP_H     86.0f
 #define NV_NUVIO_TEMP_PADX  40.0f
 #define NV_NUVIO_TEMP_GAP   24.0f
 #define NV_NUVIO_TEMP_RAIO  40.0f
@@ -6571,11 +6572,20 @@ static void desenhaTemporada(GfxRect r, int c, float f, float a) {
   } else
   { float br = sel ? fr * 0.6f : 0.133f, bg = sel ? fg * 0.6f : 0.133f,
           bb = sel ? fb * 0.6f : 0.133f;
+#ifdef NV_TPK_NUVIO_HOME
+    // 06: a aba escolhida oficial e #2d2d2d com texto primario
+    // (components-42.css:240-243), nao 60% do acento; o foco continua
+    // derretendo para o acento cheio pela mola (f).
+    if (sel) br = bg = bb = 45.0f / 255.0f;
+#endif
     gfx_cor(r, raio, br + (fr - br) * f, bg + (fg - bg) * f, bb + (fb - bb) * f, a); }
   // Texto: cinza claro na que nao e nada; sobre o realce, a tinta que
   // contrasta com ele (ti), em degrau no meio da mola.
   { int t = (int)(ti * 255.0f + 0.5f);
     int cor = (sel || f > 0.5f) ? t : 179;
+#ifdef NV_TPK_NUVIO_HOME
+    if (sel && f <= 0.5f && !ajustes_vidro()) cor = 255;   // texto sobre #2d2d2d
+#endif
     if (ajustes_vidro()) cor = f > 0.5f ? t : (sel ? 245 : 179);   // escolhida: superficie escura
     TxtLinha l = txt_linha(nuvioTempFonte(), rot, cor, cor, cor, 255);
     // 500 de peso na Inter Regular: uma segunda passada meio pixel a direita.

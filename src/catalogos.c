@@ -64,6 +64,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
+#include "ajustes.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -181,10 +182,24 @@ static void itemDeLinha(CataItem *it, int i) {
   it->colecao = fil_linha_origem(i) == FIL_ORIGEM_COLECAO;
   it->oculta = fil_linha_oculta(i);
   conteudo = fil_linha_conteudo(i);
-  if (it->colecao || !conteudo[0])
-    snprintf(it->titulo, sizeof it->titulo, "%s", fil_titulo(i));
-  else
+  if (it->colecao || !conteudo[0]) {
+    // O h2 oficial e sempre "Nome - Tipo" (catalogOrderScreen.js:262), com o
+    // tipo "collection" capitalizado nas colecoes; em EN o sufixo entra como
+    // no frame oficial. Em PT o store ja entrega a palavra localizada dos
+    // catalogos e a colecao ficava sem sufixo (residuo registrado).
+    if (it->colecao && ajustes_idioma_ingles())
+      snprintf(it->titulo, sizeof it->titulo, "%s - Collection", fil_titulo(i));
+    else
+      snprintf(it->titulo, sizeof it->titulo, "%s", fil_titulo(i));
+  } else if (ajustes_idioma_ingles()) {
+    // fil_linha_conteudo fala PT ("Filmes"/"Séries"); o label oficial EN e
+    // toDisplayTypeLabel: "Movie"/"Series" (homeCatalogs.js:147-153).
+    const char *tipo = !strcmp(conteudo, "Filmes") ? "Movie"
+                     : !strcmp(conteudo, "Séries") ? "Series" : conteudo;
+    snprintf(it->titulo, sizeof it->titulo, "%s - %s", fil_titulo(i), tipo);
+  } else {
     snprintf(it->titulo, sizeof it->titulo, "%s - %s", fil_titulo(i), conteudo);
+  }
   if (it->colecao) {
     int n = pastasDaColecao(it->chave);
     snprintf(it->sub, sizeof it->sub, n == 1 ? "1 folder" : "%d folders", n);
@@ -434,61 +449,85 @@ static void cartaoDesenhar(const CataItem *it, float x, float y, float w,
   gfx_cor((GfxRect){ x, y, w, h }, raio, CAT_CARTAO, CAT_CARTAO, CAT_CARTAO, 1.0f);
   if (emMovimento) gfx_anel((GfxRect){ x, y, w, h }, raio, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f);
 
-  { // A COPIA (h2 32/700, sub 24/400, marcado 24/400 em #cf6679).
-    float cy = y + CAT_CARTAO_PAD;
-    TxtLinha t = txt_linha(TXT_V3_GRP, it->titulo, 255, 255, 255, 255);
-    txt_desenhar_alpha(t, x + CAT_CARTAO_PAD, cy, 1.0f);
-    cy += 48.0f + CAT_H2_VAO;
-    t = txt_linha(TXT_V2_24, it->sub, 179, 179, 179, 255);
-    txt_desenhar_alpha(t, x + CAT_CARTAO_PAD, cy, 1.0f);
-    if (it->oculta) {
-      t = txt_linha(TXT_V2_24, "Disabled on Home", 207, 102, 121, 255);
-      txt_desenhar_alpha(t, x + CAT_CARTAO_PAD, cy + 32.0f + CAT_H2_VAO, 1.0f);
-    }
-  }
-
-  { // AS ACOES, da direita para a esquerda (a ordem do DOM oficial: reorder,
-    // depois toggle — o toggle encosta na borda). Na sessao, as OUTRAS linhas
-    // ficam is-disabled (#4d4d4d) e sem foco; a linha em movimento troca o
-    // icone pelo check + "Done" (components-66.css:62-69).
+  { // AS ACOES primeiro na medida (a copia corta na borda delas): da direita
+    // para a esquerda (a ordem do DOM oficial: reorder, depois toggle — o
+    // toggle encosta na borda). Na sessao, as OUTRAS linhas ficam
+    // is-disabled (#4d4d4d) e sem foco; a linha em movimento troca o icone
+    // pelo check + "Done" (components-66.css:62-69). O botao de reordenar e
+    // min-width 108 e CRESCE com o grupo icone+rotulo (padding 0 24, gap 10):
+    // com "Done" ele passa de 108 — fixo, o rotulo vazava ~28px para fora.
     float x2 = x + w - CAT_CARTAO_PAD;
     float dy = y + (h - CAT_ACAO_H) * 0.5f;
     float tinta = emSessao && !emMovimento ? CAT_TER : CAT_SEC;
     float tw = 2.0f * 24.0f + txt_linha(TXT_V2_28,
         it->oculta ? CAT_TXT_LIGAR : CAT_TXT_DESLIGAR, 0, 0, 0, 0).w;
+    float feitoW = txt_linha(TXT_V2_24, CAT_TXT_PRONTO, 0, 0, 0, 0).w;
+    float rw = CAT_ACAO_W;
     GfxRect tg;
+    int temReorder = it->temReorder || emMovimento;
     if (tw < CAT_ACAO_W) tw = CAT_ACAO_W;
+    if (emMovimento) {
+      float grupo = CAT_ACAO_ICONE + 10.0f + feitoW;
+      float precisa = grupo + 2.0f * 24.0f;
+      if (precisa > rw) rw = precisa;
+    }
     tg = (GfxRect){ x2 - tw, dy, tw, CAT_ACAO_H };
+
+  { // A COPIA (h2 32/700, sub 24/400, marcado 24/400 em #cf6679), cortada na
+    // borda das acoes: o oficial tem a copia em flex:1 min-width:0 (quebra em
+    // duas linhas e o cartao cresce); sem o corte, um nome longo de catalogo
+    // pintava por cima dos botoes. Cortar e o resido registrado.
+    float cy = y + CAT_CARTAO_PAD;
+    float copiaW = (temReorder ? tg.x - CAT_ACOES_VAO - rw : tg.x - CAT_ACOES_VAO)
+                 - (x + CAT_CARTAO_PAD) - 24.0f;
+    TxtLinha t;
+    if (copiaW < 40.0f) copiaW = 40.0f;
+    t = txt_linha_corta(TXT_V3_GRP, it->titulo, 255, 255, 255, 255, (int)copiaW);
+    txt_desenhar_alpha(t, x + CAT_CARTAO_PAD, cy, 1.0f);
+    cy += 48.0f + CAT_H2_VAO;
+    t = txt_linha_corta(TXT_V2_24, it->sub, 179, 179, 179, 255, (int)copiaW);
+    txt_desenhar_alpha(t, x + CAT_CARTAO_PAD, cy, 1.0f);
+    if (it->oculta) {
+      t = txt_linha_corta(TXT_V2_24, "Disabled on Home", 207, 102, 121, 255, (int)copiaW);
+      txt_desenhar_alpha(t, x + CAT_CARTAO_PAD, cy + 32.0f + CAT_H2_VAO, 1.0f);
+    }
+  }
     { int f = focado && col == 1 && !emSessao;
       float fundo = f ? CAT_FOCO : CAT_CARTAO;
       gfx_cor(tg, CAT_CARTAO_RAIO / CAT_ACAO_H, fundo, fundo, fundo, 1.0f);
       if (f) gfx_anel(tg, CAT_CARTAO_RAIO / CAT_ACAO_H, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f);
-      { // O toggle focado: no estado ligado fica #cf6679; no is-disabled-state
-        // (a linha oculta, o "Enable") fica o verde #4caf50
-        // (components-29.css:32-43).
+      { // O toggle: focado no estado ligado fica #cf6679; no is-disabled-state
+        // (a linha oculta, o "Enable") fica o verde #4caf50 FOCADO OU NAO
+        // (components-29.css:32-43). Em sessao, as outras linhas sao
+        // is-disabled (#4d4d4d tambem no toggle, components-29.css:27-30).
         int r = 179, g = 179, b = 179;
-        if (f) { if (it->oculta) { r = 76;  g = 175; b = 80; }
-                 else         { r = 207; g = 102; b = 121; } }
+        if (emSessao && !emMovimento) { r = 77; g = 77; b = 77; }
+        else if (it->oculta) { r = 76; g = 175; b = 80; }
+        else if (f) { r = 207; g = 102; b = 121; }
         { TxtLinha s = txt_linha(TXT_V2_28,
                                  it->oculta ? CAT_TXT_LIGAR : CAT_TXT_DESLIGAR,
                                  r, g, b, 255);
           txt_desenhar_alpha(s, tg.x + (tg.w - s.w) * 0.5f,
                              tg.y + (tg.h - s.h) * 0.5f, 1.0f); } }
     }
-    if (it->temReorder || emMovimento) {
-      GfxRect rg = (GfxRect){ tg.x - CAT_ACOES_VAO - CAT_ACAO_W, dy,
-                              CAT_ACAO_W, CAT_ACAO_H };
+    if (temReorder) {
+      GfxRect rg = (GfxRect){ tg.x - CAT_ACOES_VAO - rw, dy, rw, CAT_ACAO_H };
       int f = (focado && col == 0 && !emSessao) || emMovimento;
       float fundo = f ? CAT_FOCO : CAT_CARTAO;
+      // O grupo e centrado no botao (justify-content:center): icone sozinho
+      // no meio dos 108; check+Done centrados na largura que cresceu.
+      float grupoW = emMovimento ? CAT_ACAO_ICONE + 10.0f + feitoW
+                                 : CAT_ACAO_ICONE;
+      float gx = rg.x + (rg.w - grupoW) * 0.5f;
       gfx_cor(rg, CAT_CARTAO_RAIO / CAT_ACAO_H, fundo, fundo, fundo, 1.0f);
       if (f) gfx_anel(rg, CAT_CARTAO_RAIO / CAT_ACAO_H, 2.0f, 1.0f, 1.0f, 1.0f, 1.0f);
-      gfx_icone((GfxRect){ rg.x + 24.0f, rg.y + (CAT_ACAO_H - CAT_ACAO_ICONE) * 0.5f,
+      gfx_icone((GfxRect){ gx, rg.y + (CAT_ACAO_H - CAT_ACAO_ICONE) * 0.5f,
                            CAT_ACAO_ICONE, CAT_ACAO_ICONE },
                 emMovimento ? "aj_check" : "aj_rows-3",
                 f ? 1.0f : tinta, f ? 1.0f : tinta, f ? 1.0f : tinta, 1.0f);
       if (emMovimento) {
         TxtLinha s = txt_linha(TXT_V2_24, CAT_TXT_PRONTO, 245, 245, 245, 255);
-        txt_desenhar_alpha(s, rg.x + 24.0f + CAT_ACAO_ICONE + 10.0f,
+        txt_desenhar_alpha(s, gx + CAT_ACAO_ICONE + 10.0f,
                            rg.y + (CAT_ACAO_H - s.h) * 0.5f, 1.0f);
       }
     }
@@ -499,7 +538,7 @@ static void cartaoDesenhar(const CataItem *it, float x, float y, float w,
 }
 
 void catalogos_desenhar(Uint32 agora) {
-  float x, w, y, topoLista, baseLista;
+  float x, w;
   int i;
   if (!aberto) return;
 
@@ -510,47 +549,61 @@ void catalogos_desenhar(Uint32 agora) {
 
   x = CAT_PAD_X;
   w = NV_TELA_W - 2.0f * CAT_PAD_X;
-  y = CAT_PAD_TOPO;
-  { TxtLinha t = txt_linha(TXT_TITULO2, catalogos_titulo(), 255, 255, 255, 255);
-    txt_desenhar_alpha(t, x, y, 1.0f);
-    y += t.h + CAT_SUB_VAO; }
-  { TxtLinha t = txt_linha(TXT_V2_28, catalogos_subtitulo(), 179, 179, 179, 255);
-    txt_desenhar_alpha(t, x, y, 1.0f);
-    y += t.h + CAT_LISTA_VAO; }
 
-  topoLista = y;
-  baseLista = NV_TELA_H - CAT_PAD_BASE;
-  if (nItens < 1) {   // .catalog-order-empty
-    TxtLinha t = txt_linha(TXT_V3_GRP, catalogos_vazio(), 179, 179, 179, 255);
-    txt_desenhar_alpha(t, x, topoLista, 1.0f);
-  } else {
-    // O SCROLL segue o foco (a lista oficial rola no main, sem barra). A
-    // medida e a altura TOTAL da lista; a janela, baseLista - topoLista.
-    { float total = 0.0f, pos = 0.0f, focoTopo = 0.0f, focoBase = 0.0f, janela;
-      int i2;
-      for (i2 = 0; i2 < nItens; i2++) {
-        float h = cartaoAltura(&itens[i2]);
-        if (i2 == focoLinha) { focoTopo = pos; focoBase = pos + h; }
-        pos += h + CAT_GAP;
-      }
-      total = pos - CAT_GAP;
-      janela = baseLista - topoLista;
-      if (focoTopo - scrollY < 0.0f) scrollY = focoTopo;
-      if (focoBase - scrollY > janela) scrollY = focoBase - janela;
-      if (scrollY > total - janela) scrollY = total - janela;
-      if (scrollY < 0.0f) scrollY = 0.0f;
+  // O SCROLL e do .catalog-order-main INTEIRO (titulo + subtitulo + lista
+  // rolam juntos, catalogOrderScreen.js:286-291): o cabecalho nao fica
+  // preso no topo. Coordenadas de CONTEUDO: titulo em 48 (lh 72), subtitulo
+  // em +16 (lh 40), lista em +32 — os avancos sao os line-heights do CSS,
+  // nao a altura rasterizada da fonte. ensureVisibility oficial: linha 0
+  // zera o scroll; as outras mantem 56px de respiro das bordas do viewport.
+  { const float tituloLH = 72.0f, subLH = 40.0f;
+    const float listaTopo = CAT_PAD_TOPO + tituloLH + CAT_SUB_VAO + subLH
+                          + CAT_LISTA_VAO;   // 208
+    float total = 0.0f, pos = 0.0f, focoTopo = 0.0f, focoBase = 0.0f;
+    int i2;
+    for (i2 = 0; i2 < nItens; i2++) {
+      float h = cartaoAltura(&itens[i2]);
+      if (i2 == focoLinha) { focoTopo = listaTopo + pos; focoBase = focoTopo + h; }
+      pos += h + CAT_GAP;
     }
-    gfx_recorte(x, topoLista - 4.0f, w, baseLista - topoLista + 8.0f);
-    { float cy = topoLista - scrollY;
-      int sesLinha = catalogos_sessao_linha();
-      for (i = 0; i < nItens; i++) {
-        float h = cartaoAltura(&itens[i]);
-        if (cy + h >= topoLista - 40.0f && cy <= baseLista + 40.0f)
-          cartaoDesenhar(&itens[i], x, cy, w, sesEm, i == sesLinha,
-                         i == focoLinha, focoCol);
-        cy += h + CAT_GAP;
-      } }
-    gfx_sem_recorte();
+    total = nItens > 0 ? pos - CAT_GAP : 0.0f;
+    if (nItens > 0) {
+      const float padVis = 56.0f;
+      float conteudoFim = listaTopo + total + 48.0f + CAT_PAD_BASE;
+      float maxScroll = conteudoFim - NV_TELA_H;
+      if (maxScroll < 0.0f) maxScroll = 0.0f;
+      if (focoLinha == 0) scrollY = 0.0f;
+      else {
+        if (focoTopo - scrollY < padVis) scrollY = focoTopo - padVis;
+        if (focoBase - scrollY > NV_TELA_H - padVis)
+          scrollY = focoBase - (NV_TELA_H - padVis);
+      }
+      if (scrollY > maxScroll) scrollY = maxScroll;
+      if (scrollY < 0.0f) scrollY = 0.0f;
+    } else {
+      scrollY = 0.0f;
+    }
+
+    if (nItens < 1) {   // .catalog-order-empty: 32/48 regular secundaria
+      TxtLinha t = txt_linha(TXT_V3_VAL, catalogos_vazio(), 179, 179, 179, 255);
+      txt_desenhar_alpha(t, x, listaTopo - scrollY, 1.0f);
+    } else {
+      gfx_recorte(x, 0.0f, w, NV_TELA_H);
+      { float cy = listaTopo - scrollY;
+        int sesLinha = catalogos_sessao_linha();
+        for (i = 0; i < nItens; i++) {
+          float h = cartaoAltura(&itens[i]);
+          if (cy + h >= -40.0f && cy <= NV_TELA_H + 40.0f)
+            cartaoDesenhar(&itens[i], x, cy, w, sesEm, i == sesLinha,
+                           i == focoLinha, focoCol);
+          cy += h + CAT_GAP;
+        } }
+      gfx_sem_recorte();
+    }
+    { TxtLinha t = txt_linha(TXT_TITULO2, catalogos_titulo(), 255, 255, 255, 255);
+      txt_desenhar_alpha(t, x, CAT_PAD_TOPO - scrollY, 1.0f); }
+    { TxtLinha t = txt_linha(TXT_V2_28, catalogos_subtitulo(), 179, 179, 179, 255);
+      txt_desenhar_alpha(t, x, CAT_PAD_TOPO + tituloLH + CAT_SUB_VAO - scrollY, 1.0f); }
   }
 
   if (avisoAte) {   // .catalog-order-pinned-notice: pilula centrada no fundo

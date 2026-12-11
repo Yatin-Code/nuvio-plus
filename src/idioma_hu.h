@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Válogatás címe"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "A SpatialPosters-példány címe. Üresen a nyilvánosat használja (spatial-posters.vercel.app), amely ingyenes és megosztott; sok plakáthoz futtasd a sajátodat Dockerrel."),
   T("Endereço da lista M3U", "M3U-lista címe"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Egy filmajánlást tartalmazó JSON címe. Üres törli."),
   T("Endereço do Emby", "Emby-cím"),
   T("Endereço do Jellyfin", "Jellyfin-cím"),

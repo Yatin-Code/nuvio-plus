@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Kürasyon adresi"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "SpatialPosters örneğinin adresi. Boş bırakılırsa herkese açık olan (spatial-posters.vercel.app) kullanılır; ücretsiz ve ortaktır. Çok sayıda afiş için kendinizinkini Docker ile çalıştırın."),
   T("Endereço da lista M3U", "M3U listesi adresi"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Film önerisi içeren bir JSON adresi. Boş siler."),
   T("Endereço do Emby", "Emby adresi"),
   T("Endereço do Jellyfin", "Jellyfin adresi"),

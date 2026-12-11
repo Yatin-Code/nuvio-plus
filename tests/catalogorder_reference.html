@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Catalog order reference loading</title>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { margin: 0; overflow: hidden; }
+  #root { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<div id="root"><div id="catalogOrder"></div></div>
+<script type="module">
+import { CatalogOrderScreen } from "./js/ui/screens/plugin/catalogOrderScreen.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { Router } from "./js/ui/navigation/routerState.js";
+import { I18n } from "./js/i18n/index.js";
+
+await I18n.init("en");
+Router.getCurrent = () => "catalogOrder";
+
+// Match tests/catalogos_shot.c (NUVIO_CAT_MODE): collection + 3 catalogs.
+// ?state=moving starts the reorder session on row 0; ?state=empty clears items.
+const params = new URLSearchParams(location.search);
+const state = params.get("state") || "initial";
+const items = state === "empty" ? [] : [
+  { key: "collection_c9", disableKey: "collection_c9", catalogName: "Minha selecao", addonName: "2 folders", type: "collection", isCollection: true, isPinnedToTop: false, isDisabled: false },
+  { key: "appdemo_movie_pop", disableKey: "k1", catalogName: "Popular", addonName: "Demo Addon", type: "movie", isPinnedToTop: false, isDisabled: false },
+  { key: "appdemo_series_top", disableKey: "k2", catalogName: "Top Series", addonName: "Demo Addon", type: "series", isPinnedToTop: false, isDisabled: false },
+  { key: "appdemo_movie_new", disableKey: "k3", catalogName: "New", addonName: "Outro Addon", type: "movie", isPinnedToTop: false, isDisabled: false }
+];
+if (state === "disabled") items[1] = { ...items[1], isDisabled: true };
+
+const container = document.getElementById("catalogOrder");
+ScreenUtils.show(container);
+const screen = Object.assign(Object.create(CatalogOrderScreen), {
+  container, mountToken: 1, focusRow: state === "disabled" ? 1 : 0, focusCol: state === "disabled" || state === "toggle" ? 1 : 0,
+  reorderSession: state === "moving" ? { movingKey: "collection_c9", keys: items.map(i => i.key), lockedKeys: [] } : null,
+  collectModel: async () => ({ items }),
+  ensureVisibility() {}
+});
+await screen.render();
+if (!(await document.fonts.load("700 32px Inter")).length) throw new Error("Inter is required");
+document.title = "Catalog order reference ready";
+</script>
+</html>

@@ -27,8 +27,18 @@ for source in src/*.c src/dts/*.c; do
   sources+=("$source")
 done
 
-cc "${sources[@]}" tests/detail_eps_shot.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-deteps-shot \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined ${NV_CC_EXTRA:-}
+if [ "$(uname -s)" = Linux ]; then
+  # Linux host, offscreen GLES2 como tests/vertudo_shot.sh.
+  export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}" LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
+  cc "${sources[@]}" tests/detail_eps_shot.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-deteps-shot \
+    -O1 -g -DNV_LINUX_DESKTOP ${NV_CC_EXTRA:-} \
+    $(pkg-config --cflags sdl2 SDL2_image SDL2_ttf) \
+    -lGLESv2 $(pkg-config --libs sdl2 SDL2_image SDL2_ttf) -lz -pthread -lm \
+    -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  cc "${sources[@]}" tests/detail_eps_shot.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-deteps-shot \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined ${NV_CC_EXTRA:-}
+fi
 ${TMPDIR:-/tmp}/nuvio-deteps-shot "$@"

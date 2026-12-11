@@ -123,11 +123,13 @@ int main(void) {
   assert(catalogos_itens_n() == 4);
   assert(catalogos_item_colecao(0) == 1);
   assert(catalogos_item_colecao(1) == 0);
-  assert(!strcmp(catalogos_item_titulo(0), "Minha selecao"));
+  // O perfil do teste roda EN: o h2 oficial e "Nome - Tipo" sempre, com
+  // "Collection"/"Movie"/"Series" (catalogOrderScreen.js:262).
+  assert(!strcmp(catalogos_item_titulo(0), "Minha selecao - Collection"));
   assert(!strcmp(catalogos_item_sub(0), "2 folders"));   // homeCatalogs.js:220
-  assert(!strcmp(catalogos_item_titulo(1), "Popular - Filmes"));
-  assert(!strcmp(catalogos_item_titulo(2), "Top Series - Séries"));
-  assert(!strcmp(catalogos_item_titulo(3), "New - Filmes"));
+  assert(!strcmp(catalogos_item_titulo(1), "Popular - Movie"));
+  assert(!strcmp(catalogos_item_titulo(2), "Top Series - Series"));
+  assert(!strcmp(catalogos_item_titulo(3), "New - Movie"));
   assert(!strcmp(catalogos_item_sub(1), "Demo Addon"));
   assert(!strcmp(catalogos_item_sub(3), "Outro Addon"));
   assert(!strcmp(catalogos_item_chave(1), "appdemo_movie_pop"));
@@ -226,12 +228,12 @@ int main(void) {
   assert(!strcmp(catalogos_item_chave(1), colChave));
 
   // O mesmo num catalogo, com o toggle focado direto da copia: Disable e
-  // Enable devolvem o "Popular - Filmes" onde ele estava.
+  // Enable devolvem o "Popular - Movie" onde ele estava.
   { SDL_Event e = tecla(SDLK_DOWN); catalogos_evento(&e); }
   assert(catalogos_foco_linha() == 2);
   { SDL_Event e = tecla(SDLK_RETURN); catalogos_evento(&e); }
   assert(catalogos_item_oculta(2) == 1 && catalogos_item_tem_reorder(2) == 0);
-  assert(!strcmp(catalogos_item_titulo(2), "Top Series - Séries"));
+  assert(!strcmp(catalogos_item_titulo(2), "Top Series - Series"));
   { SDL_Event e = tecla(SDLK_RETURN); catalogos_evento(&e); }
   assert(catalogos_item_oculta(2) == 0 && catalogos_item_tem_reorder(2) == 1);
 

@@ -894,6 +894,14 @@ static float nvLoginCampo(float x, float y, float w, int tipo, const char *rot,
     t = txt_linha_corta(TXT_CAPTION, texto, focado ? 17 : 255, focado ? 17 : 255,
                         focado ? 17 : 255, 255, w - 40.0f);
     txt_desenhar_alpha(t, x + 20.0f, r.y + (r.h - t.h) * 0.5f, 1.0f);
+  } else {
+    // Placeholder oficial (auth_email_placeholder/_password_placeholder):
+    // rgba(255,255,255,.46) sem foco, rgba(0,0,0,.46) sobre o fill focado.
+    const char *ph = tipo == NV_LOGIN_F_PASSWORD ? i18n("Senha")
+                                                  : i18n("Endereço de e-mail");
+    int tom = focado ? 132 : 117;
+    TxtLinha t = txt_linha_corta(TXT_CAPTION, ph, tom, tom, tom, 255, w - 40.0f);
+    txt_desenhar_alpha(t, x + 20.0f, r.y + (r.h - t.h) * 0.5f, 1.0f);
   }
   return (iy + NV_LOGIN_INPUT_H) - y;
 }
@@ -1113,7 +1121,11 @@ static void loginNuvioDesenhar(Uint32 agora) {
     int qrValido = nvLoginQrMostraFrame(nvLoginQrTemUrl, st) &&
                    texQr && url[0] && !strcmp(qrDe, url);
     int qrIndisponivel = nvLoginQrMostraIndisponivel(nvLoginQrTemUrl, st, qrValido);
-    if (qrValido || qrIndisponivel || st == SES_PEDINDO) {
+    // A falha ao GERAR o codigo (PEDINDO -> ERRO sem URL) tambem mantem o
+    // quadro branco vazio na tela: o clearQr oficial so esvazia o frame,
+    // nunca o remove (methods-02:145,197-207).
+    int qrQuadroErro = st == SES_ERRO || st == SES_DESLOGADO;
+    if (qrValido || qrIndisponivel || st == SES_PEDINDO || qrQuadroErro) {
       GfxRect frame = { cx - NV_LOGIN_QR_LADO * 0.5f, y, NV_LOGIN_QR_LADO, hQr };
       float cont = hQr - 2.0f * NV_LOGIN_QR_PAD;
       GfxRect r = { cx - cont * 0.5f, frame.y + NV_LOGIN_QR_PAD, cont, cont };
@@ -1165,6 +1177,11 @@ static void loginNuvioDesenhar(Uint32 agora) {
         snprintf(linha, sizeof linha, i18n("Expira em %s"), dur);
         y += nvLoginLinha(TXT_G18R, linha, 179, 179, 179, cx, y, w, hExpiry)
              + NV_LOGIN_GAP; }
+    } else if (qrIndisponivel || st == SES_PEDINDO || qrQuadroErro) {
+      // Sem QR valido as linhas manual/codigo/expiry nao renderizam conteudo,
+      // mas a coluna flex oficial mantem os tres gaps entre elas e o status
+      // (36px): sem isto o cartao de status sobe 36px no carregando/erro.
+      y += 3.0f * NV_LOGIN_GAP;
     }
     { float hs = nvLoginStatus(cx, w, y, msg, hStatusLine);
       if (hs > 0.0f) y += hs + NV_LOGIN_GAP; }

@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Địa chỉ tuyển chọn"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "Địa chỉ phiên bản SpatialPosters. Để trống sẽ dùng bản công khai (spatial-posters.vercel.app), miễn phí và dùng chung; nếu có nhiều áp phích, hãy tự chạy bản riêng bằng Docker."),
   T("Endereço da lista M3U", "Địa chỉ danh sách M3U"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Địa chỉ JSON có một đề xuất phim. Để trống sẽ xóa."),
   T("Endereço do Emby", "Địa chỉ Emby"),
   T("Endereço do Jellyfin", "Địa chỉ Jellyfin"),

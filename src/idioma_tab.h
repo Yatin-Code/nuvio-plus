@@ -1890,6 +1890,7 @@
   { "Endereço da curadoria", "Curation address" },
   { "Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "SpatialPosters instance address. Empty uses the public one (spatial-posters.vercel.app), which is free and shared; for many posters, run your own with Docker." },
   { "Endereço da lista M3U", "M3U list address" },
+  { "Endereço de e-mail", "Email address" },
   { "Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Address of a JSON with a movie recommendation. Empty clears it." },
   { "Endereço do Emby", "Emby address" },
   { "Endereço do Jellyfin", "Jellyfin address" },

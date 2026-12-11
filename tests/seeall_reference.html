@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Catalog see-all reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { margin: 0; overflow: hidden; }
+  #root { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<div id="root"><div id="catalogSeeAll"></div></div>
+<script type="module">
+import { CatalogSeeAllScreen } from "./js/ui/screens/catalog/catalogSeeAllScreen.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { I18n } from "./js/i18n/index.js";
+
+await I18n.init("en");
+
+// Match shot_vertudo_item and the Grade fixture in vertudo_shot.c (NUVIO_SEEALL=1):
+// 12 items, Titulo 1..12, years 1992+i*3, art 00..11, first card focused.
+const items = Array.from({ length: 12 }, (_, i) => ({
+  id: `tt${100 + i}`, type: "movie", name: `Titulo ${i + 1}`,
+  poster: `./art/${String(i).padStart(2, "0")}.jpg`, releaseInfo: String(1992 + i * 3)
+}));
+const container = document.getElementById("catalogSeeAll");
+ScreenUtils.show(container);
+const screen = Object.assign(Object.create(CatalogSeeAllScreen), {
+  container,
+  params: { catalogName: "Movies", type: "movie" },
+  items, loading: false, hasMore: false, renderedItemsLimit: 48,
+  layoutPrefs: { posterLabelsEnabled: true, catalogAddonNameEnabled: true, hideUnreleasedContent: false },
+  watchedTitleIds: new Set(), pendingRestoreFocus: false,
+  buildNavigationModel() {}, bindCardEvents() {}, bindShellEvents() {}
+});
+screen.render();
+container.querySelector(".seeall-card").classList.add("focused");
+const posters = [...container.querySelectorAll(".seeall-card-poster-image")];
+if (posters.length !== items.length) throw new Error(`Wrong poster count: ${posters.length}`);
+await Promise.all(posters.map(poster => {
+  poster.loading = "eager";
+  return poster.decode();
+}));
+if (!(await document.fonts.load("500 28px Inter")).length) throw new Error("Inter is required");
+document.title = "Catalog see-all reference ready";
+</script>
+</html>

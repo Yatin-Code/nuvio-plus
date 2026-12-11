@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Atrankos adresas"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "SpatialPosters egzemplioriaus adresas. Tuščias laukas naudoja viešą (spatial-posters.vercel.app), kuris nemokamas ir bendras; jei plakatų daug, paleiskite savo su Docker."),
   T("Endereço da lista M3U", "M3U sąrašo adresas"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "JSON adresas su filmo rekomendacija. Tuščia ištrina."),
   T("Endereço do Emby", "Emby adresas"),
   T("Endereço do Jellyfin", "Jellyfin adresas"),

@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "Indirizzo della curatela"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "Indirizzo dell'istanza di SpatialPosters. Vuoto usa quella pubblica (spatial-posters.vercel.app), gratuita e condivisa; per molte locandine, avvia la tua con Docker."),
   T("Endereço da lista M3U", "Indirizzo della lista M3U"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Indirizzo di un JSON con un consiglio di un film. Vuoto cancella."),
   T("Endereço do Emby", "Indirizzo Emby"),
   T("Endereço do Jellyfin", "Indirizzo Jellyfin"),

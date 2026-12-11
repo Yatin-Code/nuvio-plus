@@ -1890,6 +1890,7 @@
   T("Endereço da curadoria", "Adresa selecției"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "Adresa instanței SpatialPosters. Gol folosește instanța publică (spatial-posters.vercel.app), gratuită și partajată; pentru multe afișe, rulează-ți propria instanță cu Docker."),
   T("Endereço da lista M3U", "Adresa listei M3U"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "Adresa unui JSON cu o recomandare de film. Gol șterge."),
   T("Endereço do Emby", "Adresa Emby"),
   T("Endereço do Jellyfin", "Adresa Jellyfin"),

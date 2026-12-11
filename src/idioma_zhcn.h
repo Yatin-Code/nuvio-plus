@@ -1891,6 +1891,7 @@
   T("Endereço da curadoria", "精选地址"),
   T("Endereço da instância do SpatialPosters. Vazio usa a pública (spatial-posters.vercel.app), que é gratuita e compartilhada; para muitos cartazes, rode a sua com Docker.", "SpatialPosters 实例的地址。留空则使用公共实例 (spatial-posters.vercel.app)，免费且共享；海报很多时，请用 Docker 运行您自己的实例。"),
   T("Endereço da lista M3U", "M3U 列表地址"),
+  T("Endereço de e-mail", ""),
   T("Endereço de um JSON com uma recomendação de filme. Vazio apaga.", "含有一部电影推荐的 JSON 地址。留空则清除。"),
   T("Endereço do Emby", "Emby 地址"),
   T("Endereço do Jellyfin", "Jellyfin 地址"),
