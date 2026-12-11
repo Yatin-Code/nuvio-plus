@@ -13125,6 +13125,12 @@ static void clone02Desenhar(void) {
   int fontAction = ajustes_amoled_mode() ? 3 : 2;
   int amoled = ajustes_amoled_mode();
   float surface = amoled && ajustes_amoled_surfaces_mode() ? 0.0f : 0.11f;
+  /* Measured on the official Appearance frame: the shell/rail/pane ground
+     is --bg-elevated #1a1a1a (26) and the group cards sit on --card-bg
+     #222222 (34); one shared 0.11 grey was off by 2 on the shell and by 6
+     on every card. Pure-black surfaces still take both to 0. */
+  float shell = surface == 0.0f ? 0.0f : 0.102f;
+  float cardBg = surface == 0.0f ? 0.0f : 0.1333f;
   /* Official palette vars (themeManager.js:194-198): AMOLED makes --bg-color
      #000; with surfaces on, cards/panels (--card-bg/--bg-elevated) join it.
      The native accent accessor stands in for --secondary-color (toggle pill,
@@ -13143,13 +13149,13 @@ static void clone02Desenhar(void) {
   if (clone02ReleaseTela == CLONE02_RELEASE_TRACKING) { clone02TrackingDesenhar(); return; }
   if (clone02ReleaseTela == CLONE02_RELEASE_SUPPORTERS) { clone02DesenharSupporters(); return; }
   if (clone02ReleaseTela == CLONE02_RELEASE_LICENSES) { clone02DesenharLicencas(); return; }
-  gfx_cor(workspace, 0.11f, surface, surface, surface, 1.0f);
+  gfx_cor(workspace, 0.11f, shell, shell, shell, 1.0f);
   gfx_anel(workspace, 0.056f, 1.0f, .18f, .18f, .18f, 1.0f);
   GfxRect rail = {104, 108, 440, 900};
-  gfx_cor(rail, .10f, surface, surface, surface, 1.0f);
+  gfx_cor(rail, .10f, shell, shell, shell, 1.0f);
   gfx_cor((GfxRect){572, 108, contentW + (mediaAdd ? 14.0f : 0.0f),
                     900.0f + (mediaAdd ? 3.0f : 0.0f)},
-          .11f, surface, surface, surface, 1.0f);
+          .11f, shell, shell, shell, 1.0f);
   if (first > n - 7) first = n - 7;
   if (first < 0) first = 0;
   for (i = 0; i < n; i++) {
@@ -13158,7 +13164,7 @@ static void clone02Desenhar(void) {
     int source = clone02SecaoFonte(i);
     GfxRect r = {104.0f, 72.0f + (i - first) * 140.0f, 440.0f, 112.0f};
     if (selected) {
-      float selFill = surface == 0.0f ? 0.0f : .12f; /* pure-black surfaces: no grey fill */
+      float selFill = cardBg; /* selected rail pill sits on --card-bg (#222 measured), pure black with surfaces */
       gfx_cor(r, .5f, selFill, selFill, selFill, 1.0f);
       /* Rail item ring (components-18.css:224-233): selected = 1px
          --focus-color, focused (rail zone) = 2px. */
@@ -13202,7 +13208,7 @@ static void clone02Desenhar(void) {
     GfxRect card = {572, 241 + sy, contentW, 630};
     int paletteStart = clone02TemaFoco > 5 ? clone02TemaFoco - 5 : 0;
     int currentTheme = valor[AJ_TEMA];
-    gfx_cor(card, .11f, surface, surface, surface, 1.0f);
+    gfx_cor(card, .11f, cardBg, cardBg, cardBg, 1.0f);
     gfx_anel(card, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
     { TxtLinha h = txt_linha(TXT_V3_LN_B, "Color Theme", 255, 255, 255, 255);
       TxtLinha sub = txt_linha(TXT_V2_26, "Pick the accent color used across the app", 178, 178, 178, 255);
@@ -13234,7 +13240,7 @@ static void clone02Desenhar(void) {
       if (focused) gfx_anel(swatch, 36.0f / 172.0f, 2.0f, accR, accG, accB, 1.0f);
     }
     /* Clip the sixth theme card at the pane edge and show the scroll cue. */
-    gfx_cor((GfxRect){572 + contentW, 376 + sy, NV_TELA_W - 64.0f - (572 + contentW), 172}, .11f, surface, surface, surface, 1.0f);
+    gfx_cor((GfxRect){572 + contentW, 376 + sy, NV_TELA_W - 64.0f - (572 + contentW), 172}, .11f, cardBg, cardBg, cardBg, 1.0f);
     if (paletteStart > 0) gfx_icone((GfxRect){584, 440 + sy, 36, 36}, "aj_chevron-left", 220, 220, 220, .85f);
     if (paletteStart + 6 < CLONE02_TEMA_ITEMS) gfx_icone((GfxRect){1716, 440 + sy, 36, 36}, "aj_chevron-right", 220, 220, 220, .85f);
     { int row, count = ajustes_amoled_mode() ? 2 : 1;
@@ -13269,7 +13275,7 @@ static void clone02Desenhar(void) {
       }
     }
     { GfxRect fonts = {572, 897 + sy, contentW, clone02Acao >= fontAction ? 420.0f : 112.0f};
-      gfx_cor(fonts, .11f, surface, surface, surface, 1.0f);
+      gfx_cor(fonts, .11f, cardBg, cardBg, cardBg, 1.0f);
       gfx_anel(fonts, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
       { TxtLinha h = txt_linha(TXT_V3_LN_B, "Font and Language", 255, 255, 255, 255);
         TxtLinha sub = txt_linha(TXT_V2_26, "Choose the typeface and locale used throughout the app", 178, 178, 178, 255);
@@ -13907,6 +13913,17 @@ int ajustes_teste_quadro(const char *id) {
 #endif
   }
 #ifdef NV_TPK_NUVIO_HOME
+  else if (!strcmp(id, "clone-aparencia")) {
+    // Settings clone (step 26) on its default section: clone02Reiniciar
+    // opens Appearance (rail zone, current theme focused in the palette).
+    // State matched to the official frame: AMOLED on (surfaces row
+    // visible), Pure Black Surfaces off, and no clock island (it is
+    // drawn by the shot harness, not by this screen).
+    clone02Reiniciar();
+    valor[AJ_AMOLED_MODE] = 0;
+    valor[AJ_AMOLED_SURFACES] = 1;
+    valor[AJ_RELOGIO] = 1;
+  }
   else if (!strcmp(id, "tracking") || !strcmp(id, "tracking-sources")) {
     clone02Reiniciar();
     while (!clone02EhTracking() && clone02Indice + 1 < clone02SecoesN()) clone02Indice++;
