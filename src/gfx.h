@@ -293,7 +293,11 @@ typedef enum {
   GFX_COPIA_LANCZOS = 51,  // Lanczos3
   GFX_RCAS = 52,           // FSR 1 RCAS (sharpening after upscale)
   GFX_HDR_OUTPUT = 53,     // Final SDR UI to HDR conversion; preserves all color accuracy
-  GFX_NMODOS = 54
+  // GFX_LUZ_CSS — like GFX_LUZ but with the LINEAR radial falloff of a CSS
+  // radial-gradient (alpha = t * uCor.a), no smoothstep easing. On-demand
+  // (compiled on first use); only the onboarding background asks for it.
+  GFX_LUZ_CSS = 54,
+  GFX_NMODOS = 55
 } GfxModo;
 
 typedef struct {
@@ -832,6 +836,10 @@ void gfx_vidro_painel_acento(GfxRect r, float raio, float fundo, float a);
 // pixels. Um desenho do tamanho do painel — conte-o como tal em gfx_fill.
 void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
                    float cr, float cg, float cb, float ca);
+// Como gfx_luz_canto, mas com a queda LINEAR do radial-gradient CSS
+// (GFX_LUZ_CSS): para fundos medidos contra o renderizador web oficial.
+void gfx_luz_canto_css(GfxRect r, float raio, float cx, float cy, float alcance,
+                       float cr, float cg, float cb, float ca);
 // Zera cor E alpha do retangulo, com blend desligado, abrindo a superficie para
 // o plano de video que fica atras dela. Ver video.h.
 void gfx_furo(GfxRect r);

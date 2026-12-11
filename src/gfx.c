@@ -1787,6 +1787,22 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_COPIA_EASU] = NV_EASU_SHADER,
   [GFX_COPIA_LANCZOS] = NV_LANCZOS_SHADER,
   [GFX_RCAS] = NV_RCAS_SHADER,
+  // GFX_LUZ_CSS — GFX_LUZ with linear falloff (CSS radial-gradient): the
+  // smoothstep-squared easing would fade the halo far faster than the
+  // gradient stop interpolation the official screen uses.
+  [GFX_LUZ_CSS] =
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  "#define GFX_LUZ_PREC highp\n"
+  "#else\n"
+  "#define GFX_LUZ_PREC mediump\n"
+  "#endif\n"
+  "void main(){\n"
+  "  float m = bordaR(vUv, uRaio, uAspect);\n"
+  "  if (m <= 0.001) discard;\n"
+  "  GFX_LUZ_PREC vec2 p = (vUv - uPar) * vec2(uAspect, 1.0);\n"
+  "  GFX_LUZ_PREC float t = clamp(1.0 - length(p) / max(uFoco, 0.001), 0.0, 1.0);\n"
+  "  gl_FragColor = nv_dither(uCor.rgb, t * uCor.a * m);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -1835,7 +1851,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_PALCO_ARTE — own anchored cover */
   {0,0},   /* GFX_COPIA_NITIDA */
   {0,0}, {0,0}, {0,0},   /* GFX_COPIA_EASU, GFX_COPIA_LANCZOS, GFX_RCAS */
-  {0,0}    /* GFX_HDR_OUTPUT */
+  {0,0},   /* GFX_HDR_OUTPUT */
+  {1,0}    /* GFX_LUZ_CSS — SDF dos cantos, como o GFX_LUZ */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2245,7 +2262,7 @@ static int vidroFundoModo(GfxRect r, GfxModo m) {
     1ull << GFX_HERO_CHEIO | 1ull << GFX_VEU_BAIXO | 1ull << GFX_SOCIAL | 1ull << GFX_EDITORIAL |
     1ull << GFX_BRILHO_TOPO | 1ull << GFX_LUZ | 1ull << GFX_CEU | 1ull << GFX_AMBIENTE | 1ull << GFX_VITRINE |
     1ull << GFX_FUNDO_DIN | 1ull << GFX_HERO_CAM | 1ull << GFX_HERO_CHEIO_CAM | 1ull << GFX_VEU_CSS |
-    1ull << GFX_VITRINE_DIN | 1ull << GFX_PALCO_ARTE;
+    1ull << GFX_VITRINE_DIN | 1ull << GFX_PALCO_ARTE | 1ull << GFX_LUZ_CSS;
   return ((FUNDO >> (unsigned)m) & 1ull) ||
          (m != GFX_VIDRO && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H);
 }
@@ -4538,8 +4555,8 @@ void gfx_vidro_painel_acento(GfxRect r, float raio, float fundo, float a) {
   gfx_cor(r, raio, cr, cg, cb, 0.20f * a);
   gfx_vidro_aro(r, raio, 1.5f, cr, cg, cb, 0.55f * a);
 }
-void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
-                   float cr, float cg, float cb, float ca) {
+static void luz_canto_modo(GfxRect r, float raio, float cx, float cy, float alcance,
+                           float cr, float cg, float cb, float ca, GfxModo modo) {
   float x0, y0, x1, y1, dy, dx;
   if (r.w <= 0.0f || r.h <= 0.0f || ca <= 0.001f) return;
   // Outside the circle of radius `alcance` the shader writes alpha 0: draw
@@ -4556,14 +4573,24 @@ void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
   x0 = x0 < 0.0f ? 0.0f : x0; y0 = y0 < 0.0f ? 0.0f : y0;
   x1 = x1 > 1.0f ? 1.0f : x1; y1 = y1 > 1.0f ? 1.0f : y1;
   if (x1 <= x0 || y1 <= y0) return;
-  if (progs[GFX_LUZ].sub < 0 || (x0 <= 0.0f && y0 <= 0.0f && x1 >= 1.0f && y1 >= 1.0f)) {
-    gfx_rect(r, 0, GFX_LUZ, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
+  if (progs[modo].sub < 0 || (x0 <= 0.0f && y0 <= 0.0f && x1 >= 1.0f && y1 >= 1.0f)) {
+    gfx_rect(r, 0, modo, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
     return;
   }
   if (ambPendente) gfx_ambiente_descarregar();   // pending light first; deferred background stays deferred
   subAtual[0] = x0; subAtual[1] = y0; subAtual[2] = x1; subAtual[3] = y1;
-  gfx_rect(r, 0, GFX_LUZ, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
+  gfx_rect(r, 0, modo, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
   subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
+}
+void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
+                   float cr, float cg, float cb, float ca) {
+  luz_canto_modo(r, raio, cx, cy, alcance, cr, cg, cb, ca, GFX_LUZ);
+}
+// CSS radial-gradient falloff (linear), for screens measured against the
+// official web renderer (onboarding experience choice, step 11).
+void gfx_luz_canto_css(GfxRect r, float raio, float cx, float cy, float alcance,
+                       float cr, float cg, float cb, float ca) {
+  luz_canto_modo(r, raio, cx, cy, alcance, cr, cg, cb, ca, GFX_LUZ_CSS);
 }
 // Buraco transparente por onde o plano de video do aparelho aparece.
 //
