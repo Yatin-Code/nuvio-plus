@@ -2226,9 +2226,10 @@ static float alturaCabecalhoFil(int r) {
   if (gridContinue(r)) return 24.0f * 1.2f + 16.0f;  // medido: cartoes CW em y=505
   if (gridCatalogo(r)) return 24.0f * 1.2f + 12.0f;
 #endif
-  // Measured on the matched 1080p pair: official poster cards start at
-  // y=578 (heading glyphs 523..546); 26*1.2+28 put native cards at 576.
-  if (nuvioModernPosterRow(r)) return 26.0f * 1.2f + 30.0f;
+  // Measured on the matched 1080p pair: official poster art starts at
+  // y=582 (cards at 578, heading glyphs 523..546). 26*1.2+28 put native
+  // art at 576; +30 overshot to 583, so +29 lands the art top on 582.
+  if (nuvioModernPosterRow(r)) return 26.0f * 1.2f + 29.0f;
 #ifdef NV_TPK_NUVIO_HOME
   if (classicoOficial() && r >= 0 && r < nFileiras)
     return NV_HOME_CLASSIC_ROW_TITLE_H + 12.0f +
