@@ -184,8 +184,9 @@ int main(int argc, char **argv) {
     fputs("idioma 1\nselected_theme 0\nposterLabelsEnabled 1\ncatalogTypeSuffixEnabled 1\n"
           "modernLandscapePostersEnabled 1\nmodernHeroFullScreenBackdropEnabled 1\n", f);
     fclose(f); ajustes_dir(dados_dir());
-    int modern = !strcmp(modo, "modern");
-    const char *persistido = modern ? "TABBED_GRID" : modo;
+    int abasLocais = !strcmp(modo, "saved-tabs");
+    int modern = abasLocais || !strcmp(modo, "modern");
+    const char *persistido = abasLocais ? "ROWS" : modern ? "TABBED_GRID" : modo;
     snprintf(json, sizeof json,
              "{\"collections\":[{\"id\":\"streaming\",\"title\":\"Streaming\",\"viewMode\":\"%s\","
              "\"folders\":[{\"id\":\"netflix\",\"title\":\"Netflix\","
@@ -195,6 +196,8 @@ int main(int argc, char **argv) {
              "]}]}]}", persistido);
     assert(col_definir_json(json) == 1);
 #ifdef NV_TPK_NUVIO_HOME
+    if (abasLocais)
+      assert(col_local_disp_definir("streaming", "", 1, COL_VIEW_TABBED_GRID, 1));
     experiencia_perfil_carregar(1);
     assert(experiencia_layout_definir_settings(modern ? EXP_ESCOLHA_MODERNO : EXP_ESCOLHA_CLASSICO));
 #endif
@@ -204,7 +207,8 @@ int main(int argc, char **argv) {
     cat_definir(&inicial, 1);
     vertudo_colecao(col_folder(0));
 #ifdef NV_TPK_NUVIO_HOME
-    int esperado = modern || !strcmp(modo, "FOLLOW_LAYOUT") ? COL_VIEW_FOLLOW_LAYOUT :
+    int esperado = abasLocais ? COL_VIEW_TABBED_GRID :
+                   modern || !strcmp(modo, "FOLLOW_LAYOUT") ? COL_VIEW_FOLLOW_LAYOUT :
                    !strcmp(modo, "ROWS") ? COL_VIEW_ROWS : COL_VIEW_TABBED_GRID;
     assert(folderModo == esperado);
     if (esperado != COL_VIEW_TABBED_GRID) {

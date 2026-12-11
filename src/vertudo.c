@@ -811,10 +811,15 @@ void vertudo_colecao(const ColFolder *folder) {
   collection=folder;source=tabCursor=0;tabFocus=folder->nSources>1;aberta=1;pedAbrir=-1;
 #ifdef NV_TPK_NUVIO_HOME
   folderModo = -1;
-  if (folder->groupId[0] && !folder->extra && !vtTelefone() && !grupo("Directors")) {
-    folderModo = folder->viewMode;
-    if (!ajustes_home_layout_grid_oficial() && ajustes_home_layout() == HOME_LAYOUT_MODERNA)
-      folderModo = COL_VIEW_FOLLOW_LAYOUT;
+  if (folder->groupId[0] && !vtTelefone() && !grupo("Directors")) {
+    int modoSalvo;
+    if (col_local_disp(folder->groupId, NULL, 0, NULL, &modoSalvo, NULL)) {
+      folderModo = modoSalvo;
+    } else if (!folder->extra) {
+      folderModo = folder->viewMode;
+      if (!ajustes_home_layout_grid_oficial() && ajustes_home_layout() == HOME_LAYOUT_MODERNA)
+        folderModo = COL_VIEW_FOLLOW_LAYOUT;
+    }
   }
 #endif
   pillAnim=0;exibAberta=0;vcTotal=0;abasReiniciar();layEscolha=escolhaGravada(folder);semVitrineAuto=0;

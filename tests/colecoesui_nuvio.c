@@ -160,13 +160,13 @@ int main(void){int i;
     float oldScroll=colecoesui_scroll();
     groupQueryCalls=0; snapshotCalls=0;
     colecoesui_desenhar(0);
-    assert(groupQueryCalls==5); // only the five visible cards need folder counts
+    assert(groupQueryCalls==0); // the rendered subtitle has no folder count
     assert(snapshotCalls==0); // drawing at the same revision skips the full rebuild
     assert(colecoesui_iniciar());
     assert(colecoesui_foco()==5 && colecoesui_scroll()==oldScroll);
     assert(snapshotCalls==0);
     colecoesui_desenhar(0);
-    assert(groupQueryCalls==10);
+    assert(groupQueryCalls==0);
     assert(LIST_TOP+5*CARD_STEP-colecoesui_scroll()>=LIST_TOP);
     assert(LIST_TOP+5*CARD_STEP-colecoesui_scroll()+CARD_H<=LIST_BOTTOM);
   }

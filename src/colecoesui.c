@@ -458,8 +458,7 @@ static void edp_para_colfolder(const EdPasta *e, ColFolder *out, ColSource *buf)
   snprintf(out->focusGif, sizeof out->focusGif, "%s", e->focusGif);
   snprintf(out->coverEmoji, sizeof out->coverEmoji, "%s", e->coverEmoji);
   snprintf(out->heroVideo, sizeof out->heroVideo, "%s", e->heroVideo);
-  snprintf(out->groupBackdrop, sizeof out->groupBackdrop, "%s",
-           e->groupBackdrop[0] ? e->groupBackdrop : editorBackdrop);
+  snprintf(out->groupBackdrop, sizeof out->groupBackdrop, "%s", e->groupBackdrop);
   out->focusGifOn = e->focusGifOn; out->hideTitle = e->hideTitle; out->forma = e->forma;
   out->nSources = e->nFontes;
   out->sources = buf;
@@ -1069,29 +1068,38 @@ static int edf_idx_de(int kind, int src, int act) {
   }
   return tot > 0 ? tot - 1 : 0;
 }
+#define EDF_TOPO 152.0f
+#define EDF_TOGGLE_H 85.0f
+#define EDF_TOGGLE_PITCH (EDF_TOGGLE_H + 16.0f)
 #define EDF_PREVIEW_COVER 220.0f
 #define EDF_PREVIEW_BACKDROP 180.0f
 #define EDF_PREVIEW_LOGO 100.0f
 static float edf_top(int idx) {
-  float acc = 0;
-  int i, prevSrc = 0;
+  float acc = EDF_TOPO;
+  int i;
   for (i = 0; i < idx; i++) {
     int s = -1, k = edf_resolve(i, &s, NULL);
-    int isSrc = (k == EDF_SRC_EDIT || k == EDF_SRC_REORDER || k == EDF_SRC_REMOVE);
-    if (isSrc && s == 0 && !prevSrc) acc += 16 + 34 + 16;
-    acc += isSrc ? ED_CARD_PITCH : ED_LINHA_PITCH;
+    if (k == EDF_SRC_EDIT || k == EDF_SRC_REORDER || k == EDF_SRC_REMOVE) continue;
+    acc += k == EDF_FOCUS_GIF_ON ? EDF_TOGGLE_PITCH : ED_LINHA_PITCH;
     if (k == EDF_COVER_URL && edPastaEd.cover[0]) acc += EDF_PREVIEW_COVER + 16;
     if (k == EDF_HERO_URL && edPastaEd.hero[0]) acc += EDF_PREVIEW_BACKDROP + 16;
     if (k == EDF_LOGO_URL && edPastaEd.logo[0]) acc += EDF_PREVIEW_LOGO + 16;
-    prevSrc = isSrc;
+    /* Sources heading and cards occupy space even while reordering hides actions. */
+    if (k == EDF_HIDE_TITLE) acc += 16 + 34 + 16 + edPastaEd.nFontes * ED_CARD_PITCH;
   }
-  return ED_TOPO + acc;
+  {
+    int s = -1, k = edf_resolve(idx, &s, NULL);
+    if (k == EDF_SRC_EDIT || k == EDF_SRC_REORDER || k == EDF_SRC_REMOVE)
+      acc -= (edPastaEd.nFontes - s) * ED_CARD_PITCH;
+  }
+  return acc;
 }
 static void edf_garantir_visivel(void) {
   int s = -1, k = edf_resolve(edPastaFoco, &s, NULL);
-  float h = (k == EDF_SRC_EDIT || k == EDF_SRC_REORDER || k == EDF_SRC_REMOVE) ? ED_CARD_H : ED_LINHA_H;
+  float h = (k == EDF_SRC_EDIT || k == EDF_SRC_REORDER || k == EDF_SRC_REMOVE) ? ED_CARD_H :
+            k == EDF_FOCUS_GIF_ON ? EDF_TOGGLE_H : ED_LINHA_H;
   float t = edf_top(edPastaFoco);
-  if (t - edPastaScroll < ED_TOPO) edPastaScroll = t - ED_TOPO;
+  if (t - edPastaScroll < EDF_TOPO) edPastaScroll = t - EDF_TOPO;
   else if (t + h - edPastaScroll > NV_TELA_H) edPastaScroll = t + h - NV_TELA_H;
   if (edPastaScroll < 0) edPastaScroll = 0;
 }
@@ -2101,13 +2109,21 @@ static void botaoAcaoFonte(float bx, float by, int qual, int focado) {
   else glifoFechar(bx + 44, by + 40, r, g, b);
 }
 static float edf_foc_h(void) { return ED_LINHA_H; }
+static void edf_linha_switch_compacto(float x, float y, float w, int focado, int ligado) {
+  float bg = focado ? C_FOCUS : C_CARD;
+  TxtLinha t = txt_linha(TXT_V2_SEG, "Play GIF on Focus", 255, 255, 255, 255);
+  gfx_cor((GfxRect){x, y, w, EDF_TOGGLE_H}, 20.0f / EDF_TOGGLE_H, bg, bg, bg, 1);
+  if (focado) gfx_anel((GfxRect){x, y, w, EDF_TOGGLE_H}, 20.0f / EDF_TOGGLE_H, 2, 1, 1, 1, 1);
+  txt_desenhar_alpha(t, x + 32, y + (EDF_TOGGLE_H - t.h) * .5f, 1);
+  ed_switch(x, y + (EDF_TOGGLE_H - ED_LINHA_H) * .5f, w, ligado);
+}
 static void desenharPastaEditor(Uint32 agora, float dt) {
   float x = 96, y = 48, w = NV_TELA_W - 208, cy;
   int i, modo;
   gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, C_BG, C_BG, C_BG, 1);
   { TxtLinha t = txt_linha(TXT_V2_TIT, edPastaNova ? "New Folder" : "Edit Folder", 255, 255, 255, 255); txt_desenhar_alpha(t, x, y, 1); }
-  gfx_recorte(x, ED_TOPO, w, NV_TELA_H - ED_TOPO);
-  cy = ED_TOPO - edPastaScroll;
+  gfx_recorte(x, EDF_TOPO, w, NV_TELA_H - EDF_TOPO);
+  cy = EDF_TOPO - edPastaScroll;
   modo = edf_cover_modo(&edPastaEd);
 #define EDF_FOCV(k) (edPastaFoco == edf_idx_de((k), -1, -1))
   ed_linha_texto(x, cy, w, EDF_FOCV(EDF_TITULO), "Folder Title", edPastaEd.titulo, "Folder name"); cy += ED_LINHA_PITCH;
@@ -2120,12 +2136,12 @@ static void desenharPastaEditor(Uint32 agora, float dt) {
     ed_linha_texto(x, cy, w, EDF_FOCV(EDF_COVER_URL), "Image URL", edPastaEd.cover, "Cover image URL"); cy += ED_LINHA_PITCH;
     if (edPastaEd.cover[0]) { ed_preview(x, cy, w * .55f, EDF_PREVIEW_COVER, edPastaEd.cover); cy += EDF_PREVIEW_COVER + 16; }
   }
-  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_FOCUS_GIF), "Focus GIF", edPastaEd.focusGif, "Animated GIF URL"); cy += ED_LINHA_PITCH;
-  ed_linha_switch(x, cy, w, EDF_FOCV(EDF_FOCUS_GIF_ON), "Play GIF on Focus", "", edPastaEd.focusGifOn); cy += ED_LINHA_PITCH;
-  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_HERO_URL), "Hero Backdrop", edPastaEd.hero, "Custom hero backdrop URL"); cy += ED_LINHA_PITCH;
+  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_FOCUS_GIF), "Focus GIF", edPastaEd.focusGif, "Animated GIF URL (plays only while focused)"); cy += ED_LINHA_PITCH;
+  edf_linha_switch_compacto(x, cy, w, EDF_FOCV(EDF_FOCUS_GIF_ON), edPastaEd.focusGifOn); cy += EDF_TOGGLE_PITCH;
+  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_HERO_URL), "Hero Backdrop (Modern Home)", edPastaEd.hero, "Custom hero backdrop URL (optional)"); cy += ED_LINHA_PITCH;
   if (edPastaEd.hero[0]) { ed_preview(x, cy, w, EDF_PREVIEW_BACKDROP, edPastaEd.hero); cy += EDF_PREVIEW_BACKDROP + 16; }
-  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_HERO_VIDEO), "Hero Video", edPastaEd.heroVideo, "Custom hero video URL"); cy += ED_LINHA_PITCH;
-  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_LOGO_URL), "Title Logo", edPastaEd.logo, "Custom title logo URL"); cy += ED_LINHA_PITCH;
+  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_HERO_VIDEO), "Hero Video (Modern Home)", edPastaEd.heroVideo, "Custom hero video URL (optional)"); cy += ED_LINHA_PITCH;
+  ed_linha_texto(x, cy, w, EDF_FOCV(EDF_LOGO_URL), "Title Logo (Modern Home)", edPastaEd.logo, "Custom title logo URL (optional)"); cy += ED_LINHA_PITCH;
   if (edPastaEd.logo[0]) { ed_preview(x, cy, w * .55f, EDF_PREVIEW_LOGO, edPastaEd.logo); cy += EDF_PREVIEW_LOGO + 16; }
   ed_linha_texto(x, cy, w, EDF_FOCV(EDF_TILE_SHAPE), "Tile Shape", formaNomeEditor(edPastaEd.forma), ""); cy += ED_LINHA_PITCH;
   ed_linha_switch(x, cy, w, EDF_FOCV(EDF_HIDE_TITLE), "Hide Title", "Only show the cover image", edPastaEd.hideTitle); cy += ED_LINHA_PITCH;
@@ -2661,7 +2677,7 @@ void colecoesui_desenhar(Uint32 agora) {
     { TxtLinha t=txt_linha(TXT_V2_TIT,titles[focus],255,255,255,255); txt_desenhar_alpha(t,x,y,1); }
     { TxtLinha t=txt_linha(TXT_V2_28,"Folders",179,179,179,255); txt_desenhar_alpha(t,x,y+88,1); }
   } else {
-    { TxtLinha t=txt_linha(TXT_V2_TIT,"Collections",255,255,255,255); txt_desenhar_alpha(t,x,y,1); }
+    { TxtLinha t=txt_linha(TXT_V2_TIT,"Collections",255,255,255,255); txt_desenhar_alpha(t,x,y+3,1); }
     { TxtLinha t=txt_linha(TXT_V2_28,"Create and manage your custom collections",179,179,179,255); txt_desenhar_alpha(t,x,y+91,1); }
     desenharBotaoNovo(x, y, w);
   }
@@ -2685,15 +2701,13 @@ void colecoesui_desenhar(Uint32 agora) {
   for (i=0;i<ngroups;i++) {
     float cy=LIST_TOP+i*CARD_STEP-scrollY;
     if(cy+CARD_H<=LIST_TOP || cy>=LIST_BOTTOM)continue;
-    int idx[COL_MAX], count=col_grupo_chave(keys[i],idx,COL_MAX);
     int pin = grupoIds[i][0] && col_local_pin(grupoIds[i]);
     int movendo = reorderMode && !strcmp(keys[i], reorderChave);
     gfx_cor((GfxRect){x,cy,w,CARD_H},24.0f/CARD_H,C_CARD,C_CARD,C_CARD,1);
     if(movendo) gfx_anel((GfxRect){x,cy,w,CARD_H},24.0f/CARD_H,2,1,1,1,1);
     { TxtLinha t=txt_linha(TXT_V2_ROT,titles[i],255,255,255,255); txt_desenhar_alpha(t,x+40,cy+35,1); }
-    { char sub[128];
-      snprintf(sub,sizeof sub,"%d folder(s)",count);
-      if(pin){ size_t n=strlen(sub); snprintf(sub+n,sizeof sub-n,"%s"," · Pinned"); }
+    { /* The English renderer passes no quantity to the localized string. */
+      const char *sub = pin ? "folder(s) · Pinned" : "folder(s)";
       TxtLinha t=txt_linha(TXT_V2_24,sub,179,179,179,255); txt_desenhar_alpha(t,x+40,cy+85,1); }
     /* Icon actions always visible on every card (official), right-aligned
        in the 40px card padding: reorder/edit/delete 88x80, gap 12. During a
