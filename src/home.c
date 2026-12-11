@@ -847,12 +847,11 @@ static int nuvioHomeModerna(void) {
 static int classicoOficial(void) {
   return ajustes_home_layout_classico_oficial();
 }
-// Official Grid frame (1080p): hero indicators at y=421 (16px bottom
-// offset) put the hero bottom at ~443, not the CSS min-height 400; the
-// first row title glyphs sit at y=467, 18px below the hero bottom — hence
-// BANNER_H 443 (hero art) with TOPO_FIL 461 (rows start). Classic keeps 400.
-#define NV_HOME_PAD_BANNER_H     (gridOficial() ? 443.0f : (classicoOficial() ? 400.0f : NV_PAD_BANNER_H))
-#define NV_HOME_PAD_TOPO_FIL     (gridOficial() ? 461.0f : (classicoOficial() ? 400.0f : NV_PAD_TOPO_FIL))
+// Classic: 400px de copia (components-15.css), 22px de padding em
+// cada lado e uma margem inferior de 18px (components-12.css).
+// Na Grade, a arte termina em y=443 e as fileiras comecam em y=461.
+#define NV_HOME_PAD_BANNER_H     (gridOficial() ? 443.0f : (classicoOficial() ? 444.0f : NV_PAD_BANNER_H))
+#define NV_HOME_PAD_TOPO_FIL     (gridOficial() ? 461.0f : (classicoOficial() ? 462.0f : NV_PAD_TOPO_FIL))
 #define NV_HOME_PAD_TEXTO_BASE   ((classicoOficial() || gridOficial()) ? 48.0f : NV_PAD_TEXTO_BASE)
 #define NV_HOME_PAD_LOGO_H       ((classicoOficial() || gridOficial()) ? 96.0f : NV_PAD_LOGO_H)
 #define NV_HOME_PAD_LOGO_MAX_W   ((classicoOficial() || gridOficial()) ? 420.0f : NV_PAD_LOGO_MAX_W)
@@ -860,8 +859,8 @@ static int classicoOficial(void) {
 #define NV_HOME_PAD_FILEIRA_GAP  (classicoOficial() ? 64.0f : NV_PAD_FILEIRA_GAP)
 #define NV_HOME_PAD_CARTAZ_W     (classicoOficial() ? 228.0f : NV_PAD_CARTAZ_W)
 #define NV_HOME_PAD_CARTAZ_H     (classicoOficial() ? 342.0f : NV_PAD_CARTAZ_H)
-// The official row starts at the hero bottom; the native Padrao leaves 8px
-// between the banner and the clipped rows, which would eat the classic title.
+// O recorte das fileiras comeca na base do hero; o espaco de 18px
+// ate o primeiro titulo entra em NV_HOME_PAD_TOPO_FIL.
 #define NV_HOME_PAD_CORTE_GAP    ((classicoOficial() || gridOficial()) ? 0.0f : 8.0f)
 // `--home-row-gap` is 16px in the classic cascade (components-13.css:218).
 #define NV_HOME_GAP_CARD         (classicoOficial() ? 16.0f : NV_CARD_GAP)
@@ -2236,6 +2235,8 @@ static float alturaCabecalhoFil(int r) {
 static float fileiraGapDepois(int r) {
 #ifdef NV_TPK_NUVIO_HOME
   if (gridContinue(r)) return 40.0f * ajustes_espaco_fileiras();
+  // O track classico tem 8px de padding antes da margem entre fileiras.
+  if (classicoOficial()) return 8.0f + fileiraGap();
 #endif
   if (nuvioModernPosterRow(r))
     return r + 1 < nFileiras ? 48.0f * ajustes_espaco_fileiras() : 0.0f;
@@ -5872,8 +5873,9 @@ static void heroVeuLayout(int lay, float h) {
   vitAncora = lay == HOME_LAYOUT_PADRAO ? 0.30f : 0.28f;
   vitVeuIni = lay == HOME_LAYOUT_DINAMICA ? 0.38f * alturaTextoHeroDin() / h : 0.0f;
 #ifdef NV_TPK_NUVIO_HOME
-  if (gridOficial()) {
-    // Grid: object-fit: cover com centro, mais a rampa de .home-hero-card::after.
+  if (gridOficial() || classicoOficial()) {
+    // object-fit: cover com centro e a rampa de .home-hero-card::after.
+    // Em Classic o backdrop cobre a rampa horizontal do ::before.
     vitAncora = 0.5f;
     vitDissolve = -1.0f;
   }
@@ -8553,11 +8555,19 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   const int deitado = k->deitado, rotuloFora = k->rotuloFora;
   const int cwClassico = classicoContinue(r), cwOficial = gridContinue(r) || cwClassico;
   const int posterGrade = gridCatalogo(r);
-  // Official Continue Watching keeps a 2px article border outside the image.
-  const float inset = cwOficial ? 2.0f : (posterGrade ? 4.0f : 0.0f);
+  int posterClassico = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  posterClassico = classicoOficial() && !deitado &&
+                   (tipo == FILEIRA_NORMAL || tipo == FILEIRA_POSTER);
+#endif
+  // O poster classico tem 2px de borda no artigo e outros 2px na moldura.
+  const int posterOficial = posterGrade || posterClassico;
+  const float inset = posterOficial ? 4.0f : cwOficial ? 2.0f : 0.0f;
   const float abre = k->abre, esc = k->esc, f = k->f;
-  const float px = k->px + inset, py = k->py + (posterGrade ? 6.0f : cwClassico ? 2.0f : 0.0f);
-  const float w = k->w - 2.0f * inset, h = k->h - (posterGrade ? 8.0f : cwClassico ? 4.0f : 0.0f);
+  const float px = k->px + inset;
+  const float py = k->py + (posterGrade ? 6.0f : posterClassico ? 4.0f : cwClassico ? 2.0f : 0.0f);
+  const float w = k->w - 2.0f * inset, h = k->h - (posterOficial ? 8.0f : cwClassico ? 4.0f : 0.0f);
+  if (posterClassico) raio = fmaxf(0.0f, raio * k->h - 2.0f) / h;
   const float varreFoco = k->varre;
   const int anelNuvio = nuvioModernPosterRow(r);
   if (tipo == FILEIRA_REDONDA) { desenhaRedonda(cItem, t, caminho, px, py, w, f); return; }
@@ -8620,7 +8630,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
           arteSobreTrailer = k->trailer > 0.004f;
           if (!arteSobreTrailer || (t && aArteCard > 0.004f))
             desenhaArteCard(card, tipo, caminho, t, cItem, f, raio, aArteCard,
-                            varreFoco, cwOficial || posterGrade);
+                            varreFoco, cwOficial || posterOficial);
 #ifdef NV_TPK_NUVIO_HOME
           if (anelNuvio && f > 0.01f && ajustes_borda_foco() && !menu_aberto()) {
             float ar, ag, ab;
@@ -9074,6 +9084,9 @@ static void home_desenhar_(Uint32 agora) {
         int cg = 173 + (int)((246 - 173) * k + 0.5f);
         int cb = 181 + (int)((249 - 181) * k + 0.5f);
         if (nuvioModernPosterRow(r)) cr = cg = cb = 255;
+#ifdef NV_TPK_NUVIO_HOME
+        if (classicoOficial()) cr = cg = cb = 255;
+#endif
         const float maxW = homeRetratoTelefone() ? homeLarguraUtil() - 76.0f : NV_TELA_W - homeConteudoX() - 180.0f;
         const int mudo = tipo == FILEIRA_SOCIAL && ajustes_amigos_estilo() == 3 && !amigosfil_convite();
         const float og = gfx_opacidade_grupo;

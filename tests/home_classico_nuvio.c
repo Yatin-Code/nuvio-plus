@@ -108,9 +108,10 @@ int main(void) {
   assert(ajustes_home_layout() == HOME_LAYOUT_PADRAO);
   assert(layoutHome() == HOME_LAYOUT_PADRAO);
   assert(nuvioHomeModerna() == 0);
-  // components-15.css:187-204: hero 400px, poster 228px (2:3 = 342), fundo #000.
-  assert(proximo(NV_HOME_PAD_BANNER_H, 400.0f));
-  assert(proximo(NV_HOME_PAD_TOPO_FIL, 400.0f));
+  // Copia de 400px, padding 22px de cada lado, margem de 18px.
+  assert(proximo(NV_HOME_PAD_BANNER_H, 444.0f));
+  assert(proximo(NV_HOME_PAD_TOPO_FIL, 462.0f));
+  assert(proximo(fileiraGapDepois(0), 64.0f + 8.0f));
   assert(proximo(NV_HOME_PAD_CARTAZ_W, 228.0f));
   assert(proximo(NV_HOME_PAD_CARTAZ_H, 342.0f));
   assert(proximo(larguraDe(FILEIRA_CONTINUE), 432.0f * gfx_poster_k()));
@@ -118,7 +119,7 @@ int main(void) {
   // components-14.css:53: margem de fileira 64px; --home-row-gap 16.
   assert(proximo(NV_HOME_PAD_FILEIRA_GAP, 64.0f));
   assert(proximo(NV_HOME_GAP_CARD, 16.0f));
-  // A fileira classica encosta no hero (sem os 8px do corte nativo).
+  // O recorte das fileiras encosta no hero.
   assert(proximo(NV_HOME_PAD_CORTE_GAP, 0.0f));
   assert(proximo(NV_HOME_PAD_TEXTO_BASE, 48.0f));
   assert(proximo(NV_HOME_PAD_LOGO_H, 96.0f));

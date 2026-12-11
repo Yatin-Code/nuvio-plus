@@ -3,7 +3,7 @@
 # (homeScreenMethods-23-render.js, .home-layout-classic): a escolha oficial do
 # primeiro uso comanda o layout enquanto existe (MODERNO/CLASSICO mapeiam,
 # GRADE espera o 16.2), as medidas macros de src/home.c caem nos numeros do
-# CSS oficial (hero 400, poster 228x342, margem 64, gap 16) e o bloco de copia
+# CSS oficial (hero 444, poster 228x342, margem 64, gap 16) e o bloco de copia
 # do hero fica sem a pilula de acao — nos dois modos da flag.
 set -eu
 cd "$(dirname "$0")/.."

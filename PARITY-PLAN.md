@@ -347,17 +347,45 @@ Grid's first progress fill now occupies y684–686 in both renders.
 | Classic with Continue Watching | 6.82% | 8.58% | 60.04 → 56.12 / 255 |
 | Grid with Continue Watching, first card | 20.92% | 20.94% | 5.69 → 5.43 / 255 |
 
-Classic still starts the shelf about 62 px above the reference. Its
-banner height, backdrop crop and catalog typography account for large
-differences. Grid still differs in artwork filtering, fonts, focus
-border color and spacing. Both retain open TV navigation and timing
-checks. Evidence is under `build/parity-review/2026-12-10/classic-continue/`.
+Grid still differs in artwork filtering, fonts, focus border color and
+spacing. Both retain open TV navigation and timing checks. Evidence for
+this pass is under `build/parity-review/2026-12-10/classic-continue/`.
 Run `home_grid_reference.html?layout=classic` with the same exported
 `grid.tsv`, and set `NV_HOME_EXP=3` in the native capture harness.
 The Classic test checks layout choice persistence and card sizes.
 Both flag modes passed when linked against their corresponding Linux
 objects. The shell harness now uses one flag mode across all its
 objects, including the settings and console modules.
+
+#### #16 Classic Home geometry follow-up
+
+The matched fixture measures a 444 px browser hero and its first shelf
+starts at y462. The native hero now uses those dimensions, the centered
+cover crop and the browser's vertical gradient. Source:
+`components-12.css:426–439`, `components-13.css:284–297,335–345` and
+`components-15.css:195–221`. The catalog shelf includes 8 px of track
+padding and its portrait art has the 4 px combined card and frame inset
+defined in `components-14.css:79–161`. Classic row headings use white.
+
+| Same fixture at 1920×1080 | Exact RGB pixels | Differing pixels | Mean RGB error before → after |
+| --- | ---: | ---: | ---: |
+| First Continue Watching card focused | 639,101 / 2,073,600 (30.82%) | 1,434,499 | 56.121 → 3.648 / 255 |
+| Second card focused, shelves from y444 | 563,967 / 1,221,120 (46.18%) | 657,153 | 59.471 → 3.380 / 255 |
+| First catalog row region, y800–1079 | 243,703 / 537,600 (45.33%) | 293,897 | 58.796 → 2.787 / 255 |
+
+The first pair uses identical exported titles, playback progress and
+artwork. Native D-pad input reached Continue Watching column 0 and
+Right moved to column 1. After that movement the native hero intentionally
+follows the focused title, while the web fixture keeps the initial hero.
+The full second pair has 563,975 matching and 1,509,625 differing pixels.
+The Continue Watching heading ink starts at y468 native and y467 web.
+The catalog heading starts at y829 native and y827 web, measured as the
+first row with more than five near-white glyph pixels. Text wrapping,
+poster and background resampling, focus border, and native TV navigation
+and timing remain open. The Classic test passed with the feature on and
+off, and ARM Tizen syntax passed for both. The browser and native frames,
+side-by-sides, and pixel count log are in
+`build/parity-review/2026-12-10/classic-geometry/`.
 
 ## Strict parity implementation — 2026-12-03
 
