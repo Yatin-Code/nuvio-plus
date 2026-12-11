@@ -5457,7 +5457,9 @@ static void nuvioMetaParte(char *linha, size_t tamanho, const char *parte) {
 // 1.4.9 fixture has no director/writer, so no line and no slot) and the
 // 60px external-ratings slot (p20-06; centred, icons at most 40px tall
 // per notasui.c, same measure as the primary meta row below the
-// synopsis). Kept as a pure helper so tests/detail_nuvio.c can assert
+// synopsis) — only for MDBList ratings; a catalog-only IMDb rating is
+// the standard badge inside the primary meta row instead and reserves
+// no slot. Kept as a pure helper so tests/detail_nuvio.c can assert
 // the exact y (03.2, p20-06, p20-07).
 #define NV_NUVIO_DET_NOTAS_LINHA 60.0f
 
@@ -5503,19 +5505,66 @@ static void desenhaHeroNuvio(float a, float desloc) {
   desc_duracao_txt(dur, runtime, sizeof runtime);
   const char *g = generoDe(idx);
   const char *separador = g ? strstr(g, "·") : NULL;
+  char generosTxt[320] = "";
   if (separador) {
     const char *generos = separador + sizeof("·") - 1;
     while (*generos == ' ') generos++;
     nuvioMetaParte(primMeta, sizeof primMeta, generos);
+    // Official hero meta joins the genre list with " • "
+    // (renderHeroMetaRows, normalizeGenreList) and puts 1x14px dot
+    // separators BETWEEN meta groups; rebuild the list that way instead
+    // of drawing the catalog's " · "-joined string as one line.
+    const char *p = generos;
+    while (*p) {
+      const char *fim = strstr(p, "\xc2\xb7");
+      size_t n = fim ? (size_t)(fim - p) : strlen(p);
+      while (n && p[n-1] == ' ') n--;
+      if (n) {
+        size_t usado = strlen(generosTxt);
+        if (usado) snprintf(generosTxt + usado, sizeof generosTxt - usado, " \xe2\x80\xa2 ");
+        usado = strlen(generosTxt);
+        if (n >= sizeof generosTxt - usado) n = sizeof generosTxt - usado - 1;
+        memcpy(generosTxt + usado, p, n);
+        generosTxt[usado + n] = 0;
+      }
+      if (!fim) break;
+      p = fim + 2;
+      while (*p == ' ') p++;
+    }
   }
   nuvioMetaParte(primMeta, sizeof primMeta, ano);
   nuvioMetaParte(secMeta, sizeof secMeta, ci->classificacao);
   nuvioMetaParte(secMeta, sizeof secMeta, runtime);
   nuvioMetaParte(secMeta, sizeof secMeta, ci->pais);
-  TxtLinha meta = txt_linha_corta(TXT_G28R, primMeta, 220, 220, 220, 255, textoW);
   NotasPlano notas;
   NotasSecao dados = *notasDados();
-  if (nuvioFixture()) dados.cru[EX_IMDB] = ci->nota;
+  // Official keeps the two IMDb sources apart (imdbRatingVisibility.js,
+  // renderHeroMetaRows): MDBList ratings drive the standalone external
+  // row above the synopsis AND hide the standard badge; the catalog
+  // rating (resolveImdbRating) is only the standard badge inside the
+  // primary meta row below the synopsis. notasDados() merges the catalog
+  // fallback into cru[EX_IMDB], which made every catalog-only title grow
+  // the 60px external slot and lose its inline badge (matched pair:
+  // buttons/resume/director 57px high, synopsis/meta already aligned).
+  int notaPadrao = 0;
+  if (!extras_nota(EX_IMDB)) {
+    notaPadrao = dados.cru[EX_IMDB];   // catalog fallback, not MDBList
+    dados.cru[EX_IMDB] = 0;
+  }
+  if (nuvioFixture()) {
+    // The fixture meta carries no mdbListRatings: its catalog nota is the
+    // standard badge, never an external-ratings row.
+    notaPadrao = ci->nota;
+    dados.cru[EX_IMDB] = 0;
+  }
+  // hasMdbListRatings (official provider set): any live MDBList value
+  // hides the standard badge even if the row filter drops it.
+  static const int provOficial[] = { EX_TRAKT, EX_IMDB, EX_TMDB, EX_LETTERBOXD,
+                                     EX_TOMATOES, EX_AUDIENCE, EX_METACRITIC, EX_MAL };
+  int temExternas = 0;
+  for (size_t pi = 0; pi < sizeof provOficial / sizeof provOficial[0]; pi++)
+    if (dados.cru[provOficial[pi]] > 0) temExternas = 1;
+  const int notaBadge = temExternas ? 0 : notaPadrao;
   // The external-ratings row stands alone above the synopsis (official
   // renderExternalRatingsRow, methods-08), so it owns the full text width
   // and starts at the left margin; it is no longer appended to the
@@ -5523,7 +5572,7 @@ static void desenhaHeroNuvio(float a, float desloc) {
   // it is p20-07's (Creator/Writer/Director, only with data).
   notasui_planejar(&notas, dados.cru, textoW, 0.0f, NULL);
   const int temNotas = notas.n > 0;
-  const int metaPrimaria = primMeta[0];
+  const int metaPrimaria = primMeta[0] || notaBadge > 0;
   char credito[sizeof ci->direcao + 48];
   const int temCredito = nuvioLinhaCredito(credito, sizeof credito,
                                            nuvioSeries(), ci->direcao,
@@ -5650,8 +5699,50 @@ static void desenhaHeroNuvio(float a, float desloc) {
   txt_bloco_corta(TXT_G28R, sin, 255, 255, 255, x, y, textoW, 40.0f, a, 3);
   y += sinAltura + 24.0f;
   if (metaPrimaria) {
+    // Official primary meta row (renderHeroMetaRows + components-42/53):
+    // genres • year • standard IMDb badge as flex items with 24px gaps
+    // and a 1x14px dot (rgba(179,179,179,.55)) between groups. The badge
+    // is the 60x30 yellow IMDb mark (measured x554..613 y940..970 on the
+    // matched pair) + value 4px later in the label grey, dot decimal
+    // always (formatRatingValue never emits a comma).
     float centro = y + 30.0f;
-    txt_desenhar_alpha(meta, x, centro - meta.h * 0.5f, a);
+    float cx = x;
+    int algo = 0;
+    if (generosTxt[0]) {
+      TxtLinha l = txt_linha_corta(TXT_G28R, generosTxt, 220, 220, 220, 255,
+                                   fmaxf(1.0f, x + textoW - cx));
+      txt_desenhar_alpha(l, cx, centro - (float)l.h * 0.5f, a);
+      cx += (float)l.w; algo = 1;
+    }
+    if (ano[0]) {
+      if (algo) {
+        cx += 24.0f;
+        gfx_cor((GfxRect){ cx, centro - 7.0f, 1.0f, 14.0f }, 0.0f,
+                179.0f / 255.0f, 179.0f / 255.0f, 179.0f / 255.0f, 0.55f * a);
+        cx += 25.0f;
+      }
+      TxtLinha l = txt_linha(TXT_G28R, ano, 220, 220, 220, 255);
+      txt_desenhar_alpha(l, cx, centro - (float)l.h * 0.5f, a);
+      cx += (float)l.w; algo = 1;
+    }
+    if (notaBadge > 0) {
+      if (algo) {
+        cx += 24.0f;
+        gfx_cor((GfxRect){ cx, centro - 7.0f, 1.0f, 14.0f }, 0.0f,
+                179.0f / 255.0f, 179.0f / 255.0f, 179.0f / 255.0f, 0.55f * a);
+        cx += 25.0f;
+      }
+      GfxRect marca = { cx, centro - 15.0f, 60.0f, 30.0f };
+      gfx_cor(marca, 4.0f / 30.0f, 0.961f, 0.773f, 0.094f, a);
+      TxtLinha lm = txt_linha(TXT_MINI, "IMDb", 10, 10, 10, 255);
+      txt_desenhar_alpha(lm, marca.x + (marca.w - (float)lm.w) * 0.5f,
+                         marca.y + (marca.h - (float)lm.h) * 0.5f, a);
+      char val[16];
+      snprintf(val, sizeof val, "%d.%d", notaBadge / 10, notaBadge % 10);
+      TxtLinha lv = txt_linha(TXT_G28R, val, 220, 220, 220, 255);
+      txt_desenhar_alpha(lv, cx + 64.0f, centro - (float)lv.h * 0.5f, a);
+      cx += 64.0f + (float)lv.w; algo = 1;
+    }
     y += 60.0f + metaGap;
   }
   if (secMeta[0]) {

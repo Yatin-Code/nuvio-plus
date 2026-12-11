@@ -852,6 +852,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    gl_FragColor = nv_dither(mix(c, amb, clamp(a,0.0,1.0) * uFoco), 1.0); return; }\n"
   "  if (uVaza > 0.5) { gl_FragColor = nv_dither(c, uCor.a * (1.0 - clamp(a,0.0,1.0) * uFoco)); return; }\n"
   "  c = mix(c, bg, clamp(a,0.0,1.0) * uFoco);\n"
+#ifdef NV_TPK_NUVIO_HOME
+  // Flagged modern detail (uPar.y=1): the browser composites photo +
+  // vignette with no dither; nv_dither's +-0.5 LSB noise flips ~half the
+  // photo pixels by 1 LSB (same fix as flagged GFX_HERO). Legacy keeps it.
+  "  if (uPar.y > 0.5) { gl_FragColor = vec4(c, uCor.a); return; }\n"
+#endif
   "  gl_FragColor = nv_dither(c, uCor.a);\n"
   "}\n",
 
