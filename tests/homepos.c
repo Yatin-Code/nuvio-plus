@@ -27,6 +27,24 @@ void tex_cache_marcar_larg(int grupo, const char *url, float larg, int essencial
 int tex_falhou(const char *url) { (void)url; return 0; }
 int tex_largura_fonte(const char *url) { (void)url; return 0; }
 float tex_aspecto(const char *c) { (void)c; return 0.0f; }
+// Escalas do gfx.c e servicos fora desta lista de tradutores: o linux/ld
+// recusava os simbolos abertos que o macOS tolerava, e sincronizarFileiras
+// os mantem vivos ate o link. Mesmos dublês neutros de home_layout.c.
+static float testeAtiva = 1.0f, testeTxt = 1.0f;
+float gfx_escala(void) { return testeAtiva; }
+float gfx_escala_txt(void) { return testeTxt; }
+float gfx_poster_k(void) { return testeAtiva != 1.0f ? 1.0f / testeTxt : 1.0f; }
+float gfx_escala_tela_txt(void) { return (testeTxt != 1.0f && testeAtiva == testeTxt) ? testeTxt : 1.0f; }
+const char *i18n(const char *s) { return s; }
+int contalib_tem_conta(void) { return 0; }
+int simkl_ativo(void) { return 0; }
+int trakt_ativo(void) { return 0; }
+int fontefalha_provedores(void) { return 0; }
+int fontefalha_addons(void) { return 0; }
+#include "fontefalha.h"
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+int fontefalha_provedor_limite(int servico) { (void)servico; return 0; }
+int fontefalha_addon_limite(const char *chave) { (void)chave; return 0; }
 Uint32 SDL_GetTicks(void) { return 0; }
 
 // DUBLE DE DISCO EM MEMORIA, e nao os dubles vazios de home_layout.c: aqui o
