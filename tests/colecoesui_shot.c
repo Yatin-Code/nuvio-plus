@@ -68,6 +68,7 @@ int main(int argc, char **argv) {
 #else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
 #endif
   win = SDL_CreateWindow("Nuvio collections shot", 0, 0, WIDTH, HEIGHT,
                          SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
@@ -82,6 +83,27 @@ int main(int argc, char **argv) {
   tex_iniciar(64);
   gfx_icones_dir("deploy/app/art");
 
+  if (getenv("NUVIO_COLECOES_FIXTURE")) {
+    // Same-data scene for the 23-collections pixel gate: the five
+    // collections of the official frame, one folder each, no local
+    // additions. Focus still starts on "+ New Collection" (mount).
+    const char *fix =
+      "{\"collections\":["
+      "{\"id\":\"t1\",\"title\":\"Trending\",\"folders\":[{\"id\":\"tf1\",\"title\":\"F\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+      "{\"id\":\"t2\",\"title\":\"Streaming\",\"folders\":[{\"id\":\"tf2\",\"title\":\"F\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+      "{\"id\":\"t3\",\"title\":\"New & Latest\",\"folders\":[{\"id\":\"tf3\",\"title\":\"F\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+      "{\"id\":\"t4\",\"title\":\"Anime\",\"folders\":[{\"id\":\"tf4\",\"title\":\"F\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+      "{\"id\":\"t5\",\"title\":\"Genres\",\"folders\":[{\"id\":\"tf5\",\"title\":\"F\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+    assert(col_definir_json(fix) == 5);
+    assert(colecoesui_iniciar());
+    assert(colecoesui_grupos_n() == 5);
+    assert(colecoesui_foco_novo());
+    quadro(win, argv[1], "00-lista-novo");
+    SDL_GL_DeleteContext(gl);
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return 0;
+  }
   assert(col_definir_json(conta) == 5);
   assert(colecoesui_iniciar());
   assert(colecoesui_grupos_n() == 5);
