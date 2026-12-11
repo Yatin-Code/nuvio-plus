@@ -6,8 +6,19 @@ cd "$(dirname "$0")/.."
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-busca-deb-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 flags=(-DNV_TRAKT_CLIENT_ID='"chave-de-teste"' -O1 -g -Isrc
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
   -Wno-deprecated-declarations -Wno-macro-redefined)
+if [ "$(uname -s)" = Linux ]; then
+  read -r -a SDL_CFLAGS <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a SDL_LIBS <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  GL_LIBS=(-lGL)
+  flags+=(-DNV_LINUX_DESKTOP)
+  export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}" LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
+else
+  SDL_CFLAGS=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  SDL_LIBS=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf)
+  GL_LIBS=(-framework OpenGL)
+fi
+flags+=("${SDL_CFLAGS[@]}")
 redir=()
 for f in desc_buscar desc_busca_n_alvos desc_busca_alvo_n desc_busca_alvo_item desc_busca_alvo_titulo \
          desc_busca_alvo_addon desc_busca_alvo_nuvio desc_busca_n_fontes desc_busca_base_oculta \
@@ -23,7 +34,7 @@ for source in src/*.c src/dts/*.c; do
   sources+=("$source")
 done
 cc "${sources[@]}" "$tmp/busca.o" tests/busca_debounce.c -x c - "${flags[@]}" \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -o "$tmp/t" <<'EOS'
+  "${SDL_LIBS[@]}" -lz "${GL_LIBS[@]}" -o "$tmp/t" <<'EOS'
 int novidades1312_aberto(void) { return 0; }
 int novidades1312_primeira_vez(void) { return 0; }
 void novidades1312_atualizar(float dt, unsigned int agora) { (void)dt; (void)agora; }
