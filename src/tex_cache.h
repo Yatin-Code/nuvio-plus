@@ -86,12 +86,19 @@ GLuint tex_obter_larg_qualquer(const char *caminho, float largLayout);
 // bilinear — the rasterizer model measured against the official browser
 // frame). Returns 0 for non-local art; caller falls back to the cache.
 GLuint tex_obter_ajustada(const char *caminho, int dw, int dh);
-// Same exact-size CPU cover, but the intermediate bitmap rounds instead of
-// truncating (bias just under +1 LSB before the >>16). Measured offline
-// against the official modern-home frame: at the 288->221px poster scale
-// the browser's two-pass scaler lands nearer round(+0.9) than trunc
-// (exact pixels 8.7% vs 2.0% on poster 01, same MAE ~1.7).
+// Same exact-size CPU cover, but the intermediate bitmap rounds to nearest
+// (+0.5 LSB before the >>16 store). Measured offline against the official
+// modern-home frame with a libjpeg-decoded source (the decoder both the
+// browser and this app use): at the 288->221px poster scale, round gives
+// 35.5% exact pixels on poster 01 vs 18.5% for a +0.9 bias and ~2% for
+// truncating. (Earlier +0.9 conclusion used an ffmpeg MJPEG decode, whose
+// ±1 LSB differences from libjpeg skewed the fit.)
 GLuint tex_obter_ajustada_round(const char *caminho, int dw, int dh);
+// Same rounding variant, but the cover crop anchors top-right
+// (object-position: 100% 0) instead of centre — the modern hero backdrop.
+// The caller draws it into a rect of the same aspect, so the shader's cover
+// is the identity and the CSS filter/scrims apply unchanged.
+GLuint tex_obter_ajustada_topo_round(const char *caminho, int dw, int dh);
 #endif
 // Para LOGO DE TITULO: igual as duas acima, mas o pedido fura a fila de rede e
 // a de decode (ate a frente do fundo de tela cheia). Ver tex_cache.c.

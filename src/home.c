@@ -1459,11 +1459,32 @@ static int desenhaArteHero(GfxRect r, GfxModo modo, const CatItem *item,
   if (alpha <= 0.004f) return 1;   // invisivel: nem o quad de tela cheia
   tex = tex_obter_hero(arte);
   if (!tex) return 0;
-  if (home_proximo_desfocar(item, arte)) {
+  float aspAjustada = 0.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  // Flagged modern hero strip: resample the cover HERE at the exact device
+  // size (top-anchored, round-to-nearest — tex_obter_ajustada_topo_round)
+  // and draw 1:1, like the modern posters. Measured offline with a
+  // libjpeg-decoded source: CPU bilinear+round matches the official photo
+  // at 44.9% exact / MAE 0.54 in the unscrimmed region vs 29.2% / 2.38 for
+  // the GL_LINEAR sample of the full texture. The rect aspect equals the
+  // adjusted texture aspect, so the shader cover is the identity and its
+  // CSS filter/scrims still apply. Local art only; remote falls through.
+  if (!ehPoster && modo == GFX_HERO) {
+    const float pxu = gfx_px_por_unidade();
+    if (pxu > 0.0f && r.w > 0.0f && r.h > 0.0f) {
+      int dw = (int)lrintf(r.w * pxu), dh = (int)lrintf(r.h * pxu);
+      if (dw > 0 && dh > 0) {
+        GLuint taj = tex_obter_ajustada_topo_round(arte, dw, dh);
+        if (taj) { tex = taj; aspAjustada = dw / (float)dh; }
+      }
+    }
+  }
+#endif
+  if (!aspAjustada && home_proximo_desfocar(item, arte)) {
     tex = gfx_desfocado(tex, arte);   // copia 96x54; sem ela, nada (nunca o still nitido)
     if (!tex) return 0;
   }
-  gfx_tex_aspect_atual = tex_aspecto(arte);
+  gfx_tex_aspect_atual = aspAjustada ? aspAjustada : tex_aspecto(arte);
   gfx_desliza_atual = ehPoster ? 0.0f : desl;
   if (!ehPoster && modo == GFX_VITRINE) {
     gfx_rect(r, tex, modo, vitVeu, vitAncora, vitDissolve, vitRaio, vitVeuIni, 0, 0, alpha);
