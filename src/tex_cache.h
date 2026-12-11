@@ -99,6 +99,13 @@ GLuint tex_obter_ajustada_round(const char *caminho, int dw, int dh);
 // The caller draws it into a rect of the same aspect, so the shader's cover
 // is the identity and the CSS filter/scrims apply unchanged.
 GLuint tex_obter_ajustada_topo_round(const char *caminho, int dw, int dh);
+// Truncating variant of the top-right anchored cover. The detail backdrop
+// is a CSS background (right top / cover): measured offline against the
+// official movie-detail frame with a libjpeg-decoded source, the browser's
+// background scaler truncates — 91.8% exact / MAE 0.047 unscrimmed at the
+// 1280->1920 upscale vs 61.8% / 0.29 for round-to-nearest (and 62.7% for
+// the GL_LINEAR full-texture sample).
+GLuint tex_obter_ajustada_topo(const char *caminho, int dw, int dh);
 #endif
 // Para LOGO DE TITULO: igual as duas acima, mas o pedido fura a fila de rede e
 // a de decode (ate a frente do fundo de tela cheia). Ver tex_cache.c.

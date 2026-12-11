@@ -1884,6 +1884,22 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
     float horizontal = 0.0f;
 #ifdef NV_TPK_NUVIO_HOME
     horizontal = nuvioHero() ? 1.0f : 0.0f;
+    // Flagged detail backdrop: resample the CSS-background cover HERE at
+    // the exact device size (top-right anchored, truncating — the
+    // browser background scaler's model, measured offline at 91.8% exact
+    // unscrimmed vs 62.7% for the GL_LINEAR full-texture sample) and let
+    // the shader's vignette composite over the 1:1 bitmap. Local art
+    // only; remote falls through to the cache texture.
+    if (horizontal > 0.5f && arte && arte[0] && alvo.w > 0.0f && alvo.h > 0.0f) {
+      const float pxu = gfx_px_por_unidade();
+      if (pxu > 0.0f) {
+        int dw = (int)lrintf(alvo.w * pxu), dh = (int)lrintf(alvo.h * pxu);
+        if (dw > 0 && dh > 0) {
+          GLuint taj = tex_obter_ajustada_topo(arte, dw, dh);
+          if (taj) { tex = taj; gfx_tex_aspect_atual = dw / (float)dh; }
+        }
+      }
+    }
 #endif
     // TRAILER TOCANDO ATRAS DO CANVAS: abre o furo, a arte se apaga por cima
     // dele (trailerFade) e a vinheta fica como veu com alpha, para o texto

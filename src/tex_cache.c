@@ -4251,6 +4251,10 @@ GLuint tex_obter_ajustada_round(const char *caminho, int dw, int dh) {
 GLuint tex_obter_ajustada_topo_round(const char *caminho, int dw, int dh) {
   return tex_obter_ajustada_vies(caminho, dw, dh, 32768, 1);
 }
+
+GLuint tex_obter_ajustada_topo(const char *caminho, int dw, int dh) {
+  return tex_obter_ajustada_vies(caminho, dw, dh, 0, 1);
+}
 #endif
 
 // LOGO DE TITULO: um PNG de dezenas de KB que a pessoa espera ao lado do nome.
