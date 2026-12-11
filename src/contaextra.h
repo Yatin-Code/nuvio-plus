@@ -72,5 +72,6 @@ float contaextra_dialogo_largura(float telaW);
 float contaextra_dialogo_altura_entrada(float msgH, float erroH);
 float contaextra_dialogo_altura_revisao(float msgH, float avisoH);
 float contaextra_dialogo_altura_oficial(float msgH);
+float contaextra_dialogo_altura_sync(void);
 #endif
 #endif

@@ -294,15 +294,38 @@ int main(void) {
   contaextra_usar_oficial();
 
   // ---- Tela syncCode ---------------------------------------------------------
+  // Definir abre o dialogo oficial (campo/Salvar/Cancelar): o teclado
+  // alimenta o rascunho; so Salvar grava (aparado).
+  assert(contaextra_dialogo_altura_sync() == 360.0f);
   assert(contaextra_abrir(1) && contaextra_tela() == 1);
   tecla(SDLK_RETURN);
+  assert(contaextra_modo() == CE_SYNC && contaextra_foco() == 0);
+  assert(!kbAberto);
+  tecla(SDLK_RETURN);                       // OK no campo abre o teclado
   assert(kbAberto);
   kbAberto = 0;
-  snprintf(kbTexto, sizeof kbTexto, "XYZ9");
+  snprintf(kbTexto, sizeof kbTexto, " XYZ9 ");
   kbResultado = TECLADO_PRONTO;
   contaextra_atualizar(.016f, 0);
-  assert(!strcmp(syncode_codigo(), "XYZ9"));
+  assert(contaextra_modo() == CE_SYNC);
+  assert(!strcmp(syncode_codigo(), ""));    // rascunho, ainda nao gravado
   contaextra_desenhar(0);
+  tecla(SDLK_DOWN);                         // Salvar
+  tecla(SDLK_RETURN);
+  assert(contaextra_modo() == CE_LISTA && contaextra_foco() == 0);
+  assert(!strcmp(syncode_codigo(), "XYZ9"));
+  // Cancelar descarta sem tocar no codigo salvo; Back no dialogo volta a
+  // lista sem fechar a tela.
+  tecla(SDLK_RETURN);
+  assert(contaextra_modo() == CE_SYNC);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN);       // Cancelar
+  tecla(SDLK_RETURN);
+  assert(contaextra_modo() == CE_LISTA && !strcmp(syncode_codigo(), "XYZ9"));
+  tecla(SDLK_RETURN);
+  assert(contaextra_modo() == CE_SYNC);
+  tecla(SDLK_AC_BACK);
+  assert(contaextra_aberto() && contaextra_modo() == CE_LISTA);
+  // Limpar e Voltar da lista.
   tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   assert(!strcmp(syncode_codigo(), ""));

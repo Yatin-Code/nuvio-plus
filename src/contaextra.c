@@ -408,9 +408,10 @@ void syncode_limpar(void) {
 }
 
 // ------------------------------------------------------------ UI
-enum { CE_LISTA = 0, CE_ENTRADA, CE_REVISAO, CE_OFICIAL };
+enum { CE_LISTA = 0, CE_ENTRADA, CE_REVISAO, CE_OFICIAL, CE_SYNC };
 static int ceAberto, ceTela /*0 servidor, 1 sync*/, ceModo, ceFoco;
 static char ceEntrada[600], ceErroTxt[256];
+static char ceSyncEntrada[512];   /* rascunho do dialogo de sincronia (09) */
 static int ceErro;
 static ContaServidor ceDescoberto;
 static int ceDescobertaAtiva;
@@ -502,7 +503,7 @@ static void ceAbrirTecladoEntrada(void) {
 }
 static void ceAbrirTecladoSync(void) {
   teclado_abrir_com(i18n("Código de Sincronia"), i18n("Insira o código de sincronização"),
-                    511, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", syncode_codigo());
+                    511, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.", ceSyncEntrada);
   teclado_tipo(TECLADO_TIPO_TEXTO);
 }
 
@@ -515,8 +516,21 @@ static void ceVerificar(void) {
 
 static void ceOk(void) {
   if (ceTela == 1) {
-    if (ceModo == CE_LISTA) {
+    if (ceModo == CE_SYNC) {
+      // Dialogo oficial (syncCodeScreen.js): campo focado primeiro; Salvar
+      // grava aparado (syncode_definir apara), Cancelar descarta o rascunho.
+      // OK no campo abre o teclado sobre o rascunho (como na entrada do
+      // servidor); o texto so volta para o rascunho, nao grava direto.
       if (ceFoco == 0) ceAbrirTecladoSync();
+      else {
+        if (ceFoco == 1) syncode_definir(ceSyncEntrada);
+        ceModo = CE_LISTA; ceFoco = 0;
+      }
+    } else if (ceModo == CE_LISTA) {
+      if (ceFoco == 0) {
+        snprintf(ceSyncEntrada, sizeof ceSyncEntrada, "%s", syncode_codigo());
+        ceModo = CE_SYNC; ceFoco = 0;
+      }
       else if (ceFoco == 1) syncode_limpar();
       else ceFechar();
     }
@@ -564,7 +578,8 @@ void contaextra_evento(const SDL_Event *e) {
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE;
   cePoluirDescoberta();
   if (voltar) {
-    if (ceModo == CE_ENTRADA || ceModo == CE_REVISAO || ceModo == CE_OFICIAL) ceCancelarDialogo();
+    if (ceModo == CE_ENTRADA || ceModo == CE_REVISAO || ceModo == CE_OFICIAL ||
+        ceModo == CE_SYNC) ceCancelarDialogo();
     else ceFechar();
     return;
   }
@@ -579,7 +594,7 @@ void contaextra_atualizar(float dt, Uint32 agora) {
   if (!ceAberto) return;
   if (teclado_aberto()) teclado_atualizar(dt, agora);
   if (teclado_resultado() == TECLADO_PRONTO) {
-    if (ceTela == 1) syncode_definir(teclado_texto());
+    if (ceTela == 1) snprintf(ceSyncEntrada, sizeof ceSyncEntrada, "%s", teclado_texto());
     else {
       snprintf(ceEntrada, sizeof ceEntrada, "%s", teclado_texto());
       ceVerificar();   /* IME Done no Tizen dispara a verificacao (methods-04) */
@@ -735,6 +750,12 @@ float contaextra_dialogo_altura_revisao(float msgH, float avisoH) {
   return 2 * CE_DLG_PAD + CE_DLG_TIT_H + CE_DLG_GAP + CE_DLG_MSG_VAO + msgH
        + CE_DLG_GAP + CE_DLG_CARTAO_H + CE_DLG_GAP + CE_DLG_CARTAO_H
        + CE_DLG_GAP + avisoH + CE_DLG_GAP + CE_DLG_BOTAO_H;
+}
+
+// Dialogo Definir codigo (09): sem mensagem — titulo, campo e botoes.
+float contaextra_dialogo_altura_sync(void) {
+  return 2 * CE_DLG_PAD + CE_DLG_TIT_H + CE_DLG_GAP + CE_DLG_CAMPO_H
+       + CE_DLG_GAP + CE_DLG_BOTAO_H;
 }
 
 float contaextra_dialogo_altura_oficial(float msgH) {
@@ -971,6 +992,32 @@ static void ceDesenharSync(void) {
   }
 }
 
+// Dialogo Definir codigo (syncCodeScreen.js): settings-text-dialog de 720
+// com titulo do prompt, campo unico (sem placeholder) e botoes Salvar|
+// Cancelar NESSA ordem do DOM (diferente da entrada do servidor).
+static void ceDesenharSyncDialogo(void) {
+  float larg, py, contW, H, fy;
+  float x = ceDlgX(&larg);
+  contW = larg - 2 * CE_DLG_PAD;
+  H = contaextra_dialogo_altura_sync();
+  ceVeu();
+  cePainel(H, &py);
+  ceDlgTitulo(x + CE_DLG_PAD, py + CE_DLG_PAD, i18n("Insira o código de sincronização"));
+  fy = py + CE_DLG_PAD + CE_DLG_TIT_H + CE_DLG_GAP;
+  { int focado = ceFoco == 0;
+    float bg = focado ? .961f : .063f;
+    float borda = focado ? .961f : .2f;
+    int fg = focado ? 17 : 255;
+    gfx_cor((GfxRect){ x + CE_DLG_PAD, fy, contW, CE_DLG_CAMPO_H }, 20.0f / CE_DLG_CAMPO_H, bg, bg, bg, 1);
+    gfx_anel((GfxRect){ x + CE_DLG_PAD, fy, contW, CE_DLG_CAMPO_H }, 20.0f / CE_DLG_CAMPO_H, 2, borda, borda, borda, 1);
+    if (ceSyncEntrada[0]) {
+      TxtLinha t = txt_linha_corta(TXT_V2_26, ceSyncEntrada, fg, fg, fg, 255, (int)contW - 44);
+      txt_desenhar_alpha(t, x + CE_DLG_PAD + 22.0f, fy + (CE_DLG_CAMPO_H - t.h) * 0.5f, 1); } }
+  // ceBotoesDialogo desenha (esquerda, direita, foco-1): aqui Salvar|Cancelar.
+  ceBotoesDialogo(py + H - CE_DLG_PAD - CE_DLG_BOTAO_H, i18n("Salvar"), i18n("Cancelar"),
+                  ceFoco - 1, 0);
+}
+
 #ifdef NV_SHOT_HOOKS
 // Capturas (tests/login_shot.c): semeia modo/entrada/erro/revisao sem a
 // descoberta de rede. tela 0 servidor; modo = CE_* do arquivo.
@@ -993,8 +1040,10 @@ void contaextra_desenhar(Uint32 agora) {
   if (!ceAberto) return;
   contaextra_atualizar(0, agora);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, CE_FUNDO, CE_FUNDO, CE_FUNDO, 1);
-  if (ceTela == 1) ceDesenharSync();
-  else ceDesenharServidor();
+  if (ceTela == 1) {
+    ceDesenharSync();
+    if (ceModo == CE_SYNC) ceDesenharSyncDialogo();
+  } else ceDesenharServidor();
   if (teclado_aberto()) teclado_desenhar(agora);
 }
 #endif
