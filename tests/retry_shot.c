@@ -46,11 +46,16 @@ char *fx_rede_null(const char *url, int segundos) {
                     "\"place_of_birth\":\"Sample City\","
                     "\"known_for_department\":\"Acting\",\"biography\":\"");
     for (int i = 0; i < 9; i++) p += sprintf(p, "%s", frase);
+    // poster_path present: the official credit mapper drops poster-less
+    // credits (personCredits.js). The paths do not resolve in the harness
+    // (stub rede answers only /person/), so both sides draw grey cards.
     p += sprintf(p, "\",\"combined_credits\":{\"cast\":["
                     "{\"id\":11,\"title\":\"Sample Film\",\"media_type\":\"movie\","
-                    "\"release_date\":\"2001-01-01\",\"popularity\":9},"
+                    "\"release_date\":\"2001-01-01\",\"popularity\":9,"
+                    "\"poster_path\":\"/p11.jpg\",\"backdrop_path\":\"/b11.jpg\"},"
                     "{\"id\":22,\"name\":\"Sample Series\",\"media_type\":\"tv\","
-                    "\"first_air_date\":\"2002-01-01\",\"popularity\":8}"
+                    "\"first_air_date\":\"2002-01-01\",\"popularity\":8,"
+                    "\"poster_path\":\"/p22.jpg\",\"backdrop_path\":\"/b22.jpg\"}"
                     "]}}");
     (void)p;
     return strdup(json);
@@ -112,6 +117,67 @@ static void capturaTmdb(const char *saida) {
   tecla(tmdb_browse_evento, SDLK_RETURN);
   printf("tmdb-browse-erro: retry pedido pelo OK = %d (esperado 1)\n",
          tmdb_browse_pediu_retry());
+}
+
+// Populated browse (step 21): same fixture as tests/tmdb_reference.html
+// (official render). Local art only, no network.
+static void capturaTmdbCheio(const char *saida) {
+  TmdbBrowseParams p;
+  TmdbBrowseCabeca cab;
+  static TmdbBrowseFileira fs[2];
+  char nome[600];
+  int i, f;
+  memset(&p, 0, sizeof p);
+  snprintf(p.tipoEntidade, sizeof p.tipoEntidade, "%s", "company");
+  snprintf(p.idEntidade, sizeof p.idEntidade, "%s", "123");
+  snprintf(p.fonte, sizeof p.fonte, "%s", "movie");
+  snprintf(p.nome, sizeof p.nome, "%s", "Sample Studio");
+  memset(&cab, 0, sizeof cab);
+  snprintf(cab.tipo, sizeof cab.tipo, "%s", "company");
+  snprintf(cab.nome, sizeof cab.nome, "%s", "Sample Studio");
+  snprintf(cab.pais, sizeof cab.pais, "%s", "US");
+  snprintf(cab.secundario, sizeof cab.secundario, "%s", "Los Angeles");
+  snprintf(cab.descricao, sizeof cab.descricao, "%s",
+           "Sample description of the studio.");
+  memset(fs, 0, sizeof fs);
+  snprintf(fs[0].chave, sizeof fs[0].chave, "%s", "movie:popular");
+  snprintf(fs[0].tipo, sizeof fs[0].tipo, "%s", "movie");
+  snprintf(fs[0].fileiraTipo, sizeof fs[0].fileiraTipo, "%s", "popular");
+  fs[0].n = 8; fs[0].pagina = 1;
+  for (i = 0; i < 8; i++) {
+    TmdbBrowseItem *it = &fs[0].itens[i];
+    snprintf(it->id, sizeof it->id, "tmdb:%d", 100 + i);
+    snprintf(it->tipo, sizeof it->tipo, "%s", "movie");
+    snprintf(it->titulo, sizeof it->titulo, "Sample Film %02d", i + 1);
+    snprintf(it->ano, sizeof it->ano, "%d", 2001 + i);
+    snprintf(it->poster, sizeof it->poster, "deploy/app/art/poster/%02d.jpg", i);
+    snprintf(it->fundo, sizeof it->fundo, "deploy/app/art/%02d.jpg", i);
+  }
+  snprintf(fs[1].chave, sizeof fs[1].chave, "%s", "tv:popular");
+  snprintf(fs[1].tipo, sizeof fs[1].tipo, "%s", "tv");
+  snprintf(fs[1].fileiraTipo, sizeof fs[1].fileiraTipo, "%s", "popular");
+  fs[1].n = 6; fs[1].pagina = 1;
+  for (i = 0; i < 6; i++) {
+    TmdbBrowseItem *it = &fs[1].itens[i];
+    snprintf(it->id, sizeof it->id, "tmdb:%d", 200 + i);
+    snprintf(it->tipo, sizeof it->tipo, "%s", "series");
+    snprintf(it->titulo, sizeof it->titulo, "Sample Series %02d", i + 1);
+    snprintf(it->ano, sizeof it->ano, "%d", 2011 + i);
+    snprintf(it->poster, sizeof it->poster, "deploy/app/art/poster/%02d.jpg", 8 + i);
+    snprintf(it->fundo, sizeof it->fundo, "deploy/app/art/%02d.jpg", 8 + i);
+  }
+  tmdb_browse_abrir(&p);
+  tmdb_browse_receber_dados(&cab, fs, 2);
+  assert(tmdb_browse_estado() == TMB_PRONTO);
+  for (f = 0; f < 90; f++) {
+    SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
+    tmdb_browse_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    gfx_novo_quadro(); fundo();
+    tmdb_browse_desenhar(SDL_GetTicks()); SDL_GL_SwapWindow(janela);
+  }
+  (void)i;
+  snprintf(nome, sizeof nome, "%s/tmdb-browse-cheio.png", saida);
+  salvar(nome);
 }
 
 static void capturaPessoa(const char *saida) {
@@ -251,6 +317,7 @@ int main(int argc, char **argv) {
   gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar());
   assert(txt_iniciar("deploy/app", 1)); tex_iniciar(64); gfx_icones_dir("deploy/app/art"); capturaTmdb(saida);
+  capturaTmdbCheio(saida);
   capturaHomeVazio(saida);
   capturaPessoa(saida);
   capturaPessoaBio(saida);

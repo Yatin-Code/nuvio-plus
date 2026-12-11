@@ -462,6 +462,12 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 17, PESO_MEDIUM  }, // TXT_CWG_TITULO (.home-continue-title 17/500)
   { 68, PESO_BOLD    }, // TXT_EXP_H1
   { 27, PESO_REGULAR }, // TXT_EXP_SUB
+  { 64, PESO_BOLD    }, // TXT_TMB_TITULO (64/700)
+  { 33, PESO_BOLD    }, // TXT_TMB_RAIL (600 light-on-dark -> Bold)
+  { 20, PESO_BOLD    }, // TXT_TMB_EYE (600 -> Bold)
+  { 25, PESO_REGULAR }, // TXT_TMB_META
+  { 24, PESO_REGULAR }, // TXT_TMB_DESC
+  { 22, PESO_REGULAR }, // TXT_TMB_ANO
 #endif
 };
 

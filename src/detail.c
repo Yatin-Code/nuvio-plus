@@ -8778,13 +8778,44 @@ static void desenhaPessoa(float a) {
   // Piecewise-linear accent over the backdrop (components-51.css:283–292).
   static const float pos[] = {0.0f, 0.12f, 0.28f, 0.45f, 0.60f};
   static const float alfa[] = {0.26f, 0.18f, 0.10f, 0.04f, 0.0f};
-  float ar, ag, ab;
-  ajustes_acento(&ar, &ag, &ab);
-  for (int i = 0; i < 4; i++) {
-    float base = alfa[i + 1] * a;
-    float topo = (alfa[i] - alfa[i + 1]) * a / (1.0f - base);
-    gfx_rect((GfxRect){tela.w * pos[i], 0, tela.w * (pos[i + 1] - pos[i]), tela.h},
-             0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, base, ar, ag, ab, topo);
+  // Official shell gradient is the fixed --secondary-color-rgb-legacy
+  // (245,245,245) (base.css:17, components-51.css:283), not the user accent:
+  // with the warm default accent every gradient pixel is off by one. Drawn
+  // as flat runs of the rounded per-column colour: GFX_VEU_CSS dithers each
+  // fragment by +-0.5 level, flipping ~half the band vs the smooth browser
+  // gradient, while an integer level survives the dither unchanged (~75
+  // runs across the band).
+  {
+    const float tom = 245.0f / 255.0f;
+    const float fundo[3] = { NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+    const int larg = (int)(tela.w + 0.5f) > 0 ? (int)(tela.w + 0.5f) : 1;
+    int cor[3] = { -1, -1, -1 };
+    int ini = 0;
+    for (int x = 0; x <= larg; x++) {
+      int n[3] = { -2, -2, -2 };
+      if (x < larg) {
+        const float t = ((float)x + 0.5f) / (float)larg;
+        float alpha = 0.0f;
+        for (int i = 0; i < 4; i++)
+          if (t < pos[i + 1]) {
+            alpha = alfa[i] + (alfa[i + 1] - alfa[i]) *
+                              ((t - pos[i]) / (pos[i + 1] - pos[i]));
+            break;
+          }
+        for (int c = 0; c < 3; c++) {
+          const float v = fundo[c] + alpha * (tom - fundo[c]);
+          n[c] = (int)(v * 255.0f + 0.5f);
+          if (n[c] < 0) n[c] = 0; else if (n[c] > 255) n[c] = 255;
+        }
+      }
+      if (x == larg || n[0] != cor[0] || n[1] != cor[1] || n[2] != cor[2]) {
+        if (cor[0] >= 0 && x > ini)
+          gfx_cor((GfxRect){ (float)ini, 0, (float)(x - ini), tela.h }, 0.0f,
+                  cor[0] / 255.0f, cor[1] / 255.0f, cor[2] / 255.0f, a);
+        cor[0] = n[0]; cor[1] = n[1]; cor[2] = n[2];
+        ini = x;
+      }
+    }
   }
   if (pessoa_carregando()) { pessoaDesenharCarregando(a); return; }
   // Official castDetail: 320x480 portrait at (96,64), 48px gap, person info
@@ -8950,7 +8981,7 @@ static void desenhaPessoa(float a) {
           gfx_tex_aspect_atual = tex_aspecto(po);
           gfx_rect(card, poster, GFX_CARD, 0.0f, 0, 0, radius, 0, 0, 0, a);
           gfx_tex_aspect_atual = 0.0f;
-        } else gfx_cor(card, radius, 0.13f, 0.13f, 0.13f, a);
+        } else gfx_cor(card, radius, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, a); // --card-bg #222222
         {
           TxtLinha title = txt_linha_corta(NV_NUVIO_PESSOA_CREDITO_TITULO, pessoa_credito_titulo(i),
                                              230, 234, 242, 255, cardW - 8.0f);

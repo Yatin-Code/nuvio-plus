@@ -602,19 +602,21 @@ int main(void) {
     homeCom(HOME_LAYOUT_MODERNA, 1);
 #if defined(NV_TPK_NUVIO_HOME)
     assert(fabsf(homeConteudoX() - 212.0f) < 0.01f);
-    // 1.4.9 poster box and focus behaviour: 220x335 portrait, no 16:9
-    // expansion (measured against build/home-comparison/official-nuvio.png).
-    assert(fabsf(nuvioPosterW() - 220.0f) < 0.01f);
-    assert(fabsf(nuvioPosterH() - 335.0f) < 0.01f);
+    // 1.4.9 poster box and focus behaviour: 229x343 portrait (official
+    // sizing builder at 126dp), no 16:9 expansion.
+    assert(fabsf(nuvioPosterW() - 229.0f) < 0.01f);
+    assert(fabsf(nuvioPosterH() - 343.0f) < 0.01f);
     { int savedTipo = fileiras[0].tipo, savedN = nFileiras;
       fileiras[0].tipo = FILEIRA_POSTER;
       assert(!podeExpandir(0));
       fileiras[0].tipo = savedTipo; nFileiras = savedN; }
     { GfxRect h = heroArtworkRect(HOME_LAYOUT_MODERNA, 0);
-      assert(fabsf(h.x - NV_HERO_ARTE_X) < 0.01f);
+      // Official modern media: 72% of the 1812px card at right:-56, height
+      // calc(100% - 52% + 132px) = 650 at 1080 (components-16.css:97-105).
+      assert(fabsf(h.x - 671.0f) < 0.01f);
       assert(fabsf(h.y) < 0.01f);
-      assert(fabsf(h.w - NV_HERO_ARTE_W) < 0.01f);
-      assert(fabsf(h.h - NV_HERO_ARTE_H) < 0.01f); }
+      assert(fabsf(h.w - 1305.0f) < 0.01f);
+      assert(fabsf(h.h - 650.0f) < 0.01f); }
 #else
     assert(fabsf(homeConteudoX() - ANC(ajustes_conteudo_x())) < 0.01f);
 #endif
@@ -1273,13 +1275,13 @@ int main(void) {
 
 #ifdef NV_TPK_NUVIO_HOME
   // 02.4: the 1.4.9 banner title is 52px text, not the bundled/TMDB logo.
-  // Band constants are the measured 1920x1080 official target (y=303..370).
+  // Band constants are the measured 1920x1080 official target (y=319..386).
   assert(nuvioBannerTituloEstilo() == TXT_G52B);
   assert(NV_NUVIO_BANNER_TXT_X == 215.0f);
-  assert(NV_NUVIO_BANNER_TXT_Y0 == 303.0f);
+  assert(NV_NUVIO_BANNER_TXT_Y0 == 319.0f);
   assert(NV_NUVIO_BANNER_TXT_Y1 - NV_NUVIO_BANNER_TXT_Y0 == 67.0f);
-  // Roomy layout: band bottom pinned to the measured official y=370, so the
-  // 67px band starts at 303.
+  // Roomy layout: band bottom pinned to the measured official y=386, so the
+  // 67px band starts at 319.
   {
     float eps = 0.01f;
     float y = nuvioBannerTituloY(390.0f, 415.0f, 24.0f, 67.0f);
@@ -1288,9 +1290,9 @@ int main(void) {
     // the meta line below.
     y = nuvioBannerTituloY(353.0f, 415.0f, 24.0f, 67.0f);
     assert(y > 286.0f - eps && y < 286.0f + eps);
-    // Meta line just below the band: 370 <= 380, so the band keeps its place.
+    // Meta line overlapping the band (380 < 386): clamp so the band ends at it.
     y = nuvioBannerTituloY(430.0f, 380.0f, 24.0f, 67.0f);
-    assert(y > 303.0f - eps && y < 303.0f + eps);
+    assert(y > 313.0f - eps && y < 313.0f + eps);
     // Meta line overlapping the band: clamp so the band never crosses it.
     y = nuvioBannerTituloY(430.0f, 360.0f, 24.0f, 67.0f);
     assert(y > 293.0f - eps && y < 293.0f + eps);

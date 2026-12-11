@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>TMDB entity browse reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { margin: 0; overflow: hidden; }
+  #tmdbEntityBrowse { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<div id="tmdbEntityBrowse"></div>
+<script type="module">
+import { TmdbEntityBrowseScreen } from "./js/ui/screens/tmdb/tmdbEntityBrowseScreen.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { LayoutPreferences } from "./js/data/local/layoutPreferences.js";
+import { I18n } from "./js/i18n/index.js";
+
+await I18n.init("en");
+
+// Match tests/retry_shot.c capturaTmdbCheio / capturaTmdb: company 123,
+// Sample Studio header, movie:popular x8 + tv:popular x6, local art.
+const movieItems = Array.from({ length: 8 }, (_, i) => ({
+  id: `tmdb:${100 + i}`, type: "movie", name: `Sample Film ${String(i + 1).padStart(2, "0")}`,
+  poster: `./art/poster/${String(i).padStart(2, "0")}.jpg`,
+  background: `./art/${String(i).padStart(2, "0")}.jpg`,
+  releaseInfo: String(2001 + i)
+}));
+const seriesItems = Array.from({ length: 6 }, (_, i) => ({
+  id: `tmdb:${200 + i}`, type: "series", name: `Sample Series ${String(i + 1).padStart(2, "0")}`,
+  poster: `./art/poster/${String(8 + i).padStart(2, "0")}.jpg`,
+  background: `./art/${String(8 + i).padStart(2, "0")}.jpg`,
+  releaseInfo: String(2011 + i)
+}));
+const container = document.getElementById("tmdbEntityBrowse");
+ScreenUtils.show(container);
+const screen = Object.assign(Object.create(TmdbEntityBrowseScreen), {
+  container,
+  params: { entityKind: "company", entityId: "123", sourceType: "movie", entityName: "Sample Studio" },
+  layoutPrefs: LayoutPreferences.get(),
+  data: {
+    header: {
+      kind: "company", name: "Sample Studio",
+      originCountry: "US", secondaryLabel: "Los Angeles",
+      description: "Sample description of the studio.", logo: ""
+    },
+    rails: [
+      { key: "movie:popular", mediaType: "movie", railType: "popular", items: movieItems, isLoading: false },
+      { key: "tv:popular", mediaType: "tv", railType: "popular", items: seriesItems, isLoading: false }
+    ]
+  },
+  error: "", loading: false, savedScrollTop: 0,
+  trackScrollLeftByKey: {}, railFocusIndexByKey: {},
+  lastFocusedRailKey: "", lastFocusedItemId: "",
+  pendingRestoreFocus: false, loadingRails: new Set(),
+  watchedTitleIds: new Set(),
+  posterOptionsController: null, posterOptionsFocusKey: "",
+  pendingPosterHoldTarget: null, pendingPosterHoldTimer: null,
+  bindShellEvents() {}
+});
+const mode = new URLSearchParams(location.search).get("mode");
+if (mode === "erro") {
+  screen.renderError("Could not load Sample Studio");
+} else {
+  screen.render();
+  const images = [...container.querySelectorAll("img[src]")];
+  await Promise.all(images.map(async image => {
+    image.loading = "eager";
+    await image.decode().catch(() => {});
+  }));
+}
+if (!(await document.fonts.load("600 32px Inter")).length) throw new Error("Inter is required");
+document.title = "TMDB entity browse reference ready";
+</script>
+</html>

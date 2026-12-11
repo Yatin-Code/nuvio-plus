@@ -569,6 +569,11 @@ static void desenhaBarraNuvio(void) {
   float w = anim_mistura(NV_NUVIO(nuvioLarguraRail()), NV_NUVIO_OPEN_W, e);
   float listaH = n * NV_NUVIO_ITEM_H + (n - 1) * NV_NUVIO_GAP;
   float y0 = (NV_TELA_H - listaH) * 0.5f;
+#ifdef NV_TPK_NUVIO_HOME
+  // Measured on the official render: the collapsed group sits one sidebar
+  // padding (24px) above the centred position; expanded it centres.
+  y0 -= NV_NUVIO(24.0f) * (1.0f - e);
+#endif
   int k;
 #ifdef NV_TPK_NUVIO_HOME
   // A pilula de perfil ocupa o topo da sidebar expandida (margem 60/20,
@@ -633,6 +638,13 @@ static void desenhaBarraNuvio(void) {
     float rw = iw * esc, rh = NV_NUVIO_ITEM_H * esc;
     float rx = ix + (iw - rw) * 0.5f, ry = y + (NV_NUVIO_ITEM_H - rh) * 0.5f;
     float cx = ix + iw * 0.5f;
+#ifdef NV_TPK_NUVIO_HOME
+    // Collapsed, the invisible label still takes flex space (width 0 +
+    // gap 16): the icon group (44+16) centres in the 96px item, putting
+    // the icon box at itemX+18, not at the item centre (components-07.css
+    // .home-nav-item justify-center + .home-nav-label width:0).
+    cx = ix + NV_NUVIO(18.0f) + NV_NUVIO_ICON * 0.5f;
+#endif
     float icx = anim_mistura(cx, rx + (NV_NUVIO_LEAD + NV_NUVIO_ICON * 0.5f) * esc, e);
     float icy = ry + rh * 0.5f;
     int atual = (i == destino);

@@ -17,7 +17,9 @@ flags=(-O1 -g -Isrc "${sdlFlags[@]}" -Wno-deprecated-declarations -Wno-macro-red
 cc "${flags[@]}" -Drede_baixar=buscar_fixture -c src/descoberta.c -o "$work/descoberta.o"
 objects=("$work/descoberta.o")
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/detail.c|src/descoberta.c|src/pessoa.c|src/tmdb_browse.c|src/tmdb_browse_router.c) continue;; esac
+  # tex_cache.c: tex_obter_ajustada (poster chain) e so da flag; compilar por
+  # modo como pessoa/tmdb_browse, senao o objeto comum nao tem o simbolo.
+  case "$source" in src/main.c|src/detail.c|src/descoberta.c|src/pessoa.c|src/tmdb_browse.c|src/tmdb_browse_router.c|src/tex_cache.c) continue;; esac
   object="$work/$(basename "$source" .c).o"
   cc "${flags[@]}" -c "$source" -o "$object"
   objects+=("$object")
@@ -25,6 +27,7 @@ done
 for modo in off on; do
   opt=()
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME)
+  cc "${flags[@]}" "${opt[@]}" -c src/tex_cache.c -o "$work/tex-$modo.o"
   cc "${flags[@]}" "${opt[@]}" -c src/pessoa.c -o "$work/pessoa-$modo.o"
   # A tela inteira vive sob a flag: compilar por modo, nao no lote comum.
   if [ "$modo" = on ]; then
@@ -47,7 +50,7 @@ for modo in off on; do
   else
     cc "${flags[@]}" -c src/tmdb_browse_router.c -o "$work/router-$modo.o"
   fi
-  cc "${objects[@]}" "$work/tmdb-$modo.o" "$work/pessoa-$modo.o" "$work/router-$modo.o" "$work/test-$modo.o" \
+  cc "${objects[@]}" "$work/tex-$modo.o" "$work/tmdb-$modo.o" "$work/pessoa-$modo.o" "$work/router-$modo.o" "$work/test-$modo.o" \
     -o "$work/test-$modo" -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
   echo "== tmdb_browse flag=$modo"
   "$work/test-$modo"

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>Person reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { margin: 0; overflow: hidden; }
+  #castDetail { position: fixed; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+</style>
+<div id="castDetail"></div>
+<script type="module">
+import { CastDetailScreen } from "./js/ui/screens/cast/castDetailScreen.js";
+import { buildPersonCredits } from "./js/core/tmdb/personCredits.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { I18n } from "./js/i18n/index.js";
+
+await I18n.init("en");
+
+// Match tests/retry_shot.c capturaPessoaBio (fxPessoaBio=1): same person,
+// biography (frase x9) and cast credits, first card focused, filter "all".
+const frase = "Sample Actor built a long career across stage and screen, " +
+  "collecting memorable roles in drama and comedy alike. ";
+const { movieCredits, seriesCredits } = buildPersonCredits({
+  credits: { cast: [
+    { id: 11, title: "Sample Film", media_type: "movie", release_date: "2001-01-01", popularity: 9, poster_path: "/p11.jpg", backdrop_path: "/b11.jpg" },
+    { id: 22, name: "Sample Series", media_type: "tv", first_air_date: "2002-01-01", popularity: 8, poster_path: "/p22.jpg", backdrop_path: "/b22.jpg" }
+  ] },
+  englishCredits: null, language: "en", preferCrew: false
+});
+const container = document.getElementById("castDetail");
+ScreenUtils.show(container);
+const screen = Object.assign(Object.create(CastDetailScreen), {
+  container,
+  params: { castId: "88", castName: "Sample Actor" },
+  person: {
+    id: "88", name: "Sample Actor",
+    biography: frase.repeat(9),
+    birthday: "1980-01-01", deathday: null,
+    placeOfBirth: "Sample City", profile: ""
+  },
+  movieCredits, seriesCredits,
+  filmographyFilter: "all",
+  biographyExpanded: false, biographyTruncated: false,
+  lastFocusedItemId: "", rowFocusIndex: 0,
+  focusZone: "row", pendingRestoreFocus: false,
+  watchedTitleIds: new Set(),
+  posterOptionsController: null, posterOptionsFocusRestore: null,
+  pendingPosterHoldTarget: null, pendingPosterHoldTimer: null
+});
+screen.render();
+if (!(await document.fonts.load("700 56px Inter")).length) throw new Error("Inter is required");
+if (!(await document.fonts.load("500 32px Inter")).length) throw new Error("Inter is required");
+document.title = "Person reference ready";
+</script>
+</html>

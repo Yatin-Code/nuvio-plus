@@ -628,6 +628,13 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    if (ra > 1.0) uvc.y += 0.5 * (1.0 - 1.0 / ra); }\n"
 #endif
   "  vec3 c = texture2D(uTex, clamp(uvc, 0.0, 1.0)).rgb;\n"
+#ifdef NV_TPK_NUVIO_HOME
+  // .home-hero-backdrop filter: brightness(1.08) saturate(1.04)
+  // (components-16.css:208-212), only on the top-anchored modern path.
+  "  if (uPar.y > 0.5) { c = clamp(c * 1.08, 0.0, 1.0);\n"
+  "    float lu = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+  "    c = clamp(mix(vec3(lu), c, 1.04), 0.0, 1.0); }\n"
+#endif
   "  vec3 bg = uFundo;\n"   // #0d0d0d fora do estilizado
   "  float y = vUv.y;\n"
   "  float av = clamp((y-0.820)/0.072,0.0,1.0)*0.25\n"

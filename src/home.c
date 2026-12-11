@@ -1207,17 +1207,19 @@ static void medidaColecao(int forma, float *w, float *h) {
   }
 }
 
-// 1.4.9 portrait poster: measured 220x335 at 1920x1080 (2:3 crop). Legacy keeps
-// its 212x322 card; only the opt-in Modern preview changes the box.
+// 1.4.9 portrait poster: buildModernHomeSizingStyle at the default 126dp is
+// round(126*0.84*1.08*2)=229 wide x round(126*1.5*0.84*1.08*2)=343 high at
+// 1920x1080 (measured on the official render: 229x343, pitch 253 with the
+// 24px track gap). Legacy keeps its 212x322 card.
 static float nuvioPosterW(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioHomeModerna()) return 220.0f;
+  if (nuvioHomeModerna()) return 229.0f;
 #endif
   return NV_CARD_W;
 }
 static float nuvioPosterH(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (nuvioHomeModerna()) return 335.0f;
+  if (nuvioHomeModerna()) return 343.0f;
 #endif
   return NV_CARD_H;
 }
@@ -5371,11 +5373,12 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
 }
 
 // 02.4 - 1.4.9 banner title: 52px text, never the bundled/TMDB logo.
-// Measured on the 1920x1080 official reference: x=215, text band y=303..370.
+// Measured on the 1920x1080 official render (tests/home_modern_reference):
+// x=215, glyphs y=335..379, line band y=319..386 (51.52px/66.24 lh).
 #ifdef NV_TPK_NUVIO_HOME
 #define NV_NUVIO_BANNER_TXT_X   215.0f
-#define NV_NUVIO_BANNER_TXT_Y0  303.0f
-#define NV_NUVIO_BANNER_TXT_Y1  370.0f
+#define NV_NUVIO_BANNER_TXT_Y0  319.0f
+#define NV_NUVIO_BANNER_TXT_Y1  386.0f
 static TxtEstilo nuvioBannerTituloEstilo(void) { return TXT_G52B; }
 // 02.4: the title band bottoms out on the measured official y=370, but never
 // climbs above the header boundary and never overlaps the meta line below.
@@ -5503,11 +5506,49 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   char metaLinha[288];
   hero_meta_linha(ci, metaLinha, sizeof metaLinha);
   const int nuvioBanner = nuvioHomeModerna() && lay == HOME_LAYOUT_MODERNA && vitTeto <= 0.0f;
+  // Banner meta tokens (drawn segmented at the meta line below): official
+  // buildModernHeroPresentation leading [type, first genre], trailing
+  // [runtime, year], IMDb badge last for movies (showImdbPrimary).
+  char metaTipo[40] = "", metaGenero[64] = "", metaDur[64] = "", metaAno[28] = "";
+  int metaNota = 0;
   if (nuvioBanner && ci && ci->tipo[0]) {
-    // 1.4.9 hero meta is only the title type ("Movie" / "Series"), 24px, then
-    // the synopsis. No genre/year strip and no secondary progress line.
-    snprintf(metaLinha, sizeof metaLinha, "%s",
+    snprintf(metaTipo, sizeof metaTipo, "%s",
              i18n(!strcmp(ci->tipo, "series") ? "Série" : "Filme"));
+    if (ajustes_hero_genero() && ci->genero[0]) {
+      // Native genero is "Tipo · G1 · G2": official genres[0] is G1.
+      const char *sep = strstr(ci->genero, " · ");
+      const char *g1 = sep ? sep + strlen(" · ") : ci->genero;
+      const char *sep2 = strstr(g1, " · ");
+      snprintf(metaGenero, sizeof metaGenero, "%.*s",
+               sep2 ? (int)(sep2 - g1) : (int)strlen(g1), g1);
+    }
+    { char anoS[28] = "", durS[64] = "";
+      if (ci->meta[0]) {
+        partirMeta(ci->meta, anoS, sizeof anoS, durS, sizeof durS);
+        if (anoS[0] && durS[0] == 0) {
+          int soDigitos = 1;
+          for (const char *p = anoS; *p; p++) if (*p < '0' || *p > '9') { soDigitos = 0; break; }
+          if (!soDigitos) { snprintf(durS, sizeof durS, "%s", anoS); anoS[0] = 0; }
+        }
+      }
+      if (ajustes_hero_duracao()) snprintf(metaDur, sizeof metaDur, "%s", durS);
+      if (ajustes_hero_ano()) snprintf(metaAno, sizeof metaAno, "%s", anoS);
+    }
+    if (ajustes_hero_notas() && strcmp(ci->tipo, "series") != 0) {
+      metaNota = imdbnota_obter(ci->imdb, ci->nota, 0);
+      // The pool is keyed by identity; an item without one (preview/synthetic
+      // catalogs) still carries its rating in ci->nota, like the official
+      // item's imdbRating field.
+      if (!metaNota && !ci->imdb[0] && ci->nota > 0 && ci->nota <= 100)
+        metaNota = ci->nota;
+    }
+    // Joined line for the layout's has-meta checks (drawn segmented below).
+    metaLinha[0] = 0;
+    { const char *partes[4] = { metaTipo, metaGenero, metaDur, metaAno };
+      for (int i = 0; i < 4; i++)
+        if (partes[i][0])
+          snprintf(metaLinha + strlen(metaLinha), sizeof metaLinha - strlen(metaLinha),
+                   "%s%s", metaLinha[0] ? " • " : "", partes[i]); }
   }
   // OFFICIAL CLASSIC (16.1): .home-hero-description is 18/1.55 e a meta
   // classica e .home-hero-meta-primary 14/500; os corpos embarcados mais
@@ -5747,6 +5788,53 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     }
   }
 
+#ifdef NV_TPK_NUVIO_HOME
+  if (metaLinha[0] && aCopy > 0.004f && nuvioBanner && metaTipo[0]) {
+    // Official modern meta line (components-16/17): leading group text
+    // #b3b3b3 24/500, dot separators rgba(255,255,255,.34), flex gaps
+    // 16 (between groups) / 12 (inside trailing), IMDb logo 40px + rating.
+    float mx = x;
+    char lead[128];
+    snprintf(lead, sizeof lead, "%s%s%s", metaTipo,
+             metaGenero[0] ? " • " : "", metaGenero);
+    TxtLinha lt = txt_linha_corta(TXT_G24M, lead, 179, 179, 179, 255, sinW);
+    txt_desenhar_alpha(lt, mx, yMeta, aCopy);
+    mx += lt.w;
+    const char *trail[2] = { metaDur, metaAno };
+    int primeiro = 1;
+    for (int i = 0; i < 3; i++) {
+      const char *tok = i < 2 ? trail[i] : NULL;
+      const int ehImdb = i == 2;
+      if (!tok && !ehImdb) continue;
+      if (ehImdb && !metaNota) continue;
+      if (tok && !tok[0]) continue;
+      mx += primeiro ? 16.0f : 12.0f;
+      TxtLinha dot = txt_linha(TXT_G24M, "•", 255, 255, 255, 255);
+      txt_desenhar_alpha(dot, mx, yMeta, aCopy * 0.34f);
+      mx += dot.w + (primeiro ? 16.0f : 12.0f);
+      primeiro = 0;
+      if (tok) {
+        TxtLinha tt = txt_linha_corta(TXT_G24M, tok, 179, 179, 179, 255, sinW);
+        txt_desenhar_alpha(tt, mx, yMeta, aCopy);
+        mx += tt.w;
+      } else {
+        GLuint marca = tex_obter_larg(homeImdbLogo, 40.0f);
+        if (marca) {
+          float bh = 20.0f;
+          gfx_rect((GfxRect){ mx, yMeta + ((float)lt.h - bh) * 0.5f, 40.0f, bh },
+                   marca, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, aCopy);
+          mx += 40.0f + 10.0f;
+        }
+        char notaTxt[12];
+        snprintf(notaTxt, sizeof notaTxt, "%.1f", metaNota / 10.0f);
+        idioma_decimal_texto(notaTxt, ajustes_idioma());
+        TxtLinha ln = txt_linha(TXT_G24M, notaTxt, 179, 179, 179, 255);
+        txt_desenhar_alpha(ln, mx, yMeta, aCopy);
+        mx += ln.w;
+      }
+    }
+  } else
+#endif
   if (metaLinha[0] && aCopy > 0.004f) {
     float badgeW=nuvioBanner ? 0.0f : (ci?badges_desenhar(badges_provedor(ci->provNome),x,yMeta,150,24,aCopy):0);
     TxtLinha lm = txt_linha_corta(nuvioBanner ? TXT_V2_24 : NV_HOME_ESTILO_META, metaLinha, 179, 179, 179, 255,
@@ -5798,6 +5886,13 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
 static void ponteiroHero(int a, int b);
 static GfxRect heroArtworkRect(int lay, int cheio) {
   if (lay == HOME_LAYOUT_PADRAO) return padBannerRect();
+#ifdef NV_TPK_NUVIO_HOME
+  // Official modern media (components-16.css:97-105): width 72% of the hero
+  // card (main width 1812) at right:-56, height calc(100% - 52% + 132px) =
+  // 650 at 1080. Measured on the official render: art starts ~x671.
+  if (lay == HOME_LAYOUT_MODERNA && nuvioHomeModerna() && !cheio)
+    return (GfxRect){ ANC(671.0f), 0, ANC(1305.0f), ANC(650.0f) };
+#endif
   GfxRect r = lay == HOME_LAYOUT_DINAMICA
             ? (GfxRect){0, dinHeroY(), NV_TELA_W, ANC(NV_DIN_ARTE_H)}
             : cheio ? (GfxRect){0, 0, NV_TELA_W, ANC(NV_HERO_CHEIO_H)}
@@ -7939,6 +8034,42 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
     gfx_varre_atual = varre;
 #ifdef NV_TPK_NUVIO_HOME
     if (grade) gfx_rect(card, t, GFX_ARTE, 0, 0, -1.0f, raio, 1, 1, 1, aArte);
+    else if (nuvioHomeModerna() && (tipo == FILEIRA_POSTER || tipo == FILEIRA_NORMAL)) {
+      // Modern poster rows: official art has no legacy dim/specular and is
+      // resampled like the browser (tex_obter_ajustada exact-size CPU cover,
+      // steps 19/24 recipe): foco=1 cancels the GFX_CARD dim, varre pushes
+      // the specular off-card, borda/veu desligados.
+      GLuint tUse = t;
+      float aspUse = tex_aspecto(caminho);
+      const float pxu = gfx_px_por_unidade();
+      if (caminho && caminho[0] && pxu > 0.0f) {
+        int dw = (int)lrintf(card.w * pxu), dh = (int)lrintf(card.h * pxu);
+        if (dw > 0 && dh > 0) {
+          GLuint taj = tex_obter_ajustada(caminho, dw, dh);
+          if (taj) { tUse = taj; aspUse = dw / (float)dh; }
+        }
+      }
+      float oldCover = gfx_card_forcar_cover_atual;
+      float oldVeu = gfx_card_veu_tela_atual;
+      float oldBorda = gfx_borda_foco_atual;
+      float oldVarre = gfx_varre_atual;
+      float oldAspect = gfx_tex_aspect_atual;
+      float oldHeroi[4];
+      memcpy(oldHeroi, gfx_card_heroi_veu_atual, sizeof oldHeroi);
+      gfx_card_forcar_cover_atual = 1.0f;
+      gfx_card_veu_tela_atual = 0.0f;
+      gfx_borda_foco_atual = 0.0f;
+      gfx_varre_atual = 10000.0f;
+      memset(gfx_card_heroi_veu_atual, 0, sizeof gfx_card_heroi_veu_atual);
+      gfx_tex_aspect_atual = aspUse;
+      gfx_rect(card, tUse, GFX_CARD, 1.0f, 0.0f, 0.0f, raio, 0, 0, 0, aArte);
+      gfx_card_forcar_cover_atual = oldCover;
+      gfx_card_veu_tela_atual = oldVeu;
+      gfx_borda_foco_atual = oldBorda;
+      gfx_varre_atual = oldVarre;
+      gfx_tex_aspect_atual = oldAspect;
+      memcpy(gfx_card_heroi_veu_atual, oldHeroi, sizeof oldHeroi);
+    }
     else
 #else
     (void)grade;
@@ -8564,12 +8695,23 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   const int posterOficial = posterGrade || posterClassico;
   const float inset = posterOficial ? 4.0f : cwOficial ? 2.0f : 0.0f;
   const float abre = k->abre, esc = k->esc, f = k->f;
-  const float px = k->px + inset;
-  const float py = k->py + (posterGrade ? 6.0f : posterClassico ? 4.0f : cwClassico ? 2.0f : 0.0f);
+  float px = k->px + inset;
+  float py = k->py + (posterGrade ? 6.0f : posterClassico ? 4.0f : cwClassico ? 2.0f : 0.0f);
   const float w = k->w - 2.0f * inset, h = k->h - (posterOficial ? 8.0f : cwClassico ? 4.0f : 0.0f);
   if (posterClassico) raio = fmaxf(0.0f, raio * k->h - 2.0f) / h;
   const float varreFoco = k->varre;
   const int anelNuvio = nuvioModernPosterRow(r);
+#ifdef NV_TPK_NUVIO_HOME
+  // The browser snaps each poster image to device pixels (row tops land on
+  // fractions like 577.6); a fractional offset shifts every poster pixel.
+  if (anelNuvio) {
+    const float pxu = gfx_px_por_unidade();
+    if (pxu > 0.0f) {
+      px = roundf(px * pxu) / pxu;
+      py = roundf(py * pxu) / pxu;
+    }
+  }
+#endif
   if (tipo == FILEIRA_REDONDA) { desenhaRedonda(cItem, t, caminho, px, py, w, f); return; }
   // Hero A keeps the curated copy or synopsis; the row heading names its source.
   if (tipo == FILEIRA_HEROI) {
@@ -8633,9 +8775,10 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
                             varreFoco, cwOficial || posterOficial);
 #ifdef NV_TPK_NUVIO_HOME
           if (anelNuvio && f > 0.01f && ajustes_borda_foco() && !menu_aberto()) {
-            float ar, ag, ab;
-            ajustes_acento(&ar, &ag, &ab);
-            gfx_anel(card, raio, NV_ANEL_FOCO, ar, ag, ab, f);
+            // Official modern focused poster: inset 4px ring in
+            // --secondary-color #f5f5f5 (components-16.css), not the accent.
+            const float tom = 245.0f / 255.0f;
+            gfx_anel(card, raio, NV_ANEL_FOCO, tom, tom, tom, f);
           }
 #endif
           arteSobreTrailer = 0;

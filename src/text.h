@@ -211,6 +211,12 @@ typedef enum {
   TXT_CWG_TITULO, // Grid Continue Watching title, 17/500
   TXT_EXP_H1,     // onboarding h1 3rem = 68/700; parity-only style
   TXT_EXP_SUB,    // onboarding subtitle 1.2rem = 27/400; parity-only style
+  TXT_TMB_TITULO, // TMDB entity hero title 64/700; parity-only style
+  TXT_TMB_RAIL,   // TMDB entity rail title 33/600; parity-only style
+  TXT_TMB_EYE,    // TMDB entity eyebrow 20/600; parity-only style
+  TXT_TMB_META,   // TMDB entity hero meta 25/400; parity-only style
+  TXT_TMB_DESC,   // TMDB entity description and pill label 24/400; parity-only
+  TXT_TMB_ANO,    // TMDB entity card year 22/400; parity-only style
 #endif
   TXT_NFONTES
 } TxtEstilo;

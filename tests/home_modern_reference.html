@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>Modern Home reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { overflow: hidden; scrollbar-width: none; }
+  #root { position: fixed; top: 0; left: 0; width: 1920px; height: 1080px; }
+  #root > .home-shell { width: 100%; height: 100%; }
+</style>
+<div id="root" class="screen"></div>
+<script type="module">
+import { I18n } from "./js/i18n/index.js";
+import { renderContinueWatchingSection, renderRootSidebar } from "./js/ui/screens/home/homeScreen.js";
+import { renderModernHomeLayout } from "./js/ui/screens/home/modernHomeLayout.js";
+import { buildModernHeroPresentation } from "./js/ui/screens/home/homeScreenHelpers-11-build-hero-display-model.js";
+import { renderHeroBackdropImage, buildModernHomeSizingStyle } from "./js/ui/screens/home/homeScreenHelpers-01-modern-sidebar-pill-auto-collapse-ms.js";
+import { createPosterCardMarkup } from "./js/ui/screens/home/homeScreenHelpers-15-create-poster-card-markup.js";
+import { shouldDeferHomeRowImages } from "./js/ui/screens/home/homeScreenHelpers-14-get-home-grid-column-count.js";
+import { formatCatalogRowTitle, escapeHtml, escapeAttribute } from "./js/ui/screens/home/homeUtils.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { LayoutPreferences } from "./js/data/local/layoutPreferences.js";
+import { Router } from "./js/ui/navigation/routerState.js";
+
+await I18n.init("en");
+Router.getCurrent = () => "home";
+
+// Match src/app.c montarHomeTeste (menu_nuvio_shot preview fixture): 2 rows
+// x 10, Sample catalog 1/2, Sample title 01..20, deploy art 00..19, item 0
+// at 30% progress. Pinned native-shot settings state: legacy fixed rail
+// (modernSidebar off), poster labels off, no catalog type suffix.
+const items = Array.from({ length: 20 }, (_, i) => ({
+  id: `tmdb:${i}`, contentId: `tmdb:${i}`, type: "movie",
+  name: `Sample title ${String(i + 1).padStart(2, "0")}`,
+  title: `Sample title ${String(i + 1).padStart(2, "0")}`,
+  poster: `./art/poster/${String(i).padStart(2, "0")}.jpg`,
+  backdrop: `./art/${String(i).padStart(2, "0")}.jpg`,
+  background: `./art/${String(i).padStart(2, "0")}.jpg`,
+  logo: "",
+  description: "Select Play to try the bundled test clip.",
+  releaseInfo: "2026", genres: ["Sample", "Adventure"],
+  imdbRating: 7.8, durationMs: 60000, runtimeMinutes: 1,
+  positionMs: i === 0 ? 18000 : 0
+}));
+const rows = [0, 1].map(r => ({
+  homeCatalogKey: `home-test-${r + 1}`, addonId: "fixture",
+  catalogId: `home-test-${r + 1}`, type: "movie",
+  catalogName: `Sample catalog ${r + 1}`,
+  result: { status: "success", data: { items: items.slice(r * 10, r * 10 + 10) } }
+}));
+const layoutPrefs = {
+  ...LayoutPreferences.get(),
+  modernSidebar: false, collapseSidebar: false,
+  posterLabelsEnabled: false
+};
+const expanded = new URLSearchParams(location.search).get("sidebar") === "expanded";
+const payload = renderModernHomeLayout({
+  rows,
+  heroItem: items[0],
+  heroCandidates: items.slice(0, 10),
+  continueWatchingItems: [], upcomingItems: [],
+  continueWatchingLoading: false, continueWatchingLoadingCount: 0,
+  continueWatchingRenderLimit: 0,
+  rowItemLimit: 15,
+  showHeroSection: true,
+  showPosterLabels: false,
+  showCatalogTypeSuffix: false,
+  preferLandscapePosters: false,
+  focusedRowKey: "home-test-1", focusedItemIndex: 0,
+  expandFocusedPoster: false,
+  buildModernHeroPresentation,
+  renderHeroBackdropImage,
+  renderContinueWatchingSection,
+  createPosterCardMarkup,
+  createSeeAllCardMarkup: () => "",
+  formatCatalogRowTitle,
+  shouldDeferRowImages: shouldDeferHomeRowImages,
+  watchedTitleIds: new Set(),
+  escapeHtml, escapeAttribute
+});
+const sizingStyle = [
+  buildModernHomeSizingStyle(layoutPrefs),
+  `--card-depth-edge:${Number(layoutPrefs?.cardDepthEdgeStrength ?? 28) / 100}`,
+  `--card-depth-sheen:${Number(layoutPrefs?.cardDepthSheenStrength ?? 10) / 100}`,
+  `--card-depth-coverage:${Number(layoutPrefs?.cardDepthEdgeCoverage ?? 0)}%`
+].filter(Boolean).join(";");
+const root = document.getElementById("root");
+ScreenUtils.show(root);
+root.innerHTML = `
+  <div class="home-shell home-screen-shell home-layout-modern" style="${escapeAttribute(sizingStyle)}">
+    ${renderRootSidebar({ selectedRoute: "home", profile: null, layout: layoutPrefs, expanded, pillIconOnly: false })}
+    <main class="home-main home-screen-main">
+      <div class="home-route-content">${payload.markup}</div>
+    </main>
+  </div>`;
+if (expanded) {
+  // menu_nuvio_shot sidebar-focus scene: Library focused, Home selected.
+  root.querySelector('[data-action="gotoLibrary"]')?.classList.add("focused");
+} else {
+  // menu_nuvio_shot modern-home scene: first poster of row 1 focused
+  // (the app applies .focused via ScreenUtils after mounting the rows).
+  root.querySelector(".home-poster-card")?.classList.add("focused");
+}
+const images = [...root.querySelectorAll("img[src]")];
+await Promise.all(images.map(async image => {
+  image.loading = "eager";
+  await image.decode().catch(() => {});
+}));
+if (!(await document.fonts.load("700 64px Inter")).length) throw new Error("Inter is required");
+if (!(await document.fonts.load("600 33px Inter")).length) throw new Error("Inter is required");
+document.title = "Modern Home reference ready";
+</script>
+</html>

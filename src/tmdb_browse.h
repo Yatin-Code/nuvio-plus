@@ -8,15 +8,19 @@
 
 #ifdef NV_TPK_NUVIO_HOME
 
-// --- geometria medida nas folhas oficiais (components-55/56.css, Tizen TV a
-// 1920x1080, onde vale o bloco @media (max-height: 1140px)) -------------------
-#define NV_TMB_X             96.0f   // --tv-safe-gutter-wide
-#define NV_TMB_HERO_ALT     378.0f   // min-height 35vh
-#define NV_TMB_HERO_PADY     32.0f   // padding-top/bottom do copy
+// --- geometria medida nas folhas oficiais (components-55/56.css) -------------
+// O canvas logico e sempre 1920x1080, entao valem as regras de tela larga
+// (@media min-width:1520px): hero 560, cartao 280x420, safe-x =
+// clamp(32px, 3.6vw, 72px) = 69.12 a 1920 (base.css:33-34). O bloco Tizen
+// curto (@media max-height:1140px, hero 35vh / cartao 20vh) e residuo de
+// classe de renderer anotado no comentario do issue.
+#define NV_TMB_X             69.0f   // --tmdb-entity-safe-x (clamp 3.6vw)
+#define NV_TMB_HERO_ALT     560.0f   // min-height 560 (wide)
+#define NV_TMB_HERO_PADY     66.0f   // padding-bottom do copy (topo: 74)
 #define NV_TMB_LOGO_W       280.0f
 #define NV_TMB_LOGO_H       120.0f
-#define NV_TMB_CARD_W       216.0f   // 20vh
-#define NV_TMB_CARD_H       324.0f   // 30vh (poster-wrap)
+#define NV_TMB_CARD_W       280.0f   // flex-basis wide
+#define NV_TMB_CARD_H       420.0f   // poster-wrap wide
 #define NV_TMB_CARD_GAP      24.0f   // gap do track
 #define NV_TMB_CARD_PASSO   (NV_TMB_CARD_W + NV_TMB_CARD_GAP)
 #define NV_TMB_CARD_RAIO     12.0f

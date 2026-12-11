@@ -131,9 +131,9 @@ static int pediuBibFlag, pediuVistoFlag, pediuRetryFlag;
 
 static float tempo, focoT;
 
-// Altura de uma fileira desenhada: titulo (40, TXT_HEADLINE de uma linha) +
-// margem 14 + track (4 + 324 + 16).
-#define TMB_RAIL_TIT_H  40.0f
+// Altura de uma fileira desenhada: titulo (40.8 = 32.64px * 1.25, clamp
+// 1.7vw do wide) + margem 14 + track (4 + poster + 16).
+#define TMB_RAIL_TIT_H  40.8f
 #define TMB_RAIL_ALT    (TMB_RAIL_TIT_H + NV_TMB_RAIL_TIT_MB + NV_TMB_TRACK_PADT + NV_TMB_CARD_H + NV_TMB_TRACK_PADB)
 #define TMB_RAILS_Y     (NV_TMB_HERO_ALT + NV_TMB_RAILS_TOPO)
 #define TMB_TELA_H      ((float)NV_TELA_H)
@@ -593,7 +593,7 @@ static void desenharEstado(void) {
   float cy = TMB_TELA_H * 0.5f;
   if (estado == TMB_CARREGANDO) {
     float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
-    TxtLinha l = txt_linha(TXT_BODY, i18n("Loading..."), 170, 176, 196, 255);
+    TxtLinha l = txt_linha(TXT_TMB_DESC, i18n("Loading..."), 179, 179, 179, 255);
     txt_desenhar_alpha(l, (TMB_TELA_W - l.w) * 0.5f, cy - l.h * 0.5f, pulso);
     return;
   }
@@ -603,9 +603,9 @@ static void desenharEstado(void) {
     // puts initial focus on it): min-height 64, margin-top 28, padding 0 32,
     // radius 999, focused = 1px white border + 3px ring rgba(255,255,255,.22)
     // over --focus-bg #303030. The flex column is centered as one block.
-    TxtLinha t = txt_linha_corta(TXT_HEADLINE, erro, 255, 255, 255, 255, 900.0f);
+    TxtLinha t = txt_linha_corta(TXT_G40B, erro, 255, 255, 255, 255, 900.0f);
     const char *rot = ajustes_idioma_ingles() ? "Retry" : i18n("Tentar novamente");
-    TxtLinha b = txt_linha(TXT_BODY, rot, 255, 255, 255, 255);
+    TxtLinha b = txt_linha(TXT_TMB_DESC, rot, 255, 255, 255, 255);
     GfxRect p = { (TMB_TELA_W - (b.w + 64.0f)) * 0.5f,
                   cy - ((float)t.h + 28.0f + 64.0f) * 0.5f + (float)t.h + 28.0f,
                   b.w + 64.0f, 64.0f };
@@ -617,47 +617,49 @@ static void desenharEstado(void) {
     return;
   }
   // VAZIO: titulo + subtitulo da oficial.
-  TxtLinha t = txt_linha(TXT_HEADLINE, i18n("No titles found"), 246, 246, 248, 255);
+  TxtLinha t = txt_linha(TXT_G40B, i18n("No titles found"), 255, 255, 255, 255);
   txt_desenhar(t, (TMB_TELA_W - t.w) * 0.5f, cy - 40.0f);
-  TxtLinha s = txt_linha_corta(TXT_BODY,
+  TxtLinha s = txt_linha_corta(TXT_TMB_DESC,
                                i18n("TMDB does not currently have browseable titles for this selection."),
-                               170, 176, 196, 255, 760.0f);
+                               179, 179, 179, 255, 760.0f);
   txt_desenhar(s, (TMB_TELA_W - s.w) * 0.5f, cy + 14.0f);
 }
 
-// renderHero (01). O copy e empilhado DE BAIXO (justify-end da oficial), com o
-// logo a 280x120 centrado a direita quando existe (tratamento Tizen). O
-// backdrop e o fundo do primeiro item que o tiver (getHeroBackdrop), na
-// opacidade oficial de 0.16.
+// renderHero (01). O copy e empilhado DE BAIXO (justify-end da oficial), com
+// o logo 280x120 em fluxo acima do titulo quando existe. O backdrop e o
+// fundo do primeiro item que o tiver (getHeroBackdrop), cover cheio do hero
+// a 0.16 com o scrim 90deg rgba(bg, 1/.94/.72/.42) por cima
+// (components-55.css:334-360).
 static void desenharHero(float a) {
   char maiusculas[64], meta[160];
   float x = NV_TMB_X, y = NV_TMB_HERO_ALT - NV_TMB_HERO_PADY;
-  float larguraTexto = TMB_TELA_W - 2.0f * NV_TMB_X - (cab.logo[0] ? 328.0f : 0.0f);
+  // .tmdb-entity-hero-copy: max-width 1050 com padding safe-x dos dois lados.
+  float larguraTexto = 1050.0f - 2.0f * NV_TMB_X;
   for (int f = 0; f < nFs; f++) {
     int achou = 0;
     for (int i = 0; i < fs[f].n; i++) {
       if (fs[f].itens[i].fundo[0]) {
-        GLuint t = tex_obter_larg(fs[f].itens[i].fundo, NV_TMB_HERO_ALT * 2.0f);
-        if (t) {
-          gfx_tex_aspect_atual = tex_aspecto(fs[f].itens[i].fundo);
-          gfx_rect((GfxRect){ 0, 0, TMB_TELA_W, NV_TMB_HERO_ALT }, t, GFX_CARD, 0, 0, 0, 0,
-                   1, 1, 1, 0.16f * a);
-          gfx_tex_aspect_atual = 0.0f;
-        }
+        GLuint t = tex_obter_ajustada(fs[f].itens[i].fundo,
+                                      (int)TMB_TELA_W, (int)NV_TMB_HERO_ALT);
+        if (t)
+          gfx_rect((GfxRect){ 0, 0, TMB_TELA_W, NV_TMB_HERO_ALT }, t,
+                   GFX_SNAP, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.16f * a);
         achou = 1;
         break;
       }
     }
     if (achou) break;
   }
-  if (cab.logo[0]) {
-    GLuint t = tex_obter_larg(cab.logo, NV_TMB_LOGO_W);
-    if (t) {
-      gfx_tex_aspect_atual = tex_aspecto(cab.logo);
-      gfx_rect((GfxRect){ TMB_TELA_W - NV_TMB_X - NV_TMB_LOGO_W,
-                          (NV_TMB_HERO_ALT - NV_TMB_LOGO_H) * 0.5f, NV_TMB_LOGO_W, NV_TMB_LOGO_H },
-               t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, a);
-      gfx_tex_aspect_atual = 0.0f;
+  { // scrim: linear-gradient(90deg, rgba(bg,1) 0%, .94 26%, .72 60%, .42 100%)
+    static const float pos[] = { 0.0f, 0.26f, 0.60f, 1.0f };
+    static const float alfa[] = { 1.0f, 0.94f, 0.72f, 0.42f };
+    const float tom = 13.0f / 255.0f;
+    for (int i = 0; i < 3; i++) {
+      float base = alfa[i + 1] * a;
+      float topo = (alfa[i] - alfa[i + 1]) * a / (1.0f - base);
+      gfx_rect((GfxRect){ TMB_TELA_W * pos[i], 0,
+                          TMB_TELA_W * (pos[i + 1] - pos[i]), NV_TMB_HERO_ALT },
+               0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, base, tom, tom, tom, topo);
     }
   }
   snprintf(maiusculas, sizeof maiusculas, "%s",
@@ -668,22 +670,35 @@ static void desenharHero(float a) {
     snprintf(meta, sizeof meta, "%s • %s", cab.pais, cab.secundario);
   else snprintf(meta, sizeof meta, "%s%s", cab.pais, cab.secundario);
   if (cab.descricao[0]) {
-    float h = txt_bloco_corta(TXT_BODY, cab.descricao, 255, 255, 255, x, 0.0f,
-                              larguraTexto, 30.0f, 0, 3);
-    txt_bloco_corta(TXT_BODY, cab.descricao, 255, 255, 255, x, y - h, larguraTexto, 30.0f, a, 3);
+    float h = txt_bloco_corta(TXT_TMB_DESC, cab.descricao, 255, 255, 255, x, 0.0f,
+                              900.0f, 34.8f, 0, 4);
+    txt_bloco_corta(TXT_TMB_DESC, cab.descricao, 255, 255, 255, x, y - h, 900.0f, 34.8f, a, 4);
     y -= h + 14.0f;
   }
+  // Stack steps use the CSS line-heights (meta 25/32.5, title 64/65.28,
+  // eyebrow 20/25), centering the raster box inside the CSS line box.
   if (meta[0]) {
-    TxtLinha m = txt_linha_corta(TXT_CAPTION, meta, 255, 255, 255, 255, larguraTexto);
-    txt_desenhar_alpha(m, x, y - m.h, 0.78f * a);
-    y -= m.h + 16.0f;
+    TxtLinha m = txt_linha_corta(TXT_TMB_META, meta, 255, 255, 255, 255, larguraTexto);
+    txt_desenhar_alpha(m, x, y - 32.5f + (32.5f - (float)m.h) * 0.5f, 0.78f * a);
+    y -= 32.5f + 16.0f;
   }
-  { TxtLinha t = txt_linha_corta(TXT_TITULO2, cab.nome[0] ? cab.nome : i18n("Unknown"),
+  { TxtLinha t = txt_linha_corta(TXT_TMB_TITULO, cab.nome[0] ? cab.nome : i18n("Unknown"),
                                  255, 255, 255, 255, larguraTexto);
-    txt_desenhar_alpha(t, x, y - t.h, a);
-    y -= t.h + 12.0f; }
-  { TxtLinha eb = txt_linha(TXT_CAPTION2, maiusculas, 186, 190, 202, 255);
-    txt_desenhar_alpha(eb, x, y - eb.h, a); }
+    txt_desenhar_alpha(t, x, y - 65.28f + (65.28f - (float)t.h) * 0.5f, a);
+    y -= 65.28f; }
+  if (cab.logo[0]) {
+    y -= 16.0f;
+    GLuint t = tex_obter_larg(cab.logo, NV_TMB_LOGO_W);
+    if (t) {
+      gfx_tex_aspect_atual = tex_aspecto(cab.logo);
+      gfx_rect((GfxRect){ x, y - NV_TMB_LOGO_H, NV_TMB_LOGO_W, NV_TMB_LOGO_H },
+               t, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, a);
+      gfx_tex_aspect_atual = 0.0f;
+    }
+    y -= NV_TMB_LOGO_H + 12.0f;
+  } else y -= 12.0f;
+  { TxtLinha eb = txt_linha(TXT_TMB_EYE, maiusculas, 179, 179, 179, 255);
+    txt_desenhar_alpha(eb, x, y - 25.0f + (25.0f - (float)eb.h) * 0.5f, a); }
 }
 
 // Selo "assistido": disco com o check (renderTitleWatchedBadge, "Watched").
@@ -698,12 +713,16 @@ static void seloVisto(GfxRect poster, float a) {
 static void desenharFileira(int f, float a) {
   float x0 = NV_TMB_X, y = TMB_RAILS_Y + (float)f * (TMB_RAIL_ALT + NV_TMB_RAILS_GAP) - scrollY;
   float trackY = y + TMB_RAIL_TIT_H + NV_TMB_RAIL_TIT_MB + NV_TMB_TRACK_PADT;
+  // The browser snaps each card image to device pixels (646.8 -> 647);
+  // a 1px offset shifts every poster pixel (see-all lane, vertudo.c).
+  { const float pxu = gfx_px_por_unidade();
+    if (pxu > 0.0f) trackY = roundf(trackY * pxu) / pxu; }
   float visivel = TMB_TELA_W - 2.0f * NV_TMB_X;
   if (y + TMB_RAIL_ALT < 0.0f || y > TMB_TELA_H) return;
   { char rot[120];
     snprintf(rot, sizeof rot, "%s • %s", rotuloFonte(fs[f].tipo),
              rotuloFileiraTipo(fs[f].fileiraTipo));
-    TxtLinha t = txt_linha(TXT_HEADLINE, rot, 246, 246, 248, 255);
+    TxtLinha t = txt_linha(TXT_TMB_RAIL, rot, 255, 255, 255, 255);
     txt_desenhar_alpha(t, x0, y, a); }
   gfx_recorte(x0, fmaxf(0.0f, y), visivel,
               fminf(TMB_TELA_H - y, TMB_RAIL_ALT - TMB_RAIL_TIT_H - NV_TMB_RAIL_TIT_MB + 40.0f));
@@ -713,27 +732,83 @@ static void desenharFileira(int f, float a) {
     int focado = f == focoF && i == focoI;
     float fa = focado ? focoT : 0.0f;
     if (x + NV_TMB_CARD_W < x0 || x > TMB_TELA_W) continue;
-    GfxRect poster = { x, trackY, NV_TMB_CARD_W, NV_TMB_CARD_H };
-    // .tmdb-entity-card.focused: borda de 2px na cor secundaria.
-    if (focado) gfx_anel_fora(poster, NV_TMB_CARD_RAIO / NV_TMB_CARD_H, 2.0f, 2.0f,
-                              0.55f, 0.55f, 0.60f, a * (0.5f + 0.5f * fa));
-    GLuint t = it->poster[0] ? tex_obter_larg(it->poster, NV_TMB_CARD_W) : 0;
+    GfxRect embrulho = { x, trackY, NV_TMB_CARD_W, NV_TMB_CARD_H };
+    // O poster-wrap tem borda de 2px (transparente ou --secondary-color
+    // focado, com sombra externa de 2px na mesma cor): a imagem vive dentro
+    // da borda (components-55/56.css). Focado, o wrap escala 1.02.
+    GfxRect poster = { x + 2.0f, trackY + 2.0f,
+                       NV_TMB_CARD_W - 4.0f, NV_TMB_CARD_H - 4.0f };
+    if (focado) {
+      const float s = 1.0f + 0.02f * fa;
+      const float cx = embrulho.x + embrulho.w * 0.5f;
+      const float cy = embrulho.y + embrulho.h * 0.5f;
+      embrulho.x = cx - embrulho.w * 0.5f * s;
+      embrulho.y = cy - embrulho.h * 0.5f * s;
+      embrulho.w *= s; embrulho.h *= s;
+      poster.x = cx - poster.w * 0.5f * s;
+      poster.y = cy - poster.h * 0.5f * s;
+      poster.w *= s; poster.h *= s;
+      const float tom = 245.0f / 255.0f; // --secondary-color #f5f5f5
+      gfx_anel_fora(embrulho, NV_TMB_CARD_RAIO / NV_TMB_CARD_H, 0.0f, 2.0f,
+                    tom, tom, tom, a * (0.5f + 0.5f * fa));
+      gfx_anel(embrulho, NV_TMB_CARD_RAIO / NV_TMB_CARD_H, 2.0f,
+               tom, tom, tom, a * (0.5f + 0.5f * fa));
+    }
+    // Poster no tamanho exato do dispositivo (tex_obter_ajustada, o caminho
+    // que bate com o frame do navegador nos passos 19/24).
+    GLuint t = 0;
+    float aspecto = 0.0f;
+    if (it->poster[0]) {
+      const float pxu = gfx_px_por_unidade();
+      int dw = pxu > 0.0f ? (int)lrintf((NV_TMB_CARD_W - 4.0f) * pxu) : 0;
+      int dh = pxu > 0.0f ? (int)lrintf((NV_TMB_CARD_H - 4.0f) * pxu) : 0;
+      if (dw > 0 && dh > 0) {
+        t = tex_obter_ajustada(it->poster, dw, dh);
+        if (t) aspecto = dw / (float)dh;
+      }
+      if (!t) t = tex_obter_larg(it->poster, NV_TMB_CARD_W - 4.0f);
+    }
     if (t) {
-      gfx_tex_aspect_atual = tex_aspecto(it->poster);
-      gfx_rect(poster, t, GFX_CARD, fa, 0, 0, NV_TMB_CARD_RAIO / NV_TMB_CARD_H, 1, 1, 1, a);
-      gfx_tex_aspect_atual = 0.0f;
+      // GFX_CARD legacy: unfocused art is dimmed x0.80 and focused art gets
+      // a specular sweep. The official card has neither (border/shadow/
+      // scale only): foco=1 cancels the dim, varre pushes the sweep off
+      // the poster, borda off (same recipe as vertudo.c see-all/folder).
+      float oldCover = gfx_card_forcar_cover_atual;
+      float oldVeu = gfx_card_veu_tela_atual;
+      float oldBorda = gfx_borda_foco_atual;
+      float oldVarre = gfx_varre_atual;
+      float oldAspect = gfx_tex_aspect_atual;
+      float oldHeroi[4];
+      memcpy(oldHeroi, gfx_card_heroi_veu_atual, sizeof oldHeroi);
+      gfx_card_forcar_cover_atual = 1.0f;
+      gfx_card_veu_tela_atual = 0.0f;
+      gfx_borda_foco_atual = 0.0f;
+      gfx_varre_atual = 10000.0f;
+      memset(gfx_card_heroi_veu_atual, 0, sizeof gfx_card_heroi_veu_atual);
+      gfx_tex_aspect_atual = aspecto > 0.0f ? aspecto : tex_aspecto(it->poster);
+      gfx_rect(poster, t, GFX_CARD, 1.0f, 0, 0,
+               (NV_TMB_CARD_RAIO - 2.0f) / (NV_TMB_CARD_H - 4.0f), 1, 1, 1, a);
+      gfx_card_forcar_cover_atual = oldCover;
+      gfx_card_veu_tela_atual = oldVeu;
+      gfx_borda_foco_atual = oldBorda;
+      gfx_varre_atual = oldVarre;
+      gfx_tex_aspect_atual = oldAspect;
+      memcpy(gfx_card_heroi_veu_atual, oldHeroi, sizeof oldHeroi);
     } else {
-      gfx_cor(poster, NV_TMB_CARD_RAIO / NV_TMB_CARD_H, 0.14f, 0.15f, 0.17f, a);
+      gfx_cor(poster, (NV_TMB_CARD_RAIO - 2.0f) / (NV_TMB_CARD_H - 4.0f),
+              34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, a); // --card-bg
     }
     if (it->visto) seloVisto(poster, a);
-    float ty = poster.y + poster.h + 10.0f;
+    float ty = embrulho.y + embrulho.h + 10.0f;
     { TxtLinha l = txt_linha_corta(TXT_CALLOUT, it->titulo[0] ? it->titulo : "Untitled",
-                                   246, 246, 248, 255, NV_TMB_CARD_W);
+                                   255, 255, 255, 255, NV_TMB_CARD_W);
       txt_desenhar_alpha(l, x, ty, a);
       ty += l.h + 4.0f; }
     if (it->ano[0]) {
-      TxtLinha l = txt_linha(TXT_CAPTION2, it->ano, 170, 176, 196, 255);
-      txt_desenhar_alpha(l, x, ty, a);
+      TxtLinha l = txt_linha(TXT_TMB_ANO, it->ano,
+                             focado ? 255 : 179, focado ? 255 : 179,
+                             focado ? 255 : 179, 255);
+      txt_desenhar_alpha(l, x, ty, focado ? 0.82f * a : a);
     }
   }
   if (fs[f].carregando) {
@@ -772,7 +847,9 @@ static void desenharMenu(float a) {
 void tmdb_browse_desenhar(unsigned agora) {
   (void)agora;
   if (!aberto) return;
-  gfx_cor((GfxRect){ 0, 0, TMB_TELA_W, TMB_TELA_H }, 0, 0.043f, 0.047f, 0.055f, 1.0f);
+  // --bg-color #0d0d0d (components-55.css:237 shell background).
+  gfx_cor((GfxRect){ 0, 0, TMB_TELA_W, TMB_TELA_H }, 0,
+          13.0f / 255.0f, 13.0f / 255.0f, 13.0f / 255.0f, 1.0f);
   float a = ajustes_animacoes_reduzidas() ? 1.0f : anim_clamp(tempo / 0.35f, 0.0f, 1.0f);
   if (estado == TMB_PRONTO && nFs > 0) {
     desenharHero(a);

@@ -2106,7 +2106,8 @@ static void desenhaInicioNuvio(void) {
   const float x = 48.0f, y = 22.0f, tam = 110.0f;
   float xCampo = x + (discover ? 134.0f : 0.0f);
   const GfxRect botao = { x, y, tam, tam };
-  const GfxRect campo = { xCampo, y, NV_TELA_W - xCampo - x - 14.0f, tam };
+  // Official frame measured: field border box x182..1856 (1675 wide) at y22.
+  const GfxRect campo = { xCampo, y, NV_TELA_W - xCampo - x - 15.0f, tam };
   const float meio = (NV_TELA_W - 16.0f) * 0.5f;
   // Official .search-input-field (components-09.css:182-205): 34/500,
   // placeholder --text-tertiary #808080, typed text --text-color. Empty-state
@@ -2119,13 +2120,25 @@ static void desenhaInicioNuvio(void) {
                               : "Discover is disabled. Enter at least 2 characters",
                             179, 179, 179, 255);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 1);
+  // Official components-09.css focus: 1px --secondary-color (#f5f5f5) border
+  // plus box-shadow 0 0 0 2px secondary@22% OUTSIDE the box; idle border is
+  // 1px --border-color (#333333). Measured on the official 17-search frame:
+  // shadow rows read 54 (=245*0.22), border row 245, interior #222222 (34).
+  const float tomFoco = 245.0f / 255.0f;
+  const int campoFocado = !discover || !buscaNuvioDiscover;
   if (discover) {
-    gfx_cor(botao, 0.2f, 0.13f, 0.13f, 0.13f, 1);
-    if (buscaNuvioDiscover) gfx_anel(botao, 0.2f, 2.0f, 1, 1, 1, 1);
+    if (buscaNuvioDiscover)
+      gfx_anel_fora(botao, 0.2f, 0, 2.0f, tomFoco, tomFoco, tomFoco, 0.22f);
+    gfx_cor(botao, 0.2f, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1);
+    if (buscaNuvioDiscover) gfx_anel(botao, 0.2f, 1.0f, tomFoco, tomFoco, tomFoco, 1);
+    else gfx_anel(botao, 0.2f, 1.0f, 0.2f, 0.2f, 0.2f, 1);
     ponteiro_alvo(botao.x, botao.y, botao.w, botao.h, NULL, buscaNuvioAtivar, 1, 0);
   }
-  gfx_cor(campo, 0.2f, 0.13f, 0.13f, 0.13f, 1);
-  if (!discover || !buscaNuvioDiscover) gfx_anel(campo, 0.2f, 2.0f, 1, 1, 1, 1);
+  if (campoFocado)
+    gfx_anel_fora(campo, 0.2f, 0, 2.0f, tomFoco, tomFoco, tomFoco, 0.22f);
+  gfx_cor(campo, 0.2f, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1);
+  if (campoFocado) gfx_anel(campo, 0.2f, 1.0f, tomFoco, tomFoco, tomFoco, 1);
+  else gfx_anel(campo, 0.2f, 1.0f, 0.2f, 0.2f, 0.2f, 1);
   txt_desenhar(texto, xCampo + 32.0f, y + (tam - texto.h) * 0.5f);
   if (discover && !buscaNuvioDiscover && !nConsulta) {
     gfx_cor((GfxRect){xCampo + 32.0f, y + 35.0f, 2.0f, 40.0f}, 0.0f, 0.45f, 0.45f, 0.45f, 1.0f);

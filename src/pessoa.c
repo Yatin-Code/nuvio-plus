@@ -249,12 +249,33 @@ static void buscarPedido(const Pedido *pedido) {
     // Por POPULARIDADE, como o web (`right.popularity - left.popularity`). A
     // ordem que o TMDB devolve e cronologica, e com ela os trabalhos pelos
     // quais a pessoa e conhecida ficam no fim da lista.
+#ifdef NV_TPK_NUVIO_HOME
+    // Official filmographyView (personCredits.js): movies+series deduped by
+    // id, newest first by release year (stable; movies listed before series
+    // on a year tie). The cast+crew lists are vote-sorted first; the merged
+    // view the screen draws is year-descending, not popularity-descending.
+    { int i, j;
+      for (i = 1; i < k; i++) {
+        Credito tmp = ach[i];
+        int anoTmp = atoi(tmp.y);
+        int tmpTv = !strcmp(tmp.tipo, "tv");
+        for (j = i; j > 0; j--) {
+          int anoAnt = atoi(ach[j-1].y);
+          int antTv = !strcmp(ach[j-1].tipo, "tv");
+          if (anoAnt > anoTmp) break;
+          if (anoAnt == anoTmp && ((!antTv && tmpTv) || antTv == tmpTv)) break;
+          ach[j] = ach[j-1];
+        }
+        ach[j] = tmp;
+      } }
+#else
     { int i, j;
       for (i = 1; i < k; i++) {
         Credito tmp = ach[i];
         for (j = i; j > 0 && ach[j-1].pop < tmp.pop; j--) ach[j] = ach[j-1];
         ach[j] = tmp;
       } }
+#endif
 
     pthread_mutex_lock(&trava);
     if (pedido->geracao == geracao && n[0]) {
