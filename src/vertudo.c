@@ -254,13 +254,13 @@ static float vtInicio(void) {
 static float vtFim(void) {
   if (vtTelefone()) return NV_TELA_W - 48.0f;
 #ifdef NV_TPK_NUVIO_HOME
-  // Folder tracks end at x=1856 (the 15px scrollbar gutter of the folder
-  // shell): card x 48/352/656/960/1265/1569, pitch 304 — measured on the
-  // official folder frame. The see-all shell has NO gutter (scrollbar
-  // hidden): padding 48/48, content 1824, and the CSS grid track pitch is
-  // (1824+16)/6 = 306.67 — measured on the official render's DOM rects
-  // (cards at x 48/354.7/661.3/968/1274.7/1581.3).
-  if (folderNuvio()) return NV_TELA_W - (FD_PAD_X + 15.0f);
+  // Official render DOM (folder_reference.html / seeall_reference.html):
+  // the shell scrollbar is hidden in the reference renderer, so both shells
+  // lay out at padding 48/48, content 1824, track pitch (1824+16)/6 =
+  // 306.67 — cards at x 48/354.7/661.3/968/1274.7/1581.3. (TV captures
+  // measured pitch 304 with a 15px scrollbar gutter: tracks ending at
+  // x1856. The gutter is a renderer-class residual here, not geometry.)
+  if (folderNuvio()) return NV_TELA_W - FD_PAD_X;
   if (seeAllNuvio()) return NV_TELA_W - 48.0f;
 #endif
   return VT_PAN_X - VT_PAN_VAO;
@@ -3506,20 +3506,53 @@ static void seeAllPoster(int i, const CatItem *it, float x, float y,
   float aspArte = tex_aspecto(art);
   // O recorte de um backdrop precisa da altura inteira, mesmo num cartaz
   // estreito. Mostra a copia menor ate a promocao do cache terminar.
-  GLuint tex = art && art[0] ? tex_obter_larg_qualquer(art, fmaxf(w, h * aspArte)) : 0;
+  // Nos moldes oficiais (see-all/folder) o navegador escala do tamanho
+  // CHEIO da fonte: pre-reduzir na decodificacao (1280->672) e amostrar de
+  // la muda quase todo pixel do poster vs o frame oficial (medido: poster
+  // a ~8% de pixels exatos). Pedir o teto do heroi mantem a fonte inteira
+  // e o mipmap do GL faz a cadeia que o navegador faz.
+  float pedidoLarg = fmaxf(w, h * aspArte);
+  float aspAjustada = 0.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  if (seeAllNuvio() || folderNuvio()) pedidoLarg = 1920.0f;
+#endif
+  GLuint tex = art && art[0] ? tex_obter_larg_qualquer(art, pedidoLarg) : 0;
+#ifdef NV_TPK_NUVIO_HOME
+  // Arte local nos moldes oficiais: copia recortada e reamostrada na CPU no
+  // tamanho exato do dispositivo (tex_obter_ajustada) — o caminho que bate
+  // com o frame do navegador (passos 19/24). Remota ou sem copia: fica a
+  // textura do cache acima.
+  if ((seeAllNuvio() || folderNuvio()) && art && art[0]) {
+    const float px = gfx_px_por_unidade();
+    if (px > 0.0f) {
+      int dw = (int)lrintf((w - 4.0f) * px), dh = (int)lrintf((h - 4.0f) * px);
+      GLuint taj = dw > 0 && dh > 0 ? tex_obter_ajustada(art, dw, dh) : 0;
+      if (taj) { tex = taj; aspAjustada = dw / (float)dh; }
+    }
+  }
+#endif
   float border = 2.0f, cardRadius = 12.0f / h;
   float fundo = (sel ? 48.0f : 34.0f) / 255.0f;
   float acR, acG, acB;
   GfxRect box = {x, y, w, h};
   GfxRect img = {x + border, y + border, w - 2.0f * border, h - 2.0f * border};
-  if (folderNuvio()) {
+  if (folderNuvio() || seeAllNuvio()) {
     // The browser rasterizes each image on device pixels before scrolling it.
     // Align the base grid while retaining the fractional scroll animation.
+    // (See-all tracks at pitch 306.67 land on fractional device pixels —
+    // same snap as folder, against VT_TOPO.)
     const float px = gfx_px_por_unidade();
     if (px > 0.0f) {
+      const float topo = folderNuvio() ? folderTopo() : VT_TOPO;
       const float shiftX = roundf((img.x - pgSlide * 72.0f) * px) / px
                            - (img.x - pgSlide * 72.0f);
-      const float shiftY = roundf(folderTopo() * px) / px - folderTopo();
+      // Folder: o passo de fileira e inteiro (400), snap pela base basta.
+      // See-all: passo 461.6 fracionario — a fileira 2 nasce em .6 e o
+      // NEAREST deslocaria a imagem 1px; o navegador quebra CADA imagem
+      // no pixel do dispositivo, entao o snap do see-all e por cartao.
+      const float shiftY = seeAllNuvio()
+        ? roundf(img.y * px) / px - img.y
+        : roundf(topo * px) / px - topo;
       box.x += shiftX; img.x += shiftX;
       box.y += shiftY; img.y += shiftY;
       x = box.x; y = box.y;
@@ -3550,7 +3583,8 @@ static void seeAllPoster(int i, const CatItem *it, float x, float y,
     gfx_borda_foco_atual = 0.0f;
     gfx_varre_atual = 10000.0f; // move the legacy specular entirely outside the poster
     memset(gfx_card_heroi_veu_atual, 0, sizeof gfx_card_heroi_veu_atual);
-    gfx_tex_aspect_atual = aspArte > 0.0f ? aspArte : tex_aspecto(art);
+    gfx_tex_aspect_atual = aspAjustada > 0.0f ? aspAjustada
+                         : aspArte > 0.0f ? aspArte : tex_aspecto(art);
     gfx_rect(img, tex, GFX_CARD, 1.0f, 0.0f, 0.0f,
              10.0f / img.h, 0, 0, 0, alpha * arteAlpha);
   } else if (i < VT_MAX) {
@@ -4358,7 +4392,10 @@ void vertudo_desenhar(Uint32 agora) {
   }
   // O que passa da base apaga no fundo, nao e cortado seco na borda da tela.
   // O painel vem depois e fica por cima.
-  if (n > 0 && lay != VT_LAY_FLUXO)
+  // Nos moldes oficiais (see-all/folder) NAO ha veu: a shell e solida e o
+  // recorte e seco na borda do viewport (o veu ainda ruidava o fundo liso
+  // com o dither do shader).
+  if (n > 0 && lay != VT_LAY_FLUXO && !seeAllNuvio() && !folderNuvio())
     gfx_rect((GfxRect){ 0, NV_TELA_H - 120.0f, NV_TELA_W, 120.0f }, 0, GFX_VEU_BAIXO,
              0, 0, 0, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 0.92f * a);
   if (seeAllNuvio() || folderNuvio()) {

@@ -4066,6 +4066,173 @@ GLuint tex_obter_larg_qualquer(const char *caminho, float largLayout) {
   return t;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// --- PARITY POSTER PRE-SCALE (steps 19/24) -----------------------------------
+// The official browser draws poster art with a single bilinear sample from
+// the FULL decoded image (no mip chain): measured offline against the
+// official 1080p frame, a truncating fixed-point (1/256 weights, single
+// >>16) bilinear reproduces the browser's poster pixels best (mean 0.79
+// vs 3.07 for area-box and 5.25 for the GL mip chain). The GL/mesa capture
+// path cannot reproduce that rounding, so for the see-all/folder posters
+// the cover-cropped copy is resampled HERE on the CPU to the exact device
+// size and drawn 1:1. Local files only (bundled art); anything else
+// returns 0 and the caller uses the normal texture cache.
+typedef struct {
+  char caminho[NV_TEX_URL_MAX];
+  int dw, dh;
+  GLuint tex;
+  unsigned ordem;
+} TexAjustada;
+static TexAjustada ajustadas[32];
+static int nAjustadas;
+static unsigned ordemAjustada;
+
+static void ajustadaDespejar(void) {
+  int i, vitima = 0;
+  unsigned menor = 0xFFFFFFFFu;
+  for (i = 0; i < nAjustadas; i++)
+    if (ajustadas[i].ordem < menor) { menor = ajustadas[i].ordem; vitima = i; }
+  if (ajustadas[vitima].tex) glDeleteTextures(1, &ajustadas[vitima].tex);
+  ajustadas[vitima] = ajustadas[nAjustadas - 1];
+  nAjustadas--;
+}
+
+GLuint tex_obter_ajustada(const char *caminho, int dw, int dh) {
+  int i;
+  TexAjustada *slot;
+  SDL_Surface *bruta, *src;
+  unsigned char *px;
+  float escala, x0, y0;
+  GLuint tex;
+  if (!caminho || !caminho[0] || dw < 1 || dh < 1) return 0;
+  if (strstr(caminho, "://")) return 0;   // arte remota: caminho do cache vale
+  for (i = 0; i < nAjustadas; i++) {
+    if (ajustadas[i].dw == dw && ajustadas[i].dh == dh &&
+        !strcmp(ajustadas[i].caminho, caminho)) {
+      ajustadas[i].ordem = ++ordemAjustada;
+      return ajustadas[i].tex;
+    }
+  }
+  bruta = IMG_Load(caminho);
+  if (!bruta) return 0;
+  src = SDL_ConvertSurfaceFormat(bruta, SDL_PIXELFORMAT_ABGR8888, 0);
+  SDL_FreeSurface(bruta);
+  if (!src || src->w < 2 || src->h < 2) { SDL_FreeSurface(src); return 0; }
+  {
+    // Abaixo de 0.5x o navegador entra no caminho de mipmaps: o nivel 1
+    // (caixa 2x2 truncante) e a base da amostragem. Medido offline nos
+    // posters 1600x900 (escala 0.409): mip1 -> intermediario 33,5% exatos
+    // contra 22,5% da bilinear direta da fonte cheia.
+    float escX0 = (float)dw / src->w, escY0 = (float)dh / src->h;
+    float esc0 = escX0 > escY0 ? escX0 : escY0;
+    if (esc0 < 0.5f && src->w >= 4 && src->h >= 4) {
+      int mw = src->w / 2, mh = src->h / 2, x, y, k;
+      SDL_Surface *metade = SDL_CreateRGBSurfaceWithFormat(0, mw, mh, 32, SDL_PIXELFORMAT_ABGR8888);
+      if (metade) {
+        for (y = 0; y < mh; y++) {
+          const unsigned char *l0 = (const unsigned char *)src->pixels + (size_t)(2 * y) * src->pitch;
+          const unsigned char *l1 = l0 + src->pitch;
+          unsigned char *q = (unsigned char *)metade->pixels + (size_t)y * metade->pitch;
+          for (x = 0; x < mw; x++) {
+            const unsigned char *a = l0 + x * 8, *b = a + 4, *c = l1 + x * 8, *d = c + 4;
+            for (k = 0; k < 4; k++)
+              q[x * 4 + k] = (unsigned char)(((unsigned)a[k] + b[k] + c[k] + d[k]) >> 2);
+          }
+        }
+        SDL_FreeSurface(src);
+        src = metade;
+      }
+    }
+  }
+  px = malloc((size_t)dw * dh * 4);
+  if (!px) { SDL_FreeSurface(src); return 0; }
+  {
+    float escX = (float)dw / src->w, escY = (float)dh / src->h;
+    int dy, dx;
+    escala = escX > escY ? escX : escY;               // object-fit: cover
+    x0 = (src->w - dw / escala) * 0.5f;
+    y0 = (src->h - dh / escala) * 0.5f;
+    (void)x0; (void)y0;
+    // O navegador escala primeiro para um bitmap intermediario no tamanho
+    // inteiro arredondado do cover (1280x720 -> 654x368) e so entao recorta
+    // o centro: medido offline, esse dois-passos bate mais pixels do frame
+    // oficial que a amostragem direta (54,8% vs 49,3% no poster mais cheio).
+    // Passo 1: bilinear direta truncante fonte -> intermediario inteiro.
+    // Passo 2: recorte central inteiro na textura final.
+    {
+      int iw = (int)lrintf(src->w * escala), ih = (int)lrintf(src->h * escala);
+      unsigned char *meio = malloc((size_t)iw * ih * 4);
+      if (!meio) { SDL_FreeSurface(src); free(px); return 0; }
+      float escXi = (float)iw / src->w, escYi = (float)ih / src->h;
+      for (dy = 0; dy < ih; dy++) {
+        float Y = (dy + 0.5f) / escYi - 0.5f;
+        int yi = (int)floorf(Y);
+        int fyq = (int)((Y - yi) * 256.0f);
+        unsigned char *dst = meio + (size_t)dy * iw * 4;
+        if (yi < 0) { yi = 0; fyq = 0; }
+        if (yi > src->h - 2) { yi = src->h - 2; fyq = 255; }
+        if (yi < 0) yi = 0;
+        for (dx = 0; dx < iw; dx++) {
+          float X = (dx + 0.5f) / escXi - 0.5f;
+          int xi = (int)floorf(X);
+          int fxq = (int)((X - xi) * 256.0f);
+          const unsigned char *a, *b, *c, *d;
+          unsigned char *q = dst + dx * 4;
+          int k;
+          if (xi < 0) { xi = 0; fxq = 0; }
+          if (xi > src->w - 2) { xi = src->w - 2; fxq = 255; }
+          if (xi < 0) xi = 0;
+          a = (const unsigned char *)src->pixels + (size_t)yi * src->pitch + xi * 4;
+          b = a + 4;
+          c = a + src->pitch;
+          d = c + 4;
+          for (k = 0; k < 4; k++) {
+            unsigned v = (unsigned)a[k] * (256 - fxq) * (256 - fyq)
+                       + (unsigned)b[k] * fxq * (256 - fyq)
+                       + (unsigned)c[k] * (256 - fxq) * fyq
+                       + (unsigned)d[k] * fxq * fyq;
+            q[k] = (unsigned char)(v >> 16);
+          }
+        }
+      }
+      {
+        int ox = (iw - dw) / 2, oy = (ih - dh) / 2;
+        if (ox < 0) ox = 0;
+        if (oy < 0) oy = 0;
+        for (dy = 0; dy < dh; dy++) {
+          int sy = dy + oy;
+          if (sy >= ih) sy = ih - 1;
+          memcpy(px + (size_t)dy * dw * 4,
+                 meio + ((size_t)sy * iw + ox) * 4, (size_t)dw * 4);
+        }
+      }
+      free(meio);
+    }
+  }
+  SDL_FreeSurface(src);
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, dw, dh, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, px);
+  // NEAREST: a textura ja esta no tamanho exato do dispositivo; o LINEAR do
+  // llvmpipe mistura vizinhos quando o UV interpolado cai um fio fora do
+  // centro do texel (medido: o upload e bit-exato, a amostragem nao).
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  gfx_tex_esquecer(0);
+  free(px);
+  if (nAjustadas >= 32) ajustadaDespejar();
+  slot = &ajustadas[nAjustadas++];
+  snprintf(slot->caminho, sizeof slot->caminho, "%s", caminho);
+  slot->dw = dw; slot->dh = dh; slot->tex = tex;
+  slot->ordem = ++ordemAjustada;
+  return tex;
+}
+#endif
+
 // LOGO DE TITULO: um PNG de dezenas de KB que a pessoa espera ao lado do nome.
 // MEDIDO na C9 (logcat de 04/10): a fila de rede e FIFO e o logo, pedido como
 // arte de card, esperava 0,5 a 0,85 s atras de cartazes e fundos de fileira
@@ -4415,8 +4582,16 @@ static int publicarEnvio(int alvo, GLuint t, SDL_Surface *sup, Uint32 uploadEm,
   // amostra, e nesta GPU isso e o dobro do custo de textura em cada pixel de
   // cada card. A diferenca visual e um degrau na transicao entre niveis, que
   // so apareceria numa animacao de zoom continuo — que o app nao faz.
+  // EXCECAO paridade (NV_TPK_NUVIO_HOME): o navegador amostra trilinear entre
+  // os niveis do mipmap; com NEAREST o poster inteiro muda de nivel de uma
+  // vez e quase nenhum pixel bate com o frame oficial (medido nos passos
+  // 19/24). So no build de paridade — o Legacy fica com o NEAREST de sempre.
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+#ifdef NV_TPK_NUVIO_HOME
+                  comMip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+#else
                   comMip ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
+#endif
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

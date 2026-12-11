@@ -26,8 +26,10 @@ const items = Array.from({ length: 12 }, (_, i) => ({
   poster: `./art/${String(i).padStart(2, "0")}.jpg`, releaseInfo: String(1992 + i * 3)
 }));
 const tabs = [
-  { key: "m", label: "Oscar · Movies", items, source: { type: "movie" } },
-  { key: "s", label: "Oscar · TV Shows", items: [], source: { type: "series" } }
+  // Match the native shot sources in tests/vertudo_shot.c (NUVIO_FOLDER_MODE):
+  // tab 0 "Oscar" (movie, the 12 items below), tab 1 "Premieres" (series).
+  { key: "m", label: "Oscar", items, source: { title: "Oscar", type: "movie" } },
+  { key: "s", label: "Premieres", items, source: { title: "Premieres", type: "series" } }
 ];
 const state = new URLSearchParams(location.search).get("layout");
 const follow = state === "follow";

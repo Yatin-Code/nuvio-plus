@@ -80,6 +80,13 @@ GLuint tex_obter_larg(const char *caminho, float largLayout);
 void tex_publicar_paleta(const char *caminho);
 // Entrega a textura menor ja existente enquanto a maior e reprocessada.
 GLuint tex_obter_larg_qualquer(const char *caminho, float largLayout);
+#ifdef NV_TPK_NUVIO_HOME
+// Parity poster path (steps 19/24): cover-cropped, CPU-resampled copy of a
+// LOCAL artwork at exactly dw*dH device pixels (truncating fixed-point
+// bilinear — the rasterizer model measured against the official browser
+// frame). Returns 0 for non-local art; caller falls back to the cache.
+GLuint tex_obter_ajustada(const char *caminho, int dw, int dh);
+#endif
 // Para LOGO DE TITULO: igual as duas acima, mas o pedido fura a fila de rede e
 // a de decode (ate a frente do fundo de tela cheia). Ver tex_cache.c.
 GLuint tex_obter_logo_larg(const char *caminho, float largLayout);
