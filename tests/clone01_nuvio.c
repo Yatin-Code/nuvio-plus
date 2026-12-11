@@ -1068,6 +1068,12 @@ int main(void) {
     assert(PS_HOME_ANEL_FOCO == 6.0f);
     assert(diametro(0) == 192.0f && diametro(3) == 192.0f && diametro(4) == 146.0f);
     assert(vaoDe(3, 192.0f) == 56.0f && vaoDe(4, 146.0f) == 24.0f);
+    // Passo da fileira = cartao + gap (304+56 / 248+24), avatar centrado no
+    // cartao — nao diametro+gap (192+56 / 146+24).
+    assert(clone01Cartao(1) == 304.0f && clone01Cartao(3) == 304.0f);
+    assert(clone01Cartao(4) == 248.0f && clone01Cartao(6) == 248.0f);
+    assert(clone01Passo(1) == 360.0f && clone01Passo(3) == 360.0f);
+    assert(clone01Passo(4) == 272.0f && clone01Passo(6) == 272.0f);
     // .profile-name: 34/500 (TXT_PAINEL_TITULO), compacto 26/500
     // (TXT_PG_RELOGIO) — o 38 generico truncava "Add Profile" no compacto.
     assert(clone01NomeEstilo(1) == TXT_PAINEL_TITULO);

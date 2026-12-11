@@ -497,6 +497,8 @@ static int clone01EditorMove(Clone01EditorLayout l, Clone01EditorFocus current,
 #define PS_HOME_ANEL_FOCO    6.0f   // .profile-card.focused .profile-avatar-ring border-width
 #define PS_HOME_VAO         56.0f   // .profile-grid gap
 #define PS_HOME_VAO_COMPACTO 24.0f  // .profile-grid-compact gap
+#define PS_HOME_CARTAO      304.0f  // .profile-card width (components-03.css:8)
+#define PS_HOME_CARTAO_COMPACTO 248.0f  // .profile-grid-compact .profile-card
 #define PS_HOME_MARCA_H     88.0f   // .profile-logo height
 #define PS_HOME_MARCA_RAZAO (1085.0f / 344.0f)  // components-02.css:365
 #define PS_HOME_MARCA_VAO   56.0f   // .profile-brand-lockup margin-bottom
@@ -541,6 +543,15 @@ static int clone01Itens(int m) { return m + (m > 0 && m < PS_HOME_MAX ? 1 : 0); 
 // TXT_HEADLINE (38) generico, que truncava "Add Profile" no modo compacto.
 static TxtEstilo clone01NomeEstilo(int m) {
   return clone01Itens(m) >= 5 ? TXT_PG_RELOGIO : TXT_PAINEL_TITULO;
+}
+// O passo da fileira e a largura do cartao + o gap da grade (360 / 272), nao
+// o diametro do avatar: o avatar fica centrado dentro do seu cartao.
+static float clone01Cartao(int m) {
+  return clone01Itens(m) >= 5 ? PS_HOME_CARTAO_COMPACTO : PS_HOME_CARTAO;
+}
+static float clone01Passo(int m) {
+  return clone01Cartao(m) +
+         (clone01Itens(m) >= 5 ? PS_HOME_VAO_COMPACTO : PS_HOME_VAO);
 }
 // O rotulo "Nada a continuar" era um extra nativo: a escolha oficial nao
 // tem slot nenhum sob o nome alem do selo (Methods-01 renderProfileCard).
@@ -3582,14 +3593,18 @@ void perfilsel_desenhar(Uint32 agora) {
   vao = vaoDe(m, d);
 #ifdef NV_TPK_NUVIO_HOME
   // A fileira centrada inclui o cartao "Add Profile" (Methods-01 render).
-  largura = (float)clone01Itens(m) * d + (float)(clone01Itens(m) - 1) * vao;
+  largura = (float)clone01Itens(m) * clone01Passo(m) - vao;
 #else
   largura = (float)m * d + (float)(m - 1) * vao;
 #endif
   x = (NV_TELA_W - largura) * 0.5f;
 #ifdef NV_TOUCH_UI
   psToqueMaximo = fmaxf(0.0f, largura - (NV_TELA_W - 2.0f * NV_MARGEM_X));
+#ifdef NV_TPK_NUVIO_HOME
+  psToquePasso = clone01Passo(m);
+#else
   psToquePasso = d + vao;
+#endif
   psToqueX = anim_clamp(psToqueX, 0.0f, psToqueMaximo);
   if (psToqueMaximo > 0.0f) {
     if (!psToqueLivre) {
@@ -3606,7 +3621,11 @@ void perfilsel_desenhar(Uint32 agora) {
   for (i = 0; i < m; i++) {
     const ContaPerfil *p = perfis_item(i);
     float f = animFoco[i];
+#ifdef NV_TPK_NUVIO_HOME
+    float px = x + (float)i * clone01Passo(m) + (clone01Cartao(m) - d) * 0.5f;
+#else
     float px = x + (float)i * (d + vao);
+#endif
     float cresce = d * NV_FOCO_ESCALA_P * f;
     float y = PS_FILA_Y + subida;
 #ifdef NV_TPK_NUVIO_HOME
@@ -3721,7 +3740,7 @@ void perfilsel_desenhar(Uint32 agora) {
   if (!preparando && pinDe < 0 && m > 0 && m < PS_HOME_MAX) {
     int j = m;
     float f = animFoco[j];
-    float px = x + (float)j * (d + vao);
+    float px = x + (float)j * clone01Passo(m) + (clone01Cartao(m) - d) * 0.5f;
     float cresce = d * ((clone01Itens(m) >= 5 ? PS_HOME_COMP_FOCO / PS_HOME_COMPACTO
                                               : PS_HOME_AV_FOCO / PS_HOME_AVATAR) - 1.0f) * f;
     float y = PS_HOME_FILA_Y + subida;
