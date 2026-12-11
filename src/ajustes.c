@@ -13196,7 +13196,8 @@ static void clone02Desenhar(void) {
      (settingsScreenMethods-07-render-plugins-section.js:41-42): the panel
      card takes the header's place, so skip the heading and subtitle. */
   if (!(clone02Indice == clone02IndiceConteudo() &&
-        clone02MediaView != CLONE02_MEDIA_FECHADA)) {
+        clone02MediaView != CLONE02_MEDIA_FECHADA) &&
+      clone02Indice != clone02IndiceAmbient()) {
     { TxtLinha t = txt_linha(clone02EhAbout() ? TXT_V2_INSP : TXT_V3_LN_B, clone02TituloSecao(clone02Indice),
                              255, 255, 255, 255);
       txt_desenhar_alpha(t, 572.0f, 120.0f + sy, 1.0f); }
@@ -13448,22 +13449,20 @@ static void clone02Desenhar(void) {
   }
   else if (clone02Indice == clone02IndiceAmbient()) {
     /* Checkpoint 31 (A1-A5): as tres linhas oficiais de
-       settingsAmbientSection.js dentro do cartao do Content & Discovery
-       (mesma geometria de pronta: linhas de 116px a cada 132px). */
+       settingsAmbientSection.js soltas na pilha da secao (sem cabecalho e
+       sem cartao envolvente, medido no frame oficial: linhas de 124px a
+       cada 144px desde o topo do painel, x600 como as linhas da Aparencia). */
     int hab = ambientcfg_habilitado();
     int linhas = hab ? 3 : 1, r;
-    GfxRect card = {572, 241 + sy, contentW, linhas == 3 ? 416.0f : 284.0f};
-    gfx_cor(card, .11f, .11f, .11f, .11f, 1.0f);
-    gfx_anel(card, .056f, 1.0f, .20f, .20f, .20f, 1.0f);
     for (r = 0; r < linhas; r++) {
-      GfxRect row = {602, 258.0f + sy + r * 132.0f, contentW - 60, 116};
+      GfxRect row = {600, 108.0f + sy + r * 144.0f, contentW - 56, 124};
       int focused = clone02Zona == 1 && clone02AmbientFoco == r && !clone02AmbientDialog;
       const char *title = r == 0 ? "Ambient Mode" : r == 1 ? "Start After" : "Catalogs";
       const char *sub = r == 0 ? "Fill the screen with backdrops after a period with no remote input"
                         : r == 1 ? "How long to wait before Ambient Mode starts"
                                  : "Choose up to 3 catalogs to pull artwork from";
-      gfx_cor(row, .5f, focused ? .12f : .025f, focused ? .12f : .025f,
-              focused ? .12f : .025f, 1.0f);
+      { float rf = focused ? .188f : (amoled ? 0.0f : cardBg);
+        gfx_cor(row, .5f, rf, rf, rf, 1.0f); }
       if (focused) gfx_anel(row, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
       { TxtLinha h = txt_linha(TXT_V2_28, title, 255, 255, 255, 255);
         TxtLinha s2 = txt_linha_corta(TXT_V2_24, sub, 178, 178, 178, 255, (int)row.w - 320);
@@ -13920,6 +13919,15 @@ int ajustes_teste_quadro(const char *id) {
     // visible), Pure Black Surfaces off, and no clock island (it is
     // drawn by the shot harness, not by this screen).
     clone02Reiniciar();
+    valor[AJ_AMOLED_MODE] = 0;
+    valor[AJ_AMOLED_SURFACES] = 1;
+    valor[AJ_RELOGIO] = 1;
+  }
+  else if (!strcmp(id, "clone-ambient")) {
+    // Settings clone (step 31) Ambient section, same state as the
+    // official frame: AMOLED on, surfaces off (see clone-aparencia).
+    clone02Reiniciar();
+    clone02Indice = clone02IndiceAmbient();
     valor[AJ_AMOLED_MODE] = 0;
     valor[AJ_AMOLED_SURFACES] = 1;
     valor[AJ_RELOGIO] = 1;
