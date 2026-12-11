@@ -158,17 +158,19 @@ void essencial_evento(const SDL_Event *e) {
 }
 
 // --- DESENHO -------------------------------------------------------------------
-// .experience-mode-screen: coluna centrada sobre #090909 com a luz radial do
-// acento no topo (radial-gradient circle at 50% 0%, accent 0.12 -> transparent
-// 45%). O alcance do CSS e 45% do raio ate o canto mais longe
+// .experience-mode-screen (a tela usa essa classe: essentialAddonSetupScreen
+// linha 26): coluna centrada sobre #090909 com a luz radial no topo
+// (radial-gradient circle at 50% 0%, rgba(var(--accent-rgb,255,255,255),.12)
+// -> transparent 45%; components-55.css:110-123). A variavel nunca e definida:
+// o fallback branco vale sempre, nao o acento do tema. A queda e LINEAR
+// (interpolacao dos stops), dai o GFX_LUZ_CSS — mesma conta da tela de
+// experiencia (11). O alcance do CSS e 45% do raio ate o canto mais longe
 // (sqrt(960^2 + 1080^2) = 1445) = 650.3px.
 static void essFundo(void) {
-  float ar, ag, ab;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
           9.0f / 255.0f, 9.0f / 255.0f, 9.0f / 255.0f, 1.0f);
-  ajustes_acento(&ar, &ag, &ab);
-  gfx_luz_canto((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
-                NV_TELA_W * 0.5f, 0.0f, 650.3f, ar, ag, ab, 0.12f);
+  gfx_luz_canto_css((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
+                    NV_TELA_W * 0.5f, 0.0f, 650.3f, 1.0f, 1.0f, 1.0f, 0.12f);
 }
 
 // O wordmark da marca: o app oficial pinta a imagem da marca (360px de largura
