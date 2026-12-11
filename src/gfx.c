@@ -1730,6 +1730,22 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_COPIA_EASU] = NV_EASU_SHADER,
   [GFX_COPIA_LANCZOS] = NV_LANCZOS_SHADER,
   [GFX_RCAS] = NV_RCAS_SHADER,
+  // GFX_LUZ_CSS — o GFX_LUZ com a queda em linha reta do radial-gradient
+  // do CSS (a parada interpolate alfa linearmente ate o fim do alcance);
+  // o smoothstep ao quadrado do GFX_LUZ e a curva das luzes de painel.
+  [GFX_LUZ_CSS] =
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  "#define GFX_LUZ_PREC highp\n"
+  "#else\n"
+  "#define GFX_LUZ_PREC mediump\n"
+  "#endif\n"
+  "void main(){\n"
+  "  float m = bordaR(vUv, uRaio, uAspect);\n"
+  "  if (m <= 0.001) discard;\n"
+  "  GFX_LUZ_PREC vec2 p = (vUv - uPar) * vec2(uAspect, 1.0);\n"
+  "  GFX_LUZ_PREC float t = clamp(1.0 - length(p) / max(uFoco, 0.001), 0.0, 1.0);\n"
+  "  gl_FragColor = nv_dither(uCor.rgb, t * uCor.a * m);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -1774,7 +1790,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_PALCO_ARTE — own anchored cover */
   {0,0},   /* GFX_COPIA_NITIDA */
   {0,0}, {0,0}, {0,0},   /* GFX_COPIA_EASU, GFX_COPIA_LANCZOS, GFX_RCAS */
-  {0,0}    /* GFX_HDR_OUTPUT */
+  {0,0},   /* GFX_HDR_OUTPUT */
+  {1,0}    /* GFX_LUZ_CSS — SDF para os cantos do painel, como o GFX_LUZ */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2547,7 +2564,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // Smart TV Pro (Android 14, Mali-G52, D1 14886: "[gpu-nivel] nivel 1 -> 1
   // (salvo)"): no nivel 1 o card do CW saia sem veu. Os realces sao brancos
   // (soma >= 2,6); os veus, quase pretos.
-  if (efeitosLeves && ((modo == GFX_LUZ && !assandoCanal) ||
+  if (efeitosLeves && (((modo == GFX_LUZ || modo == GFX_LUZ_CSS) && !assandoCanal) ||
       (modo == GFX_BRILHO_TOPO && cr + cg + cb > 1.5f))) return;
   // Efeitos minimos: sombra e halo tambem saem (o anel continua marcando o foco).
   if (efeitosMinimos && (modo == GFX_SOMBRA || modo == GFX_HOLOFOTE || modo == GFX_PALCO_CHAO)) return;
@@ -4502,6 +4519,31 @@ void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
   if (ambPendente) gfx_ambiente_descarregar();   // pending light first; deferred background stays deferred
   subAtual[0] = x0; subAtual[1] = y0; subAtual[2] = x1; subAtual[3] = y1;
   gfx_rect(r, 0, GFX_LUZ, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
+  subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
+}
+// Como gfx_luz_canto, com a queda linear do CSS (GFX_LUZ_CSS): o mesmo
+// recorte do circulo, o alfa proporcional a distancia ate o alcance.
+void gfx_luz_css_canto(GfxRect r, float raio, float cx, float cy, float alcance,
+                       float cr, float cg, float cb, float ca) {
+  float x0, y0, x1, y1, dy, dx;
+  if (r.w <= 0.0f || r.h <= 0.0f || ca <= 0.001f) return;
+  x0 = (cx - alcance - 2.0f) / r.w; x1 = (cx + alcance + 2.0f) / r.w;
+  y0 = (cy - alcance - 2.0f) / r.h; y1 = (cy + alcance + 2.0f) / r.h;
+  dy = cy < 0.0f ? -cy : cy > r.h ? cy - r.h : 0.0f;
+  if (dy >= alcance) return;
+  dx = sqrtf(alcance * alcance - dy * dy) + 2.0f;
+  if ((cx - dx) / r.w > x0) x0 = (cx - dx) / r.w;
+  if ((cx + dx) / r.w < x1) x1 = (cx + dx) / r.w;
+  x0 = x0 < 0.0f ? 0.0f : x0; y0 = y0 < 0.0f ? 0.0f : y0;
+  x1 = x1 > 1.0f ? 1.0f : x1; y1 = y1 > 1.0f ? 1.0f : y1;
+  if (x1 <= x0 || y1 <= y0) return;
+  if (progs[GFX_LUZ_CSS].sub < 0 || (x0 <= 0.0f && y0 <= 0.0f && x1 >= 1.0f && y1 >= 1.0f)) {
+    gfx_rect(r, 0, GFX_LUZ_CSS, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
+    return;
+  }
+  if (ambPendente) gfx_ambiente_descarregar();
+  subAtual[0] = x0; subAtual[1] = y0; subAtual[2] = x1; subAtual[3] = y1;
+  gfx_rect(r, 0, GFX_LUZ_CSS, alcance / r.h, cx / r.w, cy / r.h, raio, cr, cg, cb, ca);
   subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
 }
 // Buraco transparente por onde o plano de video do aparelho aparece.

@@ -5,6 +5,7 @@
 // Extra de rede: the screen draws from local state only (ajustes_acento and
 // the wordmark texture come from the local data dir).
 #include "experiencia.h"
+#include "logoapp.h"
 #include "dados.h"
 #include "gfx.h"
 #include "gl_compat.h"
@@ -55,7 +56,12 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   win = SDL_CreateWindow("Nuvio experience shot", 0, 0, WIDTH, HEIGHT,
                          SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(win);
@@ -68,6 +74,7 @@ int main(int argc, char **argv) {
   dados_iniciar(argv[2]);
   tex_iniciar(32);
 
+  logoapp_iniciar("deploy/app/art");
   experiencia_iniciar();
   assert(experiencia_etapa() == EXP_ETAPA_MODO);
   assert(experiencia_foco() == 0 && !experiencia_escolhido());

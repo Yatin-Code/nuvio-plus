@@ -293,7 +293,13 @@ typedef enum {
   GFX_COPIA_LANCZOS = 51,  // Lanczos3
   GFX_RCAS = 52,           // FSR 1 RCAS (sharpening after upscale)
   GFX_HDR_OUTPUT = 53,     // Final SDR UI to HDR conversion; preserves all color accuracy
-  GFX_NMODOS = 54
+  // GFX_LUZ_CSS — GFX_LUZ com a queda LINEAR do radial-gradient do CSS
+  // (alfa = t, sem o smoothstep ao quadrado): as telas de primeira
+  // execucao (experiencia/essencial) sao calcadas no CSS oficial, cuja
+  // luz morre em linha reta ate o fim da parada. Compilado sob demanda
+  // como os upscalers (>= GFX_COPIA_EASU); so quem chama e flag-only.
+  GFX_LUZ_CSS = 54,
+  GFX_NMODOS = 55
 } GfxModo;
 
 typedef struct {
@@ -832,6 +838,10 @@ void gfx_vidro_painel_acento(GfxRect r, float raio, float fundo, float a);
 // pixels. Um desenho do tamanho do painel — conte-o como tal em gfx_fill.
 void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance,
                    float cr, float cg, float cb, float ca);
+// Como gfx_luz_canto, mas com a queda linear do radial-gradient do CSS
+// (GFX_LUZ_CSS): mesmo recorte de circulo, alfa proporcional a distancia.
+void gfx_luz_css_canto(GfxRect r, float raio, float cx, float cy, float alcance,
+                       float cr, float cg, float cb, float ca);
 // Zera cor E alpha do retangulo, com blend desligado, abrindo a superficie para
 // o plano de video que fica atras dela. Ver video.h.
 void gfx_furo(GfxRect r);
