@@ -14,9 +14,20 @@ sources=()
 for source in src/*.c src/dts/*.c; do
   if [ "$source" != src/main.c ]; then sources+=("$source"); fi
 done
-cc "${sources[@]}" tests/salvospainel.c -Isrc -o "$tmp/teste" \
-  -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wall -Wno-deprecated-declarations -Wno-macro-redefined
+if [ "$(uname -s)" = Linux ]; then
+  read -r -a SDL_CFLAGS <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+  read -r -a SDL_LIBS <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
+  export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}" LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
+  cc "${sources[@]}" tests/salvospainel.c -Isrc -o "$tmp/teste" \
+    -DNV_LINUX_DESKTOP -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' \
+    -O1 -g "${SDL_CFLAGS[@]}" \
+    "${SDL_LIBS[@]}" -lz -lGL \
+    -Wall -Wno-deprecated-declarations -Wno-macro-redefined
+else
+  cc "${sources[@]}" tests/salvospainel.c -Isrc -o "$tmp/teste" \
+    -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' \
+    -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
+    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -Wall -Wno-deprecated-declarations -Wno-macro-redefined
+fi
 NUVIO_DADOS="$tmp/dados" "$tmp/teste" | grep -vE "^\[(tex|arte|cat|desc|home|salvos|txt|jpeg|t|extras)\]|^(reserva|fonte|catalogo: [0-9]+ (ids|episodios|titulos)|home: )"

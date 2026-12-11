@@ -49,7 +49,13 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO) == 0);
   IMG_Init(IMG_INIT_PNG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#endif
   window = SDL_CreateWindow("Header proof", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(window); context = SDL_GL_CreateContext(window); assert(context);
   glGenTextures(1, &texture); glBindTexture(GL_TEXTURE_2D, texture);
