@@ -51,19 +51,24 @@ static void quadro(SDL_Window *win, const char *dir, const char *nome) {
 }
 int main(int argc, char **argv) {
   const char *conta =
-    "{\"collections\":[{\"id\":\"c1\",\"title\":\"Streaming\",\"folders\":["
-    "{\"id\":\"f1\",\"title\":\"Netflix\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]},"
-    "{\"id\":\"f2\",\"title\":\"Prime\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
-    "{\"id\":\"c2\",\"title\":\"Cinema\",\"folders\":["
-    "{\"id\":\"f3\",\"title\":\"Classicos\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
-    "{\"id\":\"c3\",\"title\":\"Series\",\"folders\":["
-    "{\"id\":\"f4\",\"title\":\"Doramas\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
+    "{\"collections\":["
+    "{\"id\":\"c1\",\"title\":\"Trending\",\"folders\":[{\"id\":\"f1\",\"title\":\"Trending\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"c2\",\"title\":\"Streaming\",\"folders\":[{\"id\":\"f2\",\"title\":\"Streaming\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"c3\",\"title\":\"New & Latest\",\"folders\":[{\"id\":\"f3\",\"title\":\"New & Latest\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"c4\",\"title\":\"Anime\",\"folders\":[{\"id\":\"f4\",\"title\":\"Anime\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]},"
+    "{\"id\":\"c5\",\"title\":\"Genres\",\"folders\":[{\"id\":\"f5\",\"title\":\"Genres\",\"sources\":[{\"addonId\":\"a\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}";
   SDL_Window *win;
   assert(argc == 3);
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   win = SDL_CreateWindow("Nuvio collections shot", 0, 0, WIDTH, HEIGHT,
                          SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(win);
@@ -74,37 +79,32 @@ int main(int argc, char **argv) {
   assert(gfx_iniciar());
   assert(txt_iniciar("deploy/app", 1));
   dados_iniciar(argv[2]);
-  tex_iniciar(32);
+  tex_iniciar(64);
+  gfx_icones_dir("deploy/app/art");
 
-  assert(col_definir_json(conta) == 4);
-  assert(col_local_pin_definir("c3", 1));
-  assert(col_nome_editar("c1", "Streaming TV"));
-  { ColSource src; ColFolder t;
-    memset(&src, 0, sizeof src);
-    snprintf(src.base, sizeof src.base, "https://addon/loc");
-    snprintf(src.type, sizeof src.type, "movie");
-    snprintf(src.catId, sizeof src.catId, "loc_k");
-    snprintf(src.title, sizeof src.title, "Loc");
-    memset(&t, 0, sizeof t);
-    snprintf(t.groupId, sizeof t.groupId, "minha");
-    snprintf(t.group, sizeof t.group, "Minha Colecao");
-    snprintf(t.id, sizeof t.id, "lf1");
-    snprintf(t.title, sizeof t.title, "Local F1");
-    t.nSources = 1; t.sources = &src;
-    assert(col_local_pasta_adicionar(&t));
-  }
+  assert(col_definir_json(conta) == 5);
   assert(colecoesui_iniciar());
-  assert(colecoesui_grupos_n() == 4);
+  assert(colecoesui_grupos_n() == 5);
   assert(colecoesui_foco_novo()); // mount oficial: foco em "+ New Collection"
   quadro(win, argv[1], "00-lista-novo");
-  evento(SDLK_DOWN);            // Series pinada no topo; foco no reorder dela
+  evento(SDLK_DOWN);            // primeiro cartao, inicialmente em reorder
+  evento(SDLK_DOWN);            // Streaming, o mesmo fixture do editor web
   evento(SDLK_RIGHT);           // edit selecionado no cartao focado
   quadro(win, argv[1], "01-lista-acoes");
   evento(SDLK_RETURN);          // abre o editor local
   assert(colecoesui_editando());
+  quadro(win, argv[1], "02-editor");
   evento(SDLK_DOWN); evento(SDLK_DOWN);   // campo Pin Above Catalogs (2)
   evento(SDLK_RIGHT);                     // Off -> On (ainda nao salvo)
   quadro(win, argv[1], "02-editor-pin");
+  for (int i = 0; i < 6; i++) evento(SDLK_DOWN); // first native folder row
+  quadro(win, argv[1], "02a-editor-pastas");
+  evento(SDLK_RETURN);                    // abre o editor nativo da pasta
+  assert(colecoesui_editor_subvista() == 1);
+  quadro(win, argv[1], "02b-editor-pasta");
+  evento(SDLK_AC_BACK);                   // volta ao editor da colecao
+  assert(colecoesui_editando());
+  for (int i = 0; i < 6; i++) evento(SDLK_UP);
   evento(SDLK_AC_BACK);         // sujo: dialogo oficial de nao-salvo (#25)
   assert(colecoesui_editor_dialogo()==1);
   quadro(win, argv[1], "02b-editor-naosalvo");
