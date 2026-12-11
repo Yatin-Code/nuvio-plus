@@ -589,31 +589,9 @@ void contaextra_atualizar(float dt, Uint32 agora) {
 }
 
 // ---- desenho ---------------------------------------------------------------
-#define CE_X 440.0f
-#define CE_W (NV_TELA_W - 880.0f)
 #define CE_FUNDO .051f
 #define CE_CARD .133f
 #define CE_FOCO .188f
-
-static void ceCartao(float y, float h, int focado) {
-  float bg = focado ? CE_FOCO : CE_CARD;
-  gfx_cor((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), bg, bg, bg, 1);
-  if (focado) gfx_anel((GfxRect){ CE_X, y, CE_W, h }, 24.0f / (h > 1 ? h : 1), 2, 1, 1, 1, 1);
-}
-static void ceTitulo(const char *t, float y) {
-  TxtLinha l = txt_linha(TXT_V2_TIT, t, 255, 255, 255, 255);
-  txt_desenhar_alpha(l, CE_X + (CE_W - l.w) * .5f, y, 1);
-}
-static void ceSub(const char *t, float y) {
-  TxtLinha l = txt_linha_corta(TXT_V2_24, t, 179, 179, 179, 255, (int)CE_W);
-  txt_desenhar_alpha(l, CE_X + (CE_W - l.w) * .5f, y, 1);
-}
-static void ceAcao(float y, const char *rot, int focado) {
-  ceCartao(y, 96, focado);
-  { TxtLinha t = txt_linha(TXT_V2_ROT, rot, 255, 255, 255, 255);
-    float tw = t.w;
-    txt_desenhar_alpha(t, CE_X + (CE_W - tw) * .5f, y + 30, 1); }
-}
 // Lista auth-simple (components-02.css:82-143 + base.css): shell com
 // padding 56/72 e justify-center, hero max-width 760 (titulo 48/1.08,
 // subtitulos 22/1.4 com margem 14, margem inferior do hero 34), actions
@@ -648,6 +626,14 @@ float contaextra_lista_topo(float telaH, int nCartoes) {
   return topo > 0.0f ? topo : 0.0f;
 }
 
+// Sync code: same shell with one subtitle line and three cards.
+float contaextra_sync_topo(float telaH) {
+  float altura = contaextra_lista_altura(3)
+               - (CE_LISTA_SUB_VAO + CE_LISTA_SUB_LH);
+  float topo = (telaH - altura) * 0.5f;
+  return topo > 0.0f ? topo : 0.0f;
+}
+
 static void ceListaCartao(float x, float y, float w, int focado) {
   float bg = focado ? CE_FOCO : CE_CARD;
   float raio = 24.0f / CE_LISTA_CARTAO_H;
@@ -660,6 +646,15 @@ static void ceListaAcao(float x, float y, float w, const char *rot, int focado) 
   ceListaCartao(x, y, w, focado);
   { TxtLinha t = txt_linha(TXT_AJ_MINI13, rot, 255, 255, 255, 255);
     txt_desenhar_alpha(t, x + (w - t.w) * 0.5f, y + (CE_LISTA_CARTAO_H - t.h) * 0.5f, 1); }
+}
+
+// Sync code cards are <div> in the official app (syncCodeScreen.js), not
+// <button>: text inherits the html font (~22.65px at 1920) and sits at the
+// card padding (26px left, 22px top), unlike the server list buttons above.
+static void ceListaAcaoEsq(float x, float y, float w, const char *rot, int focado) {
+  ceListaCartao(x, y, w, focado);
+  { TxtLinha t = txt_linha(TXT_CAPTION, rot, 255, 255, 255, 255);
+    txt_desenhar_alpha(t, x + 26.0f, y + 22.0f, 1); }
 }
 
 static void ceVeu(void) {
@@ -900,15 +895,25 @@ static void ceDesenharServidor(void) {
 }
 
 static void ceDesenharSync(void) {
-  float y = 120;
+  // Same auth-simple shell as the server list (syncCodeScreen.js uses
+  // auth-simple-shell/hero/actions/card), with a single subtitle line.
+  float larg = contaextra_lista_largura(NV_TELA_W);
+  float x = (NV_TELA_W - larg) * 0.5f;
+  float heroW = larg < 760.0f ? larg : 760.0f;
+  float heroX = (NV_TELA_W - heroW) * 0.5f;
+  float y = contaextra_sync_topo(NV_TELA_H);
   const char *cod = syncode_codigo();
   char atual[600];
-  ceTitulo(i18n("Código de Sincronia"), y); y += 84;
+  { TxtLinha t = txt_linha(TXT_TITULO3, i18n("Código de Sincronia"), 255, 255, 255, 255);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_TITULO_LH + CE_LISTA_SUB_VAO;
   snprintf(atual, sizeof atual, i18n("Código atual: %s"), cod[0] ? cod : i18n("(vazio)"));
-  ceSub(atual, y); y += 76;
-  ceAcao(y, i18n("Definir código"), ceFoco == 0); y += 116;
-  ceAcao(y, i18n("Limpar código"), ceFoco == 1); y += 116;
-  ceAcao(y, i18n("Voltar"), ceFoco == 2);
+  { TxtLinha t = txt_linha_corta(TXT_CAPTION, atual, 179, 179, 179, 255, (int)heroW);
+    txt_desenhar_alpha(t, heroX + (heroW - t.w) * 0.5f, y, 1); }
+  y += CE_LISTA_SUB_LH + CE_LISTA_HERO_VAO;
+  ceListaAcaoEsq(x, y, larg, i18n("Definir código"), ceFoco == 0); y += CE_LISTA_CARTAO_H + CE_LISTA_CARTAO_GAP;
+  ceListaAcaoEsq(x, y, larg, i18n("Limpar código"), ceFoco == 1); y += CE_LISTA_CARTAO_H + CE_LISTA_CARTAO_GAP;
+  ceListaAcaoEsq(x, y, larg, i18n("Voltar"), ceFoco == 2);
 }
 
 #ifdef NV_SHOT_HOOKS

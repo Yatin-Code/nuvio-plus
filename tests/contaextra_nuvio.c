@@ -238,6 +238,8 @@ int main(void) {
   assert(contaextra_lista_altura(3) > 483.43f && contaextra_lista_altura(3) < 483.45f);
   assert(contaextra_lista_topo(1080.0f, 2) > 352.27f && contaextra_lista_topo(1080.0f, 2) < 352.29f);
   assert(contaextra_lista_topo(1080.0f, 3) > 298.27f && contaextra_lista_topo(1080.0f, 3) < 298.29f);
+  // Sync code (09): same shell, one subtitle, 3 cards (altura 438,64).
+  assert(contaextra_sync_topo(1080.0f) > 320.67f && contaextra_sync_topo(1080.0f) < 320.69f);
   // Dialogos settings-text-dialog: largura de 720 e alturas por filho.
   assert(contaextra_dialogo_largura(1920.0f) == 720.0f);
   assert(contaextra_dialogo_largura(700.0f) == 604.0f);

@@ -59,6 +59,7 @@ void contaextra_desenhar(Uint32 agora);
 float contaextra_lista_largura(float telaW);
 float contaextra_lista_altura(int nCartoes);
 float contaextra_lista_topo(float telaH, int nCartoes);
+float contaextra_sync_topo(float telaH);
 
 // Dialogos do servidor (settings-text-dialog): largura min(720, vw-96),
 // padding 48, gap 32 entre os filhos; as alturas somam titulo 48, mensagem
