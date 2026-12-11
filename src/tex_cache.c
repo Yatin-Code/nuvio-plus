@@ -4080,6 +4080,7 @@ GLuint tex_obter_larg_qualquer(const char *caminho, float largLayout) {
 typedef struct {
   char caminho[NV_TEX_URL_MAX];
   int dw, dh;
+  int vies; // rounding bias added before the >>16 store (0 = truncating)
   GLuint tex;
   unsigned ordem;
 } TexAjustada;
@@ -4097,7 +4098,7 @@ static void ajustadaDespejar(void) {
   nAjustadas--;
 }
 
-GLuint tex_obter_ajustada(const char *caminho, int dw, int dh) {
+static GLuint tex_obter_ajustada_vies(const char *caminho, int dw, int dh, int vies) {
   int i;
   TexAjustada *slot;
   SDL_Surface *bruta, *src;
@@ -4107,7 +4108,7 @@ GLuint tex_obter_ajustada(const char *caminho, int dw, int dh) {
   if (!caminho || !caminho[0] || dw < 1 || dh < 1) return 0;
   if (strstr(caminho, "://")) return 0;   // arte remota: caminho do cache vale
   for (i = 0; i < nAjustadas; i++) {
-    if (ajustadas[i].dw == dw && ajustadas[i].dh == dh &&
+    if (ajustadas[i].dw == dw && ajustadas[i].dh == dh && ajustadas[i].vies == vies &&
         !strcmp(ajustadas[i].caminho, caminho)) {
       ajustadas[i].ordem = ++ordemAjustada;
       return ajustadas[i].tex;
@@ -4191,7 +4192,7 @@ GLuint tex_obter_ajustada(const char *caminho, int dw, int dh) {
                        + (unsigned)b[k] * fxq * (256 - fyq)
                        + (unsigned)c[k] * (256 - fxq) * fyq
                        + (unsigned)d[k] * fxq * fyq;
-            q[k] = (unsigned char)(v >> 16);
+            q[k] = (unsigned char)((v + (unsigned)vies) >> 16);
           }
         }
       }
@@ -4227,9 +4228,19 @@ GLuint tex_obter_ajustada(const char *caminho, int dw, int dh) {
   if (nAjustadas >= 32) ajustadaDespejar();
   slot = &ajustadas[nAjustadas++];
   snprintf(slot->caminho, sizeof slot->caminho, "%s", caminho);
-  slot->dw = dw; slot->dh = dh; slot->tex = tex;
+  slot->dw = dw; slot->dh = dh; slot->vies = vies; slot->tex = tex;
   slot->ordem = ++ordemAjustada;
   return tex;
+}
+
+GLuint tex_obter_ajustada(const char *caminho, int dw, int dh) {
+  return tex_obter_ajustada_vies(caminho, dw, dh, 0);
+}
+
+GLuint tex_obter_ajustada_round(const char *caminho, int dw, int dh) {
+  // +0.9 LSB bias before the truncating store: the closest measured match
+  // to the browser two-pass scaler at ~0.79x downscale (see header).
+  return tex_obter_ajustada_vies(caminho, dw, dh, (int)(0.9f * 65536.0f));
 }
 #endif
 

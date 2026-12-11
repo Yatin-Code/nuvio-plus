@@ -556,11 +556,11 @@ int main(void) {
     homeCom(HOME_LAYOUT_MODERNA, 0);
 #if defined(NV_TPK_NUVIO_HOME)
     assert(nuvioModernPosterRow(0));
-    assert(fabsf(alturaCabecalhoFil(0) - 59.2f) < 0.01f);  // 26px * 1.2 + 28px
-    assert(fabsf(fileiraGapDepois(0) - 48.0f) < 0.01f);    // modern rows-scroll gap
+    assert(fabsf(alturaCabecalhoFil(0) - 61.2f) < 0.01f);  // 26px * 1.2 + 30px (matched pair: cards at y=578)
+    assert(fabsf(fileiraGapDepois(0) - 51.0f) < 0.01f);    // modern rows-scroll gap (matched pair: 460px pitch)
     assert(estiloTituloFil(0) == TXT_G26B);                // CSS effective size: 26px
     espacoFil = 1.25f;
-    assert(fabsf(fileiraGapDepois(0) - 60.0f) < 0.01f);
+    assert(fabsf(fileiraGapDepois(0) - 63.75f) < 0.01f);
     espacoFil = 1.0f;
     nFileiras = 1;
     assert(fileiraGapDepois(0) == 0.0f);                   // CSS gap is between rows

@@ -2226,7 +2226,9 @@ static float alturaCabecalhoFil(int r) {
   if (gridContinue(r)) return 24.0f * 1.2f + 16.0f;  // medido: cartoes CW em y=505
   if (gridCatalogo(r)) return 24.0f * 1.2f + 12.0f;
 #endif
-  if (nuvioModernPosterRow(r)) return 26.0f * 1.2f + 28.0f;
+  // Measured on the matched 1080p pair: official poster cards start at
+  // y=578 (heading glyphs 523..546); 26*1.2+28 put native cards at 576.
+  if (nuvioModernPosterRow(r)) return 26.0f * 1.2f + 30.0f;
 #ifdef NV_TPK_NUVIO_HOME
   if (classicoOficial() && r >= 0 && r < nFileiras)
     return NV_HOME_CLASSIC_ROW_TITLE_H + 12.0f +
@@ -2240,8 +2242,10 @@ static float fileiraGapDepois(int r) {
   // O track classico tem 8px de padding antes da margem entre fileiras.
   if (classicoOficial()) return 8.0f + fileiraGap();
 #endif
+  // Measured row pitch on the matched pair: official headings 523 -> 983
+  // (460px); 48px gap gave 455. +2 header (above) and +3 here close it.
   if (nuvioModernPosterRow(r))
-    return r + 1 < nFileiras ? 48.0f * ajustes_espaco_fileiras() : 0.0f;
+    return r + 1 < nFileiras ? 51.0f * ajustes_espaco_fileiras() : 0.0f;
   return fileiraGap();
 }
 static TxtEstilo estiloTituloFil(int r) {
@@ -5393,9 +5397,13 @@ static float nuvioBannerTituloY(float bottom, float metaY, float minTop,
 // meta "Movie" 409..426, synopsis 457..480, first row heading 522..547,
 // posters start 582. The row already anchors at 518 with a 64px header, so
 // only the hero meta/synopsis need pinning; keep them above the row heading.
-#define NV_NUVIO_BANNER_META_Y0    409.0f
+// The Y0 constants sit 5/6px above the official GLYPH bands measured on the
+// matched 1080p pair (meta glyphs 409.., synopsis 458..): the native line
+// boxes for TXT_G24M / the synopsis style pad the glyphs down by that much,
+// which the pinned 409/457 missed (native glyphs landed at 414/464).
+#define NV_NUVIO_BANNER_META_Y0    404.0f
 #define NV_NUVIO_BANNER_META_Y1    426.0f
-#define NV_NUVIO_BANNER_SIN_Y0     457.0f
+#define NV_NUVIO_BANNER_SIN_Y0     451.0f
 #define NV_NUVIO_BANNER_SIN_Y1     480.0f
 #define NV_NUVIO_BANNER_ROW_HEAD_Y0 522.0f
 #define NV_NUVIO_BANNER_COPY_GAP   8.0f
@@ -8039,13 +8047,23 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
       // resampled like the browser (tex_obter_ajustada exact-size CPU cover,
       // steps 19/24 recipe): foco=1 cancels the GFX_CARD dim, varre pushes
       // the specular off-card, borda/veu desligados.
+      // Matched-pair measurement: the official art does NOT fill the
+      // 229x343 card — card border (2px, components-14) + frame border (2px)
+      // inset it to 221x339 at card+(4,4) (e.g. poster 2 art at 469,582
+      // 221x339 inside the 465,578 card). The rounded CPU variant matches
+      // the browser scaler at this ~0.79x scale better than truncating.
+      const GfxRect img = { card.x + 4.0f, card.y + 4.0f,
+                            card.w - 8.0f, card.h - 4.0f };
+      float raioImg = raio;
+      if (card.h > 4.0f && img.h > 0.0f)
+        raioImg = (raio * card.h - 2.0f) / img.h;
       GLuint tUse = t;
       float aspUse = tex_aspecto(caminho);
       const float pxu = gfx_px_por_unidade();
       if (caminho && caminho[0] && pxu > 0.0f) {
-        int dw = (int)lrintf(card.w * pxu), dh = (int)lrintf(card.h * pxu);
+        int dw = (int)lrintf(img.w * pxu), dh = (int)lrintf(img.h * pxu);
         if (dw > 0 && dh > 0) {
-          GLuint taj = tex_obter_ajustada(caminho, dw, dh);
+          GLuint taj = tex_obter_ajustada_round(caminho, dw, dh);
           if (taj) { tUse = taj; aspUse = dw / (float)dh; }
         }
       }
@@ -8062,7 +8080,7 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
       gfx_varre_atual = 10000.0f;
       memset(gfx_card_heroi_veu_atual, 0, sizeof gfx_card_heroi_veu_atual);
       gfx_tex_aspect_atual = aspUse;
-      gfx_rect(card, tUse, GFX_CARD, 1.0f, 0.0f, 0.0f, raio, 0, 0, 0, aArte);
+      gfx_rect(img, tUse, GFX_CARD, 1.0f, 0.0f, 0.0f, raioImg, 0, 0, 0, aArte);
       gfx_card_forcar_cover_atual = oldCover;
       gfx_card_veu_tela_atual = oldVeu;
       gfx_borda_foco_atual = oldBorda;
@@ -8984,6 +9002,9 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
                               float k, float maxW, int desenhar, TxtLinha *tl) {
   const Fileira *f = &fileiras[r];
   const float x0 = homeConteudoX();
+  // Matched-pair measurement: official modern row-heading glyphs sit 2px
+  // above the native TXT_G26B glyphs at the same anchor (523 vs 525).
+  if (nuvioModernPosterRow(r)) y -= 2.0f;
   const TxtEstilo estilo = estiloTituloFil(r);
   const int est = desenhar ? ajustes_titulo_fil() : 0;
   float ar, ag, ab;

@@ -86,6 +86,12 @@ GLuint tex_obter_larg_qualquer(const char *caminho, float largLayout);
 // bilinear — the rasterizer model measured against the official browser
 // frame). Returns 0 for non-local art; caller falls back to the cache.
 GLuint tex_obter_ajustada(const char *caminho, int dw, int dh);
+// Same exact-size CPU cover, but the intermediate bitmap rounds instead of
+// truncating (bias just under +1 LSB before the >>16). Measured offline
+// against the official modern-home frame: at the 288->221px poster scale
+// the browser's two-pass scaler lands nearer round(+0.9) than trunc
+// (exact pixels 8.7% vs 2.0% on poster 01, same MAE ~1.7).
+GLuint tex_obter_ajustada_round(const char *caminho, int dw, int dh);
 #endif
 // Para LOGO DE TITULO: igual as duas acima, mas o pedido fura a fila de rede e
 // a de decode (ate a frente do fundo de tela cheia). Ver tex_cache.c.
