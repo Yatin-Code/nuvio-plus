@@ -1259,6 +1259,53 @@ static const CatEp *primeiroEpRegular(void) {
   return primeiro;
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// 06.3: official computeNextEpisodeToWatch (metaDetailsScreenMethods-05:36),
+// shuffle aside. Sequence is the regular episodes in catalog order (specials
+// only when there is no regular one). A completed CW progress episode counts
+// as completed; the target is the first unwatched episode after the latest
+// completed one, else the first unwatched, else the sequence head.
+static int nuvioEpConcluido(const CatItem *ci, const CatEp *ep) {
+  if (!ci || !ep) return 0;
+  if (vistoep_estado(ci->imdb, ep->temporada, ep->episodio) == 1) return 1;
+  return ci->progresso > 0 && ci->progresso >= ajustes_cw_concluido() &&
+         ci->temporada == ep->temporada && ci->episodio == ep->episodio;
+}
+static const CatEp *nuvioProximoEp(void) {
+  const CatItem *ci = cat_item(idx);
+  int n = cat_n_episodios(idx), i, temRegular = 0, ultimo = -1, pos = 0;
+  const CatEp *cabeca = NULL;
+  if (!ci) return primeiroEpRegular();
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (ep && ep->temporada > 0) { temRegular = 1; break; }
+  }
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || (temRegular ? ep->temporada <= 0 : ep->temporada != 0)) continue;
+    if (!cabeca) cabeca = ep;
+    if (nuvioEpConcluido(ci, ep)) ultimo = pos;
+    pos++;
+  }
+  if (!cabeca) return primeiroEpRegular();
+  pos = 0;
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || (temRegular ? ep->temporada <= 0 : ep->temporada != 0)) continue;
+    if (pos > ultimo && !nuvioEpConcluido(ci, ep)) return ep;
+    pos++;
+  }
+  pos = 0;
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(idx, i);
+    if (!ep || (temRegular ? ep->temporada <= 0 : ep->temporada != 0)) continue;
+    if (!nuvioEpConcluido(ci, ep)) return ep;
+    pos++;
+  }
+  return cabeca;
+}
+#endif
+
 static int epVisiveis(void) {
   int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, q = 0;
   if (n < 1) return 0;
@@ -2096,7 +2143,13 @@ static void abrirInterno(const HomeItem *it) {
         ci0->temporada >= 0 && ci0->episodio > 0) {
       t = ci0->temporada; e = ci0->episodio; achou = 1;
     } else {
+#ifdef NV_TPK_NUVIO_HOME
+      // 06.3: sem retomada em curso, a abertura cai no proximo nao visto
+      // (computeNextEpisodeToWatch), nao no primeiro episodio regular.
+      const CatEp *e0 = nuvioProximoEp();
+#else
       const CatEp *e0 = primeiroEpRegular();
+#endif
       if (e0) { t = e0->temporada; e = e0->episodio; achou = 1; }
     }
     if (achou && ci0) {

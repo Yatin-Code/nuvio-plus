@@ -329,7 +329,8 @@ int main(void) {
   // 06.3: resume target and spoiler blur. Official
   // metaDetailsScreenMethods-05-resolve-initial-selected-season.js:206-223
   // uses resume season/episode when present, else the next-to-watch episode;
-  // native uses the Continue Watching season/episode else primeiroEpRegular().
+  // native uses the Continue Watching season/episode, else (flag-on) the
+  // next-unwatched episode, else (legacy) primeiroEpRegular().
   // Spoiler blur is ajustes_desfocar_nao_assistidos() && !watched, the same
   // condition as metaDetailsScreenMethods-10:31.
   {
@@ -353,6 +354,37 @@ int main(void) {
       ci->progresso = 50; ci->temporada = 2; ci->episodio = 1; }
     { const CatItem *ci = cat_item(idx);
       assert(ci->temporada == 2 && ci->episodio == 1); }
+#ifdef NV_TPK_NUVIO_HOME
+    // 06.3 flag-on: without an in-progress resume the opening target is the
+    // official next-unwatched episode (computeNextEpisodeToWatch), not the
+    // first regular one. Legacy keeps primeiroEpRegular (asserted above).
+    { CatItem ser2 = {0};
+      CatEp eps2[4] = {0};
+      snprintf(ser2.titulo, sizeof ser2.titulo, "Series 06");
+      snprintf(ser2.tipo, sizeof ser2.tipo, "series");
+      snprintf(ser2.imdb, sizeof ser2.imdb, "tt0000099");
+      ser2.nTemporadas = 2; ser2.temporadas[0] = 1; ser2.temporadas[1] = 2;
+      eps2[0].temporada = 0; eps2[0].episodio = 1;   // special: out of sequence
+      eps2[1].temporada = 1; eps2[1].episodio = 1;
+      eps2[2].temporada = 1; eps2[2].episodio = 2;
+      eps2[3].temporada = 2; eps2[3].episodio = 1;
+      cat_definir_tudo(&ser2, 1, NULL, 0);
+      cat_definir_episodios(0, eps2, 4);
+      idx = 0;
+      vistoep_definir("tt0000099", 1, 1, 1);
+      { const CatEp *p = nuvioProximoEp();
+        assert(p && p->temporada == 1 && p->episodio == 2); }
+      // A completed CW progress episode counts as completed: next is 2x1.
+      { CatItem *ci = cat_item(0);
+        ci->progresso = 95; ci->temporada = 1; ci->episodio = 2; }
+      { const CatEp *p = nuvioProximoEp();
+        assert(p && p->temporada == 2 && p->episodio == 1); }
+      // All completed: official falls back to the sequence head.
+      vistoep_definir("tt0000099", 1, 2, 1);
+      vistoep_definir("tt0000099", 2, 1, 1);
+      { const CatEp *p = nuvioProximoEp();
+        assert(p && p->temporada == 1 && p->episodio == 1); } }
+#endif
     puts("06.3 resume target and spoiler blur conditions: ok");
   }
 
