@@ -99,6 +99,10 @@ int main(void) {
   experiencia_escolher_layout(EXP_ESCOLHA_GRADE);
   assert(ajustes_home_layout_grid_oficial());
   assert(layoutHome() == HOME_LAYOUT_PADRAO);
+  // A correcao de quebra da sinopse e SO do classico: na GRADE a largura
+  // volta intacta (524), sem dividir pelo fator da InterDisplay.
+  assert(!classicoOficial());
+  assert(proximo(larguraSinopseClassicOficial(524.0f), 524.0f));
 
   // CLASSIC: a escolha comanda o layout (mesmo com o valor local em pe) e as
   // medidas caem nos numeros oficiais do CSS.
@@ -164,6 +168,61 @@ int main(void) {
   // .home-row-title 24/600 (o titulo de fileira plain, nao a skin Ilha).
   assert(estiloTituloFil(0) == TXT_W20_24B);
   conferirCopiaHero();
+
+  // QUEBRA DA SINOPSE (piloto 12/12): a InterDisplay embarcada e ~5% mais
+  // estreita que a Inter oficial, entao a caixa de 544px quebrava a sinopse
+  // do fixture em 2 linhas onde o oficial quebra em 3 (deslocando logo,
+  // meta e chips ~28px). A largura util do classico sai dividida pelo fator
+  // medido; as quebras abaixo sao com a MEDIDA REAL da fonte embarcada
+  // (txt_largura / txt_bloco_corta so medem, alpha=0, sem desenhar).
+  {
+    assert(txt_iniciar("deploy/app", 1.0f));
+    const float largCss = 544.0f, largSin = larguraSinopseClassicOficial(largCss);
+    assert(proximo(largSin, largCss / NV_NUVIO_CLASSIC_SIN_FATOR));
+    assert(largSin < largCss);
+    // A sinopse do fixture (shots/3.tsv, a mesma das capturas do piloto).
+    const char *sinFixture =
+        "Sinopse de enchimento, comprida o bastante para ocupar as linhas que o "
+        "destaque reserva para ela, como num titulo de verdade.";
+    const char *linhaOficial1 =
+        "Sinopse de enchimento, comprida o bastante para ocupar as";
+    // Na largura corrigida a 1a linha oficial cabe, mas acrescentar "linhas"
+    // (a quebra nativa de 2 linhas) nao cabe: e exatamente a quebra oficial.
+    assert(txt_largura(TXT_G18R, linhaOficial1) <= (int)largSin);
+    assert(txt_largura(TXT_G18R,
+                       "Sinopse de enchimento, comprida o bastante para ocupar as linhas") >
+           (int)largSin);
+    // Altura medida pelo MESMO caminho do desenho (medir alpha=0, 4 linhas):
+    // 3 linhas na corrigida, 2 na caixa crua do CSS.
+    float hCorr = txt_bloco_corta(TXT_G18R, sinFixture, 255, 255, 255,
+                                  -1, 0, largSin, 27.9f, 0, 4);
+    float hCrua = txt_bloco_corta(TXT_G18R, sinFixture, 255, 255, 255,
+                                  -1, 0, largCss, 27.9f, 0, 4);
+    assert(proximo(hCorr, 3.0f * 27.9f));
+    assert(proximo(hCrua, 2.0f * 27.9f));
+    // Copia curta: 1 linha nas duas larguras (a correcao nao inventa quebra).
+    const char *curta = "Uma familia descobre um segredo antigo.";
+    assert(proximo(txt_bloco_corta(TXT_G18R, curta, 255, 255, 255,
+                                   -1, 0, largSin, 27.9f, 0, 4),
+                   27.9f));
+    assert(proximo(txt_bloco_corta(TXT_G18R, curta, 255, 255, 255,
+                                   -1, 0, largCss, 27.9f, 0, 4),
+                   27.9f));
+    // Copia longa: o teto de 4 linhas do bloco continua valendo nas duas.
+    const char *longa =
+        "Sinopse de enchimento, comprida o bastante para ocupar as linhas que o "
+        "destaque reserva para ela, como num titulo de verdade. "
+        "Sinopse de enchimento, comprida o bastante para ocupar as linhas que o "
+        "destaque reserva para ela, como num titulo de verdade. "
+        "Sinopse de enchimento, comprida o bastante para ocupar as linhas que o "
+        "destaque reserva para ela, como num titulo de verdade.";
+    assert(proximo(txt_bloco_corta(TXT_G18R, longa, 255, 255, 255,
+                                   -1, 0, largSin, 27.9f, 0, 4),
+                   4.0f * 27.9f));
+    assert(proximo(txt_bloco_corta(TXT_G18R, longa, 255, 255, 255,
+                                   -1, 0, largCss, 27.9f, 0, 4),
+                   4.0f * 27.9f));
+  }
 
   // Persistencia por perfil (experiencia-p1.txt): recarregar mantem a escolha.
   experiencia_perfil_carregar(1);

@@ -1,7 +1,7 @@
 name: Native C Pilot Tizen 6
 on:
   push:
-    branches: [forge/native-pilot-20261212]
+    branches: [forge/classic-home-2.0.10]
     paths: ['src/**', 'tools/**', 'tizen-tpk/**', '.github/workflows/native-pilot.yml']
 permissions:
   contents: read
@@ -58,8 +58,8 @@ jobs:
           trap 'rm -f local.properties' EXIT
           printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nTV_LOGIN_WEB_BASE_URL=https://nuvio.tv/tv-login\n' "${URL%/}" "$ANON" > local.properties
           # Increase the pilot update version without changing the legacy app.
-          sed -i 's/"version": "2.0.8"/"version": "2.0.9"/' deploy/app/appinfo.json
-          sed -i 's/version="2.0.8"/version="2.0.9"/' tools/tizen-config.xml
+          sed -i 's/"version": "2.0.8"/"version": "2.0.10"/' deploy/app/appinfo.json
+          sed -i 's/version="2.0.8"/version="2.0.10"/' tools/tizen-config.xml
           tools/env.sh --require-core >/dev/null
           bash tools/tpk.sh
       - name: Validate native ARM package and remove default SDK signatures

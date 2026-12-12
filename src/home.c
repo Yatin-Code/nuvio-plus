@@ -5422,19 +5422,35 @@ static TxtEstilo nuvioBannerTituloEstilo(void) { return TXT_TITULO1; }
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
 static float vitTeto, vitTopoBloco;
 #ifdef NV_TPK_NUVIO_HOME
+// A InterDisplay-Regular embarcada (TXT_G18R, 18px) e mais estreita que a
+// Inter oficial do navegador, entao a MESMA caixa quebra a sinopse uma linha
+// mais tarde que o oficial (medido nas capturas 1920x1080 do piloto, mesma
+// sinopse: a 1a linha oficial ocupa 505px de tinta contra 480px de avanco da
+// InterDisplay para a string identica; 2a linha 486 contra 469 — fator ~1,05).
+// Correcao REUTILIZAVEL desta fonte, so no CLASSICO: a largura util da quebra
+// e a do CSS dividida pelo fator, e a medida (alpha=0) e o desenho usam a
+// MESMA largura corrigida — assim a quebra imita a da Inter oficial sem
+// esticar glifo, sem mudar o corpo (18px) e sem custo por quadro alem de um
+// txt_bloco_corta que ja existia. GRADE e os chips NAO passam por aqui: os
+// estilos deles ja carregam a compensacao de corpo propria (text.h).
+#define NV_NUVIO_CLASSIC_SIN_FATOR 1.05f
+static float larguraSinopseClassicOficial(float larguraCss) {
+  return classicoOficial() ? larguraCss / NV_NUVIO_CLASSIC_SIN_FATOR : larguraCss;
+}
 static void desenhaCopiaHomeOficial(const CatItem *ci, GLuint logo, const char *urlLogo,
                                    float x, float base, float aTitulo, float aCopy) {
   if (!ci) return;
   // components-13.css e components-15.css: caixas 640/620 e padding 48.
   const float largura = classicoOficial() ? 544.0f : 524.0f, entrelinha = 27.9f;
+  const float larguraSin = larguraSinopseClassicOficial(largura);
   x += 22.0f;
   float y = base - 22.0f;
   if (ci->sinopse[0] && ajustes_hero_sinopse()) {
     float h = txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
-                             -1, 0, largura, entrelinha, 0, 4);
+                             -1, 0, larguraSin, entrelinha, 0, 4);
     y -= h;
     txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
-                    x, y, largura, entrelinha, 0.82f * aCopy, 4);
+                    x, y, larguraSin, entrelinha, 0.82f * aCopy, 4);
     y -= 8.0f;
   }
   // O catalogo usa "Filme · Genero · Genero". A Grade mostra os generos
