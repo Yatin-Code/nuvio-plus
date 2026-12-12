@@ -69,15 +69,16 @@ static double qrPrazoResposta(const char *json, const char *fim) {
   double prazo = js_num(json, fim, "expires_at_millis", 0);
   if (!prazo) prazo = js_num(json, fim, "expiresAtMillis", 0);
   if (!prazo) {
+    // js_num also accepts numeric prefixes of strings. An ISO timestamp
+    // would otherwise read as its year and expire immediately in 1970.
+    char data[80];
+    if ((js_texto(json, fim, "expires_at", data, sizeof data) ||
+         js_texto(json, fim, "expiresAt", data, sizeof data)) &&
+        strlen(data) >= 10 && data[4] == '-' && data[7] == '-')
+      return (double)js_ms_iso(data);
     prazo = js_num(json, fim, "expires_at", 0);
     if (!prazo) prazo = js_num(json, fim, "expiresAt", 0);
     if (prazo > 0 && prazo < 10000000000.0) prazo *= 1000.0;
-  }
-  if (!prazo) {
-    char data[80];
-    if (js_texto(json, fim, "expires_at", data, sizeof data) ||
-        js_texto(json, fim, "expiresAt", data, sizeof data))
-      prazo = (double)js_ms_iso(data);
   }
   return prazo > 0 ? prazo : 0;
 }

@@ -15,7 +15,7 @@ for caso in renova504 renova0 renova429 renova400 rpc401 pedir504 pedir0 pedir40
   rm -rf "$dir"
 done
 cc "${flags[@]}" -DNV_TPK_NUVIO_HOME src/sessao.c src/js.c src/jsw.c tests/sessao_fora.c tests/sessao_boundary_stub.c -o "$bin"
-for caso in qr-device qr-legacy qr-custom qr-explicit qr-partial qr-400; do
+for caso in qr-device qr-legacy qr-custom qr-explicit qr-partial qr-400 qr-iso; do
   mkdir "$testdir/$caso"
   NV_T_DIR="$testdir/$caso" "$bin" "$caso"
 done

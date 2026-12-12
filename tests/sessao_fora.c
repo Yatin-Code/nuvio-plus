@@ -192,6 +192,23 @@ int main(int argc, char **argv) {
     }
     return falhas != 0;
   }
+  if (!strcmp(caso, "qr-iso")) {
+    char json[320], stamp[64];
+    time_t future = time(NULL) + 120;
+    struct tm utc;
+    gmtime_r(&future, &utc);
+    strftime(stamp, sizeof stamp, "%Y-%m-%dT%H:%M:%S.123456+00:00", &utc);
+    snprintf(json, sizeof json, "[{\"device_code\":\"abc\",\"user_code\":\"SHORT1\","
+             "\"verification_uri_complete\":\"https://nuvio.tv/link?code=SHORT1\","
+             "\"expires_at\":\"%s\"}]", stamp);
+    corpoPedir = json;
+    sessao_login_comecar();
+    esperarFluxo(SES_AGUARDANDO);
+    unsigned limit = sessao_qr_limite_ms();
+    confere("ISO datetime is not parsed as a numeric year",
+            sessao_estado() == SES_AGUARDANDO && limit > 117000 && limit < 121000);
+    return falhas != 0;
+  }
   if (!strcmp(caso, "qr-expira")) {
     legacy = 1;
     char json[200];
