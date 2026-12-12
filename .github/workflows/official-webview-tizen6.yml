@@ -34,6 +34,9 @@ jobs:
           mapfile -t builds < <(find bin/Release -type f -name '*.tpk')
           test "${#builds[@]}" -eq 1
           cp "${builds[0]}" Nuvio-Web-Pilot-Tizen6.tpk
+          # The SDK applies obsolete sample certificates by default. Keep the
+          # download unsigned for the owner's Samsung author and distributor.
+          zip -q -d Nuvio-Web-Pilot-Tizen6.tpk author-signature.xml signature1.xml
       - name: Verify every web file against the release
         run: python3 verify.py official.wgt Nuvio-Web-Pilot-Tizen6.tpk
       - uses: actions/upload-artifact@v4

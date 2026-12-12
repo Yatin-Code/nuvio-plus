@@ -49,4 +49,5 @@ with zipfile.ZipFile(package) as app:
     print('Official release SHA-256',EXPECTED)
     print('Files matching byte for byte:',len(actual))
     print('TPK bytes',package.stat().st_size,'SHA-256',digest(package.read_bytes()))
-    print('Signature files:',[n for n in got if '/' not in n and 'signature' in n])
+    assert not any('/' not in n and 'signature' in n for n in got)
+    print('Unsigned test package for device signing')
