@@ -48,8 +48,7 @@ int main(void) {
     nvLoginQrDuracao(0u, d, sizeof d);      assert(!strcmp(d, "00:00"));
   }
   assert(!strcmp(nvLoginQrStatus(SES_PEDINDO, 0), "Gerando QR Code…"));
-  assert(!strcmp(nvLoginQrStatus(SES_AGUARDANDO, 0),
-                 "Escaneie o QR Code ou digite o código curto no navegador."));
+  assert(!nvLoginQrStatus(SES_AGUARDANDO, 0)[0]); // Do not echo the subtitle.
   assert(!strcmp(nvLoginQrStatus(SES_TROCANDO, 0), "Finalizando acesso…"));
   assert(!strcmp(nvLoginQrStatus(SES_LOGADO, 0), "Login realizado com sucesso"));
   assert(!strcmp(nvLoginQrStatus(SES_ERRO, 1),
@@ -80,14 +79,14 @@ int main(void) {
   assert(!strcmp(nvLoginQrErroAmigavel("HTTP 404 Not Found"),
                  "O login por QR está temporariamente indisponível. Tente novamente mais tarde."));
   assert(!strcmp(nvLoginQrErroAmigavel("falha   \n\t grave"),
-                 "QR indisponível: falha grave"));
+                 "falha grave"));
   {
     char longa[220], amigavel[256];
     int i;
     for (i = 0; i < 200; i++) longa[i] = 'a';
     longa[200] = 0;
     snprintf(amigavel, sizeof amigavel, "%s", nvLoginQrErroAmigavel(longa));
-    assert(strstr(amigavel, "QR indisponível: ") == amigavel);
+    assert(strlen(amigavel) == 160);
     assert(strlen(amigavel) < 190);
     assert(!strcmp(amigavel + strlen(amigavel) - 3, "..."));
   }

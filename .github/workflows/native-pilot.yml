@@ -57,6 +57,8 @@ jobs:
           umask 077
           trap 'rm -f local.properties' EXIT
           printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nTV_LOGIN_WEB_BASE_URL=https://nuvio.tv/tv-login\n' "${URL%/}" "$ANON" > local.properties
+          # Increase the pilot update version without changing the legacy app.
+          sed -i 's/"version": "2.0.8"/"version": "2.0.9"/' deploy/app/appinfo.json
           tools/env.sh --require-core >/dev/null
           bash tools/tpk.sh
       - name: Validate native ARM package and remove default SDK signatures

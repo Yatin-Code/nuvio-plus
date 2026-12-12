@@ -229,12 +229,13 @@ static const char *nvLoginQrErroAmigavel(const char *bruto) {
   if (strstr(norm, "unsupported method") || strstr(norm, "error response") ||
       strstr(norm, "http 5") || strstr(norm, "http 404") || strstr(norm, "http 405"))
     return "O login por QR está temporariamente indisponível. Tente novamente mais tarde.";
-  {
-    char razao[176];
-    size_t n = strlen(original);
-    if (n > 160) snprintf(razao, sizeof razao, "%.*s...", 157, original);
-    else snprintf(razao, sizeof razao, "%s", original);
-    snprintf(msg, sizeof msg, i18n("QR indisponível: %s"), razao);
+  // Session errors are already localized. Keep truncated UTF-8 intact.
+  if (strlen(original) > 160) {
+    int cut = 157;
+    while (cut && ((unsigned char)original[cut] & 0xc0) == 0x80) cut--;
+    snprintf(msg, sizeof msg, "%.*s...", cut, original);
+  } else {
+    snprintf(msg, sizeof msg, "%s", original);
   }
   return msg;
 }
@@ -246,7 +247,7 @@ static const char *nvLoginQrStatus(SesEstado st, int expirou) {
     case SES_PEDINDO: return "Gerando QR Code…";
     case SES_AGUARDANDO: return sessao_qr_confirmou_pendencia()
       ? "Aguardando aprovação no seu celular…"
-      : "Escaneie o QR Code ou digite o código curto no navegador.";
+      : "";  // The card subtitle already provides the scan instructions.
     case SES_TROCANDO: return "Finalizando acesso…";
     case SES_LOGADO: return "Login realizado com sucesso";
     case SES_ERRO:
@@ -1010,7 +1011,7 @@ static void loginNuvioDesenhar(Uint32 agora) {
   float cx = cardX + cardW * 0.5f;
   float x = cardX + NV_LOGIN_CARD_PAD_X;
   float w = cardW - 2.0f * NV_LOGIN_CARD_PAD_X;
-  float hTitle = 56.0f, hSubtitle = 29.7f, hInstruction = 27.0f;
+  float hTitle = 56.0f, hSubtitle = 29.7f;
   float hManual = 24.3f, hCode = 31.9f, hExpiry = 24.3f;
   float hQr = NV_LOGIN_QR_LADO, hStatusLine = 29.7f, hTerms = 20.25f;
   const char *msg = NULL;
@@ -1028,16 +1029,15 @@ static void loginNuvioDesenhar(Uint32 agora) {
       float hHeader = hTitle + hSubtitle + NV_LOGIN_GAP;
       float hStatus = nvLoginBloco(TXT_CAPTION, msg, 179, 179, 179, cx, 0.0f,
                                    w - 2.0f * NV_LOGIN_STATUS_PAD_H, hStatusLine, 0, 0);
-      float flex = hHeader + hInstruction + hQr - 2.0f * NV_LOGIN_QR_PAD +
+      float flex = hHeader + hQr - 2.0f * NV_LOGIN_QR_PAD +
                    hManual + hCode + hExpiry + hStatus + hTerms + NV_LOGIN_ACTION_H;
-      float fixo = 2.0f * (NV_LOGIN_QR_PAD + NV_LOGIN_STATUS_PAD_V) +
-                   2.0f + 4.0f + 22.0f + 8.0f * NV_LOGIN_GAP;
+      float fixo = 2.0f * NV_LOGIN_QR_PAD + 2.0f + 4.0f + 22.0f + 6.0f * NV_LOGIN_GAP;
+      if (hStatus > 0.0f) fixo += 2.0f * NV_LOGIN_STATUS_PAD_V + NV_LOGIN_GAP;
       float livre = cardH - NV_LOGIN_CARD_PAD_TOP - NV_LOGIN_CARD_PAD_BOTTOM - 2.0f;
       float escala = fminf(1.0f, (livre - fixo) / flex);
       float cabecalho = (hHeader * escala - NV_LOGIN_GAP) / (hTitle + hSubtitle);
       hTitle *= cabecalho;
       hSubtitle *= cabecalho;
-      hInstruction *= escala;
       hManual *= escala;
       hCode *= escala;
       hExpiry *= escala;
@@ -1089,7 +1089,7 @@ static void loginNuvioDesenhar(Uint32 agora) {
       ? "Digite seu e-mail e senha para continuar."
       : "Escaneie o QR Code ou digite o código curto no navegador.";
     y += nvLoginLinha(TXT_CAPTION, sub, 179, 179, 179, cx, y, w, hSubtitle) + NV_LOGIN_GAP;
-    y += nvLoginLinha(TXT_AJ_SUB, sub, 179, 179, 179, cx, y, w, hInstruction) + NV_LOGIN_GAP; }
+  }
 
   if (modo == LG_EMAIL) {
     float fy = y, fx = cx - NV_LOGIN_FORM_W * 0.5f;

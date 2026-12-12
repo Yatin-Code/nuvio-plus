@@ -24,6 +24,12 @@
 #include <time.h>
 #ifdef NV_TPK_NUVIO_HOME
 #include <stdatomic.h>
+#include <assert.h>
+extern const char *sessao_qr_codigo_curto(void);
+extern const char *sessao_qr_url_manual(void);
+static const char *base = "https://nuvio.tv/tv-login";
+static const char *expected = "https://nuvio.tv/link";
+static int legacy, legacyCalls;
 #endif
 #include "nvtmp.h"
 
@@ -61,8 +67,14 @@ static _Atomic int segurarPoll, iniciouPoll;
 #define JWT_BOM     "x.eyJzdWIiOiJ1MSIsImV4cCI6NDEwMjQ0NDgwMH0.y"
 
 int nuvem_pronta(void) { return 1; }
-const char *nuvem_base_login(void) { return "https://login.exemplo/tv"; }
-int nuvem_erro_ausente(const char *c) { (void)c; return 0; }
+const char *nuvem_base_login(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  return base;
+#else
+  return "https://login.exemplo/tv";
+#endif
+}
+int nuvem_erro_ausente(const char *c) { return c && strstr(c, "PGRST202") != NULL; }
 void nuvem_falhou(void) { falhasFreio++; }
 void nuvem_ok(void) { }
 const char *nuvem_ultimo_erro(void) { return ""; }
@@ -79,6 +91,24 @@ char *nuvem_post(const char *caminho, const char *corpo, const char *bearer, int
       ? "{\"access_token\":\"" JWT_BOM "\",\"refresh_token\":\"r2\"}"
       : stRenovar == 400 ? "{\"error\":\"invalid_grant\"}" : "error code: 504", status);
   }
+#ifdef NV_TPK_NUVIO_HOME
+  if (strstr(caminho, "/auth/v1/signup"))
+    assert(strstr(corpo, "\"tv_client\":\"tizen\""));
+  if (strstr(caminho, "start_device_login_session")) {
+    char redirect[256];
+    snprintf(redirect, sizeof redirect, "\"p_redirect_base_url\":\"%s\"", expected);
+    assert(strstr(corpo, redirect) && strstr(corpo, "\"p_device_type\":\"tv\""));
+    if (legacy) return resposta(404, "PGRST202 start_device_login_session", status);
+    return resposta(stPedir, corpoPedir ? corpoPedir :
+      "[{\"device_code\":\"abc\",\"user_code\":\"SHORT1\","
+      "\"verification_uri\":\"https://nuvio.tv/link\","
+      "\"verification_uri_complete\":\"https://nuvio.tv/link?code=SHORT1\"}]", status);
+  }
+  if (strstr(caminho, "start_tv_login_session")) {
+    legacyCalls++;
+    assert(legacy && strstr(corpo, "\"p_redirect_base_url\":\"https://nuvio.tv/tv-login\""));
+  }
+#endif
   if (strstr(caminho, "/auth/v1/signup"))
     return resposta(200, "{\"access_token\":\"" JWT_BOM "\",\"refresh_token\":\"anon\"}", status);
   if (strstr(caminho, "start_tv_login_session"))
@@ -136,9 +166,36 @@ int main(int argc, char **argv) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   printf("-- sessao: %s\n", caso);
 #ifdef NV_TPK_NUVIO_HOME
+  if (!strcmp(caso, "qr-device") || !strcmp(caso, "qr-legacy") ||
+      !strcmp(caso, "qr-custom") || !strcmp(caso, "qr-explicit") ||
+      !strcmp(caso, "qr-partial") || !strcmp(caso, "qr-400")) {
+    legacy = !strcmp(caso, "qr-legacy");
+    if (!strcmp(caso, "qr-custom")) {
+      base = "https://example.test/server/tv-login";
+      expected = "https://example.test/server/link";
+    }
+    if (!strcmp(caso, "qr-explicit")) base = expected = "https://example.test/verify";
+    if (!strcmp(caso, "qr-400")) stPedir = 400;
+    if (!strcmp(caso, "qr-partial")) corpoPedir = "{\"device_code\":\"private\"}";
+    sessao_login_comecar();
+    esperarFluxo(SES_AGUARDANDO);
+    confere("legacy called only for missing device RPC", legacyCalls == legacy);
+    if (stPedir == 400 || corpoPedir) {
+      confere("no private polling code shown on failure",
+              sessao_estado() == SES_ERRO && !sessao_url_login()[0] && !sessao_codigo()[0]);
+    } else {
+      confere("ready to poll", sessao_estado() == SES_AGUARDANDO && !strcmp(sessao_codigo(), "abc"));
+      confere("short code", !strcmp(sessao_qr_codigo_curto(), legacy ? "abc" : "SHORT1"));
+      confere("manual address", !strcmp(sessao_qr_url_manual(), legacy ? base : "https://nuvio.tv/link"));
+      confere("QR from response", !strcmp(sessao_url_login(), legacy ?
+              "https://login.exemplo/tv?code=abc" : "https://nuvio.tv/link?code=SHORT1"));
+    }
+    return falhas != 0;
+  }
   if (!strcmp(caso, "qr-expira")) {
-    char json[120];
-    snprintf(json, sizeof json, "{\"code\":\"abc\",\"expiresAtMillis\":%lld}",
+    legacy = 1;
+    char json[200];
+    snprintf(json, sizeof json, "{\"code\":\"abc\",\"web_url\":\"https://nuvio.tv/tv-login?code=abc\",\"expiresAtMillis\":%lld}",
              ((long long)time(NULL) + 30) * 1000);
     corpoPedir = json;
     sessao_login_comecar();
@@ -150,6 +207,7 @@ int main(int argc, char **argv) {
     return falhas != 0;
   }
   if (!strcmp(caso, "qr-refresh")) {
+    legacy = 1;
     atomic_store(&segurarPoll, 1);
     sessao_login_comecar();
     esperarFluxo(SES_AGUARDANDO);

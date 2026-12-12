@@ -408,10 +408,12 @@ static void copiarAcesso(char *dst, size_t n) {
 static int sessaoAnonima(void) {
   char *resp;
   int st = 0;
-  // Mesmo corpo do web: o `data` marca de onde veio a sessao, e o servidor usa
-  // isso nos relatorios dele.
-  resp = loginPost("anonymous-signup", "/auth/v1/signup",
-                    "{\"data\":{\"tv_client\":\"webos\"}}", NULL, &st);
+#ifdef NV_TPK_NUVIO_HOME
+  const char *client = "{\"data\":{\"tv_client\":\"tizen\"}}";
+#else
+  const char *client = "{\"data\":{\"tv_client\":\"webos\"}}";
+#endif
+  resp = loginPost("anonymous-signup", "/auth/v1/signup", client, NULL, &st);
   if (resp && st >= 200 && st < 300 && guardarTokens(resp, 1)) { free(resp); return 1; }
   free(resp);
   // A transport/server failure cannot be fixed by changing the grant. Only
@@ -602,6 +604,25 @@ char *sessao_funcao(const char *nome, const char *corpoJson, int *status) {
 
 // ---------------------------------------------------------------- login
 
+#ifdef NV_TPK_NUVIO_HOME
+// Match qrLoginService.resolveRedirectBaseUrl. The stored setting is the
+// legacy TV URL. Device login uses the sibling /link on the same server.
+// Keep nonstandard explicit routes intact, including already-configured /link.
+static const char *deviceLoginBase(char *out, size_t cap) {
+  const char *base = nuvem_base_login();
+  const char *scheme = strstr(base, "://");
+  const char *path = scheme ? strchr(scheme + 3, '/') : NULL;
+  const char *last = strrchr(base, '/');
+  if (!path || path == scheme + 3 || strpbrk(base, "?#") || strcmp(last, "/tv-login"))
+    return base;
+  size_t prefix = (size_t)(last - base);
+  if (prefix + sizeof "/link" > cap) return base;
+  memcpy(out, base, prefix);
+  memcpy(out + prefix, "/link", sizeof "/link");
+  return out;
+}
+#endif
+
 // Passo 1+2, no fio: sessao anonima e pedido do codigo.
 static void *fioPedir(void *u) {
   Jsw w;
@@ -652,14 +673,14 @@ static void *fioPedir(void *u) {
   // with p_device_type "tv" and the Tizen label (tizenAdapter.js:110-112).
   // Only a missing-function answer falls back to start_tv_login_session
   // (isMissingDeviceLoginFunction, authManager.js:52-58), whose row is then
-  // mapped field-by-field like the official legacy branch. Live-server
-  // correctness of the device RPC is unproven until a real account runs it.
+  // mapped field-by-field like the official legacy branch.
   {
     int legado = 0;
+    char deviceBase[300];
     jsw_iniciar(&w);
     jsw_obj_ini(&w);
     jsw_cs(&w, "p_device_nonce", nonce);
-    jsw_cs(&w, "p_redirect_base_url", nuvem_base_login());
+    jsw_cs(&w, "p_redirect_base_url", deviceLoginBase(deviceBase, sizeof deviceBase));
     jsw_cs(&w, "p_device_type", "tv");
     jsw_cs(&w, "p_device_name", "Tizen TV");
     jsw_obj_fim(&w);
@@ -721,6 +742,9 @@ static void *fioPedir(void *u) {
         js_texto(resp, fim, "verification_uri", qrUrlManual, sizeof qrUrlManual);
         if (!qrUrlManual[0]) js_texto(resp, fim, "verificationUri", qrUrlManual, sizeof qrUrlManual);
       }
+      // Never turn the private polling code into a QR URL on incomplete data.
+      if (!codigo[0] || !qrCodigoCurto[0] || !urlLogin[0])
+        codigo[0] = qrCodigoCurto[0] = urlLogin[0] = qrUrlManual[0] = 0;
       prazo = qrPrazoResposta(resp, fim);
       if (prazo > 0)
         atomic_store_explicit(&qrPrazoAtualMs, (unsigned long long)prazo, memory_order_relaxed);
@@ -778,8 +802,10 @@ static void *fioPedir(void *u) {
                   i18n("O servidor da conta Nuvio recusou o pedido do código (HTTP %d). Tente de novo em alguns minutos."), st);
     if (!emailPedido && estado != SES_EMAIL) estado = SES_ERRO;
   } else {
+#ifndef NV_TPK_NUVIO_HOME
     if (!urlLogin[0])
       snprintf(urlLogin, sizeof urlLogin, "%s?code=%s", nuvem_base_login(), codigo);
+#endif
     if (!emailPedido && estado != SES_EMAIL) estado = SES_AGUARDANDO;
   }
   free(resp);
