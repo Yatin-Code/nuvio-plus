@@ -831,7 +831,7 @@ static int layoutHome(void) {
 }
 static int nuvioHomeModerna(void) {
 #ifdef NV_TPK_NUVIO_HOME
-  return ajustes_home_layout() == HOME_LAYOUT_MODERNA;
+  return !gridOficial() && ajustes_home_layout() == HOME_LAYOUT_MODERNA;
 #else
   return 0;
 #endif
@@ -847,8 +847,11 @@ static int nuvioHomeModerna(void) {
 static int classicoOficial(void) {
   return ajustes_home_layout_classico_oficial();
 }
-#define NV_HOME_PAD_BANNER_H     ((classicoOficial() || gridOficial()) ? 400.0f : NV_PAD_BANNER_H)
-#define NV_HOME_PAD_TOPO_FIL     ((classicoOficial() || gridOficial()) ? 400.0f : NV_PAD_TOPO_FIL)
+// Classic: 400px de copia (components-15.css), 22px de padding em
+// cada lado e uma margem inferior de 18px (components-12.css).
+// Na Grade, a arte termina em y=443 e as fileiras comecam em y=461.
+#define NV_HOME_PAD_BANNER_H     (gridOficial() ? 443.0f : (classicoOficial() ? 444.0f : NV_PAD_BANNER_H))
+#define NV_HOME_PAD_TOPO_FIL     (gridOficial() ? 461.0f : (classicoOficial() ? 462.0f : NV_PAD_TOPO_FIL))
 #define NV_HOME_PAD_TEXTO_BASE   ((classicoOficial() || gridOficial()) ? 48.0f : NV_PAD_TEXTO_BASE)
 #define NV_HOME_PAD_LOGO_H       ((classicoOficial() || gridOficial()) ? 96.0f : NV_PAD_LOGO_H)
 #define NV_HOME_PAD_LOGO_MAX_W   ((classicoOficial() || gridOficial()) ? 420.0f : NV_PAD_LOGO_MAX_W)
@@ -856,8 +859,8 @@ static int classicoOficial(void) {
 #define NV_HOME_PAD_FILEIRA_GAP  (classicoOficial() ? 64.0f : NV_PAD_FILEIRA_GAP)
 #define NV_HOME_PAD_CARTAZ_W     (classicoOficial() ? 228.0f : NV_PAD_CARTAZ_W)
 #define NV_HOME_PAD_CARTAZ_H     (classicoOficial() ? 342.0f : NV_PAD_CARTAZ_H)
-// The official row starts at the hero bottom; the native Padrao leaves 8px
-// between the banner and the clipped rows, which would eat the classic title.
+// O recorte das fileiras comeca na base do hero; o espaco de 18px
+// ate o primeiro titulo entra em NV_HOME_PAD_TOPO_FIL.
 #define NV_HOME_PAD_CORTE_GAP    ((classicoOficial() || gridOficial()) ? 0.0f : 8.0f)
 // `--home-row-gap` is 16px in the classic cascade (components-13.css:218).
 #define NV_HOME_GAP_CARD         (classicoOficial() ? 16.0f : NV_CARD_GAP)
@@ -931,9 +934,12 @@ static float homeConteudoX(void) {
     return ajustes_rail_largura_fixa() > 0.0f ? fmaxf(48.0f, ajustes_conteudo_x()) : 48.0f;
 #ifdef NV_TPK_NUVIO_HOME
   // Grid catalog padding is 24px; a fixed sidebar still consumes its 144px
-  // main-content offset, while Modern Sidebar overlays the content.
+  // main-content offset, while Modern Sidebar overlays the content. A
+  // collapsed sidebar (collapseSidebar) reserves nothing — measured on the
+  // official Grid frame the content starts at x=26 with only the floating
+  // home button over the hero.
   if (ajustes_home_layout_grid_oficial())
-    return ANC((ajustes_rail_moderna() ? 0.0f : 144.0f) + 24.0f);
+    return ANC(((ajustes_rail_moderna() || ajustes_rail_recolhida()) ? 0.0f : 144.0f) + 24.0f);
   // The compact Home button overlays Classic rather than reserving a rail.
   if (classicoOficial() && !ajustes_menu_topo()) {
     float rail = ajustes_rail_moderna() || ajustes_rail_recolhida() ? 0.0f : 144.0f;
@@ -1008,6 +1014,14 @@ static int gridLinhas(int r) { (void)r; return 1; }
 #endif
 static float homeMargemDireita(void) {
   return homeRetratoTelefone() ? homeConteudoX() : ANC(NV_HOME_SAFE_RIGHT);
+}
+static int classicoContinue(int r) {
+#ifdef NV_TPK_NUVIO_HOME
+  return classicoOficial() && r >= 0 && r < nFileiras && fileiras[r].tipo == FILEIRA_CONTINUE;
+#else
+  (void)r;
+  return 0;
+#endif
 }
 static float homeConteudoDireita(void) { return NV_TELA_W - homeMargemDireita(); }
 static float homeLarguraUtil(void) {
@@ -1214,7 +1228,12 @@ static float larguraDe(TipoFileira t) {
       return layoutHome() == HOME_LAYOUT_PADRAO
         ? escalaCartazPadrao() * NV_HOME_PAD_CARTAZ_W * gfx_poster_k()
         : escalaDoAjuste() * escalaPosterTelefone() * nuvioPosterW() * gfx_poster_k();
-    case FILEIRA_CONTINUE: return NV_DESTAQUE_W * gfx_poster_k();
+    case FILEIRA_CONTINUE:
+#ifdef NV_TPK_NUVIO_HOME
+      if (gridOficial()) return 330.0f * gfx_poster_k();
+      if (classicoOficial()) return 432.0f * gfx_poster_k();
+#endif
+      return NV_DESTAQUE_W * gfx_poster_k();
     // Opção editorial já existente: card panorâmico 16:9.
     case FILEIRA_DESTAQUE: return layoutHome() == HOME_LAYOUT_DINAMICA
                                 ? NV_DIN_DEST_W * gfx_poster_k() : NV_DESTAQUE_EDITORIAL_W * gfx_poster_k();
@@ -2095,7 +2114,12 @@ static float alturaDe(TipoFileira t) {
       return layoutHome() == HOME_LAYOUT_PADRAO
         ? escalaCartazPadrao() * NV_HOME_PAD_CARTAZ_H * gfx_poster_k()
         : escalaDoAjuste() * escalaPosterTelefone() * nuvioPosterH() * gfx_poster_k();
-    case FILEIRA_CONTINUE: return NV_DESTAQUE_H * gfx_poster_k();
+    case FILEIRA_CONTINUE:
+#ifdef NV_TPK_NUVIO_HOME
+      if (gridOficial()) return 186.0f * (NV_TELA_H / 1080.0f);
+      if (classicoOficial()) return 247.0f * gfx_poster_k();
+#endif
+      return NV_DESTAQUE_H * gfx_poster_k();
     case FILEIRA_DESTAQUE: return layoutHome() == HOME_LAYOUT_DINAMICA
                                 ? NV_DIN_DEST_H * gfx_poster_k() : NV_DESTAQUE_EDITORIAL_H * gfx_poster_k();
     case FILEIRA_TOP10_NUM: return (NV_CARD_H * gfx_poster_k()) * escalaPosterTelefone();
@@ -2149,6 +2173,10 @@ static float gapDe(TipoFileira t) {
   // Espaco entre titulos (Ajustes): so o vao medido escala, nunca o xOffTipo. Os
   // cards grandes crescem 6% no foco, entao o vao deles nao desce de 24.
   float f = ajustes_espaco_titulos();
+#ifdef NV_TPK_NUVIO_HOME
+  // Grid: components-15.css gives the 330px card a 12px track gap.
+  if (gridOficial() && t == FILEIRA_CONTINUE) return 12.0f * (NV_TELA_W / 1920.0f);
+#endif
   if (t == FILEIRA_HEROI_DIVIDIDO) return NV_CARD_GAP;
   if (t == FILEIRA_DESTAQUE || t == FILEIRA_DESTAQUE_QUADRADO) {
     float g = NV_CARD_GAP_GRANDE * f;
@@ -2193,6 +2221,7 @@ static int nuvioModernPosterRow(int r) {
 }
 static float alturaCabecalhoFil(int r) {
 #ifdef NV_TPK_NUVIO_HOME
+  if (gridContinue(r)) return 24.0f * 1.2f + 16.0f;  // medido: cartoes CW em y=505
   if (gridCatalogo(r)) return 24.0f * 1.2f + 12.0f;
 #endif
   if (nuvioModernPosterRow(r)) return 26.0f * 1.2f + 28.0f;
@@ -2205,7 +2234,9 @@ static float alturaCabecalhoFil(int r) {
 }
 static float fileiraGapDepois(int r) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (gridContinue(r)) return 32.0f * ajustes_espaco_fileiras();
+  if (gridContinue(r)) return 40.0f * ajustes_espaco_fileiras();
+  // O track classico tem 8px de padding antes da margem entre fileiras.
+  if (classicoOficial()) return 8.0f + fileiraGap();
 #endif
   if (nuvioModernPosterRow(r))
     return r + 1 < nFileiras ? 48.0f * ajustes_espaco_fileiras() : 0.0f;
@@ -2213,7 +2244,7 @@ static float fileiraGapDepois(int r) {
 }
 static TxtEstilo estiloTituloFil(int r) {
 #ifdef NV_TPK_NUVIO_HOME
-  if (gridCatalogo(r)) return TXT_W20_24B;
+  if (gridCatalogo(r) || gridContinue(r)) return TXT_W20_24B;
   if (classicoOficial()) return TXT_W20_24B;   // .home-row-title 24/600
 #endif
   if (nuvioModernPosterRow(r)) return TXT_G26B;
@@ -2464,7 +2495,6 @@ static float larguraFil(int r) {
           ? 680.0f : larguraDe(fileiras[r].tipo);
 #ifdef NV_TPK_NUVIO_HOME
   if (gridCatalogo(r)) return gridCelulaW();
-  if (gridContinue(r)) return 330.0f * gfx_poster_k();
 #endif
   if (fileiras[r].tipo == FILEIRA_CATALOGOS) { float h; medidaCol(&fileiras[r], &w, &h); }
   // O Tamanho (Compacto/Grande) nao entra no Herói: o cartão é a fileira
@@ -3134,7 +3164,14 @@ static void homeAtualizarReferenciasArte(void) {
   cachearte_estatisticas_pedir();
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+static char homeImdbLogo[600];
+#endif
+
 int home_iniciar(const char *dirArte) {
+#ifdef NV_TPK_NUVIO_HOME
+  snprintf(homeImdbLogo, sizeof homeImdbLogo, "%s/marcas/imdb.png", dirArte);
+#endif
   extras_carregar(dirArte);
   col_carregar(dirArte);
   badges_carregar(dirArte);
@@ -4434,10 +4471,21 @@ void home_painel_aberto(int aberto) { homePainel = aberto ? 1 : 0; }
 // enquanto a URL nao resolve (catalogo chegando) tenta no maximo a cada 250 ms.
 static void heroPedirLogo(const CatItem *ci, int lay, int cheio);
 static int heroInfoItem = -1;
+// Tizen 6: wait for focus to settle before optional enrichment. Never
+// hold back the focus ring, cached metadata or poster requests.
+// Official 1.4.9 js/platform/tvPerformancePolicy.js:15-18,73-76.
+static int heroInfoPronta(Uint32 agora, Uint32 desde) {
+#ifdef NV_TPK_NUVIO_HOME
+  return agora - desde >= 500u;
+#else
+  return agora - desde >= 300u;
+#endif
+}
 static void heroPreBuscarInfo(int indice) {
   if (indice < 0 || heroInfoItem == indice) return;
   heroInfoItem = indice;
   int lista[3] = { indice, -1, -1 }, n = 1;
+#ifndef NV_TPK_NUVIO_HOME
   if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
     const Fileira *f = &fileiras[foco.fileira];
     for (int d = -1; d <= 1; d += 2) {
@@ -4445,6 +4493,7 @@ static void heroPreBuscarInfo(int indice) {
       if (col >= 0 && col < f->n) lista[n++] = fileiraItemIndice(f, col);
     }
   }
+#endif
   desc_sinopse_hero(lista, n);
   heroPedirLogo(cat_item_exato(indice), ajustes_home_layout(), focoHero);
   // Logo dos vizinhos: nivel de logo (fura os fundos) e o MESMO teto do hero,
@@ -4620,7 +4669,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
     int alvo = -1;
     // COM O DESTAQUE EM FOCO, a arte e escolhida por ele — pela seta ou pelo
     // carrossel — e nao pelo card que ficou para tras nas fileiras.
-    if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
+    // A Grade oficial so muda o hero pelo carrossel. Andar nas fileiras
+    // muda o cartao focado e deixa a arte atual no lugar.
+    if (!gridOficial() && !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
       int i = fileiraItemIndice(&fileiras[foco.fileira], foco.coluna);
       if (fileiras[foco.fileira].tipo == FILEIRA_CATALOGOS)
         i = -1;
@@ -4655,9 +4706,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // aconteceu, senao ela dispararia depois sem ninguem ter pedido.
       if (heroPendente == heroAtual) heroDesejado = -1;
     }
-    if (alvo >= 0 && agora - heroPendenteEm >= 300u)
+    if (alvo >= 0 && heroInfoPronta(agora, heroPendenteEm))
       heroPreBuscarInfo(alvo);
-    else if (focoHero && agora - heroUltTecla >= 300u)
+    else if (focoHero && heroInfoPronta(agora, heroUltTecla))
       heroPreBuscarInfo(heroDesejado >= 0 ? heroDesejado : heroAtual);
     if (alvo >= 0 && heroPendente != heroAtual &&
         agora - heroPendenteEm >= NV_HERO_REPOUSO_MS) {
@@ -5370,6 +5421,87 @@ static TxtEstilo nuvioBannerTituloEstilo(void) { return TXT_TITULO1; }
 
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
 static float vitTeto, vitTopoBloco;
+#ifdef NV_TPK_NUVIO_HOME
+static void desenhaCopiaHomeOficial(const CatItem *ci, GLuint logo, const char *urlLogo,
+                                   float x, float base, float aTitulo, float aCopy) {
+  if (!ci) return;
+  // components-13.css e components-15.css: caixas 640/620 e padding 48.
+  const float largura = classicoOficial() ? 544.0f : 524.0f, entrelinha = 27.9f;
+  x += 22.0f;
+  float y = base - 22.0f;
+  if (ci->sinopse[0] && ajustes_hero_sinopse()) {
+    float h = txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
+                             -1, 0, largura, entrelinha, 0, 4);
+    y -= h;
+    txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
+                    x, y, largura, entrelinha, 0.82f * aCopy, 4);
+    y -= 8.0f;
+  }
+  // O catalogo usa "Filme · Genero · Genero". A Grade mostra os generos
+  // em chips, abaixo do ano e da nota.
+  const char *sep = " · ";
+  const char *genero = ajustes_hero_genero() ? strstr(ci->genero, sep) : NULL;
+  if (genero) {
+    y -= 24.0f;
+    float chipX = x;
+    for (int i = 0; genero && i < 3; i++) {
+      const char *nome = genero + strlen(sep);
+      genero = strstr(nome, sep);
+      char texto[96];
+      int n = genero ? (int)(genero - nome) : (int)strlen(nome);
+      snprintf(texto, sizeof texto, "%.*s", n, nome);
+      TxtLinha l = txt_linha_corta(TXT_AJ_MINI12, texto, 255, 255, 255, 219, 180);
+      if (chipX + l.w + 16.0f > x + largura) break;
+      gfx_cor((GfxRect){chipX, y, l.w + 16.0f, 24.0f}, 4.0f / 24.0f, 1, 1, 1, 0.10f * aCopy);
+      txt_desenhar_alpha(l, chipX + 8.0f, y + (24.0f - l.h) * 0.5f, aCopy);
+      chipX += l.w + 24.0f;
+    }
+    y -= 6.0f;
+  }
+  int ano = ajustes_hero_ano() ? nv_ano_meta(ci->meta) : 0;
+  int nota = ajustes_hero_notas() ? imdbnota_obter(ci->imdb, ci->nota, !strcmp(ci->tipo, "series")) : 0;
+  if (ano > 0 || nota > 0) {
+    float metaX = x;
+    y -= 20.0f;
+    if (nota > 0) {
+      GLuint marca = tex_obter_larg(homeImdbLogo, 30.0f);
+      char texto[12];
+      snprintf(texto, sizeof texto, "%.1f", nota / 10.0f);
+      idioma_decimal_texto(texto, ajustes_idioma());
+      if (marca) {
+        gfx_rect((GfxRect){metaX, y + 2.5f, 30.0f, 15.0f}, marca,
+                 GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, aCopy);
+        metaX += 38.0f;
+      }
+      TxtLinha l = txt_linha(TXT_AJ_MINI14, texto, 255, 255, 255, 219);
+      txt_desenhar_alpha(l, metaX, y + (20.0f - l.h) * 0.5f, aCopy);
+      metaX += l.w + 12.0f;
+      if (ano > 0) {
+        TxtLinha ponto = txt_linha(TXT_AJ_MINI14, "•", 255, 255, 255, 115);
+        txt_desenhar_alpha(ponto, metaX, y + (20.0f - ponto.h) * 0.5f, aCopy);
+        metaX += ponto.w + 12.0f;
+      }
+    }
+    if (ano > 0) {
+      char texto[12];
+      snprintf(texto, sizeof texto, "%d", ano);
+      TxtLinha l = txt_linha(TXT_AJ_MINI14, texto, 255, 255, 255, 184);
+      txt_desenhar_alpha(l, metaX, y + (20.0f - l.h) * 0.5f, aCopy);
+    }
+    y -= 8.0f;
+  }
+  if (logo) {
+    float aspecto = tex_aspecto(urlLogo);
+    if (aspecto <= 0.0f) return;
+    float w = fminf(420.0f, 96.0f * aspecto), h = w / aspecto;
+    gfx_rect((GfxRect){x, y - h, w, h}, logo, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, aTitulo);
+  } else if (ci->titulo[0]) {
+    TxtLinha l = txt_linha_corta(TXT_V2_A3TIT, ci->titulo, 255, 255, 255, 255, 460.0f);
+    txt_desenhar_alpha(l, x, y - l.h, aTitulo);
+  }
+}
+#endif
+
 static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                              float base, int lay, int cheio, float logoH,
                              float sinW, int sinLinhas, float aTexto,
@@ -5473,6 +5605,13 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   }
   // COR VIVA: o logo do mesmo titulo do destaque ("Cor da logo").
   if (urlLogo && principal) corviva_definir_logo(urlLogo, CORVIVA_HOME);
+#ifdef NV_TPK_NUVIO_HOME
+  if ((gridOficial() || classicoOficial()) && vitTeto <= 0.0f &&
+      !heroCompactoTelefone() && !homeRetratoTelefone()) {
+    desenhaCopiaHomeOficial(ci, tlogo, urlLogo, x, base, aTexto * (1.0f - cin), aCopy);
+    return 0.0f;
+  }
+#endif
   // Igual ao detalhe: nome escrito so quando nao ha logo ou o cache ja falhou.
   // Antes, qualquer decode pendente caia no ramo de texto — ao voltar do
   // detalhe (catalogo com url nova do TMDB) parecia "sumiu a arte do titulo".
@@ -5745,6 +5884,14 @@ static void heroVeuLayout(int lay, float h) {
   vitVeu = 0.92f; vitDissolve = 1.0f; vitRaio = 0.0f;
   vitAncora = lay == HOME_LAYOUT_PADRAO ? 0.30f : 0.28f;
   vitVeuIni = lay == HOME_LAYOUT_DINAMICA ? 0.38f * alturaTextoHeroDin() / h : 0.0f;
+#ifdef NV_TPK_NUVIO_HOME
+  if (gridOficial() || classicoOficial()) {
+    // object-fit: cover com centro e a rampa de .home-hero-card::after.
+    // Em Classic o backdrop cobre a rampa horizontal do ::before.
+    vitAncora = 0.5f;
+    vitDissolve = -1.0f;
+  }
+#endif
 }
 static const char *palcoArte(const CatItem *item) {
   if (!item) return NULL;
@@ -7768,7 +7915,7 @@ static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, flo
 static int arteSobreTrailer;
 static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho, GLuint t,
                             const CatItem *cItem, float f, float raio, float aArte,
-                            float varre) {
+                            float varre, int grade) {
   if (t && home_proximo_desfocar(cItem, caminho)) t = gfx_desfocado(t, caminho);
   if (t) {
     // SEM PARALAXE OSCILANTE no card focado.
@@ -7802,8 +7949,13 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
       gfx_cor(card, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
               NV_COR_ESQUELETO_B, 1.0f);
     gfx_varre_atual = varre;
-    gfx_rect(card, t, GFX_CARD, f, 0.0f, 0.0f,
-             raio, 0, 0, 0, aArte);
+#ifdef NV_TPK_NUVIO_HOME
+    if (grade) gfx_rect(card, t, GFX_ARTE, 0, 0, -1.0f, raio, 1, 1, 1, aArte);
+    else
+#else
+    (void)grade;
+#endif
+      gfx_rect(card, t, GFX_CARD, f, 0.0f, 0.0f, raio, 0, 0, 0, aArte);
     // Cartaz assentado e opaco: o fundo adiado nao precisa ser pintado
     // embaixo dele (gfx_mascara_opaca; no-op fora do regime).
     if (aArte >= 0.999f) gfx_mascara_opaca(card, raio * card.h);
@@ -7857,7 +8009,11 @@ static void veusDoCard(const CatItem *cItem, TipoFileira tipo, int deitado, floa
                        int comCw) {
   float fVeu;
   if (veuRotulo(cItem, tipo, deitado, &fVeu)) gfx_veu_card_por(fVeu, NV_ROTULO_VEU_A);
-  if (comCw && (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO) && cItem)
+  if (comCw && !gridOficial() &&
+#ifdef NV_TPK_NUVIO_HOME
+      !classicoOficial() &&
+#endif
+      (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO) && cItem)
     gfx_veu_card_por(NV_CW_VEU_F, NV_CW_VEU_A);
   if (abre > 0.01f && cItem) gfx_veu_card_por(NV_ABERTA_VEU_F, NV_ABERTA_VEU_A * abre);
   if (editorial(tipo)) gfx_veu_card_por(NV_EDITORIAL_VEU_F, NV_EDITORIAL_VEU_A);
@@ -8115,7 +8271,7 @@ void home_vitrine_cartao(const CatItem *ci, GfxRect base, GfxRect card, float al
   gfx_opacidade_grupo = alfa;
   gfx_veu_card_limpar();
   if (t) veusDoCard(ci, FILEIRA_NORMAL, deitado, 0.0f, 0);
-  desenhaArteCard(card, FILEIRA_NORMAL, cam, t, ci, 0.0f, raio, 1.0f, 0.0f);
+  desenhaArteCard(card, FILEIRA_NORMAL, cam, t, ci, 0.0f, raio, 1.0f, 0.0f, 0);
   if (t) gfx_veu_na_arte = 1; else gfx_veu_card_limpar();
   desenhaRotuloCard(ci, FILEIRA_NORMAL, deitado, temRotulo(FILEIRA_NORMAL),
                     base.x, base.y, base.w, base.h, raio);
@@ -8274,7 +8430,7 @@ static void desenhaHeroiCard(const CatItem *ci, int completo, const char *texto,
   }
   if (t) gfx_veu_card_por(completo ? NV_HEROI_VEU_F : 0.52f,
                            completo ? NV_HEROI_VEU_A : 0.80f);
-  desenhaArteCard(card, FILEIRA_HEROI, caminho, t, ci, f, raio, aArte, varre);
+  desenhaArteCard(card, FILEIRA_HEROI, caminho, t, ci, f, raio, aArte, varre, 0);
   gfx_card_heroi_veu_atual[3] = 0;
   if (t) gfx_veu_na_arte = 1;
   if (completo && !t)
@@ -8409,7 +8565,21 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   const int r = k->r, c = k->c; const TipoFileira tipo = k->tipo; const CatItem *cItem = k->cItem;
   const char *caminho = k->caminho; const GLuint t = k->t; const float aArte = k->aArte;
   const int deitado = k->deitado, rotuloFora = k->rotuloFora;
-  const float abre = k->abre, esc = k->esc, f = k->f, px = k->px, py = k->py, w = k->w, h = k->h;
+  const int cwClassico = classicoContinue(r), cwOficial = gridContinue(r) || cwClassico;
+  const int posterGrade = gridCatalogo(r);
+  int posterClassico = 0;
+#ifdef NV_TPK_NUVIO_HOME
+  posterClassico = classicoOficial() && !deitado &&
+                   (tipo == FILEIRA_NORMAL || tipo == FILEIRA_POSTER);
+#endif
+  // O poster classico tem 2px de borda no artigo e outros 2px na moldura.
+  const int posterOficial = posterGrade || posterClassico;
+  const float inset = posterOficial ? 4.0f : cwOficial ? 2.0f : 0.0f;
+  const float abre = k->abre, esc = k->esc, f = k->f;
+  const float px = k->px + inset;
+  const float py = k->py + (posterGrade ? 6.0f : posterClassico ? 4.0f : cwClassico ? 2.0f : 0.0f);
+  const float w = k->w - 2.0f * inset, h = k->h - (posterOficial ? 8.0f : cwClassico ? 4.0f : 0.0f);
+  if (posterClassico) raio = fmaxf(0.0f, raio * k->h - 2.0f) / h;
   const float varreFoco = k->varre;
   const int anelNuvio = nuvioModernPosterRow(r);
   if (tipo == FILEIRA_REDONDA) { desenhaRedonda(cItem, t, caminho, px, py, w, f); return; }
@@ -8424,7 +8594,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
                      f, varreFoco);
     return;
   }
-          if (!anelNuvio && f > 0.01f && ajustes_borda_foco()) {
+          if (!anelNuvio && !cwOficial && f > 0.01f && ajustes_borda_foco()) {
             GfxRect borda = { px - NV_ANEL_FOCO, py - NV_ANEL_FOCO,
                               w + NV_ANEL_FOCO * 2, h + NV_ANEL_FOCO * 2 };
             float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
@@ -8472,7 +8642,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
           arteSobreTrailer = k->trailer > 0.004f;
           if (!arteSobreTrailer || (t && aArteCard > 0.004f))
             desenhaArteCard(card, tipo, caminho, t, cItem, f, raio, aArteCard,
-                            varreFoco);
+                            varreFoco, cwOficial || posterOficial);
 #ifdef NV_TPK_NUVIO_HOME
           if (anelNuvio && f > 0.01f && ajustes_borda_foco() && !menu_aberto()) {
             float ar, ag, ab;
@@ -8541,6 +8711,15 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
             continuar_desenhar(cItem, (GfxRect){px, py, w, h}, raio);
           if (tipo == FILEIRA_RETORNO)
             continuar_desenhar(cItem, (GfxRect){px, py, w, h}, raio);
+#ifdef NV_TPK_NUVIO_HOME
+          if (cwOficial && f > 0.01f && ajustes_borda_foco() && !menu_aberto()) {
+            float ar, ag, ab;
+            ajustes_acento(&ar, &ag, &ab);
+            GfxRect contorno = {px - inset, py - inset, w + 2.0f * inset, h + 2.0f * inset};
+            gfx_anel(contorno, (raio * h + inset) / contorno.h, inset, ar, ag, ab, f);
+            gfx_anel(card, raio, inset, ar, ag, ab, f);
+          }
+#endif
 
           // 4. DESTAQUE: titulo e metadados DENTRO da arte, sobre um veu
           // escuro na base — como o Apple TV faz. O titulo faz o papel do logo
@@ -8917,6 +9096,9 @@ static void home_desenhar_(Uint32 agora) {
         int cg = 173 + (int)((246 - 173) * k + 0.5f);
         int cb = 181 + (int)((249 - 181) * k + 0.5f);
         if (nuvioModernPosterRow(r)) cr = cg = cb = 255;
+#ifdef NV_TPK_NUVIO_HOME
+        if (classicoOficial()) cr = cg = cb = 255;
+#endif
         const float maxW = homeRetratoTelefone() ? homeLarguraUtil() - 76.0f : NV_TELA_W - homeConteudoX() - 180.0f;
         const int mudo = tipo == FILEIRA_SOCIAL && ajustes_amigos_estilo() == 3 && !amigosfil_convite();
         const float og = gfx_opacidade_grupo;
@@ -8957,7 +9139,7 @@ static void home_desenhar_(Uint32 agora) {
       } else if (foco.fileira == r && !focoHero && tipo != FILEIRA_SOCIAL &&
                  tipo != FILEIRA_HEROI && tipo != FILEIRA_HEROI_DIVIDIDO &&
 #ifdef NV_TPK_NUVIO_HOME
-                 !nuvioModernPosterRow(r) && !classicoOficial()) {
+                 !nuvioModernPosterRow(r) && !classicoOficial() && !gridOficial()) {
 #else
                  !nuvioModernPosterRow(r)) {
 #endif
@@ -9005,7 +9187,7 @@ static void home_desenhar_(Uint32 agora) {
       if (fileiras[r].verTudo) {
         int c = fileiras[r].n;
         float f = animFoco[r][c];
-        float esc = 1.0f + (gridCatalogo(r) ? 0.0f : escalaDe(tipo)) * f;
+        float esc = 1.0f + ((gridCatalogo(r) || gridContinue(r) || classicoContinue(r)) ? 0.0f : escalaDe(tipo)) * f;
         float w = lw * esc, h = artH * esc;
         float cx = homeFileiraX(r, c) + lw * 0.5f + xOffTipo(tipo);
         float cy = cardY + artH * 0.5f;
@@ -9072,7 +9254,7 @@ static void home_desenhar_(Uint32 agora) {
         for (int c = 0; c < fileiras[r].n; c++) {
           float f = animFoco[r][c];
           if (passe == 0 && f < 0.01f) continue;
-          float esc = 1.0f + (gridCatalogo(r) ? 0.0f : escalaDe(tipo)) * f;
+          float esc = 1.0f + ((gridCatalogo(r) || gridContinue(r) || classicoContinue(r)) ? 0.0f : escalaDe(tipo)) * f;
           if (r == foco.fileira && c == foco.coluna) esc *= okDip;
           float w = lw * esc, h = artH * esc;
           // EXPANSAO EM REPOUSO. `abre` so e diferente de zero no card focado
@@ -9540,6 +9722,9 @@ const char *home_rastro_foco(void) {
   else snprintf(b, sizeof b, "f%d", foco.fileira);
   return b;
 }
+#ifdef NV_TESTE_HOME
+void home_teste_pausar_carrossel(void) { heroAutoDesligado = 1; }
+#endif
 int home_retorno_vale(int indice, double posSeg, double durSeg) {
   double p;
   if (indice < 0 || durSeg <= 1.0) return 0;

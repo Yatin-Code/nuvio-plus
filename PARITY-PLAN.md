@@ -2009,3 +2009,30 @@ on-TV verification and scope decisions → user.
 Assumptions: target stays the Tizen C `.tpk` build in this worktree; the opt-in
 `NV_TPK_NUVIO_HOME` path is the only place official behaviour is added, so Legacy
 builds are unchanged; the nine photos are official 1.4.9 running on the user's TV.
+
+## Native C Pilot • 12 December 2026 • Approved for a private build
+
+Yatin reported that the embedded browser stopped at W2 before loading the page.
+Hybrid diagnostic callbacks also showed long delays during navigation.
+Forge owns the pilot. Reuse the Tizen 6 GLWindow host, native input and C
+renderer. Preserve installed apps by using NvCPilot01.Nuvio. Keep the standalone
+official widget unchanged. Do not ship experimental collection upload logic.
+
+- QR login and profile selection use the native app flow. Profile names use
+  the normal and compact sizes from css/components-03.css:176–190. Directional
+  behavior follows js/core/profile/profileSelectionScreenMethods-04:174–205.
+- Classic and Grid Home use native cards, progress bars and hero layout.
+  Reference 24f6ad7, css/components-14.css:53,467–494, components-15.css:195–227,
+  js/ui/screens/home/homeScreenMethods-23-render.js:86–102 and Methods-18:161.
+  Reuse selected C work from ca353eb including ff4e375, fb8c55c and ecf7c60.
+- Treat the pilot TV as constrained. Follow js/platform/tvPerformancePolicy.js:18,73–76
+  for optional hero details after focus settles. Do not delay the focus ring.
+- The first deliverable is a separate unsigned Tizen 6 TPK. No release or TV install.
+  Pilot gates are a private Actions build, ARM library and entry point inspection,
+  and offline input and rendering tests. Neither exact frontend parity nor TV
+  performance is established by host tests. Archived Classic references and new
+  native captures are indexed in review/native-c-pilot-20261212.
+- TV milestone pending with Yatin. Open twice, test QR sign-in, move across
+  profiles, open Home, hold and release Right while images load, then press Back.
+  Playback and seek validation remain separate. If startup fails, isolate the
+  last native step. If remote input stalls, trace the native frame loop.

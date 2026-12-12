@@ -92,8 +92,14 @@ void marco(const char *s) { (void)s; }
 int homevazio_ativo(int n) { (void)n; return 0; }
 int homevazio_evento(const SDL_Event *e) { (void)e; return 0; }
 void vertudo_colecao(const ColFolder *f) { (void)f; }
+static int vertudoTesteChamadas;
+static char vertudoTesteBase[256], vertudoTesteTipo[16], vertudoTesteId[96], vertudoTesteTitulo[96];
 void vertudo_abrir(const char *a, const char *b, const char *c, const char *d) {
-  (void)a; (void)b; (void)c; (void)d;
+  vertudoTesteChamadas++;
+  snprintf(vertudoTesteBase, sizeof vertudoTesteBase, "%s", a ? a : "");
+  snprintf(vertudoTesteTipo, sizeof vertudoTesteTipo, "%s", b ? b : "");
+  snprintf(vertudoTesteId, sizeof vertudoTesteId, "%s", c ? c : "");
+  snprintf(vertudoTesteTitulo, sizeof vertudoTesteTitulo, "%s", d ? d : "");
 }
 
 void cachearte_marcar_grupo(int grupo, const char *url, int variante, int essencial, int emUso) {
@@ -217,6 +223,21 @@ float sinopse_bloco(TxtEstilo o, const char *t, int r, int g, int b, float x, fl
 static void homeCom(int layout, int heroLigado) { testeLayout = layout; testeHero = heroLigado; }
 
 int main(void) {
+  // 12 rapid presses reset the dwell each time. Include an SDL tick wrap.
+  { Uint32 inicio = 0xfffffff0u;
+#ifdef NV_TPK_NUVIO_HOME
+    const Uint32 espera = 500u;
+#else
+    const Uint32 espera = 300u;
+#endif
+    for (int j = 0; j < 12; ++j) {
+      assert(!heroInfoPronta(inicio + 100u, inicio));
+      inicio += 100u;
+    }
+    assert(!heroInfoPronta(inicio + espera - 1u, inicio));
+    assert(heroInfoPronta(inicio + espera, inicio));
+    assert(heroInfoPronta(0x100u + espera, 0xffffff00u));
+  }
   // HEROI DIVIDIDO: painel deitado a esquerda (~45% da largura util), a fila de
   // cartazes a direita dele, e o painel segue o foco da fileira.
   {
@@ -1375,6 +1396,31 @@ int main(void) {
     ticksTeste = 0;
     puts("home 1.4.9 hold opens focused poster menu, focus returns: ok");
   }
+
+  // 19: See All (catalogSeeAll) opens from the verTudo card past the last
+  // poster with the catalog identity, and the open path never writes Home
+  // foco (app.c routes events to vertudo while it is open), so the
+  // originating card is still focused when Back closes the overlay.
+  {
+    fileiras[0] = (Fileira){.tipo = FILEIRA_NORMAL, .n = 6, .ini = 0, .escala = 1.0f, .verTudo = 1};
+    snprintf(fileiras[0].titulo, sizeof fileiras[0].titulo, "Sample catalog 1");
+    snprintf(fileiras[0].catId, sizeof fileiras[0].catId, "catalog-1");
+    snprintf(fileiras[0].catTipo, sizeof fileiras[0].catTipo, "movie");
+    nFileiras = 1;
+    foco.fileira = 0; foco.coluna = 6;
+    vertudoTesteChamadas = 0;
+    ticksTeste = 1000;
+    { SDL_Event e = {0};
+      e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; home_evento(&e);
+      e.type = SDL_KEYUP; home_evento(&e); }
+    assert(vertudoTesteChamadas == 1);
+    assert(!strcmp(vertudoTesteTitulo, "Sample catalog 1"));
+    assert(!strcmp(vertudoTesteId, "catalog-1"));
+    assert(!strcmp(vertudoTesteTipo, "movie"));
+    assert(foco.fileira == 0 && foco.coluna == 6);
+    ticksTeste = 0;
+    puts("19 see-all opens from verTudo card, Home focus intact on return: ok");
+  }
 #endif
 
 #ifdef NV_TPK_NUVIO_HOME
@@ -1412,7 +1458,12 @@ int main(void) {
     assert(gridLinhas(0) == 3);
     assert(fabsf(alturaTotalFil(0) - (3.0f * gridPassoY() - 16.0f)) < 0.01f);
     assert(larguraFil(1) == 330.0f && alturaFil(1) == 186.0f);
-    assert(fileiraGapDepois(1) == 32.0f);
+    assert(fabsf(homeFileiraX(1, 1) - homeFileiraX(1, 0) - 342.0f) < 0.01f);
+    assert(alvoScrollFil(1, 1, 0.0f, 0.0f) == 0.0f);
+    // Medido no frame oficial 1080p (official-16): cartoes CW terminam em
+    // y=690 e o titulo da fileira seguinte comeca em y=738; com o cabecalho
+    // CW de 44.8 o empilhamento nativo so fecha nesse ponto com gap 40.
+    assert(fileiraGapDepois(1) == 40.0f);
     assert(fabsf(homeFileiraX(0, 1) - homeFileiraX(0, 0) - gridCelulaW() - 12.0f) < 0.01f);
     assert(fabsf(homeFileiraX(0, 7) - homeFileiraX(0, 0)) < 0.01f);
     focus_iniciar(&foco, 2, cols);

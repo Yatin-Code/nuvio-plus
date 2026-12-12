@@ -18,6 +18,8 @@
 // o numero de retangulos do quadro — o que da para medir no Mac do custo de
 // desenho; o custo em ms de GPU so existe na TV.
 #include "ajustes.h"
+#include "app.h"
+#include "experiencia.h"
 #include "nvtmp.h"
 #include "artehero.h"
 #include "catalogo.h"
@@ -188,12 +190,25 @@ static void ajusta(int layout, int vidro) {
   a = fopen(cam, "w");
   assert(a);
   if (getenv("NUVIO_SHOT_FONTE")) fprintf(a, "fonteInterface %d\n", atoi(getenv("NUVIO_SHOT_FONTE")));
-  fprintf(a, "idioma 0\ntrailerHero 1\nhomeLayoutLocal %d\nvidroLocal %d\n"
+  fprintf(a, "idioma %d\ntrailerHero 1\nhomeLayoutLocal %d\nvidroLocal %d\n"
              "modernLandscapePostersEnabled 1\nselected_theme %d\n",
+          getenv("NUVIO_SHOT_EN") && getenv("NUVIO_SHOT_EN")[0] == '1' ? 1 : 0,
           layout, vidro ? 0 : 1, getenv("NV_TEMA") ? atoi(getenv("NV_TEMA")) : 0);
+  if (getenv("NV_GRID_FIXTURE")) fprintf(a, "modernSidebar 0\nposterLabelsEnabled 1\n");
   if (getenv("NV_AJ")) fprintf(a, "%s\n", getenv("NV_AJ"));   // ex.: "heroSectionEnabled 1"
   fclose(a);
   ajustes_dir(dirDados);
+#ifdef NV_TPK_NUVIO_HOME
+  // Layout oficial (paridade): NV_HOME_EXP=1/2/3 (Moderno/Grid/Classico) grava
+  // a escolha do perfil que o renderer flag-on le (homeLayoutLocal nao basta).
+  { const char *exp = getenv("NV_HOME_EXP");
+    if (exp && *exp) {
+      int esc = atoi(exp);
+      experiencia_perfil_carregar(1);
+      assert(experiencia_layout_definir_settings(esc));
+      assert(experiencia_layout_oficial() == esc);
+    } }
+#endif
   gfx_escala_txt_definir(getenv("NV_STAGE_SCALE") ? (float)atof(getenv("NV_STAGE_SCALE")) : ajustes_escala_texto());
   ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_OPAC / _FOSCO
   // O roteamento de app.c (app_atualizar), que este teste nao roda.
@@ -202,11 +217,37 @@ static void ajusta(int layout, int vidro) {
   col_arte_conta(ajustes_col_arte_conta());
 }
 
+// A captura de referencia le os mesmos itens que entregamos ao render nativo.
+// Os campos de texto do fixture abaixo nao contem tabs nem quebras de linha.
+static void exportaFixture(const char *caminho, const CatItem *itens, const CatFileira *fils, int n) {
+  FILE *f = fopen(caminho, "w");
+  assert(f);
+  for (int r = 0; r < n; r++) {
+    const CatFileira *fila = &fils[r];
+    for (int i = 0; i < fila->n; i++) {
+      const CatItem *item = &itens[fila->ini + i];
+      fprintf(f, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n",
+              fila->chave, fila->titulo, item->imdb, item->tipo, item->titulo,
+              item->poster, item->backdrop, item->logo, item->meta, item->sinopse,
+              item->nota, item->progresso, item->restanteMin, item->episodio, item->nomeEpisodio);
+    }
+  }
+  assert(!ferror(f));
+  assert(fclose(f) == 0);
+}
+
 int main(int argc, char **argv) {
   const char *saida = argc > 1 ? argv[1] : nvt("/nv-home-layouts-shots/h");
   const char *camadas = argc > 2 ? argv[2] : "012";
   static CatItem itens[200];
   static CatFileira fils[8];
+  const char *gridFixture = getenv("NV_GRID_FIXTURE");
+#ifndef NV_TPK_NUVIO_HOME
+  if (gridFixture) {
+    fprintf(stderr, "NV_GRID_FIXTURE exige NV_TPK_NUVIO_HOME\n");
+    return 1;
+  }
+#endif
   SDL_GLContext gl;
   char bmp[800], cache[700];
   int i, k, total = 0, ini = 0;
@@ -255,6 +296,7 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art");
   ajusta(0, 0);
   assert(home_iniciar("deploy/app/art"));
+  if (getenv("NV_MENU")) assert(menu_iniciar());
 
   if (getenv("NV_HOME_VAZIA")) {
     SDL_Event e = {0};
@@ -347,7 +389,16 @@ int main(int argc, char **argv) {
         snprintf(c->elenco[1].nome, sizeof c->elenco[1].nome, "Bruno Lage");
         snprintf(c->elenco[2].nome, sizeof c->elenco[2].nome, "Clara Sol");
       }
-      if (k == 0) { c->progresso = 20 + i * 12; c->restanteMin = 90 - i * 10; }
+      if (k == 0) {
+        c->progresso = 20 + i * 12;
+        c->restanteMin = 90 - i * 10;
+        if (gridFixture && i == 1) {
+          snprintf(c->tipo, sizeof c->tipo, "series");
+          c->temporada = 1;
+          c->episodio = 4;
+          snprintf(c->nomeEpisodio, sizeof c->nomeEpisodio, "The Island");
+        }
+      }
     }
     ini += f->n;
     total = ini;
@@ -389,6 +440,28 @@ int main(int argc, char **argv) {
     assert(col_definir_json(js) == 4);
   }
   cat_definir_tudo(itens, total, fils, NF);
+  if (gridFixture) {
+    assert(ajustes_rail_moderna());
+#ifdef NV_TESTE_HOME
+    app_teste_home_pronta();
+    assert(app_na_home());
+    quadros(2, NULL);
+    home_teste_pausar_carrossel();
+#endif
+    exportaFixture(gridFixture, itens, fils, NF);
+    if (!strcmp(home_rastro_foco(), "hero")) tecla(SDLK_DOWN);
+    quadros(100, NULL);
+    assert(strstr(home_rastro_foco(), "col=0"));
+    snprintf(bmp, sizeof bmp, "%s-grid-start.bmp", saida);
+    quadros(1, bmp);
+    tecla(SDLK_RIGHT);
+    quadros(80, NULL);
+    assert(strstr(home_rastro_foco(), "col=1"));
+    snprintf(bmp, sizeof bmp, "%s-grid-right.bmp", saida);
+    quadros(1, bmp);
+    SDL_Quit();
+    return 0;
+  }
   // NV_AMIGOS=1: amigos falsos nos tres primeiros titulos de "Popular" (feed externo).
   if (getenv("NV_AMIGOS")) {
     SvEvento e[6]; int k = 0, i;

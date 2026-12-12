@@ -148,6 +148,9 @@ float home_vitrine_texto(const CatItem *ci, float topo, float teto, float alfa);
 void home_vitrine_cartao(const CatItem *ci, GfxRect base, GfxRect card, float alfa);
 #endif
 const char *home_rastro_foco(void);
+#ifdef NV_TESTE_HOME
+void home_teste_pausar_carrossel(void);
+#endif
 // CARROSSEL DA DINAMICA: titulos (indices do catalogo) da fileira em foco e a
 // posicao do focado; 0 fora da Dinamica ou numa fileira que nao e de titulos.
 int  home_fileira_titulos(int *out, int max, int *pos);

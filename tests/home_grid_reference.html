@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>Grid reference loading</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/themes.css">
+<link rel="stylesheet" href="./inter.css">
+<style>
+  html, body { overflow: hidden; scrollbar-width: none; }
+  #root { position: fixed; top: 0; left: 0; width: 1920px; height: 1080px; }
+  #root > .home-shell { width: 100%; height: 100%; }
+</style>
+<div id="root" class="screen"></div>
+<script type="module">
+import { I18n } from "./js/i18n/index.js";
+import {
+  normalizeHomeGridCatalogSections, renderContinueWatchingSection, renderHeroMarkup,
+  renderLegacyCatalogRowsMarkup, renderRootSidebar
+} from "./js/ui/screens/home/homeScreen.js";
+import { ScreenUtils } from "./js/ui/navigation/screen.js";
+import { Router } from "./js/ui/navigation/routerState.js";
+
+await I18n.init("en");
+Router.getCurrent = () => "home";
+const response = await fetch("./grid.tsv");
+if (!response.ok) throw new Error("Run the native Grid capture to generate grid.tsv");
+
+const rows = new Map();
+const art = path => path ? path.replace(/^deploy\/app\//, "/") : "";
+for (const line of (await response.text()).trimEnd().split("\n")) {
+  const [key, label, id, type, name, poster, backdrop, logo, meta, description,
+    rating, progress, remaining, episode, episodeTitle] = line.split("\t");
+  if (!rows.has(key)) rows.set(key, { label, type, items: [] });
+  const fraction = Number(progress) / 100;
+  const remainingMs = Number(remaining) * 60000;
+  const durationMs = Math.round(remainingMs / (1 - fraction));
+  rows.get(key).items.push({
+    id, contentId: id, type, name, title: name, poster: art(poster),
+    backdrop: art(backdrop), background: art(backdrop), logo: art(logo), description,
+    releaseInfo: meta.slice(0, 4), genres: ["Drama"], imdbRating: Number(rating) / 10,
+    durationMs, positionMs: durationMs - remainingMs,
+    season: Number(episode) ? 1 : null, episode: Number(episode) || null, episodeTitle
+  });
+}
+const continueItems = rows.get("continue_watching").items;
+rows.delete("continue_watching");
+const catalogRows = Array.from(rows, ([key, row]) => ({
+  homeCatalogKey: key, addonId: "fixture", catalogId: key, type: row.type,
+  catalogName: row.label.split(" - ")[0], result: { status: "success", data: { items: row.items } }
+}));
+
+const root = document.getElementById("root");
+ScreenUtils.show(root);
+const layout = { modernSidebar: true };
+const params = new URLSearchParams(location.search);
+const layoutMode = params.get("layout") === "classic" ? "classic" : "grid";
+const grid = layoutMode === "grid";
+const catalog = renderLegacyCatalogRowsMarkup(catalogRows, {
+  layoutMode, showPosterLabels: false, watchedTitleIds: new Set()
+});
+const hero = continueItems[0];
+const candidates = [...continueItems, ...catalogRows[0].result.data.items].slice(0, 10);
+root.innerHTML = `
+  <div class="home-shell home-screen-shell home-layout-${layoutMode} home-modern-sidebar-enabled">
+    ${renderRootSidebar({ selectedRoute: "home", layout, pillIconOnly: true })}
+    <main class="home-main home-screen-main">
+      <div class="home-route-content">
+        ${renderHeroMarkup(layoutMode, hero, candidates)}
+        ${renderContinueWatchingSection(continueItems, { rowKey: "continue_watching" })}
+        ${grid ? '<div class="home-grid-sticky" id="homeGridSticky"></div>' : ""}
+        <section class="home-catalogs${grid ? " home-grid-catalogs" : ""}" id="homeCatalogRows">${catalog.markup}</section>
+      </div>
+    </main>
+  </div>`;
+if (grid) normalizeHomeGridCatalogSections(root);
+const cards = root.querySelectorAll(".home-continue-card");
+const focus = params.get("focus") === "right" ? 1 : 0;
+cards[focus].classList.add("focused");
+if (!(await document.fonts.load("600 24px Inter")).length) throw new Error("Inter is required");
+const images = [...root.querySelectorAll("img[src]")];
+await Promise.all(images.map(async image => {
+  image.loading = "eager";
+  await image.decode().catch(() => {});
+}));
+document.title = grid ? "Grid reference ready" : "Classic reference ready";
+</script>
+</html>

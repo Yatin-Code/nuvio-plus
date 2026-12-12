@@ -305,7 +305,7 @@ for p in $PACOTES; do
   fi
   # Clipe mudo do canario de audio (#137, Video.PrimeAudio); so o host 6+ usa.
   [ "$p" = NuvioTpk40 ] || cp tizen-tpk/silencio.mp4 "$H/res/"
-  if [ "$TPK_HOME_TEST" = 1 ]; then
+  if [ "$TPK_HOME_TEST" = 1 ] && [ "${NV_NATIVE_PILOT:-0}" != 1 ]; then
     # A local test pattern exercises playback without an account or addon.
     ffmpeg -loglevel error -nostdin -f lavfi -i 'testsrc2=size=640x360:rate=24' \
       -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 10 -af 'volume=-18dB' \
@@ -317,7 +317,10 @@ for p in $PACOTES; do
   mkdir -p "$SAIDA/manifests/$p"
   MAN="$RAIZ/$SAIDA/manifests/$p/tizen-manifest.xml"
   MANIFEST_EDITS=(-e "s/ version=\"[^\"]*\">/ version=\"$VER\">/")
-  if [ "$TPK_HOME_TEST" = 1 ]; then
+  if [ "$TPK_HOME_TEST" = 1 ] && [ "${NV_NATIVE_PILOT:-0}" = 1 ]; then
+    MANIFEST_EDITS+=(-e 's/NuvioTV002\.Nuvio/NvCPilot01.Nuvio/g'
+                    -e 's|<label>Nuvio Legacy</label>|<label>Nuvio Native Pilot</label>|')
+  elif [ "$TPK_HOME_TEST" = 1 ]; then
     MANIFEST_EDITS+=(-e 's/NuvioTV002\.Nuvio/NvHomeTest.Nuvio/g'
                     -e 's/<label>Nuvio Legacy<\/label>/<label>Nuvio Home Test<\/label>/')
   fi

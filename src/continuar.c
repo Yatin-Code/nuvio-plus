@@ -12,6 +12,9 @@
 #include "simkl.h"
 #include "cwordem.h"
 #include "descoberta.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "experiencia.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -48,6 +51,100 @@ static void pedirEpisodios(int idx, const char *imdb) {
   desc_episodios(idx, 0);
 }
 
+#ifdef NV_TPK_NUVIO_HOME
+// Cartao de Continuar Assistindo dos layouts Classico e Grade oficiais:
+// selo de estado no canto superior direito ("53m left", "Next Up",
+// "Continue" - buildProgressStatus, helpers-08:259-288), copia embaixo a
+// esquerda com kicker "S1 E4" (formatEpisodeCode, helpers-05:299-310),
+// titulo e nome do episodio (helpers-12:352-358), progresso fino na base
+// (components-14.css:467-494, components-15.css:8-25). Sem selo IMDb: o
+// cartao oficial nao tem nota (a nota mora no detalhe/hero).
+static void continuar_home_oficial(const CatItem *ci, GfxRect r, float raio, int grade) {
+  const int en = ajustes_idioma() == IDIOMA_EN;
+  const int aSeguir = ci->progresso == 0 &&
+      (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb));
+  char selo[48];
+  if (aSeguir && ci->progresso == 0 && cwo_e_futuro(ci->imdb)) {
+    char quando[32];
+    if (!en && cwo_data_curta(cwo_estreia(ci->imdb), (long long)time(NULL) * 1000LL,
+                              ajustes_idioma(), 0, quando, sizeof quando))
+      snprintf(selo, sizeof selo, i18n("Estreia %s"), quando);
+    else if (en)
+      snprintf(selo, sizeof selo, "Upcoming");
+    else
+      snprintf(selo, sizeof selo, "%s", i18n("A seguir"));
+  } else if (aSeguir) {
+    snprintf(selo, sizeof selo, "%s", en ? "Next Up" : i18n("A seguir"));
+  } else if (ci->restanteMin > 0) {
+    int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
+    if (en) {
+      if (m) snprintf(selo, sizeof selo, "%dh %dm left", h, m);
+      else snprintf(selo, sizeof selo, "%dh left", h);
+      if (!h) snprintf(selo, sizeof selo, "%dm left", m);
+    } else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
+    else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
+    else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
+  } else if (ci->progresso > 0) {
+    int pct = ci->progresso > 99 ? 99 : ci->progresso < 1 ? 1 : ci->progresso;
+    if (en) snprintf(selo, sizeof selo, "%d%% watched", pct);
+    else snprintf(selo, sizeof selo, i18n("%d%% assistido"), pct);
+  } else {
+    snprintf(selo, sizeof selo, "%s", en ? "Continue" : i18n("Continuar"));
+  }
+
+  // components-14.css: transparent through 45%, background tint at 78%/100%.
+  gfx_rect(r, 0, GFX_VEU_CARD, 0, 1.0f, 0, raio,
+           13.0f / 255.0f, 13.0f / 255.0f, 13.0f / 255.0f, 1.0f);
+
+  {
+    TxtLinha tb = txt_linha(TXT_CWG_BADGE, selo, 255, 255, 255, 240);
+    float bw = tb.w + 16.0f, bh = tb.h + 8.0f < 24.0f ? 24.0f : tb.h + 8.0f;
+    GfxRect chip = { r.x + r.w - 8.0f - bw, r.y + 8.0f, bw, bh };
+    gfx_cor(chip, 4.0f / bh, 19.0f / 255.0f, 19.0f / 255.0f, 19.0f / 255.0f, 0.88f);
+    txt_desenhar_alpha(tb, chip.x + 8.0f, chip.y + (bh - tb.h) * 0.5f, 1.0f);
+  }
+
+  {
+    const int serie = !strcmp(ci->tipo, "series") && ci->episodio > 0;
+    char kick[24] = "";
+    if (serie && ci->temporada >= 0)
+      snprintf(kick, sizeof kick, "S%d E%d", ci->temporada, ci->episodio);
+    else if (serie)
+      snprintf(kick, sizeof kick, "E%d", ci->episodio);
+    const char *sub = (serie && ci->nomeEpisodio[0]) ? ci->nomeEpisodio : NULL;
+    float maxW = r.w - 24.0f;
+    TxtLinha tk = kick[0] ? txt_linha_corta(TXT_CWG_KICK, kick, 255, 255, 255, 224, maxW)
+                          : (TxtLinha){ 0 };
+    TxtLinha tt = txt_linha_corta(TXT_CWG_TITULO, ci->titulo, 255, 255, 255, 255, maxW);
+    TxtLinha ts = sub ? txt_linha_corta(TXT_CWG_KICK, sub, 255, 255, 255, 184, maxW)
+                      : (TxtLinha){ 0 };
+    float blocoH = (kick[0] ? tk.h + 2.0f : 0.0f) + tt.h +
+                   (sub ? 2.0f + ts.h : 0.0f);
+    float y = r.y + r.h - 12.0f - blocoH, x = r.x + 12.0f;
+    if (kick[0]) { txt_desenhar_alpha(tk, x, y, 1.0f); y += tk.h + 2.0f; }
+    txt_desenhar_alpha(tt, x, y, 1.0f);
+    if (sub) txt_desenhar_alpha(ts, x, y + tt.h + 2.0f, 1.0f);
+  }
+
+  {
+    float prog = revela_progresso(ci->imdb, ci->temporada, ci->episodio,
+                                  (float)ci->progresso, SDL_GetTicks());
+    // The Grid art is inset horizontally. Align its progress strip to the
+    // device pixel above the lower focus border, as on the browser frame.
+    GfxRect trilho = { r.x + 10.0f, r.y + r.h - (grade ? 8.0f : 7.0f),
+                     r.w - 20.0f, 3.0f };
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_cor(trilho, 0.5f, 0.0f, 0.0f, 0.0f, 0.30f);
+    if (prog > 0.0f) {
+      float fw = trilho.w * anim_clamp(prog / 100.0f, 0.0f, 1.0f);
+      if (fw > 0.0f)
+        gfx_cor((GfxRect){ trilho.x, trilho.y, fw, trilho.h }, 0.5f, ar, ag, ab, 1.0f);
+    }
+  }
+}
+#endif
+
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
   ProxSugestao prox;
@@ -79,6 +176,13 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     }
   }
 
+#ifdef NV_TPK_NUVIO_HOME
+  int modo = experiencia_layout_oficial();
+  if (modo == EXP_ESCOLHA_GRADE || modo == EXP_ESCOLHA_CLASSICO) {
+    continuar_home_oficial(ci, r, raio, modo == EXP_ESCOLHA_GRADE);
+    return;
+  }
+#endif
   {
   float esc = r.w / NV_DESTAQUE_W;
   float pad = NV_CW_PAD * esc, largura = r.w - pad * 2;

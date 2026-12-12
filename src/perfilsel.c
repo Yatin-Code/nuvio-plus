@@ -537,6 +537,11 @@ static int clone01UltimoSlot(int m) {
 // Foco cresce para o cartao novo; a contagem decide o modo compacto. Sem
 // perfil nenhum nao ha slot (o card so existe com a fila na tela).
 static int clone01Itens(int m) { return m + (m > 0 && m < PS_HOME_MAX ? 1 : 0); }
+// .profile-name (components-03.css): 34/500, compacto 26/500 — nao o
+// TXT_HEADLINE (38) generico, que truncava "Add Profile" no modo compacto.
+static TxtEstilo clone01NomeEstilo(int m) {
+  return clone01Itens(m) >= 5 ? TXT_PG_RELOGIO : TXT_PAINEL_TITULO;
+}
 // O rotulo "Nada a continuar" era um extra nativo: a escolha oficial nao
 // tem slot nenhum sob o nome alem do selo (Methods-01 renderProfileCard).
 static int clone01ContNada(int nada) { (void)nada; return 0; }
@@ -3641,8 +3646,13 @@ void perfilsel_desenhar(Uint32 agora) {
     // 176 e nao 140 no estado sem foco: a nota de contraste vale a 3 m, e
     // cinza-escuro sobre quase-preto e ilegivel do sofa.
     c = 176 + (int)(79.0f * f);
-    nome = txt_linha_corta(d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE, p->nome,
-                           c, c, c + 6 > 255 ? 255 : c + 6, 255, d + vao * 0.9f);
+    nome = txt_linha_corta(
+#ifdef NV_TPK_NUVIO_HOME
+        clone01NomeEstilo(m),
+#else
+        d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE,
+#endif
+                           p->nome, c, c, c + 6 > 255 ? 255 : c + 6, 255, d + vao * 0.9f);
     if (!preparando && pinDe < 0)
       ponteiro_alvo(av.x, av.y, av.w,
                     av.h + PS_NOME_GAP + (float)nome.h + PS_CONT_NOME_GAP + contAltura(),
@@ -3651,8 +3661,13 @@ void perfilsel_desenhar(Uint32 agora) {
     // bindEvents: click -> activateFocusedNode).  There is deliberately no
     // ponteiro_alvo_segurar here: 1.4.9 reserves the 650ms hold for remote
     // Enter (Methods-05 startPendingProfileHold), never for the pointer.
-    sombra = txt_linha_corta(d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE, p->nome,
-                             0, 0, 0, 220, d + vao * 0.9f);
+    sombra = txt_linha_corta(
+#ifdef NV_TPK_NUVIO_HOME
+        clone01NomeEstilo(m),
+#else
+        d >= 230.0f ? TXT_TITULO3 : TXT_HEADLINE,
+#endif
+                             p->nome, 0, 0, 0, 220, d + vao * 0.9f);
     txt_desenhar_alpha(sombra, px + (d - sombra.w) * 0.5f + 2.0f,
                        y + d + PS_NOME_GAP + 3.0f - NV_FOCO_LIFT * f * 0.5f,
                        a * 0.90f);
@@ -3728,10 +3743,10 @@ void perfilsel_desenhar(Uint32 agora) {
             1.5f / ph, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
     gfx_cor((GfxRect){ px + d * 0.5f - ph * 0.5f, av.y + av.h * 0.5f - pv * 0.5f, ph, pv },
             1.5f / pv, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, fo ? 1.0f : 0.502f, a);
-    nome = txt_linha_corta(TXT_HEADLINE, clone01Adicionar(),
+    nome = txt_linha_corta(clone01NomeEstilo(m), clone01Adicionar(),
                            fo ? 255 : 128, fo ? 255 : 128, fo ? 255 : 128, 255,
                            d + vao * 0.9f);
-    sombra = txt_linha_corta(TXT_HEADLINE, clone01Adicionar(), 0, 0, 0, 220,
+    sombra = txt_linha_corta(clone01NomeEstilo(m), clone01Adicionar(), 0, 0, 0, 220,
                              d + vao * 0.9f);
     txt_desenhar_alpha(sombra, px + (d - sombra.w) * 0.5f + 2.0f,
                        y + d + PS_NOME_GAP + 3.0f - NV_FOCO_LIFT * f * 0.5f, a * 0.90f);

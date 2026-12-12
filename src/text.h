@@ -203,6 +203,9 @@ typedef enum {
 #ifdef NV_TPK_NUVIO_HOME
   TXT_LOGIN_CARD, // QR account card heading, 40/500
   TXT_G34R,       // Search placeholder, 34/400; parity-only style
+  TXT_CWG_BADGE,  // Grid Continue Watching status badge, 11/500
+  TXT_CWG_KICK,   // Grid Continue Watching episode kicker, 13/400
+  TXT_CWG_TITULO, // Grid Continue Watching title, 17/500
 #endif
   TXT_NFONTES
 } TxtEstilo;

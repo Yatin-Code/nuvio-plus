@@ -4126,6 +4126,10 @@ int app_na_home(void) {
          !novcartao_aberto() && !dicascontrole_ocupado();
 }
 
+#ifdef NV_TESTE_HOME
+void app_teste_home_pronta(void) { homePronta = 1; }
+#endif
+
 // ONDE A AZUL/CH+ ABRE O PAINEL DE SALVOS/AVISOS (dono, 04/10: "tem que dar
 // para abrir as notificacoes e a sidebar social da parte de titulos tambem e em
 // outros lugares"). Antes so na Home. Agora tambem na pagina do titulo (e a

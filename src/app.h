@@ -53,6 +53,9 @@ void app_encerrar(void);
 // 1 = a home e o que esta na frente (sem detalhe, player, login ou escolha de
 // perfil por cima). E a amostra do nivel de GPU (gpunivel.h).
 int  app_na_home(void);
+#ifdef NV_TESTE_HOME
+void app_teste_home_pronta(void);
+#endif
 // 1 = a rota corrente aceita o MODO AMBIENTE do descanso (checkpoint 31):
 // nunca no player, login, escolha de perfil, experiencia, setup inicial ou
 // com qualquer modal/camada/teclado por cima. Consultada pelo descanso.c.

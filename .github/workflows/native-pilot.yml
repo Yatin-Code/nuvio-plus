@@ -1,0 +1,81 @@
+name: Native C Pilot Tizen 6
+on:
+  push:
+    branches: [forge/native-pilot-20261212]
+    paths: ['src/**', 'tools/**', 'tizen-tpk/**', '.github/workflows/native-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: native-pilot-tizen6
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'Yatin-Code/nuvio-native-tizen' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NV_TPK_PACOTES: NuvioTpk60
+      NV_TPK_NUVIO_HOME: '1'
+      NV_NATIVE_PILOT: '1'
+      NUVIO_P2P_MOTOR: none
+      NUVIO_CTR: docker
+      NUVIO_TPK_CACHE: ${{ github.workspace }}/.cache/nuvio-tpk
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}
+          key: tpk-deps-${{ hashFiles('tools/tpk/Dockerfile', 'tools/tpk/deps.sh') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.NUVIO_TPK_CACHE }}/prefix-dts
+          key: tpk-dts-ffmpeg-${{ hashFiles('tools/build-dts-ffmpeg.sh') }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Prepare the ARM softfp compiler and validate its probe
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          # Reuse the repository's cross toolchain with an x64 compiler host.
+          sed 's|linux/arm64|linux/amd64|g' tools/tpk/Dockerfile.arm64 > tools/tpk/Dockerfile.pilot
+          docker build --platform linux/amd64 -t nuvio-tpk-sdk -f tools/tpk/Dockerfile.pilot tools/tpk/
+          sed -i 's|^TPK_PLATFORM=linux/arm/v5|TPK_PLATFORM=linux/amd64|' tools/tpk/sdk.sh
+      - name: Build the native application with public client configuration
+        env:
+          URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          ANON: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          test ! -e local.properties
+          test -n "$ANON"
+          test "${URL%/}" = https://api.nuvio.tv
+          umask 077
+          trap 'rm -f local.properties' EXIT
+          printf 'NUVIO_SUPABASE_URL=%s\nNUVIO_SUPABASE_ANON_KEY=%s\nTV_LOGIN_WEB_BASE_URL=https://nuvio.tv/tv-login\n' "${URL%/}" "$ANON" > local.properties
+          tools/env.sh --require-core >/dev/null
+          bash tools/tpk.sh
+      - name: Validate native ARM package and remove default SDK signatures
+        run: |
+          set -euo pipefail
+          cd build/tpk/home-test
+          cp Nuvio-Home-Test-*-Tizen6.tpk Nuvio-Native-Pilot-Tizen6.tpk
+          f=Nuvio-Native-Pilot-Tizen6.tpk
+          if unzip -Z1 "$f" | grep -E '^(author-signature|signature[0-9]+).xml$' >/dev/null; then
+            zip -qd "$f" author-signature.xml 'signature*.xml'
+          fi
+          unzip -tq "$f"
+          unzip -p "$f" tizen-manifest.xml | grep 'NvCPilot01.Nuvio'
+          unzip -p "$f" lib/libnuvio.so | cmp - libnuvio.so
+          readelf -h libnuvio.so | grep 'Machine:.*ARM'
+          readelf -A libnuvio.so | grep 'Tag_CPU_arch: v7'
+          sha256sum "$f"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nuvio-Native-Pilot-Tizen6
+          path: build/tpk/home-test/Nuvio-Native-Pilot-Tizen6.tpk
+          if-no-files-found: error
