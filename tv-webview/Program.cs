@@ -2,6 +2,7 @@
 #pragma warning disable CS0618
 using System;
 using System.IO;
+using Path = System.IO.Path;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Tizen.NUI;
