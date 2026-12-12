@@ -37,7 +37,7 @@ with zipfile.ZipFile(package) as app:
     actual = {k[len(prefix):]:v for k,v in got.items() if k.startswith(prefix)}
     assert actual == expected, ('Differences', [n for n in set(expected)|set(actual) if actual.get(n)!=expected.get(n)][:12])
     root = ET.fromstring(app.read('tizen-manifest.xml'))
-    assert root.get('package')=='NvWebTV149.Pilot' and root.get('version')=='1.4.9'
+    assert root.get('package')=='NvWebTV149.Pilot' and root.get('version')=='1.4.10' and root.get('api-version')=='6'
     assert root.find('{*}profile').get('name')=='tv'
     ui = root.find('{*}ui-application')
     assert ui.get('exec')=='NvWebPilot.dll' and ui.get('type')=='dotnet'

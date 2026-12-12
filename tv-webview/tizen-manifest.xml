@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns="http://tizen.org/ns/packages" api-version="6" package="NvWebTV149.Pilot" version="1.4.9">
+<manifest xmlns="http://tizen.org/ns/packages" api-version="6" package="NvWebTV149.Pilot" version="1.4.10">
   <profile name="tv" />
   <ui-application appid="NvWebTV149.Pilot" exec="NvWebPilot.dll" type="dotnet"
                   multiple="false" taskmanage="true" nodisplay="false" launch_mode="single">

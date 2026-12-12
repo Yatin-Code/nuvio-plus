@@ -28,6 +28,13 @@ jobs:
           dotnet new globaljson --sdk-version 8.0.100 --roll-forward latestFeature
           curl --fail --location --retry 3 --silent --show-error https://github.com/NuvioMedia/NuvioTVSmart/releases/download/1.4.9/NuvioTV-Tizen-1.4.9.wgt -o official.wgt
           python3 verify.py official.wgt
+      - name: Exercise startup with simulated TV callbacks
+        run: |
+          dotnet build tests/Simulation.csproj -c Release
+          for scenario in normal retry missing crash timeout error pause; do
+            dotnet tests/bin/Release/net8.0/Simulation.dll "$scenario"
+            echo "Passed simulated $scenario"
+          done
       - name: Compile the Tizen 6 host and package
         run: |
           dotnet build NvWebPilot.csproj -c Release -p:TizenManifestFile="$PWD/tizen-manifest.xml"
