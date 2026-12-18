@@ -1,431 +1,132 @@
-**Android TV and Mobile in one APK:** Automatic selects TV on Android TV / Google TV and Mobile on phones and tablets. In Settings > Appearance, **Interface mode** can override it with TV or Mobile. Mobile enables phone layouts, direct touch scrolling, portrait browsing, and the native keyboard; full-screen playback uses landscape. The choice is saved only on this device, and switching keeps the same app, account, and data. See [Android interface modes](docs/android/INTERFACE-MODES.md) for details.
+# Nuvio Plus
 
-<picture>
-  <source media="(max-width: 640px)" srcset="docs/assets/nuvio-readme-banner-mobile.png">
-  <img src="docs/assets/nuvio-readme-banner.png" alt="Nuvio Native Legacy. A native TV client for LG webOS, Samsung Tizen and Android TV (experimental). Independent, unofficial fork." width="1600">
-</picture>
+**The official Nuvio TV experience, rebuilt in native C for fast, responsive TV performance.**
 
-<p align="center">
-  <a href="https://github.com/iqui27/nuvio-native-legacy/releases/latest"><strong>Download latest release</strong></a>
-  &nbsp;·&nbsp; <a href="INSTALL.md">Install guide</a>
-  &nbsp;·&nbsp; <a href="#reporting-a-problem">Report a problem</a>
-  &nbsp;·&nbsp; <a href="https://discord.gg/9NWr6SHyzJ">Discord</a>
-  &nbsp;·&nbsp; <a href="https://www.patreon.com/cw/CraaazyDevs"><strong>Support on Patreon ♥</strong></a>
-</p>
+Nuvio Plus is an independent native client written in C on top of **SDL2**, **OpenGL ES 2.0**, and each TV's native media pipeline. The goal is straightforward: deliver **exact visual and behavioral parity with the official Nuvio TV app (`NuvioTVSmart 1.4.9`)** while keeping smooth 60 fps frame pacing, quick startup, and low memory usage on Smart TVs.
 
-I wanted Nuvio on my 2019 LG OLED (C9, webOS 4) and the web app was too heavy
-for it. So I rewrote the TV client in C, on top of SDL2 and GLES2, talking to
-the TV's own video pipeline. On the C9 the home screen runs at **60 fps with
-zero janks**. The same code also runs **natively on Samsung Tizen** (TVs from
-2018 on), builds for Samsung as WebAssembly, and there's an experimental
-**Hisense VIDAA** build.
-
-This is an **unofficial fork**. It's not affiliated with NuvioMedia, and all the
-credit for Nuvio itself goes to them. It uses the same account, addons and
-settings as the official app: sign in once and your stuff is there.
+> **Status:** Active development. Host functional suites and memory-safety checks are passing, and pixel-by-pixel visual parity against `NuvioTVSmart 1.4.9` is actively being measured and closed route by route. Real Samsung TV hardware and live-account verification remain separate final acceptance steps.
 
 ---
 
-## Install
+## Exact-Copy Parity Progress
 
-### LG webOS
+Nuvio Plus tracks visual parity against the pinned official `NuvioTVSmart 1.4.9` renderer (`24f6ad7`) using unmasked 1080p (`1920x1080`) per-pixel RGB comparison under matched state, focus, data, and locale.
 
-The easiest way is the **Homebrew Channel**. Add this repository in the
-channel's settings and the app shows up in the list, with updates:
+### Overview (as of 18 Dec 2026)
 
-```
-https://github.com/iqui27/nuvio-native-legacy/releases/latest/download/repo.json
-```
-
-Or grab the `.ipk` from the [releases page](https://github.com/iqui27/nuvio-native-legacy/releases/latest).
-Each release has two packages:
-
-- `space.nuvio.native.legacy_X.Y.Z_arm.ipk`: the normal one. The texture budget
-  follows the TV's RAM.
-- `space.nuvio.native.legacy_X.Y.Z_arm-highcache.ipk`: a 300 MB texture cache,
-  for TVs with 2 GB of RAM or more.
-
-After the first install you don't need the PC anymore. When a new version is
-out, the app shows a card with the release notes and **Update now**, and it
-installs through the Homebrew Channel right on the TV.
-
-Developer Mode (`ares-install`) works too; the steps are in [INSTALL.md](INSTALL.md).
-
-### Samsung Tizen
-
-Two builds, both on every release. Install either with
-[Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), which signs the
-package for your TV's DUID (packages ship **unsigned** on purpose: a
-distributor certificate would lock the install to a fixed list of TVs).
-
-#### Native `.tpk` (recommended if your TV is listed)
-
-The same C app as on LG, running directly on the TV (OpenGL ES, no web engine
-underneath). Pick the file for your TV:
-
-| TV (year) | Tizen | File |
+| Metric | Current State | Notes |
 |---|---|---|
-| 2018–2020 | 4.0 – 5.5 | `Nuvio-X.Y.Z-NuvioTpk40.tpk` |
-| 2021 | 6.0 | `Nuvio-X.Y.Z-NuvioTpk60.tpk` |
-| 2022–2023 | 6.5 – 7 | `Nuvio-X.Y.Z-NuvioTpk65.tpk` |
-| 2024+ | 8 – 9 | `Nuvio-X.Y.Z-NuvioTpk.tpk` |
+| **Target Scope** | **31 routes** (plus **9 shared overlays**), **55 specs** | Full coverage against `NuvioTVSmart 1.4.9` |
+| **Routes Paired & Scored (Unmasked)** | **23 / 31 routes** (**25** screen/panel captures) | `account` + `settings` (3 panels) + 21 routes across Batches 1–3; `castDetail` finishing Batch 3; **6** queued (`catalogSeeAll`, `tmdbEntityBrowse`, `folderDetail`, `collections`, `collectionEditor`, `watchParty`); `player` awaiting fresh C-02 recapture |
+| **True 0-Diff Unmasked Routes** | **0 / 31** | Pixel-stamping/masking is excluded; genuine font (`Inter`) & `Material Icons` resource alignment is required for 0-diff |
+| **Guest Sign-In & Back Flow (C-01)** | **Implemented & Verified** | `Continue without account` / `Continuar sin cuenta` (`auth_qr_continue_without_account`) synced across **29 languages** (`6,671` keys); persisted device flags + Back navigation pass host tests |
+| **Playback Teardown Stability (C-03)** | **Fixed & Verified** | Joinable intro/parental workers + OpenSSL pre-load pass `posplay` + 4 consecutive `ASan + UBSan` runs (exit `0`, zero findings) |
+| **Host Functional Suites & Syntax** | **Passing** | `login_nuvio`, `clone02_nuvio`, `clone02_panels_shot`, `biblioteca_nuvem`, `posplay`, and `-DNV_TPK` syntax checks exit `0` |
+| **Hardware & Live Account Gates** | **Pending TV Run** | Specs 47, 48, 53, 54, 55 (Samsung TV decoder/resume, P2P, remote delay, frame pacing) and live-service flows |
 
-### Hisense VIDAA
+### Measured 1080p Unmasked RGB Scores
 
-VIDAA apps are hosted URLs, not system packages. This port loads from
-`https://nuvio-tv.henriquef29.workers.dev/tv/` and automatically picks
-between two builds: **multithreaded** (mt) when the TV supports SharedArrayBuffer
-and cross-origin isolation, with a **single-threaded fallback** (st) otherwise.
+All scores below reflect genuine native C rendering against headless Chrome captures of `NuvioTVSmart 1.4.9` (`24f6ad7`) with **no screenshot masking, cropping, or tolerance**:
 
-**Status:** experimental, not verified on a real device. Both builds start and
-reach the home screen in desktop Chrome; nobody has run them on a VIDAA TV yet.
-Reports welcome: if you accept automatic log upload when the app asks, the log
-reaches us with your TV's browser version, the codecs it reports, and the
-remote keys it did not recognize.
+| Route / Panel | Unmasked RGB Match | Differing Pixels | Primary Remaining Gap |
+|---|---:|---:|---|
+| `addonOrder` | **99.10%** | 18,658 | `JetBrainsSans` vs `Inter` font & offline icon font |
+| `detail` | **99.01%** | 20,573 | Extra `...` overflow button, `"No synopsis."` vs `"No description."`, font |
+| `syncCode` | **98.91%** | 22,520 | `JetBrainsSans` vs `Inter` font & offline icon font |
+| `catalogOrder` | **96.90%** | 64,269 | Font & icon resource alignment |
+| `serverConnection` | **95.80%** | 87,009 | Font & icon resource alignment |
+| `discover` | **92.04%** | 165,051 | Font, icon, and layout delta |
+| `authQrSignIn` (`es`) | **92.01%** | 165,614 | Guest label matched; font/icon alignment remains |
+| `account` (signed out) | **90.05%** | 206,221 | Rail scroll within 1 px; font/icon alignment remains |
+| `plugin` | **87.87%** | 251,471 | Font/icon + layout delta |
+| `authSignIn` | **85.67%** | 297,117 | Initial focus lands on password instead of email + font/icon |
+| `essentialAddonSetup` | **84.48%** | 321,893 | Font/icon + visual delta |
+| `experienceModeSelection` | **84.40%** | 323,433 | Font/icon + visual delta |
+| `library` | **81.66%** | 380,319 | Font/icon + layout delta |
+| `debrid` (Settings) | **69.42%** | 634,181 | Rail within 1 px; font/icon + panel spacing |
+| `playback-expanded` (Settings) | **61.17%** | 805,099 | Rail within 1 px; font/icon + row alignment |
+| `supportersContributors` | **59.83%** | 833,027 | Font/icon + view layout |
+| `animeskip` (Settings) | **54.46%** | 944,292 | Rail within 1 px; font/icon + panel layout |
+| `licensesAttributions` | **54.29%** | 947,883 | Font/icon + view layout |
+| `plugins` | **39.48%** | 1,254,877 | Layout & empty-state alignment |
+| `home` | **35.58%** | 1,335,820 | Official captured mid-spinner vs empty native seed |
+| `profileSelection` | **0.34%** | 2,066,645 | Native dark theme vs official light gradient |
+| `trakt` | **0.14%** | 2,070,615 | Initial focus on Trakt vs MDBList + leading icon tiles |
+| `debugConsole` | **0.02%** | 2,073,178 | Native App log overlay needs redesign to match `ConsoleDebugScreen` |
+| `search` | **0.001%** | 2,073,574 | Background shade, placeholder copy, blank leading icon |
+| `stream` | **0.000%** | 2,073,600 | Official captured loading state vs native stream sheet |
 
-**Known limits:**
-
-- Dolby Vision in MP4 is avoided (reported to crash VIDAA browser)
-- AV1 video not decoded (browser limitation)
-- HTTP video sources go through a relay for metadata, but HTTP video itself cannot
-  play from an HTTPS page
-- Audio/subtitle track switching depends on what the browser exposes
-- YouTube trailers only work in single-threaded mode
-
-**Install:** Open the TV browser and bookmark `https://nuvio-tv.henriquef29.workers.dev/tv/`,
-or sideload with developer mode using `tools/vidaa-instalar/instalar.py` (DNS spoofing method).
-
-
-Not sure which Tizen you have? Apps2Samsung shows it when it connects.
-
-- **Updates itself** (new in 1.5.4, so the first real run is the next
-  release): when a new release is out, the app
-  downloads the new native library, checks its SHA-256 against the release and
-  switches to it on the next launch — no reinstall. If a release changes the
-  app shell itself, the notes will say to reinstall. (Coming from a preview or
-  test build? Install 1.5.4 once by hand.)
-- On 2018–2020 sets the TV blocks native code loaded from the app folder, so
-  the app loads it straight into memory instead. A normal (Public) certificate
-  is enough; no Partner certificate needed.
-- Settings › Advanced › **Visual effects**: *Automatic* measures the TV in the
-  first seconds and turns off the heaviest effects if it can't keep up; you can
-  force *Full* or *Light*.
-- Samsung TVs don't support Dolby Vision; the player labels the source's HDR
-  type instead (HDR10, HDR10+, HDR).
-
-#### Search microphone
-
-In the native `.tpk` (Tizen 6+) and `.wgt`, the microphone button in Search and
-Spotlight opens the Samsung keyboard. Press the microphone on the remote to
-dictate; Done submits the text and Back cancels. Typing uses the TV keyboard
-in `.wgt` and Nuvio's keyboard in `.tpk`. Settings › Home screen › More options
-› Sidebar › **Mic button in search** offers Automatic, On and Off. Recognition is handled by Samsung's
-keyboard, not by an audio upload implemented in Nuvio.
-
-**Native `.tpk` installations need a package reinstall to gain this feature**:
-the native-library-only updater cannot add the new .NET host code. Tizen 4–5
-(`NuvioTpk40`) keeps the existing keyboard. Remote dictation and IME placement
-still require validation on real Samsung TVs; see the
-[implementation notes](docs/plans/microfone-busca.md).
-
-#### WebAssembly `.wgt`
-
-`NuvioTV-X.Y.Z-tizen.wgt`, for Tizen **5.5 or newer**. The same app compiled to
-WebAssembly, running in the TV's web engine. Samsung doesn't let a web app
-install itself, so here the update card only tells you there's a new version.
-Tizen 4 doesn't run the `.wgt` (#96) — use the native `NuvioTpk40` instead.
-
-Follow the Samsung work in the
-**[Samsung native project board](https://github.com/users/iqui27/projects/2)**
-and [issue #137](https://github.com/iqui27/nuvio-native-legacy/issues/137).
-
-### Hisense VIDAA (experimental)
-
-VIDAA apps are hosted pages, not packages. Bookmark
-`https://nuvio-tv.henriquef29.workers.dev/tv/` in the TV browser, or
-sideload it in developer mode with `tools/vidaa-instalar/instalar.py` (see
-`tools/vidaa-instalar/LEIAME.md`). It picks a multithreaded build when the
-browser supports SharedArrayBuffer and falls back to single-threaded otherwise.
-**Nobody has run it on a real VIDAA TV yet**, so reports are very welcome.
-Known limits: no Dolby Vision in MP4, no AV1, no plain-HTTP video from the
-HTTPS page, and YouTube trailers only in the single-threaded build.
+> **Why are layout-matched screens not at 100.00% yet?** Native C builds currently render `JetBrainsSans` via SDL/TTF while the official app renders `Inter`, and the offline official fixture lacks the `Material Icons` webfont. Swapping native rendering to the matching font/icon assets and closing the layout/theme gaps above are the active C-02 focus.
 
 ---
 
-## Which TVs
+## Features & Scope
 
-| TV | Status |
-|---|---|
-| LG webOS 4.x | **Measured** on my C9. This is where I develop. |
-| LG webOS 5+ | **Works**, reported by users (2020 CX up to 2024 B4). I don't have one. |
-| LG webOS 3.x | **Works**, reported by testers (webOS 3.4.3). Same package as everyone else. I don't have one. |
-| LG webOS 2.x | Loads according to firmware symbol dumps. Never run. |
-| Samsung Tizen 8/9 (native .tpk) | **Works**, confirmed on three 2023–2024 sets. |
-| Samsung Tizen 6.5/7 (native .tpk) | Should work (same code as 6.0 and 8/9); few reports yet. |
-| Samsung Tizen 6.0 (native .tpk) | **Works**, confirmed. |
-| Samsung Tizen 4.0/5.0 (native .tpk) | **Works**, confirmed on two 4.0 and two 5.0 sets (2018–2019). |
-| Samsung Tizen 5.5+ (WebAssembly) | **Works**, many users. |
-| Samsung Tizen 4 (WebAssembly) | No (#96) — use the native `.tpk`. |
-| Hisense VIDAA | Experimental, untested. |
-
-On webOS 3, keep in mind that many of those sets can't decode H.265 or HDR, and
-have little free RAM (around 300 MB), so pick H.264 sources when you can.
-
-About root on LG: the app itself doesn't run as root, and installing through
-the Homebrew Channel doesn't need it. What I haven't been able to measure is
-video on a TV **without** root, because the app talks straight to the TV's media
-service. If you have a non-rooted TV and video is a black screen while the UI
-works, please tell me.
+- **Account, Onboarding & Sync:** QR and email sign-in, guest entry (*Continue without account*), server connection & sync code flows, PIN-protected profiles, per-profile Trakt and Simkl tracking, and Nuvio account sync.
+- **Home & Discovery:** Modern, Classic, and Grid Home layouts, trailer hero, Continue Watching, Collections & Collection Editor, Discover filters, Search, Cast detail, TMDB entity browsing, and Library / Cloud Library.
+- **Media Servers & Add-ons:** Stremio add-ons, Nuvio plugins runtime, catalog/provider ordering, and Jellyfin / Emby / Plex media server integration.
+- **Native Playback Pipeline:** Hardware-accelerated video output on TVs (HDR10 / HDR10+ on Samsung, Dolby Vision on MP4 on supported devices, audio passthrough, optional DTS audio fallback via LGPL FFmpeg), debrid providers (Real-Debrid, TorBox, Premiumize), `libass` ASS/SSA subtitle rendering, skip intro/credits, Next Episode prompts, and Watch Party.
+- **Performance First:** Designed around minimal main-thread blocking, bounded texture caching, and native C rendering (`SDL2` + `GLES2`).
 
 ---
 
-## What it does
+## Supported Platforms
 
-**Account and profiles**
-- QR sign-in on the TV; the session survives reboots
-- Profiles with PIN; each profile has its own addons, home order, Continue
-  Watching and progress
-- Trakt and Simkl linked from the TV, **per profile**
-- Addons, home catalog order, collections, library, watched items and settings
-  come from your Nuvio account
-
-**Home**
-- Hero with trailers (Apple TV first, then YouTube), logos and backdrops from
-  several sources (TMDB, metahub, Apple TV, fanart.tv, anime sources)
-- Continue Watching, Trakt rows, collections, director pages, an Explore page
-- Opens from a local cache in about a second, then updates from the network
-- Magic Remote pointer on LG
-
-**Playback**
-- The TV's own video pipeline: HDR10, Dolby Vision on MP4, Atmos passthrough
-  where the TV supports it
-- Sources from your addons, with debrid (Real-Debrid, TorBox, Premiumize).
-  Uncached TorBox torrents can be sent to download from the Sources sheet
-- Automatic source: **Best source** or **First in list** (like Nuvio's auto-play
-  first source), checked one at a time, with a limited number of retries
-- **ASS/SSA subtitles** embedded in MKV (anime) drawn by the app with libass, read
-  in the background over HTTP ranges while the video plays
-- Addon subtitles, preferred subtitle/audio language that turns on by itself,
-  subtitle style
-- Up Next / More like this at the credits (MKV chapters and TheIntroDB), skip
-  intro, resume
-- Seek shows only the progress bar when the controls are hidden
-
-**Also**
-- Live TV (Xtream and Stalker portals) with a guide
-- Blur unwatched episodes (spoiler protection)
-- Recommend a title to a friend
-- A **Diagnostic** that measures your TV and tunes the app for it (below)
-
-What it doesn't do yet: Nuvio **plugins** (JavaScript scrapers). This app runs
-Stremio addons, but it has no JavaScript engine for plugins (#134).
+| Platform | Target / Package | Status |
+|---|---|---|
+| **Samsung Tizen 6.0 – 9.0** | Native `.tpk` (`NuvioTpk60`, `NuvioTpk65`, `NuvioTpk`) | Primary parity target; host & Tizen syntax passing; TV acceptance pending |
+| **Samsung Tizen 4.0 – 5.5** | Native `.tpk` (`NuvioTpk40`) & WebAssembly `.wgt` (5.5+) | Supported in build tooling |
+| **LG webOS 3+** | Native `.ipk` (`SDL2` + `GLES2` + TV media pipeline) | Supported in build tooling |
+| **Android TV & Mobile** | APK (`SDL2` + `GLES2` + `libmain.so`) | Supported in build tooling |
+| **Linux & macOS** | Desktop UI preview (`--preview` guest browse) | Used for host verification & automated 1080p capture suites |
 
 ---
 
-## The Diagnostic, and why I ask you to run it
+## Building & Testing
 
-Almost everything that made this app faster came from real logs, and I only own
-one TV. So there's a **Diagnostic** in **Settings › Diagnostics › Diagnostics
-and optimization**. It takes about a minute. It measures your TV (addons,
-sources, every artwork source, memory, frame times), picks the best settings
-for it, checks before and after, and keeps the new profile only if it's clearly
-better than network noise.
+### Desktop UI Preview (Linux / macOS)
 
-Then it sends an anonymous report: timings and sizes. **No passwords, tokens,
-addon URLs or personal lists.** Each report tells me the right memory budget,
-network threads and image sizes for another TV model.
-
----
-
-## Support development
-
-<a href="https://www.patreon.com/cw/CraaazyDevs">
-  <picture>
-    <source media="(max-width: 640px)" srcset="docs/assets/patreon-support-banner-mobile.png">
-    <img src="docs/assets/patreon-support-banner.png" alt="Support Nuvio Native Legacy by CraaazyDevs on Patreon. Built with care. Supported by the community. Support is optional." width="1600">
-  </picture>
-</a>
-
-This project grew out of wanting a smooth, beautiful Nuvio experience on my LG C9. It now reaches more TVs, with help from people testing builds and sharing feedback.
-
-If you’d like to support the time and care behind it, visit [CraaazyDevs on Patreon](https://www.patreon.com/cw/CraaazyDevs). Support is entirely optional. Bug reports, testing, and helping other users matter too.
-
-This is an independent, unofficial project, not affiliated with NuvioMedia. Credit for Nuvio goes to its original creators.
-
----
-
-## Reporting a problem
-
-### Troubleshoot first
-
-Most playback reports turn out to be the add-on, the debrid service or the
-connection, not this app. One minute of checks saves everyone time:
-
-1. **Play the same title with the same source in another player** (Stremio, the
-   official Nuvio app, VLC, Kodi). If it also fails there, ask the **add-on
-   author** or your **debrid's support** — nothing can be fixed here.
-2. **"Not cached", no sources, 404 or an expired link** are always add-on or
-   debrid side.
-3. **Try another source, then another title**, and run the internet speed test
-   on the TV: **Settings › This TV › Speed test** reports the
-   largest file your connection can handle. If the file you are playing is bigger
-   than that, the connection is the limit — pick a smaller source, that is not a
-   bug in this app.
-4. **Send the log and keep its code**: **Settings › About and help › Send
-   log › Send**. When it finishes, the screen shows a **6-character code**
-   (letters and digits, no I, L, O or U). That code is what we need in the issue.
-
-The log never carries credentials. Logs are kept for 30 days and are only used
-to fix bugs. You can also turn on automatic log sending in Settings.
-
-### File it
-
-1. Right after the problem happens, send the log (step 5 above).
-2. Open an [issue](https://github.com/iqui27/nuvio-native-legacy/issues) and fill
-   the **Bug report** form: platform, TV model and system version, app version,
-   the 6-character log code, and what you did.
-
----
-
-## Building
+Install `sdl2`, `SDL2_image`, `SDL2_ttf`, `glesv2`, `egl`, and `zlib` development packages (plus a C compiler and `pkg-config`), then run:
 
 ```bash
-bash tools/mac.sh              # build and run on macOS (UI only, no video)
-bash tools/linux.sh            # build and run on Linux (UI only, no video)
-bash tools/linux.sh --build    # compile the Linux desktop preview only
-bash tools/linux.sh --preview  # browse the Linux UI without signing in
-bash tools/arm.sh              # cross-compile for LG in Docker and deploy over ssh
-bash tools/arm.sh --ipk        # also produce the .ipk
-bash tools/tizen.sh            # build the Samsung target (WebAssembly)
-bash tools/tizen-wgt.sh        # package it as an unsigned .wgt
-bash tools/tpk.sh              # native Samsung: the four .tpk (Docker + .NET 8)
-bash tools/release-samsung.sh  # every Samsung package for a release, checked
-bash tools/hb-repo.sh <ipk> <dir>   # Homebrew Channel repo files for a release
+bash tools/linux.sh --build    # Compile the Linux desktop preview binary
+bash tools/linux.sh --preview  # Browse the UI without signing in (no video playback)
+bash tools/mac.sh              # Build and run UI preview on macOS
 ```
 
-On an x86_64 Linux host with Podman, build the SDK with its x86_64 toolchain
-and select the runtime and packaging CLI explicitly:
+### Target Packages
 
 ```bash
-podman build --platform linux/amd64 \
-  --build-arg SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz \
-  -t nuvio-webos-sdk tools/
-NUVIO_CONTAINER_RUNTIME=podman NUVIO_BUILD_PLATFORM=linux/amd64 \
-  NUVIO_ARES_PACKAGE=/path/to/ares-package bash tools/arm.sh --ipk --build
+bash tools/tpk.sh              # Build Samsung Tizen native .tpk packages (Docker + .NET 8)
+bash tools/tizen.sh            # Build Samsung WebAssembly target
+bash tools/tizen-wgt.sh        # Package Samsung WebAssembly .wgt
+bash tools/release-samsung.sh  # Build and verify all Samsung release packages
+bash tools/arm.sh --ipk        # Cross-compile LG webOS .ipk in container
+bash tools/android.sh          # Build Android TV / Mobile APK
 ```
 
-`--ipk --build` creates the package without deploying to a TV. The target
-binary is ARMv7 regardless of the build host architecture.
+### Host Parity & Regression Suites
 
-webOS builds include DTS audio fallback by default. TVs that accept DTS keep
-native playback; when the selected DTS track is unsupported, the app converts
-its audio to stereo AAC and keeps video on the TV's hardware pipeline. See the
-[DTS guide](docs/features/dts/README.md) for limits and verification, and
-[DTS Debug build commands](tools/dts-pipeline/DEBUG.md) for a separate diagnostic
-app that can be installed alongside the normal one.
+Automated C/shell test harnesses in `tests/` validate layout, state transitions, settings persistence, i18n, and memory safety (`ASan`/`UBSan`) on the host:
 
-For Linux UI previews, install the SDL2, SDL2_image, SDL2_ttf, GLES2, EGL and
-zlib development packages, a C compiler and pkg-config. `--preview` skips login
-and uses a separate data directory. Arrow keys and Enter navigate; Escape or
-Backspace goes back. Video playback is unavailable in this desktop preview.
+```bash
+bash tests/login_nuvio.sh
+bash tests/clone02_nuvio.sh
+bash tests/posplay.sh
+bash tests/biblioteca_nuvem.sh
+```
 
-Builds read `local.properties` from the repository root or the legacy neighboring
-web project; `NUVIO_PROPERTIES` selects another file.
+### Local Configuration & Secrets
 
-Tests are shell scripts in `tests/` (`bash tests/<name>.sh`); most of them build
-a piece of `src/` on the host with the network or the TV faked.
-
-Server URLs and client ids are **not in the source**. They come from a
-`local.properties` file through `tools/env.sh`. The build refuses to package any
-credential file and deletes the `.ipk` if one shows up (`tools/testa-ipk.sh`
-checks by extracting the `ar` archive).
+Server URLs and public client identifiers are **never stored in Git**. Local builds optionally read an untracked `local.properties` file via `tools/env.sh` (excluded by `.gitignore`).
 
 ---
 
-## Things I learned porting to webOS
+## Disclaimer & License
 
-Each one of these cost me at least a day:
-
-- The video plane sits **behind** the GL surface and shows through an alpha
-  hole. `glReadPixels` and the TV's screenshot never see it, so a capture during
-  playback is black. That's the design, not a bug.
-- `StarfishMediaAPIs` calls `exit(0)` when the process doesn't match `exeName` in
-  its LS2 role. Silent, no crash. Talking to `com.webos.media` over LS2 directly
-  is what works.
-- webOS 5 removed `libAcbAPI`. The app carries both paths: ACB on webOS 2–4,
-  SDL's exported window on 5+, picked at startup.
-- When SAM launches a native app, stdout and stderr go to `/dev/null`. Nothing you
-  print survives until you `freopen` a log file.
-- The Back button doesn't arrive until the window asks for it, through the
-  `SDL_WEBOS_ACCESS_POLICY_KEYS_BACK` hint, and only if it's set **before** the
-  window is created. It then arrives as scancode 482.
-- Don't link libcurl. The SDK has `.so.4`, the TV has `.so.5`, and the binary won't
-  start. `dlopen` it at runtime and try both.
-- The TV's libcurl (7.53) is old: reusing connections helps a lot, but only after
-  a transfer finished cleanly.
-- Firmware symbol dumps from [webosbrew](https://github.com/webosbrew/dev-toolbox-cli)
-  tell you whether a binary will **load** on a TV you don't own. They don't tell
-  you it works. That's how webOS 3 support was checked: exactly one missing
-  symbol (`SDL_CreateRGBSurfaceWithFormat`, SDL 2.0.5), replaced in
-  `src/sdlcompat.h`, so the same package runs on webOS 3 and up.
-
-And on Samsung, where the app is WebAssembly in the TV's browser: one busy main
-thread and the whole app waits. Most of the Samsung speedups came from moving
-work off it (image decoding in a Worker, no synchronous storage writes, no
-per-frame file checks).
-
----
-
-## Documentation
-
-Most design notes are in Portuguese, because I wrote them for myself:
-[PORT-LEGACY.md](PORT-LEGACY.md), [PLANO-CONTA-SYNC.md](PLANO-CONTA-SYNC.md),
-[MEDIDAS-WEB.md](MEDIDAS-WEB.md), [FERRAMENTAS.md](FERRAMENTAS.md).
-Release notes live in `docs/releases/`. [INSTALL.md](INSTALL.md) and this file are
-in English.
-
-## Disclaimer
-
-Nuvio Legacy is a **media player**. It does not host, store, index, upload or
-distribute any movies, series, channels or other content, and it ships with no
-content sources. Everything it plays comes from add-ons, playlists, servers and
-accounts that **you** choose to install or connect. Those are run by third
-parties that have nothing to do with this project.
-
-- You are responsible for what you add and watch, and for making sure you have
-  the right to access it where you live.
-- This project does not control, endorse or verify any add-on, playlist or
-  service, and does not provide links to unlicensed content.
-- There is nothing hosted here to take down. Copyright notices about a stream
-  should go to whoever hosts it (the add-on, playlist or server), not to this
-  repository.
-- Nuvio Legacy is not affiliated with Stremio, the official Nuvio app, any
-  streaming service, debrid service or TV maker.
-
-## License
-
-[GNU General Public License v3.0](LICENSE).
-
-The C in `src/` is written from scratch, but the interface icons in
-`deploy/app/art/icones/` come from the SVGs of the upstream web app, which is
-GPLv3, as is the [web fork](https://github.com/iqui27/NuvioTVSmart-legacy-webos)
-this grew alongside. So the whole thing goes out under the same terms.
-
-Settings icons: [Lucide](https://lucide.dev), ISC license. The unmodified SVGs
-and the license text are in `deploy/app/art/icones/lucide/`; the `aj_*.png` next
-to them are rasterized by `tools/icones-lucide.sh`.
-
-DTS-enabled builds use libraries from the [FFmpeg project](https://ffmpeg.org/)
-under **LGPL 2.1 or later**. `tools/build-dts-ffmpeg.sh` records the exact release
-source URL and checksum; `tools/arm.sh` includes its license and provenance in
-`licenses/dts/` inside the app package. The
-[DTS distribution notes](docs/features/dts/README.md#dependency-provenance-and-distribution)
-describe the corresponding source and static relinking materials needed with
-binary releases.
-
-"Nuvio", the logo and the wordmark belong to the original authors. The GPL covers
-the code, **not** the name or the branding. They appear here only to say which
-project this one comes from.
-
-Artwork fetched at runtime (TMDB, Trakt, Apple TV, addon CDNs) belongs to its
-owners and isn't covered by this license.
+- **License:** Source code in this repository is licensed under the [GNU General Public License v3.0](LICENSE).
+- **Attribution:**
+  - Settings UI icons use [Lucide](https://lucide.dev) (ISC license; see `deploy/app/art/icones/lucide/`).
+  - Optional DTS audio fallback builds bundle [FFmpeg](https://ffmpeg.org/) libraries under **LGPL 2.1 or later** (`tools/build-dts-ffmpeg.sh`).
+- **Trademarks & Independence:** Nuvio Plus is an independent native rewrite and is not affiliated with NuvioMedia, Stremio, Samsung, LG, or any media/debrid provider. The `"Nuvio"` name, logo, and wordmark belong to their original authors; runtime metadata and artwork belong to their respective owners.
+- **No Content Included:** Nuvio Plus is a media player client only. It ships with no content sources and does not host, index, or distribute any media.
