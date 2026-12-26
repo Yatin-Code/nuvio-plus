@@ -59,7 +59,7 @@
 
 #include <stddef.h>
 
-#define AG_MAX 120
+#define AG_MAX 150
 
 // Situacao da serie. A ordem importa para o agrupamento da tela.
 typedef enum {

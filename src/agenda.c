@@ -14,6 +14,7 @@
 #include "addons.h"
 #include "streams.h"
 #include "perfisessao.h"
+#include "idbase.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -521,14 +522,9 @@ static AgReg *acharTrancado(const char *imdb) {
   return NULL;
 }
 
-// O id que o app usa para um episodio e composto ("tt123:4:9"). O registro da
-// agenda e da SERIE — corta no primeiro ':'.
+// Preserva o namespace da serie ao remover o sufixo do episodio.
 static void serieDe(char *dst, size_t tam, const char *imdb) {
-  size_t i = 0;
-  if (!tam) return;
-  if (!imdb) { dst[0] = 0; return; }
-  while (imdb[i] && imdb[i] != ':' && i + 1 < tam) { dst[i] = imdb[i]; i++; }
-  dst[i] = 0;
+  idbase_copiar(imdb, dst, tam);
 }
 
 void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
@@ -1003,34 +999,38 @@ static void poe(const char *imdb, const char *titulo, const char *poster) {
   it->lembrete = agenda_lembrete(id);
 }
 
+static void incluirProgresso(const ProgRegistro *r) {
+  char id[24];
+  if (strcmp(r->tipo, "series") && r->temporada <= 0) return;
+  serieDe(id, sizeof id, r->contentId);
+  if (!id[0] || jaNaLista(id)) return;
+  int idx = cat_indice_por_imdb(id);
+  const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
+  poe(id, ci ? ci->titulo : NULL, ci ? ci->poster : NULL);
+}
+
 int agenda_montar(void) {
   int i, n;
   nLista = 0;
 
-  // 1. A marca UNICA de "quero ver" (salvos local + watchlist do Trakt +
-  //    biblioteca da conta). Ver salvos.h: existe UM destino de leitura.
+  // Uma leitura do perfil, do mais recente ao mais antigo. No limite,
+  // prioriza os ultimos 90 dias, depois a biblioteca e por fim o restante.
+  ProgRegistro regs[PROG_MAX];
+  int q = prog_ler(regs, PROG_MAX), k = 0;
+  long long corte = (long long)time(NULL) * 1000LL - 90LL * 24 * 3600 * 1000;
+  while (k < q && nLista < AG_MAX && regs[k].lastWatchedMs > 0 &&
+         regs[k].lastWatchedMs >= corte)
+    incluirProgresso(&regs[k++]);
+
   n = cat_n();
   for (i = 0; i < n && nLista < AG_MAX; i++) {
     const CatItem *ci = cat_item(i);
     if (!ci || !ci->naLista || !ehSerieCat(ci) || !ci->imdb[0]) continue;
     poe(ci->imdb, ci->titulo, ci->poster);
   }
+  while (k < q && nLista < AG_MAX) incluirProgresso(&regs[k++]);
 
-  // 2. O que o dono esta VENDO: progresso guardado no perfil ativo. Quem esta
-  //    no meio da 3a temporada segue a serie sem nunca ter apertado "+".
-  { ProgRegistro regs[PROG_MAX];
-    int q = prog_ler(regs, PROG_MAX), k;
-    for (k = 0; k < q && nLista < AG_MAX; k++) {
-      int idc;
-      const CatItem *ci;
-      if (strcmp(regs[k].tipo, "series") && regs[k].temporada <= 0) continue;
-      if (!regs[k].contentId[0]) continue;
-      idc = cat_indice_por_imdb(regs[k].contentId);
-      ci = idc >= 0 ? cat_item(idc) : NULL;
-      poe(regs[k].contentId, ci ? ci->titulo : NULL, ci ? ci->poster : NULL);
-    } }
-
-  // 3. Series que so o CACHE conhece (o catalogo ainda nao publicou, ou o
+  // 4. Series que so o CACHE conhece (o catalogo ainda nao publicou, ou o
   //    titulo saiu da lista mas o lembrete continua). Um lembrete que some da
   //    tela sem o dono ter desligado e pior que uma linha a mais.
   { char ids[AG_LEMB_MAX][24];
