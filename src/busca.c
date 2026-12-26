@@ -99,6 +99,7 @@ static float buDir(void) { return NV_TELA_W - (buRetratoTelefone() ? buX() : buM
 static float buColW(void) { return buUmaColuna() ? buDir() - buX() : fminf(520.0f, ANC(520.0f)); }
 static float buResY(void);
 static int buscaEstadoVazio(char *t1, size_t n1, char *t2, size_t n2);
+static int buscaEsqueletos(void);
 // A coluna da esquerda desce quando a pilula da Dinamica ocupa o canto. A
 // pilula vem em px REAIS e esta tela mede pela virtual (real / escala de
 // texto): sem a conversao o campo colava na pilula com texto menor que 100%.
@@ -234,6 +235,7 @@ static CtxHold holdRes;
 // rasterizado) e lidos pela navegacao: cima/baixo procuram a pilula de x mais
 // proximo na linha vizinha, e isso so se sabe com a geometria real.
 static int     focoRec = 0;
+static int     autoFocoRes = 0;     // runRecentSearchFromNode: focar resultados quando chegarem
 static float   animRec[BU_REC_ITENS];
 static GfxRect recRect[BU_REC_ITENS];
 static int     recLin[BU_REC_ITENS];
@@ -452,6 +454,13 @@ static char   redeDisparado[BU_MAX_CONSULTA];   // ultimo termo entregue a desc_
 static struct { const char *titulo, *origem; int itens[BU_MAX_POR_FIL]; int n; } velho[BU_MAX_FILEIRAS];
 static int    nVelho;
 static Uint32 ultimoRefiltro;
+// Ultima chegada vista por busca_atualizar (fora do quadro para busca_iniciar
+// poder zerar: sem isso uma sessao nova com a mesma contagem abortava o 1o refiltro).
+static int    ultimoRemoto = -1, ultimoChegou = -1;
+// R14: voltar dos detalhes restaura o termo e o card em foco, como
+// returnToSearchOnBack no SearchScreen (searchScreenMethods-06).
+static char   voltaConsulta[BU_MAX_CONSULTA];
+static int    voltaItem = -1, voltaPend = 0;
 
 static void refiltrar(void);
 static void refiltrarJa(void) { redeImediata = 1; refiltrar(); redeImediata = 0; }
@@ -476,9 +485,13 @@ static void refiltrar(void) {
   // Em vez do vazio, as SUGESTOES (Populares). So derruba o painel de
   // RESULTADOS: o de buscas recentes vive justamente com o campo vazio.
   if (busca_codepoints(alvo) < 2) {
+    int tinhaBusca = redeDisparado[0] != 0;
     if (painel == 1 && !sugestao) painel = 0;
     sugestao = 1;
     redePend = 0; nVelho = 0; redeDisparado[0] = 0;
+    // clearSearchQuery() cancela os pedidos em voo; em desc_buscar um termo
+    // vazio sobe a geracao e encerra os fios sem esperar a rede.
+    if (desc_buscando() || tinhaBusca) desc_buscar("");
     montarSugestoes();
     goto montado;
   }
@@ -696,7 +709,15 @@ montado:
 
   int cols[BU_MAX_FILEIRAS];
   for (int i = 0; i < nFil; i++) cols[i] = fil[i].n;
-  focus_iniciar(&focoRes, nFil > 0 ? nFil : 1, nFil > 0 ? cols : (int[]){ 1 });
+  // T353: uma resposta parcial refaz as fileiras, mas nao pode apagar a coluna
+  // que a pessoa lembrou em cada uma (renderResultsOnly preserva os nos).
+  { int lembrada[BU_MAX_FILEIRAS];
+    for (int r = 0; r < BU_MAX_FILEIRAS; r++) lembrada[r] = focoRes.colunaLembrada[r];
+    focus_iniciar(&focoRes, nFil > 0 ? nFil : 1, nFil > 0 ? cols : (int[]){ 1 });
+    if (mesmaConsulta)
+      for (int r = 0; r < nFil; r++)
+        if (lembrada[r] >= 0 && lembrada[r] < fil[r].n) focoRes.colunaLembrada[r] = lembrada[r];
+  }
   if (anterior >= 0) {
     int encontrado = 0;
     for (int r = 0; r < nFil && !encontrado; r++)
@@ -801,7 +822,9 @@ static void recentesAcionar(void) {
   nConsulta = (int)strlen(consulta);
   buscasrec_registrar(consulta);
   painel = 0;
+  autoFocoRes = 1;
   refiltrarJa();
+  if (autoFocoRes && nFil > 0) { painel = 1; autoFocoRes = 0; }
 }
 
 // Pressao longa: remove o termo em foco; no "Limpar", o mesmo que o OK curto.
@@ -902,6 +925,11 @@ static void aplicarTecla(void) {
   } else if (focoKb.coluna == 2) {
     registrarConsulta();
     nConsulta = 0;
+    st_fechar(ST_BUSCA);            // input.blur() em clearSearchQuery()
+    focoRec = 0;
+    autoFocoRes = 0;
+    voltaPend = 0; voltaConsulta[0] = 0; voltaItem = -1;
+    scrollY = scrollAlvo = velY = 0.0f;
   } else {
     // Troca de pagina (?!#/abc, coluna 3) ou de layout (cirilico, coluna 4):
     // a tecla de troca continua no mesmo lugar da fileira de baixo.
@@ -973,7 +1001,9 @@ int busca_iniciar(void) {
   memset(animRes, 0, sizeof animRes); memset(revRes, 0, sizeof revRes);
   memset(scrollX, 0, sizeof scrollX); memset(velX, 0, sizeof velX);
   memset(animRec, 0, sizeof animRec);
-  focoRec = 0; nRecLayout = 0;
+  focoRec = 0; nRecLayout = 0; autoFocoRes = 0;
+  redePend = 0; redePendDesde = 0; redePendTermo[0] = 0; redeDisparado[0] = 0;
+  nVelho = 0; ultimoRefiltro = 0; ultimoRemoto = ultimoChegou = -1;
   okPress = okLongo = 0; okDesde = 0;
   campoFoco = buTecladoNativo() ? 1 : 0; animFocoCampo = animMic = 0.0f;
 #ifdef NV_TPK_NUVIO_HOME
@@ -986,10 +1016,32 @@ int busca_iniciar(void) {
     st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
   }
   refiltrar();
+  // Volta dos detalhes (returnToSearchOnBack): o termo e o card escolhido
+  // sobrevivem a troca de tela e o foco volta exatamente a eles.
+  if (voltaPend) {
+    voltaPend = 0;
+    if (voltaConsulta[0]) {
+      campoDefinir(voltaConsulta, 1);
+      refiltrarJa();
+      if (voltaItem >= 0) {
+        int r, c;
+        for (r = 0; r < nFil; r++)
+          for (c = 0; c < fil[r].n; c++)
+            if (!fil[r].pessoas && fil[r].itens[c] == voltaItem) {
+              painel = 1; focoRes.fileira = r; focoRes.coluna = c;
+              focoRes.colunaLembrada[r] = c;
+              r = nFil; break;
+            }
+      }
+    }
+  }
   return 1;
 }
 
-void busca_encerrar(void) { temItemFoco = 0; pediuRelogio = 0; st_fechar(ST_BUSCA); celb_fechar_dono(CELB_BUSCA); }
+void busca_encerrar(void) {
+  temItemFoco = 0; pediuRelogio = 0; autoFocoRes = 0; voltaPend = 0;
+  st_fechar(ST_BUSCA); celb_fechar_dono(CELB_BUSCA);
+}
 const char *busca_consulta(void) { return consulta; }
 int busca_foco_campo(void) { return painel == 0 ? campoFoco : 0; }
 #ifdef NV_TESTE
@@ -1004,8 +1056,22 @@ void busca_teste_layout_recentes(void) {
 int busca_teste_estado_vazio(char *t1, size_t n1, char *t2, size_t n2) {
   return buscaEstadoVazio(t1, n1, t2, n2);
 }
+void busca_teste_estado(int *painelOut, int *campoFocoOut, int *focoRecOut,
+                        int *fileiraOut, int *colunaOut, int *nFilOut,
+                        int *esqueletosOut) {
+  if (painelOut) *painelOut = painel;
+  if (campoFocoOut) *campoFocoOut = campoFoco;
+  if (focoRecOut) *focoRecOut = focoRec;
+  if (fileiraOut) *fileiraOut = focoRes.fileira;
+  if (colunaOut) *colunaOut = focoRes.coluna;
+  if (nFilOut) *nFilOut = nFil;
+  if (esqueletosOut) *esqueletosOut = buscaEsqueletos();
+}
 #endif
-int  busca_quer_sair(void) { return sair; }
+int  busca_quer_sair(void) {
+  if (sair) { voltaPend = 0; voltaConsulta[0] = 0; voltaItem = -1; autoFocoRes = 0; }
+  return sair;
+}
 int busca_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 int busca_relogio_navegavel(void) { return !teclado_aberto() && st_estado() == ST_PARADO; }
 
@@ -1046,6 +1112,9 @@ int busca_item_focado(HomeItem *out) {
 static void abrirResultado(void) {
   if (focoRes.fileira < nFil && focoRes.coluna < fil[focoRes.fileira].n) {
     registrarConsulta();
+    snprintf(voltaConsulta, sizeof voltaConsulta, "%s", consulta);
+    voltaItem = fil[focoRes.fileira].pessoas ? -1 : fil[focoRes.fileira].itens[focoRes.coluna];
+    voltaPend = 1;
     if (fil[focoRes.fileira].pessoas) {
       int q = fil[focoRes.fileira].itens[focoRes.coluna];
       memset(&pedidoP, 0, sizeof pedidoP);
@@ -1127,6 +1196,7 @@ static void busca_evento_(const SDL_Event *e) {
     okPress = 0; okLongo = 0; okDesde = 0;
   }
   if (e->type != SDL_KEYDOWN) return;
+  autoFocoRes = 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (busca_inicio_nuvio()) {
     if (k == SDLK_LEFT) { buscaNuvioDiscover = ajustes_descobrir_na_busca(); return; }
@@ -1192,6 +1262,7 @@ static void busca_evento_(const SDL_Event *e) {
   if (painel == 0 && campoFoco) {
     switch (k) {
       case SDLK_DOWN:
+        if (campoFoco == 1) st_fechar(ST_BUSCA);   // current.blur() no web
         if (buTecladoNativo()) {
           if (nFil > 0 && !sugestao) { registrarConsulta(); painel = 1; }
           else if (recentesVisiveis()) recentesEntrar();
@@ -1478,7 +1549,6 @@ static void busca_atualizar_(float dt, Uint32 agora) {
     if (!sugestao && spotpessoa_geracao() != gerPessoa) refiltrar();
     if (sugestao && cat_n() != ultimoCat) { ultimoCat = cat_n(); refiltrar(); } }
   { char alvo[BU_MAX_CONSULTA * 2];
-    static int ultimoRemoto = -1, ultimoChegou = -1;
     normalizar(consulta, alvo, sizeof alvo);
     if (busca_codepoints(alvo) >= 2) {
       int n = desc_busca_n(consulta);
@@ -1497,6 +1567,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
     } else {
       ultimoRemoto = -1; ultimoChegou = -1;
     } }
+  if (autoFocoRes && nFil > 0) { painel = 1; autoFocoRes = 0; }
   for (int f = 0; f <= kbFil; f++)
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
       float alvo = (painel == 0 && !campoFoco && focus_indice(&focoKb, f, c)) ? 1.0f : 0.0f;
@@ -1830,6 +1901,30 @@ static void desenhaVazio(void) {
 
 // Buscas recentes: chips de 56 (o .chip do mockup), em linhas que quebram na
 // borda; foco = pilula no acento; o filete enche enquanto o OK segura.
+// T352: fileiras de esqueleto enquanto a busca esta pendente, como
+// renderSkeletonRows() no web (titulo/subtitulo em branco + 8 cartazes vazios,
+// sem alvo de foco). Duas com a coluna vazia, uma abaixo das fileiras antigas
+// enquanto a nova consulta ainda nao respondeu.
+static int buscaEsqueletos(void) {
+  if (sugestao || nConsulta < 2 || !buscaAguardando()) return 0;
+  return nFil > 0 ? 1 : 2;
+}
+static void desenhaEsqueletos(int n, float y) {
+  float passo = buPasso(), cw = buCartazW(), ch = cw * 1.5f;
+  float raio = 14.0f / fmaxf(1.0f, ch);
+  for (int r = 0; r < n; r++) {
+    float ry = y + r * (BU_KICK_H + ch + BU_NOME_ALT + BU_SECAO_GAP);
+    gfx_cor((GfxRect){ BU_RES_X, ry + 8.0f, fminf(260.0f, BU_DIR - BU_RES_X), 22.0f },
+            0.25f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f);
+    for (int c = 0; c < 8; c++) {
+      float px = BU_RES_X + c * passo;
+      if (px >= BU_DIR) break;
+      gfx_cor((GfxRect){ px, ry + BU_KICK_H, cw, ch }, raio,
+              NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f);
+    }
+  }
+}
+
 static void desenhaRecentes(Uint32 agora, float dy) {
   int n = buscasrec_n(), i, lin = 0;
   float x = BU_RES_X, y = BU_REC_Y + dy, maxW = BU_DIR - BU_RES_X;
@@ -1901,7 +1996,9 @@ static void desenhaResultados(Uint32 agora) {
   }
   nRecLayout = 0;
   if (nFil == 0) {
-    desenhaVazio();
+    int esq = buscaEsqueletos();
+    if (esq > 0) desenhaEsqueletos(esq, BU_RES_Y);
+    else desenhaVazio();
     if (movel) gfx_sem_recorte();
     return;
   }
@@ -2086,6 +2183,8 @@ static void desenhaResultados(Uint32 agora) {
     }
     gfx_opacidade_grupo = grupo;
   }
+  if (buscaEsqueletos() == 1)
+    desenhaEsqueletos(1, BU_RES_Y + filTopo(nFil) - scrollY);
   gfx_opacidade_grupo = grupo;
   gfx_sem_recorte();
 }

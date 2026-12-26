@@ -32,19 +32,45 @@ static const char *arquivo(int p) {
   return nome;
 }
 
-// Copia `s` aparado nas pontas (espaco, tab, quebra de linha) para `dst`, e
-// troca controle no MEIO por espaco — uma quebra de linha dentro do termo
-// partiria o registro em dois na proxima leitura.
+// Branco UTF-8 removido por String.prototype.trim() no web (NBSP, U+1680,
+// U+2000..U+200A, U+2028/2029/202F, U+205F, U+3000). Devolve os bytes ou 0.
+static int brancoUtf8(const unsigned char *p) {
+  if (*p < 0x80)
+    return (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' ||
+            *p == '\v' || *p == '\f') ? 1 : 0;
+  if (p[0] == 0xC2 && p[1] == 0xA0) return 2;                  /* NBSP */
+  if (p[0] == 0xE1 && p[1] == 0x9A && p[2] == 0x80) return 3;  /* U+1680 */
+  if (p[0] == 0xE2 && p[1] == 0x80 && p[2] &&
+      ((p[2] >= 0x80 && p[2] <= 0x8A) || p[2] == 0xA8 ||
+       p[2] == 0xA9 || p[2] == 0xAF)) return 3;
+  if (p[0] == 0xE2 && p[1] == 0x81 && p[2] == 0x9F) return 3;  /* U+205F */
+  if (p[0] == 0xE3 && p[1] == 0x80 && p[2] == 0x80) return 3;  /* U+3000 */
+  return 0;
+}
+
+// Copia `s` aparado nas pontas (como trim() no web) para `dst`, e troca
+// controle no MEIO por espaco — uma quebra de linha dentro do termo partiria
+// o registro em dois na proxima leitura. Nunca corta no meio de um UTF-8.
 static void aparar(const char *s, char *dst, size_t tam) {
-  const char *ini = s, *fim;
+  const unsigned char *ini = (const unsigned char *)s, *fim;
   size_t n, i;
-  if (!s) { dst[0] = 0; return; }
-  while (*ini == ' ' || *ini == '\t' || *ini == '\n' || *ini == '\r') ini++;
-  fim = ini + strlen(ini);
-  while (fim > ini && (fim[-1] == ' ' || fim[-1] == '\t' ||
-                       fim[-1] == '\n' || fim[-1] == '\r')) fim--;
+  if (!s || tam == 0) { if (dst && tam) dst[0] = 0; return; }
+  while (*ini) { int b = brancoUtf8(ini); if (!b) break; ini += b; }
+  fim = ini + strlen((const char *)ini);
+  while (fim > ini) {
+    const unsigned char *p = fim - 1;
+    while (p > ini && ((*p & 0xC0) == 0x80)) p--;
+    if (p > ini) {
+      int b = brancoUtf8(p);
+      if (b && p + b == fim) { fim = p; continue; }
+    }
+    break;
+  }
   n = (size_t)(fim - ini);
-  if (n >= tam) n = tam - 1;
+  if (n >= tam) {
+    n = tam - 1;
+    while (n > 0 && ((unsigned char)ini[n] & 0xC0) == 0x80) n--;
+  }
   for (i = 0; i < n; i++) {
     unsigned char c = (unsigned char)ini[i];
     dst[i] = c < 0x20 ? ' ' : (char)c;
@@ -52,17 +78,76 @@ static void aparar(const char *s, char *dst, size_t tam) {
   dst[n] = 0;
 }
 
-// Igualdade SEM CAIXA so no ASCII: o teclado da tela so produz a-z0-9 e
-// espaco, e o fisico passa pelo mesmo filtro em busca_evento. Byte acima de
-// 0x7F compara exato, o que e o certo para UTF-8 sem tabela de caixa.
-static int iguais(const char *a, const char *b) {
-  for (;; a++, b++) {
-    unsigned char x = (unsigned char)*a, y = (unsigned char)*b;
-    if (x >= 'A' && x <= 'Z') x = (unsigned char)(x + 32);
-    if (y >= 'A' && y <= 'Z') y = (unsigned char)(y + 32);
-    if (x != y) return 0;
-    if (!x) return 1;
+// Minusculas Unicode (toLowerCase() no SearchHistoryStore) sem tirar acento,
+// para latino, romeno e cirilico; byte invalido vira espaco. Vive aqui porque
+// tests/buscasrec.sh compila este arquivo sozinho, sem buscanorm.c.
+static void minusculas(const char *s, char *dst, size_t tam) {
+  const unsigned char *p = (const unsigned char *)s;
+  size_t k = 0, n = s ? strlen(s) : 0;
+  if (!dst || !tam) return;
+  while (n > 0) {
+    unsigned cp = p[0];
+    int len = 1, j;
+    if (cp >= 0xC2 && cp <= 0xDF) { len = 2; cp &= 0x1Fu; }
+    else if (cp >= 0xE0 && cp <= 0xEF) { len = 3; cp &= 0x0Fu; }
+    else if (cp >= 0xF0 && cp <= 0xF4) { len = 4; cp &= 0x07u; }
+    else if (cp >= 0x80) cp = ' ';
+    if (len > 1) {
+      if ((size_t)len > n) cp = ' ';
+      else {
+        for (j = 1; j < len; j++) {
+          if ((p[j] & 0xC0) != 0x80) { cp = ' '; break; }
+          cp = (cp << 6) | (p[j] & 0x3Fu);
+        }
+      }
+      if (cp == ' ') len = 1;
+    }
+    if (cp != ' ') {
+      if (cp >= 'A' && cp <= 'Z') cp += 0x20;
+      else if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) cp += 0x20;
+      else if (((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) && !(cp & 1)) cp++;
+      else if (cp == 0x178) cp = 0xFF;
+      else if (((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17D)) && (cp & 1)) cp++;
+      else if (cp == 0x218 || cp == 0x21A) cp++;
+      else if (cp >= 0x410 && cp <= 0x42F) cp += 0x20;
+      else if (cp >= 0x400 && cp <= 0x40F) cp = cp == 0x401 ? 0x451 : cp + 0x50;
+      else if (cp >= 0x490 && cp <= 0x4BF && !(cp & 1)) cp++;
+    }
+    { int g = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+      if (k + (size_t)g >= tam) break;
+      if (g == 1) dst[k] = (char)cp;
+      else if (g == 2) {
+        dst[k] = (char)(0xC0 | (cp >> 6)); dst[k + 1] = (char)(0x80 | (cp & 0x3F));
+      } else if (g == 3) {
+        dst[k] = (char)(0xE0 | (cp >> 12)); dst[k + 1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        dst[k + 2] = (char)(0x80 | (cp & 0x3F));
+      } else {
+        dst[k] = (char)(0xF0 | (cp >> 18)); dst[k + 1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        dst[k + 2] = (char)(0x80 | ((cp >> 6) & 0x3F)); dst[k + 3] = (char)(0x80 | (cp & 0x3F));
+      }
+      k += (size_t)g; }
+    p += len; n -= (size_t)len;
   }
+  dst[k] = 0;
+}
+
+// Igualdade apos minusculas Unicode: "Élégance" == "élégance" e
+// "ДРУЗЬЯ" == "друзья", sem dobrar acentos.
+static int iguais(const char *a, const char *b) {
+  char aa[BUSCASREC_TERMO * 4], bb[BUSCASREC_TERMO * 4];
+  minusculas(a, aa, sizeof aa);
+  minusculas(b, bb, sizeof bb);
+  return !strcmp(aa, bb);
+}
+
+// 1 quando `curto` (ja em minusculas ou nao) e prefixo de `longo`.
+static int prefixoDe(const char *curto, const char *longo) {
+  char aa[BUSCASREC_TERMO * 4], bb[BUSCASREC_TERMO * 4];
+  size_t n;
+  minusculas(curto, aa, sizeof aa);
+  minusculas(longo, bb, sizeof bb);
+  n = strlen(aa);
+  return n > 0 && !strncmp(aa, bb, n);
 }
 
 static void gravar(void) {
@@ -112,20 +197,30 @@ const char *buscasrec_termo(int i) {
 
 int buscasrec_registrar(const char *termo) {
   char t[BUSCASREC_TERMO];
-  int i, achou = -1;
+  int i, w, mudou = 0;
   garantir();
   aparar(termo, t, sizeof t);
   if (strlen(t) < 2) return 0;
-  for (i = 0; i < nTermos; i++)
-    if (iguais(termos[i], t)) { achou = i; break; }
-  // Ja no topo com a MESMA grafia: nada muda, e nao regravar poupa uma
-  // descarga para o IndexedDB a cada entrada nos resultados da mesma busca.
-  if (achou == 0 && !strcmp(termos[0], t)) return 1;
-  // Desloca para baixo quem estava acima do repetido (ou todos, ate o teto,
-  // se e novo) e poe o termo no topo. O decimo primeiro cai fora.
-  { int ate = achou >= 0 ? achou : (nTermos < BUSCASREC_MAX ? nTermos : BUSCASREC_MAX - 1);
+  // SearchHistoryStore.save: some o que e igual ou prefixo do termo novo,
+  // comparando sem caixa (Unicode). "matrixs" substitui "matrix"; o inverso
+  // nao apaga o termo mais longo.
+  { int mesmoTopo = (nTermos > 0 && !strcmp(termos[0], t));
+    for (i = 0, w = 0; i < nTermos; i++) {
+      if (iguais(termos[i], t) || prefixoDe(termos[i], t)) {
+        if (!(mesmoTopo && i == 0)) mudou = 1;
+        continue;
+      }
+      if (w != i) memcpy(termos[w], termos[i], BUSCASREC_TERMO);
+      w++;
+    }
+    // Ja no topo com a MESMA grafia e sem prefixo removido: nao regravar poupa
+    // uma descarga para o IndexedDB a cada entrada nos resultados da mesma busca.
+    if (mesmoTopo && !mudou) return 1;
+    nTermos = w; }
+  // Desloca todos ate o teto e poe o termo no topo. O decimo primeiro cai fora.
+  { int ate = nTermos < BUSCASREC_MAX ? nTermos : BUSCASREC_MAX - 1;
     memmove(termos[1], termos[0], (size_t)ate * BUSCASREC_TERMO);
-    if (achou < 0 && nTermos < BUSCASREC_MAX) nTermos++; }
+    if (nTermos < BUSCASREC_MAX) nTermos++; }
   memcpy(termos[0], t, sizeof t);
   gravar();
   return 1;

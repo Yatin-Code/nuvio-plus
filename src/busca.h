@@ -57,6 +57,10 @@ void busca_teste_layout_recentes(void);
 // 0 = campo vazio/1 letra, 1 = busca em andamento, 2 = assentou sem resultados.
 // Copia os dois textos que desenhaVazio mostraria.
 int  busca_teste_estado_vazio(char *t1, size_t n1, char *t2, size_t n2);
+// Foco e estado pendente para testes de regressao (sem desenhar na tela).
+void busca_teste_estado(int *painelOut, int *campoFocoOut, int *focoRecOut,
+                        int *fileiraOut, int *colunaOut, int *nFilOut,
+                        int *esqueletosOut);
 #endif
 
 #endif

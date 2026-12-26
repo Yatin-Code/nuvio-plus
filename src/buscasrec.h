@@ -13,8 +13,10 @@
 //     cabem em 3 linhas na faixa de 1300 px a direita do teclado; mais que isso
 //     empurraria o "Limpar" para fora da tela e viraria arquivo morto.
 //   - SEM DUPLICATA: termo repetido SOBE para o topo. A comparacao ignora caixa
-//     e espacos nas pontas ("Matrix " == "matrix"), porque o teclado da tela e
-//     o fisico produzem a mesma busca com grafias diferentes.
+//     Unicode e espacos nas pontas ("Matrix " == "matrix", "ÉLÉGANCE" ==
+//     "élégance"), porque o teclado da tela e o fisico produzem a mesma busca
+//     com grafias diferentes. Um termo antigo que e prefixo do novo tambem sai,
+//     como em SearchHistoryStore.save().
 //   - SO TERMOS COM >= 2 CARACTERES (depois de aparar), a mesma regua de
 //     refiltrar() em busca.c: com uma letra a busca nem roda.
 //   - NAO SOBE PARA A CONTA: e historico DESTE aparelho. Mas sair da conta
