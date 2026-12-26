@@ -363,7 +363,10 @@ int homeestado_salvar_se_geracao(const CatFileira *fils, int n, unsigned esperad
   used = (size_t)snprintf(buf, sizeof buf, "ctx\t%s\n", atual);
   for (i = 0; i < novoN && used < sizeof buf; i++) {
     int escrito = snprintf(buf + used, sizeof buf - used, "row\t%s\n", novas[i]);
-    if (escrito < 0 || (size_t)escrito >= sizeof buf - used) break;
+    if (escrito < 0 || (size_t)escrito >= sizeof buf - used) {
+      used = sizeof buf;
+      break;
+    }
     used += (size_t)escrito;
   }
   // A estrutura aceita em memoria/disco so avanca quando o snapshot inteiro

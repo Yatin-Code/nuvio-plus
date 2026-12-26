@@ -75,6 +75,8 @@ void tex_piramide_liberar(struct SDL_Surface *base);
 //
 // Prefira esta a tex_obter em qualquer arte de lista: e onde o cache estoura.
 GLuint tex_obter_larg(const char *caminho, float largLayout);
+// Read the sampled Classic focus color without fetching or decoding.
+int tex_cor_classica(const char *url, float out[3]);
 // Publica sob demanda a paleta ja extraida, inclusive de retratos opacos.
 // Chamar a cada quadro enquanto o decode nao terminou; nao pede novo decode.
 void tex_publicar_paleta(const char *caminho);

@@ -43,6 +43,9 @@ static int arqDiscoTem(const char *dst);
 #include "webp.h"
 #include "jpegrapido.h"
 #include "corviva.h"
+#ifdef NV_TPK_NUVIO_HOME
+#include "classicgrad.h"
+#endif
 #include "artereserva.h"
 #include "artetamanho.h"
 #include "perfiltv.h"
@@ -154,6 +157,10 @@ typedef struct {
   // 1 = TODO pixel tem alfa 255 (conferido inteiro na thread de decode); 0 =
   // ha transparencia ou nao se sabe. Ver tex_opaca.
   int opaca;
+#ifdef NV_TPK_NUVIO_HOME
+  float corClassica[3];
+  int temCorClassica;
+#endif
   CorvivaPaleta paleta; // Ja extraida no decode; retratos publicam sob demanda.
   // Quando tentar de novo (ticks) e quantas vezes ja falhou. Ver o enum Estado.
   Uint32 tentarEm;
@@ -2993,6 +3000,11 @@ static int threadDecode(void *arg) {
     // e pequeno: fica no slot, sem empurrar ninguem do anel. Retratos podem
     // publicar essa paleta sob demanda, sem decodificar de novo.
     CorvivaPaleta pal = {0};
+#ifdef NV_TPK_NUVIO_HOME
+    float corClassica[3];
+    int temCorClassica = conv && conv->format->BytesPerPixel == 4 &&
+      classicGradSamplePixels(conv->pixels, conv->w, conv->h, conv->pitch, corClassica);
+#endif
     if (conv && conv->format->BytesPerPixel == 4) {
       static int medido;
       Uint64 c0 = SDL_GetPerformanceCounter();
@@ -3058,6 +3070,10 @@ static int threadDecode(void *arg) {
       itens[idx].lum = lumMedia;
       itens[idx].opaca = opaca;
       itens[idx].paleta = pal;
+#ifdef NV_TPK_NUVIO_HOME
+      itens[idx].temCorClassica = temCorClassica;
+      if (temCorClassica) memcpy(itens[idx].corClassica, corClassica, sizeof corClassica);
+#endif
       itens[idx].croma = cromaMedia;
       itens[idx].desvio1 = desvio1;
       itens[idx].corR = corR; itens[idx].corG = corG; itens[idx].corB = corB;
@@ -4176,6 +4192,25 @@ const char *tex_arquivo(const char *url) {
   tex_obter_limite(url, 128, 0, 0);
   pedidoArquivo = 0;
   return NULL;
+}
+
+int tex_cor_classica(const char *url, float out[3]) {
+#ifdef NV_TPK_NUVIO_HOME
+  int i, ok = 0;
+  if (!mtx || !url || !*url || !out) return 0;
+  BUSCA_MEDIDA(i, url, hashCaminho(url));
+  if (i >= 0 && (itens[i].estado == DECODIFICADO || itens[i].estado == PRONTO)
+      && itens[i].temCorClassica) {
+    memcpy(out, itens[i].corClassica, sizeof itens[i].corClassica);
+    ok = 1;
+  }
+  SDL_UnlockMutex(mtx);
+  return ok;
+#else
+  (void)url;
+  (void)out;
+  return 0;
+#endif
 }
 
 void tex_publicar_paleta(const char *caminho) {

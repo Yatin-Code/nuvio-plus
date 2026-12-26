@@ -160,9 +160,9 @@ int main(void) {
   }
   {
     GfxRect gradient = classicoGradienteFocoRect();
-    assert(proximo(gradient.x, NV_TELA_W * 0.52f));
+    assert(proximo(gradient.x, 0.0f));
     assert(proximo(gradient.y, 0.0f));
-    assert(proximo(gradient.w, NV_TELA_W * 0.48f));
+    assert(proximo(gradient.w, NV_TELA_W));
     assert(proximo(gradient.h, NV_TELA_H));
   }
   // .home-row-title 24/600 (o titulo de fileira plain, nao a skin Ilha).

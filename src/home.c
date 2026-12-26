@@ -7,6 +7,7 @@
 #include "perfis.h"
 #include "botoes.h"
 #include "cwretido.h"
+#include "livetv_regras.h"
 #include "focoprof.h"
 #include "posterprov.h"
 #include "corviva.h"
@@ -728,7 +729,7 @@ static void heroTrailerMarcarTocou(const char *imdb) {
 // ROTACAO AUTOMATICA DO DESTAQUE. Ela roda so quando TODAS valem (home_atualizar):
 //   1. nenhum detalhe/player por cima (heroOculto: o relogio e rearmado na volta);
 //   2. o foco NAO esta num cartaz das fileiras (ali o hero segue o cartaz);
-//   3. o intervalo de NV_HERO_INTERVALO_MS (7 s) passou — toda troca manual, pela
+//   3. o intervalo de NV_HERO_INTERVALO_MS passou — toda troca manual, pela
 //      seta ou por ponteiro, o reinicia;
 //   4. com o foco no destaque, a ultima tecla foi ha HOME_HERO_OCIO_MS (12 s);
 //   5. nenhum trailer tocando, preparando ou ainda dentro da janela da fonte
@@ -916,8 +917,314 @@ static int classicoGradienteFocoAtivo(void) {
   return classicoOficial() && ajustes_gradiente_foco_classico();
 }
 static GfxRect classicoGradienteFocoRect(void) {
-  // CSS: transparent through 52%, then a linear fade to 4.5% white at 100%.
-  return (GfxRect){ NV_TELA_W * 0.52f, 0.0f, NV_TELA_W * 0.48f, NV_TELA_H };
+  // Stops and direction are baked into the full-screen texture.
+  return (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H };
+}
+
+// --- T238 / R01: Classic Focus Gradient (classicFocusGradient.js) -----------
+#define NV_CLASSIC_GRAD_DELAY_MS 140u
+#define NV_CLASSIC_GRAD_RETRY_MS 360u
+#define NV_CLASSIC_GRAD_ANGLE_DEG 117.66f
+#define NV_CLASSIC_GRAD_TEX_W 96
+#define NV_CLASSIC_GRAD_TEX_H 54
+#define NV_CLASSIC_GRAD_FADE_MS 220u
+
+#include "classicgrad.h"
+
+static void classicGradHsvToRgb(float hue, float sat, float val, float out[3]) {
+  for (int i = 0; i < 3; i++) {
+    static const float off[3] = { 5.0f, 3.0f, 1.0f };
+    float k = fmodf(off[i] + hue / 60.0f, 6.0f);
+    if (k < 0.0f) k += 6.0f;
+    float c = fmaxf(0.0f, fminf(k, fminf(4.0f - k, 1.0f)));
+    out[i] = val - val * sat * c;
+  }
+}
+
+// Deterministic fallback colour matching classicFocusGradient.js:deriveSeedColor.
+static void classicGradSeedColor(const char *seed, const float fallback[3],
+                                 float out[3]) {
+  int hasContent = 0;
+  unsigned hash = 0u;
+  if (seed) {
+    for (const char *p = seed; *p; p++) {
+      if (*p != '|' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n')
+        hasContent = 1;
+      hash = hash * 31u + (unsigned char)*p;
+    }
+  }
+  if (!hasContent) {
+    classicGradStabilize(fallback, out);
+    return;
+  }
+  float tint[3], mixed[3];
+  classicGradHsvToRgb((float)(hash % 360u), 0.58f, 0.82f, tint);
+  classicGradMixOklab(fallback, tint, 0.58f, mixed);
+  classicGradStabilize(mixed, out);
+}
+
+static const char *classicGradFirstNonEmpty(const char *a, const char *b,
+                                            const char *c) {
+  if (a && a[0]) return a;
+  if (b && b[0]) return b;
+  if (c && c[0]) return c;
+  return "";
+}
+
+// Artwork choice order matching classicFocusArtwork().
+static const char *classicGradArtworkPick(int isCw, int isNextUp, int isCol,
+                                          int useBackdrop,
+                                          const char *poster, const char *still,
+                                          const char *backdrop,
+                                          const char *landscape,
+                                          const char *colCover,
+                                          const char *colHero) {
+  if (isCw) {
+    if (useBackdrop)
+      return isNextUp ? classicGradFirstNonEmpty(backdrop, still, poster)
+                      : classicGradFirstNonEmpty(still, backdrop, poster);
+    return classicGradFirstNonEmpty(poster, still, backdrop);
+  }
+  if (isCol)
+    return useBackdrop ? classicGradFirstNonEmpty(colHero, colCover, "")
+                       : classicGradFirstNonEmpty(colCover, colHero, "");
+  return useBackdrop ? classicGradFirstNonEmpty(backdrop, landscape, poster)
+                     : classicGradFirstNonEmpty(poster, landscape, backdrop);
+}
+
+// Projects (x, y) onto Android's 117.66 deg gradient line (mirrored in RTL).
+static float classicGradProjPct(float x, float y, float w, float h, int rtl) {
+  if (w <= 0.0f || h <= 0.0f) return 0.0f;
+  float deg = rtl ? -NV_CLASSIC_GRAD_ANGLE_DEG : NV_CLASSIC_GRAD_ANGLE_DEG;
+  float rad = deg * (3.14159265358979323846f / 180.0f);
+  float ux = sinf(rad), uy = -cosf(rad);
+  float len = fabsf(w * ux) + fabsf(h * uy);
+  if (len <= 1e-5f) return 0.0f;
+  return (((x - w * 0.5f) * ux + (y - h * 0.5f) * uy) / len + 0.5f) * 100.0f;
+}
+
+// Four alpha stops matching classicFocusGradient.js GRADIENT_STOPS.
+static float classicGradStopAlpha(float pct) {
+  static const float stopAt[4] = { 45.65f, 66.44f, 82.04f, 95.90f };
+  static const float stopA[4]  = {  0.00f,  0.16f,  0.30f,  0.44f };
+  if (pct <= stopAt[0]) return stopA[0];
+  for (int i = 0; i < 3; i++) {
+    if (pct <= stopAt[i + 1]) {
+      float t = (pct - stopAt[i]) / (stopAt[i + 1] - stopAt[i]);
+      return stopA[i] + (stopA[i + 1] - stopA[i]) * t;
+    }
+  }
+  return stopA[3];
+}
+
+typedef struct {
+  int    ativo;
+  int    atual;       // 0 or 1, visible layer slot
+  int    hasPend;
+  int    retryPend;
+  int    rtlPend;
+  char   urlPend[NV_ARTE_URL_MAX];
+  char   seedPend[256];
+  Uint32 pendEm;
+  int    temCor[2];
+  float  cor[2][3];
+  int    rtl[2];
+  float  alfa[2];
+  GLuint tex[2];
+  int    texRtl[2];
+  float  texCor[2][3];
+  int    texPronta[2];
+} ClassicGradEstado;
+
+static ClassicGradEstado classicGrad;
+
+static void classicGradLimparCamadas(ClassicGradEstado *st) {
+  st->ativo = 0;
+  st->hasPend = 0;
+  st->retryPend = 0;
+  st->atual = -1;
+  st->alfa[0] = st->alfa[1] = 0.0f;
+}
+
+static void classicGradAplicarCor(ClassicGradEstado *st, const float rgb[3],
+                                  int rtl) {
+  if (st->atual >= 0 && st->atual < 2 && st->temCor[st->atual] &&
+      st->rtl[st->atual] == rtl &&
+      fabsf(st->cor[st->atual][0] - rgb[0]) < 0.002f &&
+      fabsf(st->cor[st->atual][1] - rgb[1]) < 0.002f &&
+      fabsf(st->cor[st->atual][2] - rgb[2]) < 0.002f) {
+    st->ativo = 1;
+    return;
+  }
+  int next = st->atual == 0 ? 1 : 0;
+  st->atual = next;
+  st->temCor[next] = 1;
+  st->cor[next][0] = rgb[0];
+  st->cor[next][1] = rgb[1];
+  st->cor[next][2] = rgb[2];
+  st->rtl[next] = rtl;
+  st->texPronta[next] = 0;
+  st->ativo = 1;
+}
+
+static void classicGradAgendar(ClassicGradEstado *st, int isHero,
+                               const char *url, const char *seed,
+                               int rtl, Uint32 agora) {
+  if (isHero) {
+    classicGradLimparCamadas(st);
+    return;
+  }
+  const char *u = url ? url : "";
+  const char *s = seed ? seed : "";
+  if ((st->hasPend || st->ativo) && st->rtlPend == rtl && !strcmp(st->urlPend, u) &&
+      !strcmp(st->seedPend, s))
+    return;
+  st->hasPend = 1;
+  st->retryPend = 0;
+  st->rtlPend = rtl;
+  snprintf(st->urlPend, sizeof st->urlPend, "%s", u);
+  snprintf(st->seedPend, sizeof st->seedPend, "%s", s);
+  st->pendEm = agora ? agora : 1u;
+}
+
+static void classicGradAvancar(ClassicGradEstado *st, int ativo, Uint32 agora,
+                               float dt, int reduzido,
+                               int (*resolverArte)(const char *url, float out[3])) {
+  if (!ativo) {
+    classicGradLimparCamadas(st);
+    return;
+  }
+  const Sint32 espera = st->retryPend ? (Sint32)NV_CLASSIC_GRAD_RETRY_MS
+                                      : (Sint32)NV_CLASSIC_GRAD_DELAY_MS;
+  if (st->hasPend && (Sint32)(agora - st->pendEm) >= espera) {
+    static const float fallback[3] = { 0x30 / 255.0f, 0x30 / 255.0f, 0x30 / 255.0f };
+    float rgb[3];
+    int ok = (resolverArte && st->urlPend[0] && resolverArte(st->urlPend, rgb));
+    if (!ok && resolverArte && st->urlPend[0] && !st->retryPend) {
+      st->retryPend = 1;
+      st->pendEm = agora ? agora : 1u;
+    } else {
+      if (!ok) classicGradSeedColor(st->seedPend, fallback, rgb);
+      classicGradAplicarCor(st, rgb, st->rtlPend);
+      st->hasPend = 0;
+      st->retryPend = 0;
+    }
+  }
+  float step = reduzido || dt <= 0.0f ? 1.0f : dt / ((float)NV_CLASSIC_GRAD_FADE_MS / 1000.0f);
+  for (int i = 0; i < 2; i++) {
+    float alvo = (st->ativo && st->atual == i) ? 1.0f : 0.0f;
+    if (st->alfa[i] < alvo) {
+      st->alfa[i] = fminf(alvo, st->alfa[i] + step);
+    } else if (st->alfa[i] > alvo) {
+      st->alfa[i] = fmaxf(alvo, st->alfa[i] - step);
+    }
+  }
+}
+
+static int classicGradRtl(void) {
+  return ajustes_idioma() == IDIOMA_AR;
+}
+
+static void classicGradPasso(Uint32 agora, float dt, int reduzido) {
+  if (!classicoGradienteFocoAtivo()) {
+    classicGradAvancar(&classicGrad, 0, agora, dt, reduzido, NULL);
+    return;
+  }
+  if (focoHero) {
+    classicGradAgendar(&classicGrad, 1, "", "", classicGradRtl(), agora);
+    classicGradAvancar(&classicGrad, 1, agora, dt, reduzido,
+                       tex_cor_classica);
+    return;
+  }
+  int r = foco.fileira, c = foco.coluna;
+  if (r >= 0 && r < nFileiras && c >= 0 && c < fileiras[r].n) {
+    const Fileira *f = &fileiras[r];
+    char seed[256] = "";
+    const char *art = "";
+    int useBg = ajustes_expandir_poster();
+    if (f->tipo == FILEIRA_CATALOGOS) {
+      const ColFolder *cf = col_folder(f->folders[c]);
+      if (cf) {
+        art = classicGradArtworkPick(0, 0, 1, useBg, "", "", "", "", cf->cover, cf->hero);
+        snprintf(seed, sizeof seed, "%s|%s", cf->id, cf->title);
+      }
+    } else {
+      int idx = fileiraItemIndice(f, c);
+      const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
+      if (ci) {
+        int isCw = (f->tipo == FILEIRA_CONTINUE);
+        int isNextUp = isCw && ci->progresso <= 0;
+        const char *land = ci->backdropTmdb[0] ? ci->backdropTmdb
+                         : ci->backdropTrakt[0] ? ci->backdropTrakt : "";
+        art = classicGradArtworkPick(isCw, isNextUp, 0, useBg,
+                                     ci->poster, ci->backdrop, ci->backdrop,
+                                     land, "", "");
+        snprintf(seed, sizeof seed, "%s|%s|%s", ci->imdb, ci->titulo, ci->tipo);
+      }
+    }
+    if (seed[0])
+      classicGradAgendar(&classicGrad, 0, art, seed, classicGradRtl(), agora);
+  }
+  classicGradAvancar(&classicGrad, 1, agora, dt, reduzido,
+                     tex_cor_classica);
+}
+
+static GLuint classicGradTexSlot(int slot) {
+  if (!classicGrad.temCor[slot]) return 0;
+  if (classicGrad.texPronta[slot] && classicGrad.tex[slot] &&
+      classicGrad.texRtl[slot] == classicGrad.rtl[slot] &&
+      fabsf(classicGrad.texCor[slot][0] - classicGrad.cor[slot][0]) < 0.001f &&
+      fabsf(classicGrad.texCor[slot][1] - classicGrad.cor[slot][1]) < 0.001f &&
+      fabsf(classicGrad.texCor[slot][2] - classicGrad.cor[slot][2]) < 0.001f)
+    return classicGrad.tex[slot];
+  unsigned char px[NV_CLASSIC_GRAD_TEX_W * NV_CLASSIC_GRAD_TEX_H * 4];
+  unsigned char rr = (unsigned char)fminf(fmaxf(classicGrad.cor[slot][0] * 255.0f + 0.5f, 0.0f), 255.0f);
+  unsigned char gg = (unsigned char)fminf(fmaxf(classicGrad.cor[slot][1] * 255.0f + 0.5f, 0.0f), 255.0f);
+  unsigned char bb = (unsigned char)fminf(fmaxf(classicGrad.cor[slot][2] * 255.0f + 0.5f, 0.0f), 255.0f);
+  const float w = (float)NV_CLASSIC_GRAD_TEX_W, h = (float)NV_CLASSIC_GRAD_TEX_H;
+  for (int y = 0; y < NV_CLASSIC_GRAD_TEX_H; y++) {
+    for (int x = 0; x < NV_CLASSIC_GRAD_TEX_W; x++) {
+      float pct = classicGradProjPct((float)x + 0.5f, (float)y + 0.5f, w, h,
+                                     classicGrad.rtl[slot]);
+      float a = classicGradStopAlpha(pct);
+      size_t o = ((size_t)y * NV_CLASSIC_GRAD_TEX_W + (size_t)x) * 4u;
+      px[o + 0] = rr;
+      px[o + 1] = gg;
+      px[o + 2] = bb;
+      px[o + 3] = (unsigned char)fminf(fmaxf(a * 255.0f + 0.5f, 0.0f), 255.0f);
+    }
+  }
+  if (!classicGrad.tex[slot]) {
+    glGenTextures(1, &classicGrad.tex[slot]);
+    if (!classicGrad.tex[slot]) return 0;
+  }
+  glBindTexture(GL_TEXTURE_2D, classicGrad.tex[slot]);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
+               NV_CLASSIC_GRAD_TEX_W, NV_CLASSIC_GRAD_TEX_H, 0,
+               GL_RGBA, GL_UNSIGNED_BYTE, px);
+  gfx_tex_esquecer(0);
+  classicGrad.texRtl[slot] = classicGrad.rtl[slot];
+  classicGrad.texCor[slot][0] = classicGrad.cor[slot][0];
+  classicGrad.texCor[slot][1] = classicGrad.cor[slot][1];
+  classicGrad.texCor[slot][2] = classicGrad.cor[slot][2];
+  classicGrad.texPronta[slot] = 1;
+  return classicGrad.tex[slot];
+}
+
+static void classicGradLiberar(void) {
+  for (int i = 0; i < 2; i++) {
+    if (classicGrad.tex[i]) {
+      gfx_tex_esquecer(classicGrad.tex[i]);
+      glDeleteTextures(1, &classicGrad.tex[i]);
+      classicGrad.tex[i] = 0;
+    }
+    classicGrad.texPronta[i] = 0;
+  }
+  classicGradLimparCamadas(&classicGrad);
 }
 #endif
 static int homeRetratoTelefone(void) {
@@ -2048,7 +2355,6 @@ static void cwPassoPendentes(Uint32 agora) {
   }
 }
 
-static int cwTemExclusoes(void) { return nCwRemovidos > 0; }
 static int cwExcluidoDaFileira(const CatItem *it) {
   return it && (cw_retido_exclui(it->imdb) || cwRemovido(it->imdb));
 }
@@ -2527,7 +2833,182 @@ static float alturaTotalFil(int r) {
   return alturaFil(r) + (temRotulo(fileiras[r].tipo) && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
+// --- T236 / T281: Catalog row title suffix & media-server resume rule -------
+static unsigned homeUtf8DecodePrev(const char *s, size_t endByte, size_t *outStart) {
+  if (!s || endByte == 0) {
+    if (outStart) *outStart = 0;
+    return 0;
+  }
+  size_t i = endByte - 1;
+  while (i > 0 && ((unsigned char)s[i] & 0xC0u) == 0x80u) i--;
+  if (outStart) *outStart = i;
+  const unsigned char *p = (const unsigned char *)s + i;
+  size_t avail = endByte - i;
+  if (p[0] < 0x80u) return p[0];
+  if ((p[0] & 0xE0u) == 0xC0u && avail >= 2)
+    return ((unsigned)(p[0] & 0x1Fu) << 6) | (unsigned)(p[1] & 0x3Fu);
+  if ((p[0] & 0xF0u) == 0xE0u && avail >= 3)
+    return ((unsigned)(p[0] & 0x0Fu) << 12) | ((unsigned)(p[1] & 0x3Fu) << 6) |
+           (unsigned)(p[2] & 0x3Fu);
+  if ((p[0] & 0xF8u) == 0xF0u && avail >= 4)
+    return ((unsigned)(p[0] & 0x07u) << 18) | ((unsigned)(p[1] & 0x3Fu) << 12) |
+           ((unsigned)(p[2] & 0x3Fu) << 6) | (unsigned)(p[3] & 0x3Fu);
+  return p[0];
+}
+
+static unsigned homeCodepointLower(unsigned cp) {
+  if (cp >= 'A' && cp <= 'Z') return cp + 32u;
+  if (cp >= 0xC0u && cp <= 0xD6u) return cp + 32u;
+  if (cp >= 0xD8u && cp <= 0xDEu) return cp + 32u;
+  if (cp >= 0x410u && cp <= 0x42Fu) return cp + 32u; // Cyrillic A-Ya
+  if (cp == 0x401u) return 0x451u;                   // Cyrillic Yo
+  return cp;
+}
+
+static int homeCodepointIsLowerLetter(unsigned cp) {
+  if (cp >= 'a' && cp <= 'z') return 1;
+  if (cp >= 0xDFu && cp <= 0xF6u) return 1;
+  if (cp >= 0xF8u && cp <= 0xFFu) return 1;
+  if (cp >= 0x430u && cp <= 0x44Fu) return 1; // Cyrillic a-ya
+  if (cp == 0x451u) return 1;                 // Cyrillic yo
+  return 0;
+}
+
+// Mirrors homeUtils.js:endsWithLabel — case-insensitive suffix match where the
+// preceding codepoint is absent or not a lowercase letter (before === before.toUpperCase()).
+static int homeEndsWithLabel(const char *text, size_t textLen, const char *label) {
+  if (!text || !label || !label[0]) return 0;
+  size_t ti = textLen, li = strlen(label);
+  while (li > 0) {
+    if (ti == 0) return 0;
+    size_t tStart = 0, lStart = 0;
+    unsigned tc = homeCodepointLower(homeUtf8DecodePrev(text, ti, &tStart));
+    unsigned lc = homeCodepointLower(homeUtf8DecodePrev(label, li, &lStart));
+    if (tc != lc) return 0;
+    ti = tStart;
+    li = lStart;
+  }
+  if (ti == 0) return 1;
+  unsigned prev = homeCodepointLower(homeUtf8DecodePrev(text, ti, NULL));
+  return !homeCodepointIsLowerLetter(prev);
+}
+
+static int homeEqLabel(const char *a, const char *b) {
+  if (!a || !b) return 0;
+  size_t la = strlen(a), lb = strlen(b);
+  return la == lb && homeEndsWithLabel(a, la, b);
+}
+
+static int homeEhResumeMediaServer(const char *chave, const char *catId) {
+  if (!chave || strncmp(chave, "media-server-", 13) != 0) return 0;
+  if (catId && !strcmp(catId, "resume")) return 1;
+  const char *p = strstr(chave, "|resume");
+  return p && (p[7] == 0 || p[7] == '|');
+}
+
+static int homeRotuloSufixoGrupo(const char *suf) {
+  if (!suf || !suf[0]) return 0;
+  if (homeEqLabel(suf, "Filme") || homeEqLabel(suf, i18n("Filme")) ||
+      homeEqLabel(suf, "Movie") || homeEqLabel(suf, "Film") ||
+      homeEqLabel(suf, "Filmes") || homeEqLabel(suf, "Movies") ||
+      homeEqLabel(suf, "Films") ||
+      homeEqLabel(suf, "\xD0\xA4\xD0\xB8\xD0\xBB\xD1\x8C\xD0\xBC"))
+    return 1; // movie
+  if (homeEqLabel(suf, "S\xC3\xA9rie") || homeEqLabel(suf, i18n("S\xC3\xA9rie")) ||
+      homeEqLabel(suf, "Series") || homeEqLabel(suf, "S\xC3\xA9ries") ||
+      homeEqLabel(suf, "Serie") ||
+      homeEqLabel(suf, "\xD0\xA1\xD0\xB5\xD1\x80\xD0\xB8\xD0\xB0\xD0\xBB"))
+    return 2; // series
+  if (homeEqLabel(suf, "Canais") || homeEqLabel(suf, i18n("Canais")) ||
+      homeEqLabel(suf, "Channels") || homeEqLabel(suf, "Channel") ||
+      homeEqLabel(suf, "Canal"))
+    return 3; // channels
+  if (homeEqLabel(suf, "TV") || homeEqLabel(suf, "Anime") ||
+      homeEqLabel(suf, "NSFW"))
+    return 4; // other known type suffix
+  return 0;
+}
+
+static const char *homeRotuloFileira(const char *titulo, const char *chave,
+                                     const char *catId, int showTypeSuffix,
+                                     char *out, size_t cap) {
+  if (!titulo) return "";
+  if (!out || cap == 0) return titulo;
+  const char *sep = strstr(titulo, " - ");
+  const char *ultimo = NULL;
+  while (sep) {
+    ultimo = sep;
+    sep = strstr(sep + 3, " - ");
+  }
+  if (!ultimo) return titulo;
+  const char *suf = ultimo + 3;
+  int grupo = homeRotuloSufixoGrupo(suf);
+  if (!grupo) return titulo;
+
+  size_t baseLen = (size_t)(ultimo - titulo);
+  while (baseLen > 0 && (titulo[baseLen - 1] == ' ' || titulo[baseLen - 1] == '\t'))
+    baseLen--;
+  if (baseLen == 0) return titulo;
+
+  int ocultar = !showTypeSuffix || homeEhResumeMediaServer(chave, catId);
+  if (!ocultar) {
+    static const char *const movieLabels[] = {
+      "Filme", "Filmes", "Movie", "Movies", "Film", "Films",
+      "\xD0\xA4\xD0\xB8\xD0\xBB\xD1\x8C\xD0\xBC",
+      "\xD0\xA4\xD0\xB8\xD0\xBB\xD1\x8C\xD0\xBC\xD1\x8B",
+      NULL
+    };
+    static const char *const seriesLabels[] = {
+      "S\xC3\xA9rie", "S\xC3\xA9ries", "Serie", "Series",
+      "\xD0\xA1\xD0\xB5\xD1\x80\xD0\xB8\xD0\xB0\xD0\xBB",
+      "\xD0\xA1\xD0\xB5\xD1\x80\xD0\xB8\xD0\xB0\xD0\xBB\xD1\x8B",
+      NULL
+    };
+    static const char *const chanLabels[] = {
+      "Canais", "Canal", "Channels", "Channel", NULL
+    };
+    if (homeEndsWithLabel(titulo, baseLen, suf)) ocultar = 1;
+    else if (grupo == 1) {
+      if (homeEndsWithLabel(titulo, baseLen, i18n("Filme"))) ocultar = 1;
+      for (int i = 0; !ocultar && movieLabels[i]; i++)
+        if (homeEndsWithLabel(titulo, baseLen, movieLabels[i])) ocultar = 1;
+    } else if (grupo == 2) {
+      if (homeEndsWithLabel(titulo, baseLen, i18n("S\xC3\xA9rie"))) ocultar = 1;
+      for (int i = 0; !ocultar && seriesLabels[i]; i++)
+        if (homeEndsWithLabel(titulo, baseLen, seriesLabels[i])) ocultar = 1;
+    } else if (grupo == 3) {
+      if (homeEndsWithLabel(titulo, baseLen, i18n("Canais"))) ocultar = 1;
+      for (int i = 0; !ocultar && chanLabels[i]; i++)
+        if (homeEndsWithLabel(titulo, baseLen, chanLabels[i])) ocultar = 1;
+    }
+  }
+  if (!ocultar) return titulo;
+  if (baseLen >= cap) baseLen = cap - 1;
+  memcpy(out, titulo, baseLen);
+  out[baseLen] = 0;
+  if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 32);
+  return out;
+}
+
+// T294: Android PR #5247 Modern row fade — quadratic over 160dp (320px at
+// 1080p) measured from the row bottom to the hero/viewport edge.
+#define NV_MODERN_ROW_FADE_DIST_PX 320.0f
+static float homeModernRowFadeAlpha(float rowTop, float rowBottom, float edge,
+                                    int focused, float fadeDistPx) {
+  if (!isfinite(fadeDistPx) || fadeDistPx <= 0.0f) return 1.0f;
+  if (!isfinite(rowBottom) || !isfinite(edge)) return 1.0f;
+  if (focused && rowTop >= edge) return 1.0f;
+  float visible = anim_clamp((rowBottom - edge) / fadeDistPx, 0.0f, 1.0f);
+  return visible * visible;
+}
+
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
+  if (nuvioHomeModerna()) {
+    float rowBottom = y + alturaCabecalhoFil(r) + alturaTotalFil(r);
+    int focused = (!focoHero && foco.fileira == r);
+    return homeModernRowFadeAlpha(y, rowBottom, corte, focused,
+                                  NV_MODERN_ROW_FADE_DIST_PX * (NV_TELA_H / 1080.0f));
+  }
   float fade = anim_clamp((y - (topo - 80.0f)) / 80.0f, 0.0f, 1.0f);
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
     float meia = 0.5f * (NV_LEGACY_ROW_HEAD_H + alturaTotalFil(r));
@@ -3479,7 +3960,10 @@ static void home_evento_(const SDL_Event *e) {
       // lateral. O destaque nao da a volta justamente para que essa saida
       // exista sempre no mesmo lugar.
       if (heroPosDe(heroIntencao()) <= 0) { pedidoMenu = 1; return; }
-      heroAutoDesligado = 1;   // voltou um titulo: navega a mao, o carrossel para
+#ifdef NV_TPK_NUVIO_HOME
+      if (!classicoOficial())
+#endif
+        heroAutoDesligado = 1;   // voltou um titulo: navega a mao, o carrossel para
       heroPasso(-1); return;
     }
     if (k == SDLK_DOWN) {
@@ -3930,42 +4414,36 @@ static void sincronizarFileiras(void) {
     // MESMO QUADRO por esta mesma porta: cwRemovido() guarda a obra ate a
     // refacao da descoberta, e o efeito persistente e o carimbo de remocao
     // (ou o oculto de "a seguir"). So o desenho muda; o catalogo fica inteiro.
-#ifdef NV_TPK_NUVIO_HOME
-    if (!strcmp(cf->chave, "continue_watching") &&
-        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0] || cwTemExclusoes())) {
-#else
-    if (!strcmp(cf->chave, "continue_watching") &&
-        (ajustes_cw_ordem() == CWO_SEPARAR || cw_retido()[0])) {
-#endif
+    // Synced or cached live streams have no position to resume. Filter
+    // before splitting future episodes, including existing Next Up rows.
+    if (!strcmp(cf->chave, "continue_watching") || !strcmp(cf->chave, "upcoming_section")) {
       Fileira *cw = &fileiras[destino];
+      int separar = !strcmp(cf->chave, "continue_watching") && ajustes_cw_ordem() == CWO_SEPARAR;
       int c, nm = 0, tirou = 0, teto = cw->n;
       for (c = 0; c < cf->n && nm < teto && nm < MAX_CARDS; c++) {
         int idx = cf->ini + c;
         const CatItem *it = cat_item(idx);
+        // CatItem.tipo has room for only seven characters. Longer
+        // tvchannel/tvchannels values reach the cache as "tvchann".
+        if (!it || nv_cw_eh_live(it->tipo, it->temporada >= 0 && it->episodio > 0) ||
+            !strcasecmp(it->tipo, "tvchann")) { tirou = 1; continue; }
 #ifdef NV_TPK_NUVIO_HOME
         if (cwExcluidoDaFileira(it)) { tirou = 1; continue; }
 #else
-        if (it && cw_retido_exclui(it->imdb)) { tirou = 1; continue; }
+        if (cw_retido_exclui(it->imdb)) { tirou = 1; continue; }
 #endif
-        if (it && ajustes_cw_ordem() == CWO_SEPARAR && cwo_e_futuro(it->imdb)) {
+        if (separar && cwo_e_futuro(it->imdb)) {
           if (nProxHome < MAX_CARDS) proxHome[nProxHome++] = idx;
+          tirou = 1;
           continue;
         }
         cw->itens[nm++] = idx;
       }
-      if (nProxHome || tirou) { cw->usaItens = 1; cw->n = nm; }
-#ifdef NV_TPK_NUVIO_HOME
-    } else if (!strcmp(cf->chave, "upcoming_section") && cwTemExclusoes()) {
-      Fileira *up = &fileiras[destino];
-      int c, nm = 0, tirou = 0, teto = up->n;
-      for (c = 0; c < cf->n && nm < teto && nm < MAX_CARDS; c++) {
-        int idx = cf->ini + c;
-        const CatItem *it = cat_item(idx);
-        if (cwExcluidoDaFileira(it)) { tirou = 1; continue; }
-        up->itens[nm++] = idx;
+      if (tirou) {
+        if (!nm && !(separar && nProxHome)) continue;
+        cw->usaItens = 1;
+        cw->n = nm;
       }
-      if (tirou) { up->usaItens = 1; up->n = nm; }
-#endif
     }
     snprintf(fileiras[destino].chave, sizeof fileiras[destino].chave,
              "%s", cf->chave);
@@ -4718,7 +5196,11 @@ static void home_atualizar_(float dt, Uint32 agora) {
       heroDesejado = heroPendente;
       heroDirDesejado = 0;   // seguir o cartaz nao e carrossel: esvanece
     } else if (alvo < 0 && agora >= heroTrocaEm &&
-               (!focoHero || agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
+               (!focoHero ||
+#ifdef NV_TPK_NUVIO_HOME
+                classicoOficial() ||
+#endif
+                agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
                !heroAutoDesligado &&
                // Com o trailer tocando, preparando ou ainda dentro da janela
                // finita de fonte, o carrossel espera. Se o ajuste for desligado
@@ -4766,7 +5248,11 @@ static void home_atualizar_(float dt, Uint32 agora) {
       const int seg = heroTrailerSegurando(agora);
       const int tocando = heroTrailerTocando();
       if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela &&
-          (!focoHero || agora + NV_HERO_PRE_MS - heroUltTecla >= HOME_HERO_OCIO_MS) &&
+          (!focoHero ||
+#ifdef NV_TPK_NUVIO_HOME
+           classicoOficial() ||
+#endif
+           agora + NV_HERO_PRE_MS - heroUltTecla >= HOME_HERO_OCIO_MS) &&
           (!seg || !tocando)) {
         int total = heroNLista();
         int pos = heroPosDe(heroAtual);
@@ -4819,6 +5305,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
     expAbre = 0.0f; expFileira = expColuna = -1;
   }
 
+#ifdef NV_TPK_NUVIO_HOME
+  classicGradPasso(agora, dt, motionReduzido);
+#endif
   { int alvo = palcoFundoDestino();
     if (alvo != PALCO_ATUAL) palcoFundoItem = fileiraItemIndice(&fileiras[foco.fileira], foco.coluna);
     if (alvo != palcoFundoAlvo) {
@@ -6781,10 +7270,14 @@ static void desenhaFundo(Uint32 agora) {
     // .home-layout-classic .home-main is black, unlike the native #0D0D0D clear.
     gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
     if (classicoGradienteFocoAtivo()) {
-      GfxRect r = classicoGradienteFocoRect();
-      // GFX_VEU_CSS, right edge full, left edge clear; linear alpha 0..0.045.
-      gfx_rect(r, 0, GFX_VEU_CSS, 1.0f, 3.0f, 1.0f, 0.0f,
-               1.0f, 1.0f, 1.0f, 0.045f);
+      for (int i = 0; i < 2; i++) {
+        if (classicGrad.alfa[i] <= 0.004f) continue;
+        GLuint tex = classicGradTexSlot(i);
+        if (tex) {
+          gfx_tex_aspect_atual = 0.0f;
+          gfx_rect(classicoGradienteFocoRect(), tex, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, classicGrad.alfa[i]);
+        }
+      }
     }
     return;
   }
@@ -9040,7 +9533,8 @@ static void home_desenhar_(Uint32 agora) {
     // No retrato a visibilidade acompanha o recorte real, inclusive antes
     // do primeiro gesto; a memoria do foco nao esconde fileiras acessiveis.
     float fade=alfaFileiraHome(r, y, topoFil, corte);
-    gfx_opacidade_grupo=fade*fade*(3-2*fade)*(1.0f-cinema);
+    gfx_opacidade_grupo = (nuvioHomeModerna() ? fade : fade * fade * (3.0f - 2.0f * fade)) *
+                          (1.0f - cinema);
     const float grupoFil = gfx_opacidade_grupo;
     { int n = fileiras[r].n;
       int visivel = y < NV_TELA_H && y + alturaCabecalhoFil(r) +
@@ -9087,21 +9581,12 @@ static void home_desenhar_(Uint32 agora) {
       // pronto. Aqui o sufixo e tirado no DESENHO e nao na descoberta, senao a
       // preferencia so valeria depois que a rede trouxesse os catalogos de
       // novo — ou seja, so no proximo arranque.
-      const char *rotFil = fileiras[r].titulo;
-      char semSufixo[96];
-      if (!ajustes_sufixo_tipo() && rotFil) {
-        const char *corte = strstr(rotFil, " - ");
-        const char *ultimo = NULL;
-        while (corte) { ultimo = corte; corte = strstr(corte + 3, " - "); }
-        if (ultimo && (!strcmp(ultimo + 3, "Filme") || !strcmp(ultimo + 3, "S\xc3\xa9rie")
-                       || !strcmp(ultimo + 3, i18n("Filme")) || !strcmp(ultimo + 3, i18n("S\xc3\xa9rie")))) {
-          size_t n = (size_t)(ultimo - rotFil);
-          if (n >= sizeof semSufixo) n = sizeof semSufixo - 1;
-          memcpy(semSufixo, rotFil, n);
-          semSufixo[n] = 0;
-          rotFil = semSufixo;
-        }
-      }
+      char semSufixo[192];
+      const char *rotFil = homeRotuloFileira(fileiras[r].titulo,
+                                             fileiras[r].chave,
+                                             fileiras[r].catId,
+                                             ajustes_sufixo_tipo(),
+                                             semSufixo, sizeof semSufixo);
       // TITULO DA FILEIRA: BRANCO na fileira focada, cinza secundario nas
       // outras (o #A8ADB5 do titulo do Centro de Controle), esmaecendo pela
       // mola animFocoFil quando o foco muda de fileira.
@@ -9715,6 +10200,9 @@ static void home_desenhar_(Uint32 agora) {
 // caso em que a pessoa moveu o foco e saiu antes de completar o repouso.
 // Nada a gravar (#95): a posicao na home vive so enquanto o app esta aberto.
 void home_encerrar(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  classicGradLiberar();
+#endif
 }
 const char *home_perf_tag(void) {
   if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
