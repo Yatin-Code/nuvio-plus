@@ -158,6 +158,23 @@ static inline void nv_addon_base(const char *url, char *dst, size_t tam) {
   while (k && dst[k - 1] == '/') dst[--k] = 0;
   if (k > 14 && !strcasecmp(dst + k - 14, "/manifest.json")) { k -= 14; dst[k] = 0; }
   while (k && dst[k - 1] == '/') dst[--k] = 0;
+  // Cinemeta antigo: apenas a autoridade exata, nunca usuario, outro host
+  // ou texto da query. O esquema http ganha um byte na troca para https.
+  {
+    static const char antigo[] = "cinemeta-v3.strem.io";
+    static const char novo[] = "https://v3-cinemeta.strem.io";
+    size_t inicio = !strncasecmp(dst, "https://", 8) ? 8 :
+                    !strncasecmp(dst, "http://", 7) ? 7 : 0;
+    size_t fimHost = inicio + sizeof antigo - 1;
+    if (inicio && k >= fimHost && (!dst[fimHost] || dst[fimHost] == '/') &&
+        !strncasecmp(dst + inicio, antigo, sizeof antigo - 1)) {
+      size_t resto = k - fimHost;
+      if (tam - resto < sizeof novo) { dst[0] = 0; return; }
+      memmove(dst + sizeof novo - 1, dst + fimHost, resto + 1);
+      memcpy(dst, novo, sizeof novo - 1);
+      k = sizeof novo - 1 + resto;
+    }
+  }
   if (fim - q > 1) {
     w = snprintf(dst + k, tam - k, "%.*s", (int)(fim - q), q);
     if (w < 0 || (size_t)w >= tam - k) dst[0] = 0;

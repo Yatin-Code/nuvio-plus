@@ -54,6 +54,11 @@ int main(void) {
   // A mesma lista de novo nao e mudanca (senao cada sync zera as sondas).
   conferir("conta-igual", addons_definir_lista(l, 4), 0);
 
+  l[0] = A("http://cinemeta-v3.strem.io/manifest.json");
+  l[1] = A("https://v3-cinemeta.strem.io");
+  conferir("cinemeta-aplicou", addons_definir_lista(l, 2), 1);
+  conferir("cinemeta-n", addons_n(), 1);
+
   // Credenciais distinguem configuracoes; esquema e host continuam sem caixa.
   l[0] = A("https://u:AbC@addon.test/cfg");
   l[1] = A("https://u:abc@addon.test/cfg");
