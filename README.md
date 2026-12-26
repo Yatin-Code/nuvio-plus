@@ -2,15 +2,15 @@
 
 **The official Nuvio TV experience, rebuilt in native C for fast, responsive TV performance.**
 
-Nuvio Plus is an independent native client written in C on top of **SDL2**, **OpenGL ES 2.0**, and each TV's native media pipeline. The goal is straightforward: deliver **exact visual and behavioral parity with the official Nuvio TV app (`NuvioTVSmart 1.4.9`)** while keeping smooth 60 fps frame pacing, quick startup, and low memory usage on Smart TVs.
+Nuvio Plus is an independent native client written in C on top of **SDL2**, **OpenGL ES 2.0**, and each TV's native media pipeline. The goal is straightforward: deliver **exact visual and behavioral parity with the official Nuvio TV app (`NuvioTVSmart 1.8.2`)** while keeping smooth 60 fps frame pacing, quick startup, and low memory usage on Smart TVs.
 
-> **Status:** Active development. Host functional suites and memory-safety checks are passing, and pixel-by-pixel visual parity against `NuvioTVSmart 1.4.9` is actively being measured and closed route by route. Real Samsung TV hardware and live-account verification remain separate final acceptance steps.
+> **Current target** · [TV 1.8.2 native C checklist](PARITY-1.8.2.md) for Samsung Tizen 6. The measurements below describe the previous reference. Fresh comparisons, live accounts and device runs are required for 1.8.2.
 
 ---
 
-## Exact-Copy Parity Progress
+## Historical parity measurements for TV 1.4.9
 
-Nuvio Plus tracks visual parity against the pinned official `NuvioTVSmart 1.4.9` renderer (`24f6ad7`) using unmasked 1080p (`1920x1080`) per-pixel RGB comparison under matched state, focus, data, and locale.
+Nuvio Plus tracked visual parity against the pinned official `NuvioTVSmart 1.4.9` renderer (`24f6ad7`) using unmasked 1080p (`1920x1080`) per-pixel RGB comparison under matched state, focus, data, and locale.
 
 ### Overview (as of 18 Dec 2026)
 
