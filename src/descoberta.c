@@ -729,13 +729,77 @@ static void fotosDoElenco(CatItem *d, const char *imdbSerie, int serie, int mant
 static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d);
 // "Ocultar nao lancados" (hideUnreleasedContent) nas fileiras da Home e na grade
 // de colecao / Ver tudo; ver nlanc.h. Desligado, nunca esconde nada.
-static int descOcultaNaoLancado(const CatItem *it) {
-  time_t t;
-  struct tm tmv;
+// Read dates before the display formatter reduces them to a year.
+static int descReleaseFuture(const char *raw, long long now, int year) {
+  const char *s = raw + strspn(raw, " \t\r\n");
+  int y, m, d, h = 0, min = 0, sec = 0, end = 0;
+  if (sscanf(s, "%4d-%2d-%2d%n", &y, &m, &d, &end) != 3 || end != 10 ||
+      m < 1 || m > 12 || d < 1 || d > 31) return -1;
+  // Avoid overflowing 32-bit time_t for dates well outside the current year.
+  if (y < year-1 || y > year+1) return y > year;
+  if (s[10] == 'T') {
+    int n = sscanf(s+11, "%2d:%2d%n", &h, &min, &end);
+    if (n != 2 || end != 5 || h < 0 || h > 23 || min < 0 || min > 59) return -1;
+    const char *p = s+16;
+    if (*p == ':') {
+      if (sscanf(p+1, "%2d%n", &sec, &end) != 1 || end != 2 || sec < 0 || sec > 59) return -1;
+      p += 3;
+    }
+    int ms = 0;
+    if (*p == '.') {
+      ++p;
+      for (int k=100; *p>='0' && *p<='9'; k/=10) ms += (*p++ - '0') * k;
+    }
+    if (*p == 'Z' || *p == '+' || *p == '-') {
+      char iso[64];
+      snprintf(iso, sizeof iso, "%.16s:%02d.%03d%.6s", s, sec, ms, p);
+      long long instant = js_ms_iso(iso);
+      return instant > 0 ? instant > now : -1;
+    }
+    if (p[strspn(p," \r\n\t")]) return -1;
+    struct tm local = {.tm_year=y-1900,.tm_mon=m-1,.tm_mday=d,.tm_hour=h,
+                       .tm_min=min,.tm_sec=sec,.tm_isdst=-1};
+    time_t t = mktime(&local);
+    return t == (time_t)-1 ? -1 : (long long)t*1000 + ms > now;
+  }
+  if (s[10] && !strchr(" \r\n\t", s[10])) return -1;
+  return js_ms_iso(s) > now;
+}
+
+static int descReleaseHidden(const CatItem *it, const char *p, const char *f,
+                             int provider, long long now) {
+  char date[128] = "", info[128] = "", object[1400];
+  time_t t = (time_t)(now/1000);
+  struct tm local;
+  if (!localtime_r(&t, &local)) return 0;
+  int year = local.tm_year + 1900;
+  if (provider == 2) {
+    if (js_bruto(p,f,!strcmp(it->tipo,"series") ? "show" : "movie",object,sizeof object)) {
+      p = object;
+      f = object + strlen(object);
+    }
+    if (!js_texto_raiz_em(p,f,"released",date,sizeof date))
+      js_texto_raiz_em(p,f,"first_aired",date,sizeof date);
+  } else if (provider == 1) {
+    if (!js_texto_raiz_em(p,f,"release_date",date,sizeof date))
+      js_texto_raiz_em(p,f,"first_air_date",date,sizeof date);
+  } else {
+    js_texto_raiz_em(p,f,"released",date,sizeof date);
+    js_texto_raiz_em(p,f,"releaseInfo",info,sizeof info);
+  }
+  int result = descReleaseFuture(date,now,year);
+  if (result >= 0) return result;
+  result = descReleaseFuture(info,now,year);
+  if (result >= 0) return result;
+  if (provider && !date[strspn(date," \t\r\n")] && !it->meta[0]) return 1;
+  return nlanc_meta_futuro(it->meta, year);
+}
+
+static int descOcultaNaoLancado(const CatItem *it, const char *p, const char *f, int provider) {
   if (!ajustes_ocultar_nao_lancados()) return 0;
-  t = time(NULL);
-  if (!gmtime_r(&t, &tmv)) return 0;
-  return nlanc_meta_futuro(it->meta, tmv.tm_year + 1900);
+  struct timespec ts;
+  if (clock_gettime(CLOCK_REALTIME, &ts)) return 0;
+  return descReleaseHidden(it,p,f,provider,(long long)ts.tv_sec*1000 + ts.tv_nsec/1000000);
 }
 
 // O meta da rede nao tem a posicao local de playback. Reusar so a evidencia
@@ -1511,7 +1575,7 @@ static int lerCatalogo(const char *base, const char *tipo, const char *id,
     origemDaBase(base, orig, sizeof orig);      // ver CatItem.origem
     while (p && n < max && n < quantos) {
       const char *f = js_fim(p);
-      if (deMeta(p, f, tipo, &saida[n]) && !descOcultaNaoLancado(&saida[n])) {
+      if (deMeta(p, f, tipo, &saida[n]) && !descOcultaNaoLancado(&saida[n],p,f,0)) {
         snprintf(saida[n].origem, sizeof saida[n].origem, "%s", orig);
         n++;
       }
@@ -1554,7 +1618,7 @@ static int lerCatalogoHomeParcial(const char *base, const char *tipo, const char
       const char *f = js_fim(p);
       raw++;
       if (n >= max || visiveis >= quantos) continue;
-      if (!deMeta(p, f, tipo, &saida[n]) || descOcultaNaoLancado(&saida[n])) continue;
+      if (!deMeta(p, f, tipo, &saida[n]) || descOcultaNaoLancado(&saida[n],p,f,0)) continue;
       int repetido = 0;
       // O prefixo conserva ate repeticoes que o addon ja mandava. So a
       // reserva adicional rejeita ids repetidos, para nao preencher com o
@@ -9179,7 +9243,7 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
       ok = prov == 1 ? deMetaTmdb(p, fimItem, !strcasecmp(f.midia, "TV") ? "series" : "movie", &item) :
            prov == 2 ? deMetaTrakt(p, fimItem, f.midia, &item) : deMeta(p, fimItem, f.type, &item);
       if (!ok) { nv_perfil_sessao_destravar(); continue; }
-      if (descOcultaNaoLancado(&item)) { novos++; nv_perfil_sessao_destravar(); continue; }
+      if (descOcultaNaoLancado(&item,p,fimItem,prov)) { novos++; nv_perfil_sessao_destravar(); continue; }
       if (!prov) origemDaBase(origem, item.origem, sizeof item.origem);
       visto = desc_filme_visto(&item);
       nv_perfil_sessao_destravar();
@@ -9268,7 +9332,7 @@ static void *fioVerTudo(void *u) {
             if (strcasecmp(job,"director")) continue;
           }
           if (deMetaTmdb(p,f,padrao,&lote[nl])) {
-            if (descOcultaNaoLancado(&lote[nl])) ocultos++; else nl++;
+            if (descOcultaNaoLancado(&lote[nl],p,f,1)) ocultos++; else nl++;
           }
         }
         if (!strcasecmp(fonte.tmdbTipo,"COLLECTION")||
@@ -9301,7 +9365,7 @@ static void *fioVerTudo(void *u) {
           for(;p&&nl<48;p=js_prox(js_fim(p))) {
             const char *f=js_fim(p);raw++;
             if (deMetaTrakt(p,f,fonte.midia,&lote[nl])) {
-              if (descOcultaNaoLancado(&lote[nl])) ocultos++; else nl++;
+              if (descOcultaNaoLancado(&lote[nl],p,f,2)) ocultos++; else nl++;
             }
           }
           // rede_baixar nao devolve cabecalhos; menos que a pagina cheia e o
@@ -9359,7 +9423,7 @@ static void *fioVerTudo(void *u) {
     if (deMeta(p, f, type, &it)) {
       // Escondido ainda conta como "pagina com novidade": senao uma pagina so de
       // futuros encerraria a paginacao do catalogo.
-      if (descOcultaNaoLancado(&it)) { added++; continue; }
+      if (descOcultaNaoLancado(&it,p,f,0)) { added++; continue; }
       origemDaBase(base, it.origem, sizeof it.origem);
       it.ranking = skip + raw;
       pthread_mutex_lock(&vtTrava);

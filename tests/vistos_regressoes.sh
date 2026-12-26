@@ -45,6 +45,8 @@ int addons_base_desligada(const char*a){return 0;}
 void origemDaBase(const char*a,char*b,int n){snprintf(b,n,"addon");}
 #include <stdarg.h>
 int nv_addon_url(char*out,int n,const char*base,const char*fmt,...){va_list a;va_start(a,fmt);int w=vsnprintf(out,n,fmt,a);va_end(a);return w;}
+int nv_addon_id(char*out,size_t n,const char*id){return snprintf(out,n,"%s",id)<(int)n;}
+'''+fn(desc,'catalogoUrl')+'''
 int descPedidoCoube(const char*a,int w,int n){return w<n;}
 char *rede_baixar(const char *url,int timeout){
   if(calls++) { assert(strstr(url,"skip=26")); return strdup("AB"); }
@@ -54,7 +56,7 @@ const char *js_array(const char*s,const char*f,const char*k){return *s?s:NULL;}
 const char *js_fim(const char*p){return p+1;}
 const char *js_prox(const char*p){return *p?p:NULL;}
 int deMeta(const char*p,const char*f,const char*t,CatItem*out){memset(out,0,sizeof *out);out->imdb[0]=*p;strcpy(out->tipo,t);out->watched=*p>='a';return 1;}
-int descOcultaNaoLancado(const CatItem*i){return 0;}
+int descOcultaNaoLancado(const CatItem*i,const char*p,const char*f,int provider){return 0;}
 int desc_filme_visto(const CatItem*i){return i->watched;}
 static int prefix;
 int primeira(const CatItem*i,int n,void*u){prefix=n;return 1;}

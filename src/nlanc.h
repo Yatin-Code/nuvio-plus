@@ -4,11 +4,7 @@
 // e a grade de uma colecao / "Ver tudo" mostravam um filme de 2099 mesmo com ele
 // ligado (issue #369, item 1).
 //
-// A regra e a unica que o catalogo prova: o ANO que abre `CatItem.meta`
-// ("2099", "2099  ·  120 min", "2099-") e MAIOR que o ano de agora. Sem ano no
-// meta (muito addon nao manda releaseInfo) nao se esconde: nao ha como saber, e
-// esconder faria sumir titulo bom. Titulo que estreia ainda neste ano tambem
-// fica: o meta so tem o ano, nao a data.
+// Ano de exibicao como reserva. A descoberta consulta a data completa antes.
 #ifndef NV_NLANC_H
 #define NV_NLANC_H
 // 1 = o meta traz um ano de 4 digitos no inicio e ele e > anoAtual.
