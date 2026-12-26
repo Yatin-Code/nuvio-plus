@@ -246,7 +246,7 @@ static void *buscar(void *arg) {
     char url[300], *corpo;
     snprintf(url, sizeof url, "%s/%s/%s?api_key=%s", TMB_TMDB,
              p.tipoEntidade, p.idEntidade, desc_chave_tmdb());
-    corpo = rede_baixar(url, 20);
+    corpo = rede_baixar(url, 60);
     temCab = 0;
     if (corpo) {
       lerCabecalho(corpo, p.tipoEntidade, &cab);

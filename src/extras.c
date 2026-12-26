@@ -2151,6 +2151,38 @@ void extras_teste_url_hero(char *dst, unsigned cap, int serie, long id, const ch
 }
 #endif
 
+static int buscarHeroTmdb(int serie, long idT, const char *chave, HeroTrailer *encontrados) {
+  char url[640];
+  int n = 0;
+  urlFicha(url, sizeof url, serie, idT, chave, desc_tmdb_idioma(), 0, 1, 0, "");
+  { char *corpo = rede_baixar(url, 4);
+    if (corpo) {
+      char original[8] = "";
+      js_texto_raiz(corpo, "original_language", original, sizeof original);
+      if ((!PREF_AUDIO()[0] || !strcmp(PREF_AUDIO(), "~")) &&
+          original[0] && strcmp(original, "en")) {
+        char *comOriginal;
+        urlFicha(url, sizeof url, serie, idT, chave, desc_tmdb_idioma(), 0, 1, 0, original);
+        comOriginal = rede_baixar(url, 4);
+        if (comOriginal) { free(corpo); corpo = comOriginal; }
+      }
+      n = parsearHeroVideos(corpo, serie, desc_tmdb_idioma(), encontrados);
+      free(corpo);
+    } }
+  // Empty localized results and failed requests both allow one English retry.
+  if (!n) {
+    char target[16];
+    alvoDeVideo(desc_tmdb_idioma(), "", target, sizeof target);
+    if (strcasecmp(target, "en-US") && strcasecmp(target, "en")) {
+      urlVideos(url, sizeof url, serie, idT, 0, chave, "en-US", "");
+      char *fallback = rede_baixar(url, 4);
+      n = parsearHeroVideos(fallback, serie, "en-US", encontrados);
+      free(fallback);
+    }
+  }
+  return n;
+}
+
 static void *lacoHeroTrailer(void *ignorado) {
   (void)ignorado;
   for (;;) {
@@ -2185,21 +2217,7 @@ static void *lacoHeroTrailer(void *ignorado) {
           } }
       }
       if (idT > 0) {
-        urlFicha(url, sizeof url, serie, idT, chave, desc_tmdb_idioma(), 0, 1, 0, "");
-        { char *corpo = rede_baixar(url, 4);
-          if (corpo) {
-            char original[8] = "";
-            js_texto_raiz(corpo, "original_language", original, sizeof original);
-            if ((!PREF_AUDIO()[0] || !strcmp(PREF_AUDIO(), "~")) &&
-                original[0] && strcmp(original, "en")) {
-              char *comOriginal;
-              urlFicha(url, sizeof url, serie, idT, chave, desc_tmdb_idioma(), 0, 1, 0, original);
-              comOriginal = rede_baixar(url, 4);
-              if (comOriginal) { free(corpo); corpo = comOriginal; }
-            }
-            n = parsearHeroVideos(corpo, serie, desc_tmdb_idioma(), encontrados);
-            free(corpo);
-          } }
+        n = buscarHeroTmdb(serie, idT, chave, encontrados);
       }
     }
 

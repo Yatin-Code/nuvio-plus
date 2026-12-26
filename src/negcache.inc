@@ -15,7 +15,16 @@
 #define RECUO_BASE_S 30L
 #define RECUO_TETO_S 600L
 
-typedef struct { uint64_t h; long expira; } Neg;
+typedef struct { uint64_t h; long expira; int strikes; } Neg;
+static long janelaNeg(int strikes) {
+  return strikes >= 1 && strikes <= 5 ? 3600L << (strikes-1) : NEG_TTL_S;
+}
+static int manterNeg(long expiry, int strikes, long now) {
+  if (expiry <= 0 || strikes < 0 || strikes > 6) return 0;
+  if (!strikes) return expiry > now && expiry - now <= NEG_TTL_S;
+  long last = expiry - janelaNeg(strikes);
+  return last <= now && last > now - 7 * NEG_TTL_S;
+}
 typedef struct { char host[48]; int falhas; long ate; } Recuo;
 
 static char *(*discoLer)(const char *);
@@ -36,7 +45,7 @@ static const struct { const char *host; int c404, c400; } POLITICA[] = {
   { "api.theintrodb.org",    1, 1 },
   { "api.tiffara.com",       1, 1 },
   { "v3-cinemeta.strem.io",  1, 1 },
-  { "api.themoviedb.org",    1, 0 },
+  { "api.themoviedb.org",    1, 1 },
 };
 
 static int hostDe(const char *u, char *h, size_t n) {
@@ -106,15 +115,15 @@ int negcache_barra(const char *url, long agora) {
 }
 
 static void gravarLocked(long agora) {
-  char *b = malloc((size_t)NEG_MAX * 32 + 8);
+  char *b = malloc((size_t)NEG_MAX * 48 + 8);
   int n;
   if (!b) return;
   n = 0;
   {
     int i;
     for (i = 0; i < nNeg; i++)
-      if (neg[i].expira > agora)
-        n += snprintf(b + n, 32, "%016llx %ld\n", (unsigned long long)neg[i].h, neg[i].expira);
+      if (manterNeg(neg[i].expira, neg[i].strikes, agora))
+        n += snprintf(b + n, 48, "%016llx %ld %d\n", (unsigned long long)neg[i].h, neg[i].expira, neg[i].strikes);
   }
   b[n] = 0;
   if (discoGravar) discoGravar("negcache.txt", b);
@@ -126,6 +135,9 @@ void negcache_nota(const char *url, int curl, int http, long agora) {
   char host[48];
   int pol, i, ruim, estavel = 0;
   if ((pol = politica(url, host, sizeof host)) < 0) return;
+  int tmdb = !strcmp(host, "api.themoviedb.org");
+  if (tmdb && curl == 42) return; // aborted by callback
+  if (tmdb && http > 0) curl = 0;
   ruim = curl != 0 || http == 0;
   pthread_mutex_lock(&travaNeg);
   ultimoAgora = agora;
@@ -153,14 +165,26 @@ void negcache_nota(const char *url, int curl, int http, long agora) {
   if (estavel) {
     uint64_t h = chave(url);
     int k = achar(h);
+    int strikes = 0;
+    if (tmdb) {
+      strikes = 1;
+      if (k >= 0 && manterNeg(neg[k].expira, neg[k].strikes, agora))
+        strikes = neg[k].strikes >= 6 ? 6 : neg[k].strikes + 1;
+    }
     if (k < 0) {
       if (nNeg < NEG_MAX) k = nNeg++;
       else { k = proxNeg; proxNeg = (proxNeg + 1) % NEG_MAX; }
-      printf("[negcache] HTTP %d em %s: nao repete por 24 h\n", http, host);
+      printf("[negcache] HTTP %d em %s: nao repete por %ld h\n", http, host, janelaNeg(strikes)/3600);
       fflush(stdout);
     }
-    neg[k].h = h; neg[k].expira = agora + NEG_TTL_S;
+    neg[k].h = h; neg[k].expira = agora + janelaNeg(strikes);
+    neg[k].strikes = strikes;
     sujo = 1;
+  } else if (tmdb && !ruim) {
+    int k = achar(chave(url));
+    if (k >= 0) { neg[k] = neg[--nNeg]; sujo = 1; }
+  }
+  if (sujo) {
     if (agora - ultimaGravacao >= 60) gravarLocked(agora);
   }
   pthread_mutex_unlock(&travaNeg);
@@ -169,10 +193,15 @@ void negcache_nota(const char *url, int curl, int http, long agora) {
 static void carregarTextoLocked(const char *t, long agora) {
   const char *p = t;
   while (p && *p) {
-    unsigned long long h; long e;
-    if (sscanf(p, "%llx %ld", &h, &e) == 2 && h && e > agora && e - agora <= NEG_TTL_S &&
-        nNeg < NEG_MAX && achar((uint64_t)h) < 0) {
-      neg[nNeg].h = (uint64_t)h; neg[nNeg].expira = e; nNeg++;
+    unsigned long long h; long e; int strikes = 0;
+    char line[48];
+    size_t len = strcspn(p, "\n");
+    if (len < sizeof line) {
+      memcpy(line, p, len); line[len] = 0;
+      // Two-column legacy rows keep their original expiry.
+      if (sscanf(line, "%llx %ld %d", &h, &e, &strikes) >= 2 && h &&
+          manterNeg(e, strikes, agora) && nNeg < NEG_MAX && achar((uint64_t)h) < 0)
+        neg[nNeg++] = (Neg){(uint64_t)h, e, strikes};
     }
     p = strchr(p, '\n');
     if (p) p++;
@@ -212,8 +241,8 @@ int negcache_n(void) { return nNeg; }
 int negcache_serializar(char *dst, int tam) {
   int i, n = 0;
   pthread_mutex_lock(&travaNeg);
-  for (i = 0; i < nNeg && n + 32 < tam; i++)
-    n += snprintf(dst + n, (size_t)(tam - n), "%016llx %ld\n", (unsigned long long)neg[i].h, neg[i].expira);
+  for (i = 0; i < nNeg && n + 48 < tam; i++)
+    n += snprintf(dst + n, (size_t)(tam - n), "%016llx %ld %d\n", (unsigned long long)neg[i].h, neg[i].expira, neg[i].strikes);
   pthread_mutex_unlock(&travaNeg);
   if (tam > 0) dst[n < tam ? n : tam - 1] = 0;
   return n;

@@ -309,7 +309,23 @@ long long js_ms_iso(const char *s) {
   char sep;
   time_t t;
   if (!s || !*s) return 0;
-  n = sscanf(s, "%d-%d-%d%c%d:%d:%d", &ano, &mes, &dia, &sep, &h, &m, &seg);
+  int end = 0, offset = 0;
+  n = sscanf(s, "%d-%d-%d%c%d:%d:%d%n", &ano, &mes, &dia, &sep, &h, &m, &seg, &end);
+  if (n == 7 && end) {
+    const char *zone = s + end;
+    if (*zone == '.') { zone++; zone += strspn(zone, "0123456789"); }
+    if (*zone == '+' || *zone == '-') {
+      int sign = *zone++ == '+' ? 1 : -1;
+      if (strspn(zone, "0123456789") < 2) return 0;
+      int hours = (zone[0]-'0')*10 + zone[1]-'0';
+      zone += 2;
+      if (*zone == ':') zone++;
+      if (strspn(zone, "0123456789") != 2 || zone[2 + strspn(zone+2, " \t\r\n")]) return 0;
+      int minutes = (zone[0]-'0')*10 + zone[1]-'0';
+      if (hours > 23 || minutes > 59) return 0;
+      offset = sign * (hours*3600 + minutes*60);
+    }
+  }
   if (n < 3) return 0;
   memset(&tm, 0, sizeof tm);
   tm.tm_year = ano - 1900; tm.tm_mon = mes - 1; tm.tm_mday = dia;
@@ -319,7 +335,7 @@ long long js_ms_iso(const char *s) {
   { const char *p = strchr(s, '.');
     if (p) { int k = 0; p++; while (*p >= '0' && *p <= '9' && k < 3) { frac = frac * 10 + (*p - '0'); p++; k++; }
              while (k < 3) { frac *= 10; k++; } } }
-  return (long long)t * 1000 + frac;
+  return ((long long)t - offset) * 1000 + frac;
 }
 
 // Ver a nota em js.h. Veio de addons.c, onde era o leitor do "id" do manifesto,

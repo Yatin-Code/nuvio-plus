@@ -6,7 +6,8 @@
 // So vale para uma LISTA FIXA de APIs de metadados (theintrodb, tiffara,
 // cinemeta, themoviedb). Addon do usuario, Trakt, Supabase e arte ficam de fora:
 // 404 ali pode ser transitorio ou ter outro dono (arte e do tex_cache).
-//   - 404/400/410 numa dessas APIs: o endereco e lembrado por 24 h, em disco.
+//   - 404/400/410 numa dessas APIs: o endereco e lembrado em disco por 24 h.
+//     TMDB: 1 h na primeira falha, dobrando ate 24 h.
 //   - timeout/DNS/conexao: o HOST recua (30 s, dobra a cada falha seguida, teto
 //     10 min) e o primeiro sucesso zera. Nada vai para o disco.
 // A chave nunca guarda o endereco: so um hash 64 bits (a URL do TMDB leva a

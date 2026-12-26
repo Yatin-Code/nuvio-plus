@@ -101,6 +101,11 @@ static void padroes(void) {
 }
 
 int main(void) {
+  assert(js_ms_iso("2013-04-14") == 1365897600000LL);
+  assert(js_ms_iso("soon") == 0);
+  assert(js_ms_iso("2013-04-14T14:15:00.000Z") == 1365948900000LL);
+  assert(js_ms_iso("2013-04-14T19:45:00+05:30") == 1365948900000LL);
+  assert(js_ms_iso("2013-04-14T10:45:00.123-0330") == 1365948900123LL);
   truncados();
   faixas();
   valores();

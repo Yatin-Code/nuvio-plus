@@ -1114,7 +1114,14 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
           js_texto_raiz_em(bh, fim, "bingeGroup", s.bingeGroup, sizeof s.bingeGroup);
           js_texto_raiz_em(bh, fim, "videoHash", s.videoHash, sizeof s.videoHash);
           const char *root = objetoRaiz(p, fim, "behaviorHints");
-          if (root) lerProxyHeaders(root, js_fim(root), s.cabecalhos, sizeof s.cabecalhos);
+          if (root) {
+            lerProxyHeaders(root, js_fim(root), s.cabecalhos, sizeof s.cabecalhos);
+            js_texto_raiz_em(root, js_fim(root), "bingeGroup", s.grupoSelos, sizeof s.grupoSelos);
+            int units = 0;
+            for (const unsigned char *b = (const unsigned char *)s.grupoSelos; *b; ++b)
+              if ((*b & 0xc0) != 0x80) units += *b >= 0xf0 ? 2 : 1;
+            if (units > 1024) s.grupoSelos[0] = 0;
+          }
         } }
       // Preserve both sibling fields, as official Nuvio does. Title often
       // carries the provider/release while description carries size/language.

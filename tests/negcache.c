@@ -84,6 +84,27 @@ int main(void) {
     confere("entrada do disco ainda expira em 24 h", negcache_barra(intro, t0 + 100) && !negcache_barra(intro, t0 + 24 * 3600 + 100));
   }
   negcache_zerar();
+  free(disco); disco = NULL;
+  long now = t0;
+  const int hours[] = {1,2,4,8,16,24,24};
+  for (int j=0; j<7; j++) {
+    negcache_nota(tmdb, 0, j==0 ? 400 : j==1 ? 410 : 404, now);
+    now += hours[j]*3600;
+    negcache_gravar();
+    negcache_zerar();
+    confere("TMDB persisted until boundary", negcache_barra(tmdb2, now-1));
+    confere("TMDB retry at boundary", !negcache_barra(tmdb, now));
+  }
+  negcache_nota(tmdb,0,404,now);
+  negcache_nota(tmdb,0,200,now+1);
+  confere("TMDB success clears miss", !negcache_barra(tmdb,now+2));
+  negcache_nota(tmdb,0,404,now+3);
+  confere("TMDB reset to one hour", !negcache_barra(tmdb,now+3603));
+  negcache_nota(tmdb,0,500,now+3604);
+  negcache_nota(tmdb,42,0,now+3605);
+  confere("TMDB abort does not block host", !negcache_barra(tmdb,now+3606));
+  negcache_zerar();
+  free(disco); disco = NULL;
   negcache_carregar_texto("zzzz lixo\n0000000000000001 1\n", t0);
   confere("linha corrompida/vencida e ignorada", negcache_n() == 0);
 

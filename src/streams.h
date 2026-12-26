@@ -71,6 +71,8 @@ typedef struct Stream {
   // texto livre. Cortado dos dois lados igual continua casando, pelo mesmo
   // motivo de FONTEPREF_TRILHA.
   char bingeGroup[128];
+  // Display only. Up to 1024 UTF-16 units in UTF-8 plus overflow detection.
+  char grupoSelos[3*1024+5];
   // behaviorHints.videoHash (hash do OpenSubtitles) quando o addon de fonte
   // manda; vai para a busca de legendas como extra do Stremio (#201).
   char videoHash[24];

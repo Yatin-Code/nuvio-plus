@@ -74,6 +74,14 @@ int main(void) {
   assert(androidChamadas == 3 && androidAlt == 2);
   puts("rede_tmdb Android: ok"); return 0;
 #endif
+  erro = 0;
+  for (int code=404; code<=500; code+=96) {
+    http = code; chamadas = 0;
+    negcache_zerar();
+    for (int request=0; request<2; request++) free(rede_baixar(OLD,5));
+    assert(chamadas == (code==404 ? 1 : 2) && !alternativos);
+  }
+  negcache_zerar(); erro = 35; http = chamadas = 0;
   /* Outros hosts e respostas HTTP nunca ativam a troca. */
   r = rede_baixar_st("https://other.org/3/movie/1?api_key=x", 5, NULL, &st); free(r);
   r = rede_baixar_st("https://api.themoviedb.org.evil/3/movie/1?api_key=x", 5, NULL, &st); free(r);

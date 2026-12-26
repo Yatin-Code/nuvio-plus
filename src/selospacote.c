@@ -697,7 +697,7 @@ int selospacote_remover(int i) { int r; travar(); r = selospacote_remover_i(i); 
 // badgeMatchCandidates: cada campo quebrado em linhas, espacos colapsados, sem
 // repeticao (sem caixa); com mais de um, entra tambem todos juntos por espaco.
 #define CAND_MAX 48
-#define CAND_BYTES 2200
+#define CAND_BYTES (3*1024+2)
 
 // Um filtro casa se algum candidato (ou todos juntos) passa no regex.
 static int filtroCasa(const FiltroC *c, char *const *cand, const size_t *lens, int ncand,

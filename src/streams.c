@@ -4154,10 +4154,11 @@ _Static_assert(SELOS_MAX_CASADOS == sizeof(((Stream *)0)->selosPacote) / sizeof(
                "Stream.selosPacote e SELOS_MAX_CASADOS tem de ter o mesmo tamanho");
 // O CALCULO (fio de fundo): os filtros do pacote ativo contra os textos da fonte.
 static void selosCalcular(Stream *s) {
-  const char *campos[5];
+  const char *campos[6];
   unsigned ver = selospacote_versao();
   campos[0] = s->arquivo; campos[1] = s->rotulo; campos[2] = s->descricao; campos[3] = s->provedor;
-  s->nSelosPacote = (unsigned char)selospacote_casar(campos, 4, s->selosPacote, SELOS_MAX_CASADOS);
+  campos[4] = s->grupoSelos;
+  s->nSelosPacote = (unsigned char)selospacote_casar(campos, 5, s->selosPacote, SELOS_MAX_CASADOS);
   // Fonte de servidor de midia (Plex/Jellyfin) sabe do Dolby Vision pela faixa
   // e nao pelo nome: se o texto nao o disse, entra a palavra e casa de novo.
   if (s->dolbyVision && selospacote_ativo() < 0) {
@@ -4167,8 +4168,8 @@ static void selosCalcular(Stream *s) {
       if (f && (strstr(f->nome, "DV") || strstr(f->nome, "Dolby Vision"))) tem = 1;
     }
     if (!tem) {
-      campos[4] = "Dolby Vision";
-      s->nSelosPacote = (unsigned char)selospacote_casar(campos, 5, s->selosPacote, SELOS_MAX_CASADOS);
+      campos[5] = "Dolby Vision";
+      s->nSelosPacote = (unsigned char)selospacote_casar(campos, 6, s->selosPacote, SELOS_MAX_CASADOS);
     }
   }
   s->selosPacoteVer = ver;
