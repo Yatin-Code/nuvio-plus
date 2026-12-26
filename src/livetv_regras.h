@@ -23,8 +23,35 @@ static inline int nv_tipo_vod(const char *tipo) {
 static inline int nv_tipo_canal(const char *tipo) {
   return tipo && (!strcasecmp(tipo, "channel") || !strcasecmp(tipo, "tv") ||
                   !strcasecmp(tipo, "channels") || !strcasecmp(tipo, "live") ||
+                  !strcasecmp(tipo, "tvchannel") || !strcasecmp(tipo, "tvchannels") ||
                   !strcasecmp(tipo, "iptv") || !strcasecmp(tipo, "sport") ||
                   !strcasecmp(tipo, "sports"));
+}
+
+// Parity with reference-js/ui/screens/home/liveContinueWatching.js (T304):
+// channel/channels/live/tvchannel/tvchannels/stream are always live; `tv` is
+// live only when the row has no numeric season/episode identity.
+#define NV_HAS_CW_EH_LIVE 1
+static inline int nv_cw_eh_live(const char *tipo, int temEpisodio) {
+  const char *p, *e;
+  size_t n;
+  if (!tipo) return 0;
+  p = tipo;
+  while (*p && isspace((unsigned char)*p)) p++;
+  e = p + strlen(p);
+  while (e > p && isspace((unsigned char)e[-1])) e--;
+  n = (size_t)(e - p);
+  if (!n) return 0;
+  if ((n == 7 && !strncasecmp(p, "channel", 7)) ||
+      (n == 8 && !strncasecmp(p, "channels", 8)) ||
+      (n == 4 && !strncasecmp(p, "live", 4)) ||
+      (n == 9 && !strncasecmp(p, "tvchannel", 9)) ||
+      (n == 10 && !strncasecmp(p, "tvchannels", 10)) ||
+      (n == 6 && !strncasecmp(p, "stream", 6)))
+    return 1;
+  if (n == 2 && !strncasecmp(p, "tv", 2))
+    return !temEpisodio;
+  return 0;
 }
 
 // --- resolucao -----------------------------------------------------------------
@@ -119,13 +146,13 @@ static inline void nv_dobrar(const char *s, char *d, size_t n) {
   if (!n) return;
   while (*p && u + 1 < n) {
     if (p[0] == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) { d[u++] = MAPA_C3[p[1] - 0x80]; p += 2; continue; }
-    if (p[0] == 0xC4 || p[0] == 0xC5) {        // ă â ș ț ł ő...: a letra-base
+    if ((p[0] == 0xC4 || p[0] == 0xC5) && p[1] >= 0x80 && p[1] <= 0xBF) { // ă â ș ț ł ő...: a letra-base
       // U+0100..U+017F, a letra-base de cada um (gerado de NFD).
       static const char *const C4 = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll";
       static const char *const C5 = "lllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";
       int i = p[1] - 0x80;
       const char *m = p[0] == 0xC4 ? C4 : C5;
-      d[u++] = (i >= 0 && i < 64) ? m[i] : '?';
+      d[u++] = m[i];
       p += 2; continue;
     }
     if (*p == 0xC8 && (p[1] == 0x98 || p[1] == 0x99)) { d[u++] = 's'; p += 2; continue; }  // Ș ș

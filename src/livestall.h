@@ -104,7 +104,7 @@ static inline int nv_ls_passo_buf_prazo(NvLiveStall *s, unsigned agora, double p
     int dadosVoltaram = s->fonteSeca && s->fim > 0.5 &&
       (unsigned)(agora - s->fimEm) < NV_LS_SEMDADO_MS;
     if (recuperou || dadosVoltaram) {
-      s->pendente = 0; s->tentativa--; s->fonteSeca = 0; s->bufferParado = 0;
+      s->pendente = 0; if (s->tentativa > 0) s->tentativa--; s->fonteSeca = 0; s->bufferParado = 0;
       if (recuperou) { s->pos = pos; s->movEm = agora; s->movDesde = 0; }
     } else return (int)(agora - s->quando) < 0 ? NV_LS_ESPERA : NV_LS_REABRIR;
   }

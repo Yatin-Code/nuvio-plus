@@ -77,7 +77,8 @@ static void carregar(void) {
     if (t2) {
       int sec = atoi(t1 + 1), dia = atoi(t2 + 1);
       *t1 = 0;
-      if (sec >= -1 && sec < NSECAO && hoje() - dia < VALIDADE_DIAS && nCache < CACHE_MAX && strlen(p) < BASE_MAX) {
+      if (sec >= -1 && sec < NSECAO && dia <= hoje() && hoje() - dia < VALIDADE_DIAS &&
+          nCache < CACHE_MAX && strlen(p) < BASE_MAX) {
         guardar(p, sec); cache[achar(p)].dia = dia;
       }
     }
@@ -165,17 +166,22 @@ int livecat_sugerir(const char *const *nomes, const unsigned char *sem, int n,
                     const char **out, int (*ativo)(void)) {
   char (*falta)[BASE_MAX] = NULL;
   char (*base)[BASE_MAX] = NULL;
-  int i, nf = 0, lote, ganhou = 0;
+  int i, nf = 0, lote, ganhou = 0, mudou = 0;
   long long inicio = agoraMs();
+  if (n <= 0 || !out) return 0;
   for (i = 0; i < n; i++) out[i] = NULL;
+  if (!nomes || !sem) return 0;
   if (!NV_REC_URL[0] && !postar) return 0;
-  base = malloc(sizeof *base * (size_t)(n > 0 ? n : 1));
+  base = malloc(sizeof *base * (size_t)n);
   falta = malloc(sizeof *falta * LOTE * LOTES_MAX);
   carregar();
   if (!base || !falta || !cache) goto fim;
   // Drop expired entries even when the app stays open for more than 30 days.
   for (i = nCache - 1; i >= 0; i--)
-    if (hoje() - cache[i].dia >= VALIDADE_DIAS || cache[i].dia > hoje()) cache[i] = cache[--nCache];
+    if (hoje() - cache[i].dia >= VALIDADE_DIAS || cache[i].dia > hoje()) {
+      cache[i] = cache[--nCache];
+      mudou = 1;
+    }
   for (i = 0; i < n; i++) {
     const char *c;
     base[i][0] = 0;
@@ -198,8 +204,9 @@ int livecat_sugerir(const char *const *nomes, const unsigned char *sem, int n,
     int prazo = (int)((inicio + PRAZO_S * 1000 - agora) / 1000);
     if (inicio < 0 || agora < inicio || prazo <= 0) break;
     if (!perguntar(falta + lote * LOTE, m, prazo)) break;     // rede fora: nao insiste nesta carga
+    mudou = 1;
   }
-  if (nf) gravar();
+  if (mudou) gravar();
   for (i = 0; i < n; i++) {
     int k = base[i][0] ? achar(base[i]) : -1;
     if (k >= 0 && cache[k].sec >= 0) { out[i] = SECAO[cache[k].sec]; ganhou++; }

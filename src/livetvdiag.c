@@ -135,19 +135,39 @@ static const char *const *vetorCabs(const char *cab, char *copia, size_t n, cons
 }
 
 static void juntarUrl(const char *base, const char *rel, char *dst, size_t n) {
-  const char *q;
-  if (!strncmp(rel, "http://", 7) || !strncmp(rel, "https://", 8)) { snprintf(dst, n, "%s", rel); return; }
-  if (rel[0] == '/') {
-    const char *h = strstr(base, "://");
-    const char *barra = h ? strchr(h + 3, '/') : NULL;
-    int len = barra ? (int)(barra - base) : (int)strlen(base);
-    snprintf(dst, n, "%.*s%s", len, base, rel);
+  const char *q, *h, *barra, *corte;
+  size_t baseLen;
+  if (!dst || !n) return;
+  dst[0] = 0;
+  if (!rel) return;
+  while (*rel == ' ' || *rel == '\t') rel++;
+  if (!strncasecmp(rel, "http://", 7) || !strncasecmp(rel, "https://", 8)) {
+    snprintf(dst, n, "%s", rel);
     return;
   }
-  q = strrchr(base, '/');
-  { const char *interroga = strchr(base, '?');
-    if (interroga && q && q > interroga) q = NULL; }
-  snprintf(dst, n, "%.*s/%s", q ? (int)(q - base) : (int)strlen(base), base, rel);
+  if (!base || !*base) { snprintf(dst, n, "%s", rel); return; }
+  h = strstr(base, "://");
+  if (rel[0] == '/' && rel[1] == '/') {
+    const char *esq = strchr(base, ':');
+    if (esq && h) snprintf(dst, n, "%.*s:%s", (int)(esq - base), base, rel);
+    else snprintf(dst, n, "https:%s", rel);
+    return;
+  }
+  if (rel[0] == '/') {
+    barra = h ? strchr(h + 3, '/') : NULL;
+    baseLen = barra ? (size_t)(barra - base) : strlen(base);
+    snprintf(dst, n, "%.*s%s", (int)baseLen, base, rel);
+    return;
+  }
+  // Strip query/fragment before locating the parent directory slash.
+  corte = base + strcspn(base, "?#");
+  q = corte;
+  while (q > base && q[-1] != '/') q--;
+  if (h && q <= h + 3) {
+    snprintf(dst, n, "%.*s/%s", (int)(corte - base), base, rel);
+    return;
+  }
+  snprintf(dst, n, "%.*s%s", (int)(q - base), base, rel);
 }
 
 static void codecDe(const TsSonda *t, LtdFormato *f) {
@@ -213,27 +233,68 @@ static void sondarHls(LtdFormato *f, const char *url, const char *const *cabs) {
     long n = 0;
     int st = 0, er = 0;
     char *b;
-    const char *l, *escolhida = NULL;
-    int alvo = nv_res_opcao_altura(ajustes_livetv_resolucao()), melhorDif = 1 << 30;
+    const char *l, *b0, *escolhida = NULL;
+    int alvo = nv_res_opcao_altura(ajustes_livetv_resolucao()), melhorDif = 1 << 30, mestre = 0;
+    long melhorBw = -1;
     fin[0] = 0;
     f->solicitado = 1;
     b = rede_baixar_trecho_st(atual, 6, 0, 262143, &n, &st, &er, fin, sizeof fin);
     if (!volta || st >= 400) { f->http = st; f->curl = er; }
-    if (!b || n < 7 || strncmp(b, "#EXTM3U", 7)) { free(b); return; }
+    if (!b || n < 7) { free(b); return; }
+    b0 = b;
+    while (b0 < b + n && (*b0 == ' ' || *b0 == '\t' || *b0 == '\r' || *b0 == '\n')) b0++;
+    if ((b + n) - b0 >= 3 && (unsigned char)b0[0] == 0xEF &&
+        (unsigned char)b0[1] == 0xBB && (unsigned char)b0[2] == 0xBF) b0 += 3;
+    while (b0 < b + n && (*b0 == ' ' || *b0 == '\t' || *b0 == '\r' || *b0 == '\n')) b0++;
+    if ((b + n) - b0 < 7 || strncmp(b0, "#EXTM3U", 7)) { free(b); return; }
     if (fin[0]) snprintf(atual, sizeof atual, "%s", fin);
-    if (strstr(b, "#EXT-X-STREAM-INF")) {
-      // Match proxy playback: nearest explicit height, highest in Automatic.
-      for (l = b; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+    for (l = b0; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+      if (!strncmp(l, "#EXT-X-STREAM-INF", 17)) { mestre = 1; break; }
+    }
+    if (mestre) {
+      // Match proxy playback: nearest explicit height, highest height (then
+      // bandwidth) in Automatic, highest bandwidth when RESOLUTION is absent.
+      for (l = b0; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
         if (strncmp(l, "#EXT-X-STREAM-INF", 17)) continue;
-        { const char *r = strstr(l, "RESOLUTION="), *fimLinha = strchr(l, '\n');
+        { const char *fimLinha = strchr(l, '\n');
+          const char *lim = fimLinha ? fimLinha : l + strlen(l);
+          const char *r = NULL, *bwp = NULL, *p;
+          const char *uri = fimLinha ? fimLinha + 1 : NULL;
           int h = 0, dif;
-          if (r && (!fimLinha || r < fimLinha)) { const char *x = strchr(r, 'x'); if (x) h = atoi(x + 1); }
+          long bw = 0;
+          for (p = l; p < lim; p++) {
+            if ((p == l || p[-1] == ':' || p[-1] == ',' || p[-1] == ' ' || p[-1] == '\t')) {
+              if (!r && (size_t)(lim - p) >= 11 && !strncmp(p, "RESOLUTION=", 11)) r = p;
+              else if (!bwp && (size_t)(lim - p) >= 10 && !strncmp(p, "BANDWIDTH=", 10)) bwp = p;
+            }
+          }
+          if (r) {
+            const char *x = r + 11;
+            while (x < lim && *x != ',' && *x != 'x' && *x != 'X') x++;
+            if (x < lim && (*x == 'x' || *x == 'X')) h = atoi(x + 1);
+          }
+          if (bwp) bw = atol(bwp + 10);
+          while (uri && *uri) {
+            while (*uri == ' ' || *uri == '\t' || *uri == '\r' || *uri == '\n') uri++;
+            if (!*uri) { uri = NULL; break; }
+            if (*uri != '#') break;
+            uri = strchr(uri, '\n');
+            if (uri) uri++;
+          }
+          if (!uri || !*uri) continue;
           dif = alvo ? abs(h - alvo) : -h;
-          if (!escolhida || dif < melhorDif) { melhorDif = dif; escolhida = fimLinha ? fimLinha + 1 : NULL; } }
+          if (!escolhida || dif < melhorDif || (dif == melhorDif && bw > melhorBw)) {
+            melhorDif = dif;
+            melhorBw = bw;
+            escolhida = uri;
+          } }
       }
     } else {
-      for (l = b; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL)
-        if (*l != '#' && *l != '\n' && *l != '\r') { escolhida = l; break; }
+      for (l = b0; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+        const char *u = l;
+        while (*u == ' ' || *u == '\t') u++;
+        if (*u != '#' && *u != '\n' && *u != '\r' && *u) { escolhida = u; break; }
+      }
       f->playlist = escolhida != NULL;
     }
     if (!escolhida) { free(b); return; }
@@ -241,15 +302,14 @@ static void sondarHls(LtdFormato *f, const char *url, const char *const *cabs) {
       char rel[2048];
       snprintf(rel, sizeof rel, "%.*s", (int)(k < sizeof rel ? k : sizeof rel - 1), escolhida);
       juntarUrl(atual, rel, prox, sizeof prox); }
-    { int mestre = strstr(b, "#EXT-X-STREAM-INF") != NULL;
-      if (!mestre) {
+    { if (!mestre) {
         // A PLAYLIST DE MIDIA, resumida sem URL (#158): o que o motor HLS do
         // uMS le e o hls.js do navegador tambem.
         int segs = 0, disc = 0, chave = 0, mapa = 0, pdt = 0, td = -1, outroHost = 0, extTs = 0;
         double soma = 0.0;
         const char *h0 = strstr(atual, "://"), *l2;
         size_t hn = h0 ? strcspn(h0 + 3, "/") : 0;
-        for (l2 = b; l2 && *l2; l2 = strchr(l2, '\n') ? strchr(l2, '\n') + 1 : NULL) {
+        for (l2 = b0; l2 && *l2; l2 = strchr(l2, '\n') ? strchr(l2, '\n') + 1 : NULL) {
           if (!strncmp(l2, "#EXTINF:", 8)) { segs++; soma += atof(l2 + 8); }
           else if (!strncmp(l2, "#EXT-X-DISCONTINUITY", 20)) disc++;
           else if (!strncmp(l2, "#EXT-X-KEY", 10) && !strstr(l2, "METHOD=NONE")) chave++;
@@ -267,7 +327,7 @@ static void sondarHls(LtdFormato *f, const char *url, const char *const *cabs) {
         }
         printf("[livetv-diag] playlist: %d segmento(s) somando %.1f s, alvo %d s, .ts=%d, outro host=%d, "
                "discontinuity=%d, chave=%d, map=%d, program-date-time=%d, endlist=%d\n", segs, soma, td,
-               extTs, outroHost, disc, chave, mapa, pdt, strstr(b, "#EXT-X-ENDLIST") != NULL);
+               extTs, outroHost, disc, chave, mapa, pdt, strstr(b0, "#EXT-X-ENDLIST") != NULL);
         snprintf(f->segUrl, sizeof f->segUrl, "%s", prox);
       }
       free(b);
@@ -726,6 +786,7 @@ void livetvdiag_evento(const SDL_Event *e) {
   }
   n = botoes(lista);
   if (!n) return;
+  if (L.botao < 0) L.botao = 0;
   if (L.botao >= n) L.botao = n - 1;
   if (k == SDLK_LEFT && L.botao > 0) L.botao--;
   else if (k == SDLK_RIGHT && L.botao + 1 < n) L.botao++;
