@@ -3,6 +3,7 @@
 #include "legmemoria.h"
 #include "linguas.h"
 #include "dados.h"
+#include "idbase.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,8 +113,24 @@ void legmem_id_titulo(const char *id, char *dst, unsigned tam) {
   dst[0] = 0;
   if (!id) return;
   n = strlen(id);
-  // So o id do IMDb leva ":temporada:episodio"; um NOME pode ter ":" de verdade.
+  // IMDb ("tt...") corta no primeiro ':'. Addons conhecidos com prefixo
+  // ("kitsu:", "tmdb:", "mal:", "anilist:", "tvdb:") cortam o sufixo numerico
+  // ":episodio" / ":temporada:episodio"; nomes comuns com ":" ficam inteiros.
   if (!strncmp(id, "tt", 2) && (c = strchr(id, ':')) != NULL) n = (size_t)(c - id);
+  else if (!strncmp(id, "kitsu:", 6) || !strncmp(id, "tmdb:", 5) ||
+           !strncmp(id, "mal:", 4) || !strncmp(id, "anilist:", 8) ||
+           !strncmp(id, "tvdb:", 5)) {
+    size_t base = idbase_len(id);
+    if (id[base] == ':') {
+      const char *q = id + base + 1;
+      int temDigito = 0, soNum = 1;
+      for (; *q; q++) {
+        if (*q >= '0' && *q <= '9') temDigito = 1;
+        else if (*q != ':') { soNum = 0; break; }
+      }
+      if (temDigito && soNum) n = base;
+    }
+  }
   if (n >= tam) n = tam - 1;
   memcpy(dst, id, n);
   dst[n] = 0;

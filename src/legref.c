@@ -355,7 +355,7 @@ static LegendaDocumento *montar(const Faixa *f, Evento *ev, int n, uint64_t sess
   snprintf(info.identidade, sizeof info.identidade, "mkv-track:%d", f->numero);
   if (ass) {
     if (f->priv && f->nPriv > 0) anexar(&b, (const char *)f->priv, strnlen((const char *)f->priv, (size_t)f->nPriv));
-    if (!b.s || !strstr(b.s, "[Events]"))
+    if (!b.s || !contemSemCaixa(b.s, "[Events]"))
       anexar(&b, "\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n", 88);
     else anexar(&b, "\n", 1);
   }
@@ -632,9 +632,9 @@ static int mp4Tempos(const Mp4Faixa *f, Tempo **saida) {
   unsigned long nStts = be32(f->stts + 4), nCtts = f->ctts ? be32(f->ctts + 4) : 0;
   unsigned long long dts = 0; long long co = 0; int k = 0, cap = 0; Tempo *v = NULL;
   *saida = NULL;
-  if (!tamFixo && (long)(12 + 4 * (unsigned long long)n) > f->nStsz) return -1;
-  if ((long)(8 + 8 * (unsigned long long)nStts) > f->nStts) return -1;
-  if (f->ctts && (long)(8 + 8 * (unsigned long long)nCtts) > f->nCtts) return -1;
+  if (!tamFixo && (unsigned long long)f->nStsz < 12ull + 4ull * (unsigned long long)n) return -1;
+  if ((unsigned long long)f->nStts < 8ull + 8ull * (unsigned long long)nStts) return -1;
+  if (f->ctts && (unsigned long long)f->nCtts < 8ull + 8ull * (unsigned long long)nCtts) return -1;
   resta = nStts ? be32(f->stts + 8) : 0;
   if (nCtts) { cresta = be32(f->ctts + 8); co = f->vCtts ? (long long)(int)be32(f->ctts + 12) : (long long)be32(f->ctts + 12); }
   for (i = 0; i < n; i++) {
@@ -766,7 +766,7 @@ static LegendaDocumento *coletar(Job *j, LegRefStatus *st) {
   {
     unsigned long id; long long t; long o = 0; int a, b;
     a = lerId(cab, tam, &id); b = a ? lerTam(cab + a, tam - a, &t) : 0;
-    if (!a || !b || t < 0) { j->erro = LEGREF_NAO_MKV; goto fim; }
+    if (!a || !b || t < 0 || t > tam - a - b) { j->erro = LEGREF_NAO_MKV; goto fim; }
     o = a + b + (long)t;
     a = lerId(cab + o, tam - o, &id); b = a ? lerTam(cab + o + a, tam - o - a, &t) : 0;
     if (!a || !b || id != 0x18538067) { j->erro = LEGREF_NAO_MKV; goto fim; }

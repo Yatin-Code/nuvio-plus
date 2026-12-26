@@ -19,10 +19,11 @@ static int palavras(const char *s, char t[LA_TOK][LA_TOKLEN], int ehUrl) {
   if (ehUrl) {
     const char *q = strchr(s, '?'), *b = s, *x;
     size_t len = q ? (size_t)(q - s) : strlen(s);
-    for (x = s; x < s + len; x++) if (*x == '/') b = x + 1;
+    const char *end = s + len;
+    for (x = s; x < end; x++) if (*x == '/') b = x + 1;
     s = b;
     // o limite do '?' vale: copia ate ele
-    for (p = s; p < s + len && *p; p++) {
+    for (p = s; p < end && *p; p++) {
       unsigned char c = (unsigned char)*p;
       if (isalnum(c)) { if (k < LA_TOKLEN - 1) cur[k++] = (char)tolower(c); }
       else { if (k >= 2 && n < LA_TOK) { cur[k] = 0; memcpy(t[n++], cur, (size_t)k + 1); } k = 0; }
@@ -96,6 +97,7 @@ int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midi
   int nm = midia_palavras(midia, m), df[LA_TOK] = {0}, elegiveis = 0, i, j, k, melhor = -1;
   long ms = -1;
   unsigned char ok[LEG_MAX];
+  if (!v || n <= 0) return -1;
   if (n > LEG_MAX) n = LEG_MAX;
   // 1. quem entra, e em quantas candidatas cada palavra da midia aparece.
   for (i = 0; i < n; i++) {
@@ -106,7 +108,7 @@ int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midi
     af = ling_afinidade(v[i].idioma, pref);
     if (af <= 0 || !v[i].idioma[0]) continue;
     h = legsync_hash_url(v[i].url);
-    for (k = 0; k < nExcl; k++) if (excl[k] == h) jaFoi = 1;
+    if (excl) for (k = 0; k < nExcl; k++) if (excl[k] == h) jaFoi = 1;
     if (jaFoi) continue;
     ok[i] = 1; elegiveis++;
     c = casados(v[i].arquivo, m, nm);

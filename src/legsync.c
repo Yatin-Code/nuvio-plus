@@ -231,12 +231,13 @@ static void aoBaixar(const char *corpo, unsigned g, int vigente, void *u) {
 void legsync_primaria_externa(const char *url, const char *idioma, const char *origem) {
   Meta *m = calloc(1, sizeof *m);
   LegendaDocumento *velho = NULL;
+  unsigned g = legenda_geracao();      // fora de M: legenda.c tem lock proprio
   if (!url || !*url) { free(m); return; }
   pthread_mutex_lock(&M);
   if (m && L.criado) {
     uint64_t h = fnv(url);
     if (!L.autoTroca && L.primTipo == 1 && L.primUrlHash == h &&
-        (L.primFase == 0 || (L.primFase == 1 && legenda_geracao() == L.primGer))) {
+        (L.primFase == 0 || (L.primFase == 1 && g == L.primGer))) {
       pthread_mutex_unlock(&M); free(m); return;
     }
     L.primUrlHash = h;
@@ -311,10 +312,10 @@ static int garantirPrimaria(void) {
   return primariaAtual() && autosync_selecionar(L.sync, 0, L.primDoc);
 }
 
-static int dona(void) {
+static int dona(unsigned g) {
   // O overlay mudou de dono por outro caminho (mkvass, desligar): o
   // documento antigo nao descreve o que esta na tela.
-  return L.primTipo == 1 && L.primFase == 1 && L.primDoc && legenda_geracao() == L.primGer;
+  return L.primTipo == 1 && L.primFase == 1 && L.primDoc && g == L.primGer;
 }
 
 int legsync_offset_ms(int manual) {
@@ -416,9 +417,18 @@ void legsync_audio_habilitar(int ligado) {
 
 void legsync_audio_trocou(void) {
   pthread_mutex_lock(&M);
-  if (L.audPedido) { audsync_cancelar(); L.audPedido = 0; L.audUltimo = 0; }
-  if (L.audUltimo && autosync_estado(L.sync, 0).estado == AUTOSYNC_ANALYSING) {
+  if (L.audPedido) {
+    audsync_cancelar(); L.audPedido = 0; L.audUltimo = 0;
+    L.reenviar = 0; L.audFalha = AUDSYNC_M_OK;
+    legenda_documento_liberar(L.audRef); legenda_documento_liberar(L.audRec);
+    L.audRef = L.audRec = NULL;
+    if (L.autoFase == 1 && L.autoEtapa == 2) { L.autoFase = 0; L.autoEtapa = 9; }
+  } else if (L.audUltimo && (L.reenviar || autosync_estado(L.sync, 0).estado == AUTOSYNC_ANALYSING)) {
     autosync_cancelar(L.sync, 0); L.audUltimo = 0; L.reenviar = 0;
+    L.audFalha = AUDSYNC_M_OK;
+    legenda_documento_liberar(L.audRef); legenda_documento_liberar(L.audRec);
+    L.audRef = L.audRec = NULL;
+    if (L.autoFase == 1 && L.autoEtapa == 2) { L.autoFase = 0; L.autoEtapa = 9; }
   }
   pthread_mutex_unlock(&M);
 }
@@ -465,7 +475,7 @@ static void autoFalhou(int semReferencia) {
 }
 
 // R4: o motor do plano. Um passo por quadro, com M. Nunca bloqueia.
-static void autoPasso(void) {
+static void autoPasso(unsigned g) {
   AutoSyncResultado e;
   if (L.autoFase != 1 || L.autoPend) return;
   if (L.primTipo != 1) { L.autoFase = 0; return; }
@@ -476,7 +486,7 @@ static void autoPasso(void) {
     fflush(stdout);
     L.autoPend = 2; return;
   }
-  if (!dona()) { L.autoFase = 0; return; }                  // o overlay mudou de dono
+  if (!dona(g)) { L.autoFase = 0; return; }                  // o overlay mudou de dono
   if (L.autoEtapa == 0) {
     L.desfeita = 0;
     if (L.ref) {
@@ -522,12 +532,13 @@ static void autoPasso(void) {
 
 int legsync_acao(int acao) {
   int ok = 0;
+  unsigned g = legenda_geracao();      // fora de M: legenda.c tem lock proprio
   pthread_mutex_lock(&M);
   if (!L.criado) { pthread_mutex_unlock(&M); return 0; }
   switch (acao) {
     case LEGSYNC_ACAO_RAPIDA: case LEGSYNC_ACAO_COMPLETA: {
       int modo = acao == LEGSYNC_ACAO_COMPLETA ? AUTOSYNC_THOROUGH : AUTOSYNC_QUICK;
-      if (!dona() || !L.ref) break;
+      if (!dona(g) || !L.ref) break;
       pararAudio();
       L.ultimoModo = modo; L.desfeita = 0;
       if (L.refDoc) ok = solicitar(modo);
@@ -538,7 +549,7 @@ int legsync_acao(int acao) {
       }
       break; }
     case LEGSYNC_ACAO_AUDIO:
-      if (!dona() || !L.audLigado || motivoAudio() != LEGSYNC_M_NENHUM || !primariaAtual()) break;
+      if (!dona(g) || !L.audLigado || motivoAudio() != LEGSYNC_M_NENHUM || !primariaAtual()) break;
       ok = iniciarAudio();
       break;
     case LEGSYNC_ACAO_DESFAZER:
@@ -547,7 +558,7 @@ int legsync_acao(int acao) {
       break;
     case LEGSYNC_ACAO_OUTRA: {
       int f = L.refFaixa ? L.refFaixa : L.ultimaFaixa, k, ja = 0;
-      if (!dona() || !L.ref || L.semOutra || L.audUltimo) break;
+      if (!dona(g) || !L.ref || L.semOutra || L.audUltimo) break;
       if (L.refDoc && L.solicitou) autosync_tentar_outra(L.sync, 0);
       for (k = 0; k < L.nExcl; k++) if (L.excl[k] == f) ja = 1;
       if (f > 0 && !ja && L.nExcl < 16) L.excl[L.nExcl++] = f;
@@ -571,7 +582,7 @@ int legsync_acao(int acao) {
     L.manualFase = ok ? 1 : 3; L.manualLog = L.manualFase;
     if (L.autoFase == 1 && ok) { L.autoFase = 0; L.autoEtapa = 9; L.autoPend = 0; }   // a mao assume
     printf("[legsync] manual: %s -> %s (%s)\n", nome, ok ? "aceita" : "recusada",
-           ok ? "trabalhando" : !dona() ? "legenda nao e externa" : !L.ref ? "sem referencia nesta plataforma" :
+           ok ? "trabalhando" : !dona(g) ? "legenda nao e externa" : !L.ref ? "sem referencia nesta plataforma" :
            L.semOutra ? "sem outra faixa" : "estado atual nao permite");
     fflush(stdout);
     __atomic_add_fetch(&manualSeq, 1u, __ATOMIC_RELEASE);
@@ -620,6 +631,7 @@ static void segundaPasso(int sensivel) {
 }
 
 void legsync_passo(const char *url, double pos, double folga, int sensivel, unsigned agora) {
+  unsigned g = legenda_geracao();      // fora de M: legenda.c tem lock proprio
   (void)pos;
   pthread_mutex_lock(&M);
   if (!L.criado) { pthread_mutex_unlock(&M); return; }
@@ -652,7 +664,7 @@ void legsync_passo(const char *url, double pos, double folga, int sensivel, unsi
         legenda_documento_liberar(L.audRef); legenda_documento_liberar(L.audRec);
         L.audRef = r; L.audRec = c;
         L.audPedido = 0;
-        if (!sensivel && dona()) solicitarAudio(); else L.reenviar = 1;
+        if (!sensivel && dona(g)) solicitarAudio(); else L.reenviar = 1;
       }
     } else if (st.fase == AUDSYNC_FALHOU) {
       L.audFalha = st.motivo; L.audPedido = 0;
@@ -693,7 +705,7 @@ void legsync_passo(const char *url, double pos, double folga, int sensivel, unsi
     }
   } else L.autoDesde = 0;
   // Competicao: seek/buffer pausa a leitura; buffer de video curto tambem.
-  autoPasso();
+  autoPasso(g);
   if (autoLigado) segundaPasso(sensivel);
   if (L.autoFase * 3 + L.primFase != L.autoLog) {
     L.autoLog = L.autoFase * 3 + L.primFase;
@@ -713,8 +725,8 @@ void legsync_passo(const char *url, double pos, double folga, int sensivel, unsi
   } else {
     if (!L.calmoDesde) L.calmoDesde = agora | 1u;
     if (L.audUltimo) {
-      if (L.reenviar && L.audRef && agora - L.calmoDesde >= LS_CALMO_MS && dona()) solicitarAudio();
-    } else if ((L.reenviar || L.querModo >= 0) && L.refDoc && agora - L.calmoDesde >= LS_CALMO_MS && dona())
+      if (L.reenviar && L.audRef && agora - L.calmoDesde >= LS_CALMO_MS && dona(g)) solicitarAudio();
+    } else if ((L.reenviar || L.querModo >= 0) && L.refDoc && agora - L.calmoDesde >= LS_CALMO_MS && dona(g))
       solicitar(L.querModo >= 0 ? L.querModo : L.ultimoModo);
   }
   {
@@ -782,7 +794,7 @@ LegSyncVisao legsync_visao(int slot) {
       if (L.segPedido == 1 && e.estado == AUTOSYNC_ACCEPTED) {
         v.fase = LEGSYNC_ACEITA; v.autoFase = 2; v.offsetAutoMs = e.offsetMs;
       } else if (L.segPedido == 1 && e.estado == AUTOSYNC_REJECTED) {
-        v.fase = LEGSYNC_RECUSADA; v.motivo = motivoFalhaAuto(L.autoFalha); v.autoFase = 3;
+        v.fase = LEGSYNC_RECUSADA; v.motivo = motivoFalhaAuto(e.motivo); v.autoFase = 3;
       } else if (L.segPedido == 2 || (!L.refDoc && !L.refPedido && (!L.ref || L.refMotivo != LEGREF_OK))) {
         v.fase = LEGSYNC_INDISPONIVEL; v.motivo = L.ref ? motivoRef(L.refMotivo) : LEGSYNC_M_PLATAFORMA;
       } else { v.fase = L.refPedido ? LEGSYNC_LENDO : LEGSYNC_ANALISANDO; v.autoFase = 1; }
@@ -792,6 +804,7 @@ LegSyncVisao legsync_visao(int slot) {
     return v;
   }
   if (slot != 0) { v.fase = LEGSYNC_DEPOIS; return v; }
+  { unsigned g = legenda_geracao();    // fora de M: legenda.c tem lock proprio
   pthread_mutex_lock(&M);
   if (!L.criado) { v.motivo = LEGSYNC_M_SEM_EXTERNA; goto fim; }
   snprintf(v.idiomaRef, sizeof v.idiomaRef, "%s", L.idiomaRef);
@@ -808,7 +821,7 @@ LegSyncVisao legsync_visao(int slot) {
   if (!L.ref && !audOk && !L.audUltimo) { v.motivo = LEGSYNC_M_PLATAFORMA; goto fim; }
   if (L.primFase == 0) { v.fase = LEGSYNC_AGUARDANDO; goto fim; }
   if (L.primFase == 2) { v.motivo = LEGSYNC_M_EXTERNA_INCOMPLETA; goto fim; }
-  if (!dona()) { v.motivo = LEGSYNC_M_SEM_EXTERNA; goto fim; }
+  if (!dona(g)) { v.motivo = LEGSYNC_M_SEM_EXTERNA; goto fim; }
   e = autosync_estado(L.sync, 0);
   v.offsetTotalMs = autosync_offset_ms(L.sync, 0);
   if (L.audPedido) {
@@ -874,4 +887,5 @@ fim:
   v.manualFase = L.manualFase;
   pthread_mutex_unlock(&M);
   return v;
+  }
 }

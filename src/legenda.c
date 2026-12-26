@@ -776,11 +776,12 @@ static void *baixar(void *u) {
   int n=corpo?legenda_extrair(corpo,&v):0;
   char *plain = !ass ? documentoTexto(v, n) : NULL;
   double dur=0;
-  int aceitarAss=0;
+  int aceitarAss=0, mesmaGer=0;
   int i;
   for(i=0;i<n;i++){ double d=v[i].fim-v[i].inicio; if(d>dur)dur=d; }
   pthread_mutex_lock(&trava);
-  if(p->g==geracao&&ligada){
+  mesmaGer=(p->g==geracao);
+  if(mesmaGer&&ligada){
     free(cues);cues=v;nCues=n;maiorDur=dur;v=NULL;
     aceitarAss=ass ? 1 : plain ? 2 : 0;
     assrender_geracao(geracao);
@@ -793,7 +794,7 @@ static void *baixar(void *u) {
     if (aceitarAss == 2) assrender_carregar_texto(plain, strlen(plain), p->g);
     else assrender_carregar(corpo, strlen(corpo), p->g);
     fprintf(stderr, "[legenda] %s\n", assrender_diagnostico());
-  } else if (ass && p->g == geracao) {
+  } else if (ass && mesmaGer) {
     // So o dono atual limpa: um download ATRASADO de outra faixa (a pessoa ja
     // trocou) apagava o libass da faixa nova.
     assrender_limpar();
@@ -916,11 +917,12 @@ void legenda_atualizar_corpo(const char *corpo) {
 }
 
 void legenda_desligar(void) {
+  unsigned g;
   pthread_mutex_lock(&trava);
   preDescartar(i18n("legenda desligada"));
-  ligada=0;geracao++;free(cues);cues=NULL;nCues=0;maiorDur=0;
+  ligada=0;g=++geracao;free(cues);cues=NULL;nCues=0;maiorDur=0;
   pthread_mutex_unlock(&trava);
-  assrender_geracao(geracao);
+  assrender_geracao(g);
   assrender_limpar_fontes();
 }
 

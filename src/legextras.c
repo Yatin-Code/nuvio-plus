@@ -48,6 +48,7 @@ int legextras_url(char *dst, size_t n, const char *base, const char *tipo,
   char idUrl[768];
   int w;
   if (!dst || !n) return 0;
+  if (!tipo || !tipo[0]) { dst[0] = 0; return 0; }
   // nv_addon_url: a query da URL instalada vai DEPOIS do caminho, e o id sai
   // codificado (nv_addon_id), como no buildSubtitlesUrl do Nuvio oficial.
   if (!nv_addon_id(idUrl, sizeof idUrl, id) || !idUrl[0]) { dst[0] = 0; return 0; }
