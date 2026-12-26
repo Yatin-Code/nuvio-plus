@@ -298,6 +298,9 @@ int simkl_ler_plantowatch(const char *json, int serie, CatItem *dst, int max) {
     CatItem *d = &dst[n];
     char imdb[24];
     memset(d, 0, sizeof *d);
+    char status[32];
+    if (js_texto_raiz_em(p, f, "status", status, sizeof status) &&
+        !strcasecmp(status, "dropped")) continue;
     if (!objetoRaiz(p, f, chaves[k], &oi, &of)) continue;
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) continue;
     snprintf(d->imdb, sizeof d->imdb, "%s", imdb);

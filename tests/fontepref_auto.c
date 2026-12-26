@@ -65,6 +65,26 @@ int main(void) {
   dados_iniciar(dir);
   if (strcmp(dados_dir(), dir)) { printf("fontepref_auto: dados_dir diverge; recusando\n"); return 2; }
 
+  // T084 native boundary checks.
+  {
+    Stream bg[3];
+
+    fontepref_definir_perfil(99);
+    fonteB(&bg[0], "ProvA", "ProvA 2160p", "https://exemplo.invalido/a.mp4", 2160, 1, "addon|2160p|HDR10|Atmos");
+    fontepref_auto_guardar("tt9900001:1:1", &bg[0]);
+    fonteB(&bg[0], "ProvB", "ProvB 2160p", "https://exemplo.invalido/b.mp4", 2160, 1, "");
+    fonteB(&bg[1], "ProvB", "ProvB 2160p", "https://exemplo.invalido/c.mp4", 2160, 1, "addon|2160p|Atmos");
+    fonteB(&bg[2], "ProvB", "ProvB 2160p", "https://exemplo.invalido/d.mp4", 2160, 1, "addon|2160p|HDR10|Atmos");
+    stream_definir_lista(bg, 3);
+    CONFERE(fontepref_escolher("tt9900001:1:2") == 2, "pipe-delimited exact match ignores provider");
+    stream_definir_lista(&bg[1], 1);
+    CONFERE(fontepref_escolher("tt9900001:1:2") == -1, "partial pipe token does not match");
+    fonteB(&bg[0], "ProvA", "ProvA 2160p", "https://exemplo.invalido/w.mp4", 2160, 1, "  ");
+    fontepref_auto_guardar("tt9900003:1:1", &bg[0]);
+    fonteB(&bg[1], "ProvB", "ProvB 2160p", "https://exemplo.invalido/e.mp4", 2160, 1, "");
+    stream_definir_lista(&bg[1], 1);
+    CONFERE(fontepref_escolher("tt9900003:1:2") == -1, "blank bingeGroup does not match empty");
+  }
   // ---- 1. auto tocou X no S1E1 -> S1E2 prefere X sobre a nao-X melhor ranqueada
   fontepref_definir_perfil(1);
   n = lista(v, 1);

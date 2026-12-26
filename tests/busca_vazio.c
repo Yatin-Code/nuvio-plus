@@ -52,6 +52,21 @@ static int estado(char *t1, size_t n1, char *t2, size_t n2) {
 }
 
 int main(void) {
+  // T352 native boundary checks.
+  {
+    char t1[512], t2[512];
+    assert(busca_iniciar() == 1);
+    tecla(SDLK_z);
+    tecla(SDLK_z);
+    assert(estado(t1, sizeof t1, t2, sizeof t2) == 1 && nBuscar == 0);
+    busca_definir_consulta("z");
+    busca_atualizar(1.0f / 60.0f, SDL_GetTicks() + 400u);
+    assert(strcmp(busca_consulta(), "z") == 0 && estado(t1, sizeof t1, t2, sizeof t2) == 0);
+    assert(nBuscar == 0 && ultimoTermo[0] == '\0');
+    busca_encerrar();
+    nBuscar = 0;
+    ultimoTermo[0] = '\0';
+  }
   char t1[512], t2[512], inicio1[512];
   Uint32 agora;
 

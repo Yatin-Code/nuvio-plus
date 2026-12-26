@@ -10,6 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("perf_compare", ROOT / "tools/perf-compara.py")
 perf = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(perf)
+legacy = "[perf-tv] screen=home frames=2 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000"
+assert perf.PATTERN.fullmatch(legacy)
+assert perf.PATTERN.fullmatch(legacy + " over50=0 window_ms=40")
+assert not perf.PATTERN.fullmatch(legacy + " over50=0 window_ms=40 extra")
+
 
 
 def run(*args, **kwargs):
@@ -49,7 +54,7 @@ case "$*" in
   'logcat -v raw -s nuvio:I NVPerfCapture:I') exec cat "$MOCK_EVENTS" ;;
   'shell log -t NVPerfCapture '*)
     { printf '%s\\n' "$5"
-      printf '%s\\n' 'PRIVATE_URL_DO_NOT_KEEP' '[perf-tv] screen=home frames=2 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000'
+      printf '%s\\n' 'PRIVATE_URL_DO_NOT_KEEP' '[perf-tv] screen=home frames=2 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000 over50=0 window_ms=40'
     } > "$MOCK_EVENTS"
     ;;
   'shell input keyevent KEYCODE_F1') [[ ${MOCK_FAIL:-0} == 0 ]] ;;

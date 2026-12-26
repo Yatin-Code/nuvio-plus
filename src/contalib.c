@@ -1,3 +1,4 @@
+#include "tmdb_art.h"
 #include "contalib.h"
 #define NV_DUBLE_SESSAO
 #define NV_DUBLE_CONTAPEND
@@ -355,6 +356,8 @@ static void montarItem(CatItem *d, const ContaLibItem *s) {
   d->listaFontes = 1u << AJ_SALVOS_LOCAL;
   if (s->poster[0]) snprintf(d->poster, sizeof d->poster, "%s", s->poster);
   if (s->backdrop[0]) snprintf(d->backdrop, sizeof d->backdrop, "%s", s->backdrop);
+  nv_tmdb_art(d->poster, sizeof d->poster, 0);
+  nv_tmdb_art(d->backdrop, sizeof d->backdrop, 1);
   snprintf(d->backdropCatalogo, sizeof d->backdropCatalogo, "%s", d->backdrop);
   if (strstr(d->backdrop, "image.tmdb.org/t/p/"))
     snprintf(d->backdropTmdb, sizeof d->backdropTmdb, "%s", d->backdrop);
@@ -397,7 +400,14 @@ int contalib_aplicar_catalogo(void) {
     // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
     if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
     k = cat_indice_por_imdb(itens[i].id);
-    if (k >= 0) { cat_definir_na_lista(k, 1); marcados++; ultimo = k; }
+    if (k >= 0) {
+      const CatItem *current = cat_item(k);
+      if (!current) continue;
+      /* The catalog index uses the ID alone. Never badge a different media type. */
+      if ((!strcmp(current->tipo, "movie") || !strcmp(tipoBase(current->tipo), "series")) &&
+          strcmp(tipoBase(current->tipo), itens[i].tipo)) continue;
+      cat_definir_na_lista(k, 1); marcados++; ultimo = k;
+    }
     else { faltam[i] = 1; nFaltam++; }
   }
 

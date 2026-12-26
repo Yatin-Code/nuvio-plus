@@ -270,6 +270,48 @@ static void ordemAddons(void) {
 }
 
 int main(void) {
+  // T083 native boundary checks.
+  {
+    long pt[5] = { 50000, 10000, 5000, 90000, 1000 };
+    unsigned char ac[5] = { 0, 0, 0, 1, 1 }, ex[5] = { 0, 0, 0, 0, 0 };
+    signed char g[5] = { 0, 0, 0, 0, 1 };
+    int rk[5] = { 2, FR_ORDEM_SEM, 0, 0, FR_ORDEM_SEM };
+    long bd[3] = { 29000, 20000, 30000 };
+    int brk[3] = { FR_ORDEM_SEM, 0, 1 };
+    int fila[8], nf;
+
+    nf = fonteauto_fila_o(FONTEAUTO_MELHOR, 5, -1, pt, ac, ex, g, rk,
+                          FR_ORDEM_ESTRITA, 8, fila);
+    CONFERE(nf == 5 && fila[0] == 2 && fila[1] == 0 && fila[2] == 1 &&
+            fila[3] == 3 && fila[4] == 4,
+            "estrita: %d [%d %d %d %d %d]", nf, fila[0], fila[1], fila[2],
+            fila[3], fila[4]);
+
+    nf = fonteauto_fila_o(FONTEAUTO_MELHOR, 5, 4, pt, ac, ex, g, rk,
+                          FR_ORDEM_ESTRITA, 8, fila);
+    CONFERE(nf == 5 && fila[0] == 4 && fila[1] == 2 && fila[2] == 0 &&
+            fila[3] == 1 && fila[4] == 3,
+            "preferida estrita: %d [%d %d %d %d %d]", nf, fila[0], fila[1],
+            fila[2], fila[3], fila[4]);
+
+    ex[4] = 1;
+    nf = fonteauto_fila_o(FONTEAUTO_MELHOR, 5, 4, pt, ac, ex, g, rk,
+                          FR_ORDEM_ESTRITA, 8, fila);
+    CONFERE(nf == 4 && fila[0] == 2 && fila[1] == 0 && fila[2] == 1 &&
+            fila[3] == 3,
+            "preferida excluida: %d [%d %d %d %d]", nf, fila[0], fila[1],
+            fila[2], fila[3]);
+
+    nf = fonteauto_fila_o(FONTEAUTO_PRIMEIRA, 5, -1, pt, ac, ex, g, rk,
+                          FR_ORDEM_ESTRITA,
+                          fonteauto_tentativas(FONTEAUTO_PRIMEIRA, 8), fila);
+    CONFERE(nf == 1 && fila[0] == 2, "primeira estrita: %d %d", nf, fila[0]);
+
+    nf = fonteauto_fila_o(FONTEAUTO_MELHOR, 3, -1, bd, NULL, NULL, NULL, brk,
+                          FR_ORDEM_DESEMPATE, 3, fila);
+    CONFERE(nf == 3 && fila[0] == 2 && fila[1] == 1 && fila[2] == 0,
+            "desempate faixa: %d [%d %d %d]", nf, fila[0], fila[1], fila[2]);
+  }
   Cena c;
   int e, tocadas, i;
   long pts[N];

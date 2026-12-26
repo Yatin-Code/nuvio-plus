@@ -8,7 +8,7 @@ typedef struct {
   char screen[64];
   double elapsed;
   long text, blur, glass;
-  int over33;
+  int over33, over50;
 } PerfTv;
 
 extern int perftv_enabled;

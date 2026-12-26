@@ -33,8 +33,11 @@ for source in src/*.c src/dts/*.c; do
   sources+=("$source")
 done
 
-cc "${sources[@]}" tests/fontepref_auto.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-fontepref-auto \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
-  -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
+if [[ $(uname -s) == Linux ]]; then
+  platform=(-O0 -DNV_LINUX_DESKTOP -I/usr/include/SDL2 -lSDL2 -lSDL2_image -lSDL2_ttf -lz -lGL -lm -pthread)
+else
+  platform=(-O1 -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+fi
+cc "${sources[@]}" tests/fontepref_auto.c -Isrc -o "${TMPDIR:-/tmp}/nuvio-fontepref-auto" \
+  -g "${platform[@]}" -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
 ${TMPDIR:-/tmp}/nuvio-fontepref-auto "$@"

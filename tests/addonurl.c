@@ -19,6 +19,8 @@
 //
 // So addons.c e js.c; a rede e um duble que anota a URL pedida.
 #include <stdio.h>
+#include <assert.h>
+#include "addonurl.h"
 #include "nvtmp.h"
 // A entrega real tem o harness watchstate_poda.sh; aqui nao ha diario.
 void wsenvio_podar(void) {}
@@ -148,6 +150,20 @@ static void buscar(const char *id) {
 }
 
 int main(void) {
+  // T125 native boundary checks.
+  { /* malformed-input isolation */
+      char mal[NV_ADDON_URL_MAX + 64], out[NV_ADDON_PEDIDO_MAX];
+      int antes = nv_longa.n, w;
+      memset(mal, 'x', sizeof mal - 1); mal[sizeof mal - 1] = 0; /* > max, no "://" */
+      strcpy(out, "SENTINEL");
+      assert(nv_longa_registrar(mal, out, sizeof out) == 0 && !strcmp(out, "SENTINEL") && nv_longa.n == antes);
+      nv_addon_base(NULL, out, sizeof out); assert(out[0] == 0);
+      nv_addon_chave(NULL, out, sizeof out); assert(out[0] == 0);
+      w = nv_addon_url(out, sizeof out, NULL, "/manifest.json");
+      assert(w == (int)strlen("/manifest.json") && !strcmp(out, "/manifest.json"));
+      nv_addon_base("https://good.example.test/addon/manifest.json", out, sizeof out);
+      assert(!strcmp(out, "https://good.example.test/addon"));
+    }
   static char longa[1501], grande[2101], base[1501], esperado[1700];
   static AddonRemoto conta[2];
   char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-addonurl-XXXXXX");
@@ -278,6 +294,17 @@ int main(void) {
   conferir("addon stremio:// entra", addons_adicionar("Canal", "stremio://c.test/x/manifest.json"), 1);
   buscar("iptv:Canal Um");
   conferirUrl("fontes: id codificado, https", pedido, "https://c.test/x/stream/movie/iptv:Canal%20Um.json");
+
+  // T125: a bad catalog must not break the next add-on's identity.
+  addons_esquecer();
+  assert(addons_adicionar("Bad", "https://null-catalog.example.test/addon/manifest.json"));
+  assert(addons_adicionar("Good", "https://good.example.test/addon/manifest.json"));
+  unsigned ver = addons_versao();
+  assert(addons_manifesto_recebido("https://null-catalog.example.test/addon", ver, 0,
+      "{\"id\":\"null-catalog\",\"name\":\"Null catalog\",\"types\":[\"movie\"],\"catalogs\":[null],\"resources\":[\"stream\"]}"));
+  assert(addons_manifesto_recebido("https://good.example.test/addon", ver, 0,
+      "{\"id\":\"good\",\"name\":\"Good\",\"types\":[\"movie\"],\"catalogs\":[],\"resources\":[\"stream\"]}"));
+  conferirUrl("valid neighbor after malformed catalog", addons_base_por_id("good"), "https://good.example.test/addon");
 
   printf(falhas ? "addonurl: FALHOU (%d)\n" : "addonurl: ok\n", falhas);
   return falhas ? 1 : 0;

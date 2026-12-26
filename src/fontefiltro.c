@@ -33,7 +33,11 @@ static int token(const char *s, const char *t) {
   if (!s || !n) return 0;
   for (const char *p = s; *p; p++)
     if ((p == s || !isalnum((unsigned char)p[-1])) &&
-        !strncasecmp(p, t, n) && !isalnum((unsigned char)p[n])) return 1;
+        !strncasecmp(p, t, n) && !isalnum((unsigned char)p[n])) {
+      // iT identifica a loja iTunes no nome do arquivo, nao o idioma.
+      if (n == 2 && p[0] == 'i' && p[1] == 'T') continue;
+      return 1;
+    }
   return 0;
 }
 static int algum(const char *s, const char *a, const char *b, const char *c, const char *d) {

@@ -86,6 +86,7 @@ static int   pmSemPlano;
 static int   tbSoCache = -1, tbBaixando;
 
 static int arquivosEspeciais, arquivoAnime;
+static const char *fixtureRD;
 static char *dup2s(const char *s) {
   char *c = strdup(s);
   if (arquivosEspeciais) {
@@ -261,6 +262,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   if (strstr(url, "api.alldebrid.com")) return adResp(url, cab, NULL, st);
   if (strstr(url, "real-debrid.com")) {
     assert(strstr(url, "torrents/info/ABC123"));
+    if (fixtureRD) return strdup(fixtureRD);
     if (arquivoAnime) return strdup("{\"files\":[{\"id\":1,\"path\":\"[SubsPlease] Mushoku Tensei - 05 (1080p).mkv\",\"bytes\":1900000000}],\"status\":\"downloaded\",\"links\":[\"https://real-debrid.com/d/LINK1\"]}");
     return dup2s("{\"id\":\"ABC123\",\"status\":\"downloaded\",\"files\":["
       "{\"id\":1,\"path\":\"/Show.S02E04.1080p.mkv\",\"bytes\":2000000000,\"selected\":0},"
@@ -329,6 +331,15 @@ static void realDebrid(void) {
   debrid_definir_chave("real-debrid", K_RD);
   assert(debrid_ativo());
 
+  // T015: nunca reproduzir outro episodio por tamanho, prefixo ou pasta.
+  debrid_definir_episodio(2, 5);
+  fixtureRD = "{\"files\":[{\"id\":1,\"path\":\"S02E05/Show.S02E50.mkv\",\"bytes\":100}],\"status\":\"downloaded\",\"links\":[\"https://real-debrid.com/d/LINK1\"]}";
+  assert(!debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  debrid_nova_busca();
+  fixtureRD = "{\"files\":[{\"id\":1,\"path\":\"Show.S2E5.mkv\",\"bytes\":100},{\"id\":2,\"path\":\"Show.002x005.mkv\",\"bytes\":200}],\"status\":\"downloaded\",\"links\":[\"https://real-debrid.com/d/LINK1\"]}";
+  assert(!debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  debrid_nova_busca();
+  fixtureRD = NULL;
   debrid_definir_episodio(2, 5);
   assert(debrid_resolver("DEADBEEF", -1, url, sizeof url));
   assert(!strcmp(url, "https://x.download.real-debrid.com/d/QQ/Show.S02E05.mkv"));

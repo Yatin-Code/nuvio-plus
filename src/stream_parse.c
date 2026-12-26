@@ -880,54 +880,55 @@ static int token(const char *s, const char *t) {
 // de "request", que e onde a convencao do Stremio poe os cabecalhos.
 //
 // Saida no formato que rede.h aceita: uma linha "Nome: valor" por cabecalho.
+// p..fim foi validado por faixasFimTexto. Nunca truncar um campo HTTP.
+static int campoHttp(const char *p, const char *fim, char *out, size_t cap, int nome) {
+  size_t n = 0;
+  if (*p != '"') return 0;
+  for (++p; p < fim - 1; ++p) {
+    unsigned c = (unsigned char)*p;
+    if (c == '\\') {
+      c = (unsigned char)*++p;
+      if (c == 'u') { c = faixasHex4(p+1); p += 4; }
+      else if (c == 't') c = 9;
+      else if (strchr("bfnr", c)) return 0;
+    }
+    if (c > 126 || (c < 32 && c != 9)) return 0;
+    if (!n && (c == ' ' || c == 9)) continue;
+    if (n+1 >= cap) return 0;
+    out[n++] = (char)c;
+  }
+  while (n && (out[n-1] == ' ' || out[n-1] == 9)) --n;
+  out[n] = 0;
+  return n && (!nome || !strpbrk(out, " :\t"));
+}
+
 static void lerProxyHeaders(const char *bh, const char *fim, char *dst, unsigned tam) {
-  const char *ph, *rq, *q;
   unsigned u = 0;
   dst[0] = 0;
-  ph = strstr(bh, "\"proxyHeaders\"");
-  if (!ph || ph >= fim) return;
-  rq = strstr(ph, "\"request\"");
-  if (!rq || rq >= fim) return;
-  q = strchr(rq, '{');
-  if (!q || q >= fim) return;
-  q++;
-  // Varre pares "nome":"valor" ate a chave que fecha o objeto. Valor de
-  // cabecalho e string, entao um '{' aqui e coisa que nao se esperava: encerra
-  // em vez de tentar adivinhar.
-  while (q < fim && *q && *q != '}' && *q != '{') {
+  const char *ph = objetoRaiz(bh, fim, "proxyHeaders");
+  if (!ph) return;
+  const char *rq = objetoRaiz(ph, js_fim(ph), "request");
+  if (!rq) return;
+  fim = js_fim(rq);
+  const char *q = faixasEspacos(rq+1, fim);
+  while (q < fim && *q == '"') {
     char nome[96], valor[320];
-    unsigned k;
-    const char *f;
-    while (q < fim && *q && *q != '"' && *q != '}') q++;
-    if (q >= fim || *q != '"') break;
-    q++;
-    f = q;
-    while (f < fim && *f && *f != '"') f++;
-    if (f >= fim || *f != '"') break;
-    k = (unsigned)(f - q);
-    if (k >= sizeof nome) k = sizeof nome - 1;
-    memcpy(nome, q, k); nome[k] = 0;
-    q = f + 1;
-    while (q < fim && *q && *q != ':') q++;
-    if (q >= fim || *q != ':') break;
-    q++;
-    while (q < fim && (*q == ' ' || *q == '\t')) q++;
-    if (q >= fim || *q != '"') break;   // valor nao-string: nao e cabecalho
-    q++;
-    f = q;
-    while (f < fim && *f && *f != '"') f++;
-    if (f >= fim || *f != '"') break;
-    k = (unsigned)(f - q);
-    if (k >= sizeof valor) k = sizeof valor - 1;
-    memcpy(valor, q, k); valor[k] = 0;
-    q = f + 1;
-    if (nome[0] && valor[0]) {
+    const char *f = faixasFimTexto(q, fim);
+    if (!f) return;
+    int valido = campoHttp(q, f, nome, sizeof nome, 1);
+    q = faixasEspacos(f, fim);
+    if (q >= fim || *q != ':') return;
+    q = faixasEspacos(q+1, fim);
+    f = faixasFimValor(q, fim, 0);
+    if (!f) return;
+    if (valido && campoHttp(q, f, valor, sizeof valor, 0)) {
       int esc = snprintf(dst + u, tam - u, "%s%s: %s", u ? "\n" : "", nome, valor);
       if (esc < 0 || (unsigned)esc >= tam - u) { dst[u] = 0; break; }
       u += (unsigned)esc;
     }
-    while (q < fim && (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r')) q++;
-    if (q < fim && *q == ',') q++;
+    q = faixasEspacos(f, fim);
+    if (q >= fim || *q != ',') return;
+    q = faixasEspacos(q+1, fim);
   }
 }
 
@@ -1036,6 +1037,12 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
   Stream *v = NULL;
   *saida = NULL;
   if (!json) return 0;
+  // Keep the filter key and the fallback label consistent.
+  if (!provedor) provedor = "";
+  while (*provedor && isspace((unsigned char)*provedor)) provedor++;
+  size_t nomeN = strlen(provedor);
+  while (nomeN && isspace((unsigned char)provedor[nomeN - 1])) nomeN--;
+  if (nomeN > sizeof ((Stream *)0)->rotulo - 1) nomeN = sizeof ((Stream *)0)->rotulo - 1;
   p = js_array(json, json + strlen(json), "streams");
   while (p && *p == '{') {
     Stream s = {0};
@@ -1106,7 +1113,8 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
         if (bh && bh < fim) {
           js_texto_raiz_em(bh, fim, "bingeGroup", s.bingeGroup, sizeof s.bingeGroup);
           js_texto_raiz_em(bh, fim, "videoHash", s.videoHash, sizeof s.videoHash);
-          lerProxyHeaders(bh, fim, s.cabecalhos, sizeof s.cabecalhos);
+          const char *root = objetoRaiz(p, fim, "behaviorHints");
+          if (root) lerProxyHeaders(root, js_fim(root), s.cabecalhos, sizeof s.cabecalhos);
         } }
       // Preserve both sibling fields, as official Nuvio does. Title often
       // carries the provider/release while description carries size/language.
@@ -1116,8 +1124,8 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
         snprintf(s.descricao, sizeof s.descricao, "%s%s%s", titulo,
                  descricao[0] ? "\n" : "", descricao);
       }
-      if (!s.rotulo[0]) snprintf(s.rotulo, sizeof s.rotulo, "%s", provedor);
-      snprintf(s.provedor, sizeof s.provedor, "%s", provedor);
+      if (!s.rotulo[0]) snprintf(s.rotulo, sizeof s.rotulo, "%.*s", (int)nomeN, provedor);
+      snprintf(s.provedor, sizeof s.provedor, "%.*s", (int)nomeN, provedor);
       snprintf(texto, sizeof texto, "%s %s %s %s", s.rotulo, s.descricao, titulo, s.arquivo);
       for (char *q = texto; *q; q++) if (*q == '\n') *q = ' ';
       s.altura = contem(texto, "4320") || token(texto, "8k") ? 4320 :

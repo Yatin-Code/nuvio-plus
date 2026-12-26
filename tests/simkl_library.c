@@ -7,9 +7,10 @@ int desc_vertudo_item_bruto(int i, CatItem *d) { (void)i; (void)d; return 0; }
 void check_library_grid(int expected);
 static char *fixture;
 static const char *tab;
-static int requests;
-int perfis_sessao_atual(uint64_t s) { return s == 1; }
-int perfis_sessao_travar(uint64_t s) { return s == 1; }
+static int requests, switchDuringFetch;
+static uint64_t currentSession = 1;
+int perfis_sessao_atual(uint64_t s) { return s == currentSession; }
+int perfis_sessao_travar(uint64_t s) { return s == currentSession; }
 void perfis_sessao_destravar(void) {}
 int trakt_enfeitar_lote_sessao(CatItem *v, int n, uint64_t s) {
   (void)v; (void)n; (void)s;
@@ -26,6 +27,7 @@ char *rede_baixar_com(const char *url, int timeout, const char *const *headers) 
   assert(a && end);
   snprintf(response, sizeof response, "{\"%s\":%.*s}", kind, (int)(end - (a - 1)), a - 1);
   requests++;
+  if (switchDuringFetch) currentSession++;
   return strdup(response);
 }
 int main(int argc, char **argv) {
@@ -55,6 +57,19 @@ int main(int argc, char **argv) {
       assert(lst_item(i, &item) && item.titulo[0] && item.imdb[0]);
     }
   }
+  SimklTarefa *late = calloc(1, sizeof *late);
+  assert(late);
+  late->sessao = currentSession;
+  late->geracao = ++itGeracao;
+  tab = "plantowatch";
+  strcpy(late->estado, tab);
+  strcpy(late->midia, "MOVIE");
+  switchDuringFetch = 1;
+  requests = 0;
+  CatItem *previous = itens;
+  fioSimkl(late);
+  assert(currentSession == 2 && requests == 1);
+  assert(itens == previous && nItens == 1008);
   free(fixture);
   return failures ? 1 : 0;
 }

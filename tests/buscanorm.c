@@ -18,6 +18,22 @@ static void igual(const char *entrada, const char *esperado) {
 }
 
 int main(void) {
+  // T350: clear a multilingual query without splitting a UTF-8 code point.
+  {
+    char consulta[128];
+    busca_normalizar("Café naïve 東京 مرحبا 🌍🎉", consulta, sizeof consulta);
+    size_t n = strlen(consulta);
+    int remaining = busca_codepoints(consulta);
+    assert(remaining > 0);
+    while (n) {
+      size_t before = n;
+      n = busca_apagar_ultimo(consulta, n);
+      assert(n < before && strlen(consulta) == n);
+      remaining--;
+      assert(busca_codepoints(consulta) == remaining);
+    }
+    assert(!consulta[0] && remaining == 0);
+  }
   // Latino: o de sempre.
   igual("The Invite", "the invite");
   igual("Funda\xc3\xa7\xc3\xa3o", "fundacao");

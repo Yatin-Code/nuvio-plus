@@ -23,6 +23,7 @@
 #include "contapend.h"
 #include "contalib.h"
 #include "catalogo.h"
+int ajustes_fonte_biblioteca(void) { return 0; } /* Local fixture */
 #include "js.h"
 #ifdef TEM_VISTONAO
 #include "vistonao.h"

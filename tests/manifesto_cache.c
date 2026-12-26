@@ -39,6 +39,35 @@ static char *pedir(const char *url, unsigned versao) {
 }
 
 int main(void) {
+  // T126 native boundary checks.
+  {
+    const char *u_old = "https://gap.test/old/manifest.json";
+    const char *u_new = "https://gap.test/new/manifest.json";
+    char *r;
+
+    desc_manifesto_cache_guardar(u_old, 100, "{\"catalogs\":[{\"id\":\"old\"}]}");
+    desc_manifesto_cache_guardar(u_old, 100, NULL);
+    desc_manifesto_cache_guardar(u_old, 100, "");
+    r = desc_manifesto_cache_obter(u_old, 100);
+    assert(r && !strcmp(r, "{\"catalogs\":[{\"id\":\"old\"}]}"));
+    r[0] = 'X';
+    free(r);
+
+    r = desc_manifesto_cache_obter(u_old, 100);
+    assert(r && !strcmp(r, "{\"catalogs\":[{\"id\":\"old\"}]}"));
+    free(r);
+
+    assert(desc_manifesto_cache_obter(u_new, 100) == NULL);
+    desc_manifesto_cache_guardar(u_new, 100, "{\"catalogs\":[{\"id\":\"new\"}]}");
+    r = desc_manifesto_cache_obter(u_new, 100);
+    assert(r && !strcmp(r, "{\"catalogs\":[{\"id\":\"new\"}]}"));
+    free(r);
+
+    desc_manifesto_cache_guardar(u_old, 100, "{\"catalogs\":[{\"id\":\"updated\"}]}");
+    r = desc_manifesto_cache_obter(u_old, 100);
+    assert(r && !strcmp(r, "{\"catalogs\":[{\"id\":\"updated\"}]}"));
+    free(r);
+  }
   char *a, *b, *c;
 
   // Duas "chamadas" com a MESMA url e versao — uma so gera download. E o caso

@@ -26,6 +26,24 @@
 
 int main(void) {
   CatItem d;
+  { const char *js =
+      "{\"id\":\"tt0903747\",\"name\":\"Example\",\"type\":\"series\","
+      "\"poster\":\"https://image.tmdb.org/t/p/original/a.jpg\","
+      "\"background\":\"https://image.tmdb.org/t/p/w780/b.jpg?q=1\","
+      "\"logo\":\"https://image.tmdb.org/t/p/original/logo.png\"}";
+    assert(deMeta(js, js+strlen(js), "series", &d));
+    assert(!strcmp(d.poster,"https://image.tmdb.org/t/p/w500/a.jpg"));
+    assert(!strcmp(d.backdrop,"https://image.tmdb.org/t/p/w1280/b.jpg?q=1"));
+    assert(!strcmp(d.backdropCatalogo,d.backdrop));
+    assert(!strcmp(d.logo,"https://image.tmdb.org/t/p/w500/logo.png"));
+  }
+  { const char *js =
+      "{\"id\":\"tt0903747\",\"name\":\"Example\",\"type\":\"series\","
+      "\"poster\":\"https://cdn.example/a.jpg\","
+      "\"background\":\"https://cdn.example/t/p/original/b.jpg\"}";
+    assert(deMeta(js, js+strlen(js), "series", &d));
+    assert(!strcmp(d.backdrop,"https://cdn.example/t/p/original/b.jpg"));
+  }
   // 1) Ordem do meta remontado do cache do AIOMetadata: _providerArt antes.
   { const char *js =
       "{\"id\":\"tt0903747\",\"name\":\"Во все тяжкие\",\"type\":\"series\","

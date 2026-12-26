@@ -298,10 +298,12 @@ static void fileKey(const char *src, char *dst, size_t tam) {
   for (i = 0; low[i]; i++) {
     size_t j = i, d1, d2;
     if (j > 0 && wordByte((unsigned char)low[j - 1])) continue;
-    if (low[j] == 's') j++;
+    int tagged = low[j] == 's';
+    if (tagged) { j++; j += strspn(low+j, " .-_\t"); }
     for (d1 = 0; d1 < 2 && isdigit((unsigned char)low[j]); d1++) j++;
+    if (tagged) j += strspn(low+j, " .-_\t");
     if (!d1 || (low[j] != 'e' && low[j] != 'x')) continue;
-    j++;
+    if (low[j++] == 'e' && tagged) j += strspn(low+j, " .-_\t");
     for (d2 = 0; d2 < 2 && isdigit((unsigned char)low[j]); d2++) j++;
     if (!d2 || wordByte((unsigned char)low[j])) continue;
     markers++;

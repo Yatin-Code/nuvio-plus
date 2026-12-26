@@ -49,14 +49,14 @@
 #define REG_TECLA_TECLADO SDLK_F9
 
 // Quantos bytes do FIM do arquivo sao lidos, e quantas linhas ficam guardadas.
-// O que interessa e sempre o fim. As linhas que nao cabem nas 200 ainda entram
-// nas CONTAGENS das areas ("Tudo 214"): o painel mostra 200 das ultimas N.
+// O que interessa e sempre o fim. As linhas que nao cabem nas 300 ainda entram
+// nas CONTAGENS das areas ("Tudo 314"): o painel mostra 300 das ultimas N.
 //
 // REG_COL e 512 e nao a largura que CABE na tela: guardar a linha inteira e o
 // que permite ao ehFalha achar o "<<< SEM PERSISTENCIA" que vive no FIM da
 // linha de FPS, e ao detalhe mostrar a linha toda.
 #define REG_JANELA 40960
-#define REG_MAX    200
+#define REG_MAX    300
 #define REG_COL    512
 
 // AO VIVO (dono, 03/10): com o painel aberto o arquivo e relido a cada

@@ -5,6 +5,27 @@
 #include <stdlib.h>
 #include <string.h>
 int main(void) {
+  // T143 native boundary checks.
+  {
+    Stream *ws = NULL;
+    int c = stream_extrair(
+      "{\"streams\":[{\"name\":\"1080p\",\"title\":\"Movie.1080p.mkv\","
+      "\"url\":\"https://example.invalid/a.mkv\"}]}",
+      "Torrentio ", &ws);
+    assert(c == 1 && ws != NULL);
+    assert(strcmp(ws[0].provedor, "Torrentio") == 0);
+    assert(strcmp(ws[0].rotulo, "1080p") == 0);
+    free(ws);
+    ws = NULL;
+    c = stream_extrair(
+      "{\"streams\":[{\"title\":\"Movie.1080p.mkv\","
+      "\"url\":\"https://example.invalid/b.mkv\"}]}",
+      " \tTorrentio \r\n", &ws);
+    assert(c == 1 && ws != NULL);
+    assert(strcmp(ws[0].provedor, "Torrentio") == 0 &&
+           strcmp(ws[0].rotulo, "Torrentio") == 0);
+    free(ws);
+  }
   char json[32000];size_t n=0;
   n+=snprintf(json+n,sizeof json-n,"{\"streams\":[");
   for(int i=0;i<100;i++) n+=snprintf(json+n,sizeof json-n,

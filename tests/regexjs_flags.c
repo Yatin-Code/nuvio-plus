@@ -3,10 +3,20 @@
 //   bash tests/regexjs_flags.sh
 #include "regexjs.h"
 #include <stdio.h>
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
 int main(int argc, char **argv) {
+  RegexJs *inlineFlags = regexjs_compilar_web(
+    "(?is)^(?!.*\\b(hdr|hdr10|dv|dolby|vision|hevc|remux|2160p)\\b).+$", NULL, 0);
+  const char *ok = "Movie 1080p x264\nTorrentio", *bad = "Movie 2160p\nHDR";
+  assert(inlineFlags);
+  assert(regexjs_testar(inlineFlags, ok, strlen(ok)) == 1);
+  assert(regexjs_testar(inlineFlags, bad, strlen(bad)) == 0);
+  assert(regexjs_testar(inlineFlags, "x\nHDR", 5) == 0);
+  regexjs_liberar(inlineFlags);
+  assert(!regexjs_compilar_web("(unclosed", NULL, 0));
   FILE *f = argc > 1 ? fopen(argv[1], "r") : NULL;
   static char linha[4096];
   int total = 0, ruins = 0;

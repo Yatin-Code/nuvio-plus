@@ -18,7 +18,7 @@ FIELDS = ("screen", "frames", "p50_ms", "p95_ms", "max_ms", "over33",
 PATTERN = re.compile(r"\[perf-tv\] screen=([a-z-]+) frames=(\d+) "
                      r"p50_ms=(\d+\.\d+) p95_ms=(\d+\.\d+) max_ms=(\d+\.\d+) "
                      r"over33=(\d+) uploads_pf=(\d+\.\d+) text_pf=(\d+\.\d+) "
-                     r"blur_pf=(\d+\.\d+) glass_pf=(\d+\.\d+)")
+                     r"blur_pf=(\d+\.\d+) glass_pf=(\d+\.\d+)(?: over50=\d+ window_ms=\d+)?")
 EXPECTED = ("home", "home-stage", "home-round", "collection-grid",
             "collection-timeline", "collection-cover-flow", "collection-ranking",
             "collection-saga", "collection-decades", "collection-wall",

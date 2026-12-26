@@ -312,6 +312,7 @@ static void leitores(void) {
   assert(simkl_ler_assistindo("{}", v, 12) == 0);
   OK("watching: next_to_watch \"S02E03\" vira o episodio seguinte com 0%; anime entra");
 
+  assert(simkl_ler_plantowatch("{\"movies\":[{\"status\":\"dropped\",\"movie\":{\"title\":\"Dune\",\"ids\":{\"imdb\":\"tt1160419\"}}}]}", 0, v, 12) == 0);
   n = simkl_ler_plantowatch(PTW_FILMES, 0, v, 12);
   assert(n == 1 && !strcmp(v[0].imdb, "tt1160419") && v[0].naLista && !strcmp(v[0].tipo, "movie"));
   assert(v[0].poster[0]);   // arte do metahub, sem GET

@@ -642,7 +642,7 @@ static void hashMin(char *dst, unsigned n, const char *h) {
 // ---------------------------------------------------------------- arquivo
 
 static int ehVideo(const char *nome) {
-  static const char *ext[] = { ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".wmv", NULL };
+  static const char *ext[] = { ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".wmv", ".flv", NULL };
   size_t L = strlen(nome); int i;
   for (i = 0; ext[i]; i++) {
     size_t e = strlen(ext[i]);
@@ -651,7 +651,25 @@ static int ehVideo(const char *nome) {
   return 0;
 }
 
-// Mesma ordem do selectDebridFile do web: padrao SxxEyy > fileIdx > maior
+// T015: comparar apenas o nome, sem aceitar 2x05 dentro de 12x050.
+static int arquivoEpisodio(const char *nome, int t, int e) {
+  const char *base = nome;
+  for (const char *p = nome; *p; ++p)
+    if (*p == '/' || *p == '\\') base = p + 1;
+  for (const char *p = base; *p; ++p) {
+    if (p > base && isalnum((unsigned char)p[-1])) continue;
+    const char *n = p + (*p == 's');
+    char *fim;
+    if (!isdigit((unsigned char)*n) || strtol(n, &fim, 10) != t ||
+        *fim != (*p == 's' ? 'e' : 'x')) continue;
+    n = fim + 1;
+    if (isdigit((unsigned char)*n) && strtol(n, &fim, 10) == e &&
+        !isdigit((unsigned char)*fim)) return 1;
+  }
+  return 0;
+}
+
+// Episodio unico > fileIdx > maior
 // video. Devolve o ELEMENTO escolhido (ponteiro para o '{' dele, dentro de
 // `files`) ou NULL.
 //
@@ -664,14 +682,11 @@ static int ehVideo(const char *nome) {
 // so. Os nomes dos campos entram por parametro pelo mesmo motivo.
 static const char *escolherArquivo(const char *files, int fileIdx,
                                    const char *kNome, const char *kTam) {
-  char pad1[16] = "", pad2[16] = "";
-  const char *p, *melhor = NULL; int idx = 0, porIndice = 0; double melhorTam = -1;
-  int temporada = 0, episodio = 0;
+  const char *unico = NULL, *p, *melhor = NULL;
+  int idx = 0, porIndice = 0, temporada = 0, episodio = 0;
+  double melhorTam = -1;
   debrid_episodio(&temporada, &episodio);
-  if (temporada >= 0 && episodio > 0) {
-    snprintf(pad1, sizeof pad1, "s%02de%02d", temporada, episodio);
-    snprintf(pad2, sizeof pad2, "%dx%02d", temporada, episodio);
-  }
+  int alvo = temporada >= 0 && episodio > 0;
   for (p = files; p && *p == '{'; p = js_prox(js_fim(p)), idx++) {
     const char *f = js_fim(p);
     char nome[600]; double tam;
@@ -679,10 +694,15 @@ static const char *escolherArquivo(const char *files, int fileIdx,
     tam = js_num(p, f, kTam, 0);
     minusc(nome);
     if (!ehVideo(nome)) continue;
-    if (pad1[0] && (strstr(nome, pad1) || strstr(nome, pad2))) return p;
+    if (alvo && arquivoEpisodio(nome, temporada, episodio)) {
+      if (unico) return NULL;
+      unico = p;
+    }
     if (idx == fileIdx && fileIdx >= 0) { melhor = p; melhorTam = 1e18; porIndice = 1; continue; }
     if (tam > melhorTam) { melhor = p; melhorTam = tam; }
   }
+  if (unico) return unico;
+  if (alvo && temporada > 0) return NULL;
   // Sem correspondencia ou indice publicado, nao trocar um especial pelo
   // maior episodio regular de um pacote. A falha permite outra fonte.
   if (temporada == 0 && episodio > 0 && !porIndice) return NULL;

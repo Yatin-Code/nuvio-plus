@@ -1,3 +1,4 @@
+#include "tmdb_art.h"
 #include "arteurl.h"
 #include "descoberta.h"
 #include "dados.h"
@@ -1372,13 +1373,9 @@ static int deMeta(const char *ini, const char *fim, const char *tipo, CatItem *d
   //
   // Feito por reescrita de URL e nao pedindo outro campo porque o Cinemeta so
   // devolve este; a escada do TMDB e w300/w780/w1280/original.
-  { char *o = strstr(d->backdrop, "/t/p/original/");
-    if (o) {
-      char novo[sizeof d->backdrop];
-      snprintf(novo, sizeof novo, "%.*s/t/p/w1280/%s",
-               (int)(o - d->backdrop), d->backdrop, o + 14);
-      snprintf(d->backdrop, sizeof d->backdrop, "%s", novo);
-    } }
+  nv_tmdb_art(d->poster, sizeof d->poster, 0);
+  nv_tmdb_art(d->backdrop, sizeof d->backdrop, 1);
+  nv_tmdb_art(d->logo, sizeof d->logo, 0);
   // So se o poster CABE no fundo (512 contra 2048, #361): o cartaz de ~600
   // caracteres entrava aqui cortado, e o card deitado, o destaque e a busca
   // pedem `backdrop` antes do poster — o 404 era deles. Sem fundo, todos ja
@@ -1946,9 +1943,11 @@ static int maniCacheAchar(const char *url, unsigned versao) {
 // estiver cheia, reutiliza a entrada mais antiga (versao diferente ou a primeira
 // com corpo). Devolve 1 se guardou. Nao duplica `corpo`: toma posse dele.
 static int maniCacheColocar(const char *url, unsigned versao, char *corpo) {
-  int i, alvo = -1;
+  int i, alvo;
   if (!corpo) return 0;
-  for (i = 0; i < MANI_MAX; i++) {
+  // Replace a refreshed entry before considering vacant or stale slots.
+  alvo = maniCacheAchar(url, versao);
+  for (i = 0; alvo < 0 && i < MANI_MAX; i++) {
     if (!maniCache[i].corpo) { alvo = i; break; }
     // Entrada com versao diferente e stale: reutiliza.
     if (maniCache[i].corpo && maniCache[i].versao != versao) { alvo = i; break; }

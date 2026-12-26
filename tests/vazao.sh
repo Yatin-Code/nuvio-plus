@@ -118,9 +118,13 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/diagnostico.c) continue;; esac
   sources+=("$source")
 done
+if [ "$(uname -s)" = Linux ]; then
+  platform=(-DNV_LINUX_DESKTOP -I/usr/include/SDL2 -lSDL2 -lSDL2_image -lSDL2_ttf -lz -lGL -lm -pthread)
+else
+  platform=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+fi
 cc "${sources[@]}" tests/vazao_fluxo.c -Isrc -o "$DIR/fluxo" -DVAZ_JANELA_S=2 -DVAZ_CICLO_JANELA_S=1 \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -O0 -g "${platform[@]}" \
   -Wno-deprecated-declarations -Wno-macro-redefined
 "$DIR/fluxo" "$(cat "$DIR/porta")" | grep -E '^(ok|\[vazao\])'
 echo "vazao: tudo ok"

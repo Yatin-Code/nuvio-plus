@@ -177,8 +177,8 @@ static const CatItem *catDe(const char *imdb) {
 //   - Inception tem added_at ISO e genres vazio           -> outro caminho de data
 static const char *BIB =
   "[{\"content_id\":\"tt0111161\",\"content_type\":\"movie\","
-    "\"name\":\"The Shawshank Redemption\",\"poster\":\"https://art/sr.jpg\","
-    "\"poster_shape\":\"POSTER\",\"background\":\"https://art/sr-bg.jpg\","
+    "\"name\":\"The Shawshank Redemption\",\"poster\":\"https://image.tmdb.org/t/p/original/sr.jpg\","
+    "\"poster_shape\":\"POSTER\",\"background\":\"https://image.tmdb.org/t/p/w780/sr-bg.jpg\","
     "\"description\":\"Dois homens presos.\",\"release_info\":\"1994\","
     "\"imdb_rating\":9.3,\"genres\":[\"Drama\",\"Crime\"],"
     "\"addon_base_url\":\"https://v3-cinemeta.strem.io\","
@@ -233,6 +233,11 @@ int main(void) {
   static const char *SEMENTE[3] = { "tt0111161", "tt4154796", "tt0068646" };
   static const char *OUTRA[2]   = { "tt0816692", "tt0109830" };
 
+  semear(SEMENTE, 3);
+  strcpy(cat[0].tipo, "series");
+  contalib_ler_biblioteca(BIB);
+  contalib_aplicar_catalogo();
+  confere("different media type sharing an id stays unmarked", cat[0].naLista, 0);
   printf("biblioteca da conta chega ao catalogo:\n");
   semear(SEMENTE, 3);
   confere("as tres linhas da conta sao lidas", contalib_ler_biblioteca(BIB), 3);
@@ -266,6 +271,7 @@ int main(void) {
                "https://images.metahub.space/poster/medium/tt0903747/img");
   confereTexto("background null tambem", catDe("tt0903747")->backdrop,
                "https://images.metahub.space/background/medium/tt0903747/img");
+  confereTexto("existing artwork retained",catDe("tt0111161")->poster,"https://addon/tt0111161.jpg");
   confereTexto("poster da conta e preservado", catDe("tt1375666")->poster,
                "https://art/in.jpg");
 
@@ -288,6 +294,8 @@ int main(void) {
           cat_indice_por_imdb("tt0903747"), -1);
   contalib_reconciliar();
   confere("a reconciliacao repos os tres", cat_n(), 5);
+  confereTexto("TMDB poster",catDe("tt0111161")->poster,"https://image.tmdb.org/t/p/w500/sr.jpg");
+  confereTexto("TMDB backdrop",catDe("tt0111161")->backdrop,"https://image.tmdb.org/t/p/w1280/sr-bg.jpg");
   confere("marcados de novo", naListaDe("tt0111161"), 1);
   confere("inclusive o que so existia na conta", naListaDe("tt1375666"), 1);
 
