@@ -270,6 +270,8 @@ static void etapaUm(void) {
   assert(perfis_definir_pin(3, "12", NULL) == 0);
   assert(perfis_remover_pin(3, "1234") == 1);
   assert(perfis_item(2)->temPin == 0);
+  // Restore the locked fixture for the offline restart below.
+  assert(perfis_definir_pin(3, "1234", NULL) == 1);
 #endif
 
   //    E O DEFEITO QUE ISTO GUARDA: sem rede, o resultado tem de ser -1 e NAO

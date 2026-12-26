@@ -352,6 +352,13 @@ static int puxarPerfis(PedidoPerfis *pedido) {
       if (idx <= 0) idx = js_num(p, f, "id", 0);
       if (idx <= 0) continue;
       recebida[recebidos].indice = (int)idx;
+      // Keep known locks across failed, incomplete or malformed lock pulls.
+      // Profile order can change independently of the stable profile index.
+      for (int j = 0; j < novos; j++)
+        if (tmp[j].indice == (int)idx) {
+          recebida[recebidos].temPin = tmp[j].temPin;
+          break;
+        }
       // "ContaPerfil %d" ficou aqui quando a struct Perfil virou ContaPerfil
       // para nao colidir com o trakt.h legado. O tipo mudou de nome; o que o
       // usuario le, nao.
@@ -417,8 +424,9 @@ static int puxarPerfis(PedidoPerfis *pedido) {
       // quando nao ha PIN — nao e uma lista so dos travados. Marcar todo perfil
       // que aparece aqui trancava TODOS eles, e como nenhum tem PIN nenhuma
       // digitacao seria aceita: ninguem entraria na propria conta.
-      travado = js_bruto(p, f, "pin_enabled", b, sizeof b)
-                ? (strcmp(b, "true") == 0) : 0;
+      if (!js_bruto(p, f, "pin_enabled", b, sizeof b) ||
+          (strcmp(b, "true") && strcmp(b, "false"))) continue;
+      travado = !strcmp(b, "true");
       for (i = 0; i < novos; i++)
         if (tmp[i].indice == idx) tmp[i].temPin = travado;
     }
@@ -801,18 +809,33 @@ static int pinRpcAceita(const char *funcao, int indice, const char *pin,
   return 1;
 }
 
+// Serialize with pulls so a stale response cannot overwrite a new PIN.
+// Never hold the session mutex across a network request.
+static int atualizarPin(const char *rpc, int indice, const char *pin,
+                        const char *atual, int habilitado) {
+  uint64_t sessao = perfis_sessao_geracao();
+  int ok = 0;
+  pthread_mutex_lock(&sincronizacaoPerfis);
+  if (perfis_sessao_atual(sessao) && pinRpcAceita(rpc, indice, pin, atual)
+      && perfis_sessao_travar(sessao)) {
+    for (int i = 0; i < n; i++) if (lista[i].indice == indice) {
+      lista[i].temPin = habilitado;
+      gravarCache();
+      break;
+    }
+    perfis_sessao_destravar();
+    ok = 1;
+  }
+  pthread_mutex_unlock(&sincronizacaoPerfis);
+  return ok;
+}
+
 int perfis_definir_pin(int indice, const char *pin, const char *pin_atual) {
-  int i;
-  if (!pinRpcAceita("set_profile_pin", indice, pin, pin_atual)) return 0;
-  for (i = 0; i < n; i++) if (lista[i].indice == indice) lista[i].temPin = 1;
-  return 1;
+  return atualizarPin("set_profile_pin", indice, pin, pin_atual, 1);
 }
 
 int perfis_remover_pin(int indice, const char *pin_atual) {
-  int i;
-  if (!pinRpcAceita("clear_profile_pin", indice, NULL, pin_atual)) return 0;
-  for (i = 0; i < n; i++) if (lista[i].indice == indice) lista[i].temPin = 0;
-  return 1;
+  return atualizarPin("clear_profile_pin", indice, NULL, pin_atual, 0);
 }
 #endif
 

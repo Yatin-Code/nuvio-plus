@@ -62,10 +62,13 @@ static void gravarSnaps(void) {
   size_t n = 0;
   if (!b) return;
   b[0] = 0;
-  for (i = 0; i < nSnaps; i++)
-    n += (size_t)snprintf(b + n, cap - n, "%d\t%s\t%d\t%d\t%s\t%s\t%s\n", snaps[i].perfil,
-                          snaps[i].contentId, snaps[i].t, snaps[i].e, snaps[i].titulo,
-                          snaps[i].poster, snaps[i].epNome);
+  for (i = 0; i < nSnaps; i++) {
+    int w = snprintf(b + n, cap - n, "%d\t%s\t%d\t%d\t%s\t%s\t%s\n", snaps[i].perfil,
+                     snaps[i].contentId, snaps[i].t, snaps[i].e, snaps[i].titulo,
+                     snaps[i].poster, snaps[i].epNome);
+    if (w < 0 || (size_t)w >= cap - n) break;
+    n += (size_t)w;
+  }
   dados_gravar(ARQ, b);
   free(b);
 }
@@ -106,7 +109,7 @@ int perfilcont_de(const ContaPerfil *p, PerfilCont *saida) {
   saida->serie = r.episodio > 0;
   saida->t = r.temporada ? r.temporada : (saida->serie ? 1 : 0);
   saida->e = r.episodio;
-  saida->progresso = (float)(r.posSeg / r.durSeg);
+  saida->progresso = r.durSeg > 0.0 ? (float)(r.posSeg / r.durSeg) : 0.0f;
   saida->restanteMin = (int)((r.durSeg - r.posSeg) / 60.0 + 0.5);
   if (saida->restanteMin < 1) saida->restanteMin = 1;
   return 1;
@@ -115,6 +118,19 @@ int perfilcont_de(const ContaPerfil *p, PerfilCont *saida) {
 void perfilcont_registrar(void) {
   int i, m = perfis_n(), mudou = 0;
   carregarSnaps();
+  // Prune snapshots for deleted or now PIN-locked profiles so protected or
+  // removed metadata does not linger in perfilcont.txt or exhaust SNAP_MAX.
+  for (i = 0; i < nSnaps; ) {
+    int j, manter = 0;
+    for (j = 0; j < m; j++) {
+      const ContaPerfil *p = perfis_item(j);
+      if (p && p->indice == snaps[i].perfil) { manter = !p->temPin; break; }
+    }
+    if (manter) { i++; continue; }
+    if (i + 1 < nSnaps) memmove(&snaps[i], &snaps[i + 1], (size_t)(nSnaps - i - 1) * sizeof snaps[0]);
+    nSnaps--;
+    mudou = 1;
+  }
   for (i = 0; i < m; i++) {
     const ContaPerfil *p = perfis_item(i);
     ProgRegistro r;
@@ -129,7 +145,7 @@ void perfilcont_registrar(void) {
     snprintf(s.poster, sizeof s.poster, "%s", rascunho.poster);
     if (rascunho.temporada == r.temporada && rascunho.episodio == r.episodio)
       snprintf(s.epNome, sizeof s.epNome, "%s", rascunho.nomeEpisodio);
-    limpar(s.titulo); limpar(s.poster); limpar(s.epNome);
+    limpar(s.contentId); limpar(s.titulo); limpar(s.poster); limpar(s.epNome);
     k = achaSnap(s.perfil);
     if (k >= 0 && !memcmp(&snaps[k], &s, sizeof s)) continue;
     if (k < 0 && nSnaps < SNAP_MAX) k = nSnaps++;

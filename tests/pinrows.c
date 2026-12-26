@@ -30,7 +30,8 @@ char *sessao_rpc(const char *name, const char *body, int *status) {
 #define PS_PIN_MAX 8
 #define PS_PIN_LEN 4
 #define PS_PIN_INICIO 4
-static int pinDe = -1, concluido, preparando;
+static _Atomic int pinDe = -1, pinIndice;
+static int concluido, preparando;
 #include "picker.inc"
 int perfilsel_concluido(void) { return concluido; }
 int perfilsel_preparando(void) { return preparando; }

@@ -28,7 +28,7 @@ start = picker.index('static void escolher(')
 end = picker.index('static void eventoPin(', start)
 (work / 'picker.inc').write_text(fields + picker[picker.index('static void *fioVerificar('):start] + picker[start:end])
 start = picker.index('  { int resultado = atomic_load(&resultadoPin);')
-end = picker.index('  if (foco >= perfis_n())', start)
+end = picker.index('#ifdef NV_TPK_NUVIO_HOME\n  // The create card remains', start)
 (work / 'pin-result.inc').write_text(picker[start:end])
 PY
 flags=(-O1 -g -Isrc -Itests -I"$work" -pthread

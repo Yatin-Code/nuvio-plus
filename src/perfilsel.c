@@ -615,6 +615,8 @@ typedef struct {
   GLuint tex;          // so e consultada no update
 } PSCont;
 static PSCont contCard[CONTA_PERFIL_MAX];
+static int contIndices[CONTA_PERFIL_MAX];
+static int contPins[CONTA_PERFIL_MAX];
 static int contQuer = 1;   // ultimo valor de ajustes_ps_continuar() visto por contAtualizar
 static int contN = -1;
 static int muralPartN;
@@ -740,7 +742,8 @@ static int concluido, sair, repetir;
 // a tela fica de pe com o indicador girando no cartao escolhido enquanto app.c
 // monta a home nova por tras. Ver perfilsel_preparar.
 static int preparando;
-static int pinDe = -1;
+static _Atomic int pinDe = -1;
+static _Atomic int pinIndice;    // profile_index bound to the open PIN overlay
 #ifdef NV_TOUCH_UI
 static float psToqueX, psToqueMaximo, psToquePasso;
 static int psToqueLivre;
@@ -769,7 +772,7 @@ static int pinFoco;              // indice na grade 3x4; ver PS_PIN_*
 static int pinErrado, pinRede;
 static float pinTremor;          // s left of the wrong-PIN shake (#289)
 static pthread_t fioPin;
-static int verificando;
+static _Atomic int verificando;
 static _Atomic int resultadoPin; // 0 pendente, 1 ok, -1 PIN incorreto, -2 rede
 static _Atomic unsigned pinGeracao;
 #ifdef NV_TPK_NUVIO_HOME
@@ -843,15 +846,15 @@ static int psOpcoesSuprimir;       // Enter of the press that opened the
 // (official pinEntryStage "create"), 2 = confirm ("confirm").
 static int pinSetEtapa;
 static char pinRascunho[PS_PIN_MAX + 1];   // official pinDraftValue
-static int pinGravando;                    // official isPinOperationInProgress
+static _Atomic int pinGravando;            // official isPinOperationInProgress
 static char pinAvisoOk[128];               // official pinActionMessage (toast)
 static Uint32 pinAvisoOkAte;               // frame-clock expiry, +2600ms
 // The save that Back cancelled while its RPC was still running: its identity
 // is kept so a late SUCCESS can still raise the official toast (Methods-06
 // run to the end after the await); the answer crosses to the UI thread only
 // through the atomic below.
-static unsigned pinAtrasadoGeracao;
-static int pinAtrasadoSlot = -1;           // -1 = no cancelled save pending
+static _Atomic unsigned pinAtrasadoGeracao;
+static _Atomic int pinAtrasadoIndice = -1; // -1 = no cancelled save pending
 static _Atomic int resultadoPinAtrasado;
 
 // 10.13 Change PIN state (official pinOverlayState type "verify-change"):
@@ -907,6 +910,12 @@ static int clone01SoltarVeredito(int venceu, Uint32 duracaoMs) {
 // cross 650ms; a newly focused card replaces the pending target.  The card
 // bounds live at the call site (the official arm runs only for a real
 // card), so tests can drive this without profile fixtures.
+static void psCancelarOk(void) {
+  psOkDesde = 0;
+  psOkSlot = -1;
+  psOkTentou = 0;
+}
+
 static void psArmarOk(int repetido, int focoNovo, Uint32 agora) {
   if (repetido || focoNovo < 0) return;
   if (psOkDesde && psOkSlot == focoNovo) return;
@@ -1321,16 +1330,34 @@ static void contMontar(PSCont *k) {
 }
 
 static void contAtualizar(void) {
-  int i, m = perfis_n(), quer = ajustes_ps_continuar();
+  int i, m = perfis_n(), quer = ajustes_ps_continuar(), mudou = (contN != m || quer != contQuer);
+  for (i = 0; !mudou && i < m && i < CONTA_PERFIL_MAX; i++) {
+    const ContaPerfil *p = perfis_item(i);
+    int idx = p ? p->indice : 0;
+    int tp = p ? p->temPin : 1;
+    if (contIndices[i] != idx || contPins[i] != tp) mudou = 1;
+  }
   // #303: "Continuar na escolha de perfil" desligado = nenhum cartao montado
-  // (nem a textura do cartaz pedida). Trocar o ajuste refaz o conjunto.
-  if (contN != m || quer != contQuer) {
+  // (nem a textura do cartaz pedida). Trocar o ajuste, reordenar perfis ou
+  // alterar a trava de PIN refaz o conjunto imediatamente.
+  if (mudou) {
     memset(contCard, 0, sizeof contCard);
+    memset(contIndices, 0, sizeof contIndices);
+    memset(contPins, 0, sizeof contPins);
     if (quer) {
       perfilcont_registrar();
       for (i = 0; i < m && i < CONTA_PERFIL_MAX; i++) {
-        contCard[i].tem = perfilcont_de(perfis_item(i), &contCard[i].c);
+        const ContaPerfil *p = perfis_item(i);
+        contIndices[i] = p ? p->indice : 0;
+        contPins[i] = p ? p->temPin : 1;
+        contCard[i].tem = perfilcont_de(p, &contCard[i].c);
         if (contCard[i].tem) contMontar(&contCard[i]);
+      }
+    } else {
+      for (i = 0; i < m && i < CONTA_PERFIL_MAX; i++) {
+        const ContaPerfil *p = perfis_item(i);
+        contIndices[i] = p ? p->indice : 0;
+        contPins[i] = p ? p->temPin : 1;
       }
     }
     contN = m;
@@ -1525,7 +1552,8 @@ void perfilsel_iniciar(void) {
   concluido = sair = repetir = 0;
   preparando = 0;
   pinDe = -1;
-  pin[0] = 0;
+  pinIndice = 0;
+  memset(pin, 0, sizeof pin);
   pinFoco = PS_PIN_INICIO;
   pinErrado = 0;
   pinRede = 0;
@@ -1542,11 +1570,12 @@ void perfilsel_iniciar(void) {
   cloneOpcoesFoco = 0;
   cloneOpcoesAbertura = 0.0f;
   memset(cloneOpcoesFocoAnim, 0, sizeof cloneOpcoesFocoAnim);
-  psOkDesde = 0; psOkSlot = -1; psOkTentou = 0; psLeitura = 0;
+  psCancelarOk(); psLeitura = 0;
   psOpcoesSuprimir = 0;
-  pinSetEtapa = 0; pinRascunho[0] = 0; pinGravando = 0; pinAvisoOk[0] = 0;
-  pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
-  pinAtrasadoSlot = -1; atomic_store(&resultadoPinAtrasado, 0);
+  pinSetEtapa = 0; memset(pinRascunho, 0, sizeof pinRascunho); pinGravando = 0; pinAvisoOk[0] = 0;
+  pinMudar = 0; pinRemover = 0; memset(pinAtualTela, 0, sizeof pinAtualTela);
+  atomic_store(&pinAtrasadoGeracao, 0);
+  atomic_store(&pinAtrasadoIndice, -1); atomic_store(&resultadoPinAtrasado, 0);
   cloneEditorCriar = 0;
   criarGravando = 0;
   cloneEditorErro[0] = 0;
@@ -1572,6 +1601,8 @@ void perfilsel_iniciar(void) {
   // um teste sem SDL consegue provar.
   foco = perfis_indice_sugerido();
   contN = -1;
+  memset(contIndices, 0, sizeof contIndices);
+  memset(contPins, 0, sizeof contPins);
   ambAtual = ambAnt = -1; ambT = 1.0f; ambAtualPronto = 0;
   // A parede do perfil que estava ativo vai para o disco agora, com o catalogo
   // dele em memoria (psparede.h).
@@ -1597,7 +1628,9 @@ static void *fioVerificar(void *u) {
   // O PIN sai da memoria assim que deixa de ser necessario. Nao ha log dele em
   // lugar nenhum deste arquivo, e nao pode passar a haver.
   memset(t->valor, 0, sizeof t->valor);
-  if (t->geracao == atomic_load(&pinGeracao) && pinDe == t->slot && verificando)
+  if (t->geracao == atomic_load(&pinGeracao) && atomic_load(&pinDe) == t->slot
+      && (!t->indice || atomic_load(&pinIndice) == t->indice)
+      && atomic_load(&verificando))
     atomic_store(&resultadoPin, v > 0 ? 1 : (v < 0 ? -2 : -1));
   free(t);
   return NULL;
@@ -1619,10 +1652,13 @@ static void *fioDefinir(void *u) {
   int v = perfis_definir_pin(t->indice, t->valor, t->pinAtual[0] ? t->pinAtual : NULL);
   memset(t->valor, 0, sizeof t->valor);
   memset(t->pinAtual, 0, sizeof t->pinAtual);
-  if (t->geracao == atomic_load(&pinGeracao) && pinDe == t->slot && pinGravando) {
+  if (t->geracao == atomic_load(&pinGeracao) && atomic_load(&pinDe) == t->slot
+      && (!t->indice || atomic_load(&pinIndice) == t->indice)
+      && atomic_load(&pinGravando)) {
     atomic_store(&resultadoPin, v > 0 ? 1 : -1);
-  } else if (v > 0 && pinDe < 0 && t->geracao == pinAtrasadoGeracao
-             && t->slot == pinAtrasadoSlot) {
+  } else if (v > 0 && atomic_load(&pinDe) < 0
+             && t->geracao == atomic_load(&pinAtrasadoGeracao)
+             && t->indice == atomic_load(&pinAtrasadoIndice)) {
     // Back closed the overlay while this RPC ran and it still succeeded:
     // official continues after the await (Methods-06:34-41) — keep the
     // completion for the toast, without reopening anything.
@@ -1643,10 +1679,13 @@ static void *fioRemover(void *u) {
   int v = perfis_remover_pin(t->indice, t->valor);
   memset(t->valor, 0, sizeof t->valor);
   memset(t->pinAtual, 0, sizeof t->pinAtual);
-  if (t->geracao == atomic_load(&pinGeracao) && pinDe == t->slot && pinGravando) {
+  if (t->geracao == atomic_load(&pinGeracao) && atomic_load(&pinDe) == t->slot
+      && (!t->indice || atomic_load(&pinIndice) == t->indice)
+      && atomic_load(&pinGravando)) {
     atomic_store(&resultadoPin, v > 0 ? 1 : -1);
-  } else if (v > 0 && pinDe < 0 && t->geracao == pinAtrasadoGeracao
-             && t->slot == pinAtrasadoSlot) {
+  } else if (v > 0 && atomic_load(&pinDe) < 0
+             && t->geracao == atomic_load(&pinAtrasadoGeracao)
+             && t->indice == atomic_load(&pinAtrasadoIndice)) {
     // The cancelled remove still succeeded: the removed toast is kept the
     // same way the saved one is (value 2 = removed, 1 = saved).
     atomic_store(&resultadoPinAtrasado, 2);
@@ -1658,9 +1697,14 @@ static void *fioRemover(void *u) {
 
 static void escolher(int i) {
   const ContaPerfil *p = perfis_item(i);
+#ifdef NV_TPK_NUVIO_HOME
+  psCancelarOk();
+#endif
   switch (perfis_acao(i)) {
     case PERFIL_ACAO_PIN:
-      pinDe = i; pin[0] = 0; pinFoco = PS_PIN_INICIO; pinErrado = pinRede = 0;
+      pinDe = i;
+      pinIndice = p ? p->indice : 0;
+      memset(pin, 0, sizeof pin); pinFoco = PS_PIN_INICIO; pinErrado = pinRede = 0;
       return;
     case PERFIL_ACAO_ENTRAR:
       if (p) perfis_definir_ativo(p->indice);
@@ -1671,18 +1715,30 @@ static void escolher(int i) {
   }
 }
 
+// A list refresh between opening the overlay and entering the last digit
+// must never redirect a PIN request to the replacement card.
+static const ContaPerfil *pinPerfilAtual(void) {
+  int alvo = atomic_load(&pinIndice);
+  if (alvo <= 0) return NULL;
+  for (int j = 0, m = perfis_n(); j < m; ++j) {
+    const ContaPerfil *p = perfis_item(j);
+    if (p && p->indice == alvo) return p;
+  }
+  return NULL;
+}
+
 // Starts the async check of the typed PIN (one server round trip, in a thread
 // so the screen does not freeze).
 static void pinVerificar(void) {
   PinTarefa *t;
-  const ContaPerfil *p = perfis_item(pinDe);
+  const ContaPerfil *p = pinPerfilAtual();
 #ifdef NV_TPK_NUVIO_HOME
   if (pinSetEtapa) return;   // Set PIN drives create/confirm/save instead
 #endif
   if (!pin[0]) return;
   t = malloc(sizeof *t);
   if (!t || !p) { free(t); pinRede = 1; return; }
-  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = p->indice;
+  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = atomic_load(&pinIndice);
   snprintf(t->valor, sizeof t->valor, "%s", pin);
   verificando = 1;
   pinErrado = pinRede = 0;
@@ -1705,11 +1761,11 @@ static void pinFalhaLancamento(void) {
 // The save launcher, the twin of pinVerificar for the "set" flow.
 static void pinGravar(void) {
   PinTarefa *t;
-  const ContaPerfil *p = perfis_item(pinDe);
+  const ContaPerfil *p = pinPerfilAtual();
   if (!pin[0]) return;
   t = malloc(sizeof *t);
   if (!t || !p) { free(t); pinRede = 1; return; }
-  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = p->indice;
+  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = atomic_load(&pinIndice);
   snprintf(t->valor, sizeof t->valor, "%s", pin);
   snprintf(t->pinAtual, sizeof t->pinAtual, "%s", pinAtualTela);
   pinGravando = 1;
@@ -1733,11 +1789,11 @@ static void pinGravar(void) {
 // is nothing to carry and the same in-flight state and Back machinery run.
 static void pinTirar(void) {
   PinTarefa *t;
-  const ContaPerfil *p = perfis_item(pinDe);
+  const ContaPerfil *p = pinPerfilAtual();
   if (!pin[0]) return;
   t = malloc(sizeof *t);
   if (!t || !p) { free(t); pinRede = 1; return; }
-  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = p->indice;
+  t->geracao = atomic_load(&pinGeracao); t->slot = pinDe; t->indice = atomic_load(&pinIndice);
   snprintf(t->valor, sizeof t->valor, "%s", pin);
   pinGravando = 1;
   pinErrado = pinRede = 0;
@@ -1765,7 +1821,7 @@ static void pinEtapaCompleta(void) {
   }
   if (strcmp(pinRascunho, pin) == 0) { pinGravar(); return; }
   memset(pin, 0, sizeof pin);
-  pinRascunho[0] = 0;
+  memset(pinRascunho, 0, sizeof pinRascunho);
   pinSetEtapa = 1;
   pinErrado = 1;
   pinTremor = ajustes_animacoes_reduzidas() ? 0.0f : PS_PIN_TREMOR_NUVIO;
@@ -1778,7 +1834,7 @@ static void pinEtapaCompleta(void) {
 static void pinMudarSeguir(void) {
   snprintf(pinAtualTela, sizeof pinAtualTela, "%s", pin);
   memset(pin, 0, sizeof pin);
-  pinRascunho[0] = 0;
+  memset(pinRascunho, 0, sizeof pinRascunho);
   pinFoco = PS_PIN_INICIO;
   pinErrado = pinRede = 0;
   pinMudar = 0;
@@ -1845,13 +1901,14 @@ static void eventoPin(SDL_Keycode k) {
       // after the await): record this worker so a late SUCCESS can still
       // raise the toast, while the generation bump keeps every other stale
       // reply stranded.
-      pinAtrasadoGeracao = atomic_load(&pinGeracao);
-      pinAtrasadoSlot = pinDe;
+      atomic_store(&pinAtrasadoGeracao, atomic_load(&pinGeracao));
+      atomic_store(&pinAtrasadoIndice, atomic_load(&pinIndice));
       atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
       pinGravando = 0; pinRede = 0; pinErrado = 0;
-      pinSetEtapa = 0; pinRascunho[0] = 0;
-      pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+      pinSetEtapa = 0; memset(pinRascunho, 0, sizeof pinRascunho);
+      pinMudar = 0; pinRemover = 0; memset(pinAtualTela, 0, sizeof pinAtualTela);
       memset(pin, 0, sizeof pin);
+      pinIndice = 0;
       pinDe = -1;
       return;
     }
@@ -1869,9 +1926,10 @@ static void eventoPin(SDL_Keycode k) {
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
       atomic_fetch_add(&pinGeracao, 1); atomic_store(&resultadoPin, 0);
       verificando = 0; pinRede = 0; pinErrado = 0;
+      pinIndice = 0;
       pinDe = -1;
-      pinSetEtapa = 0; pinRascunho[0] = 0;
-      pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+      pinSetEtapa = 0; memset(pinRascunho, 0, sizeof pinRascunho);
+      pinMudar = 0; pinRemover = 0; memset(pinAtualTela, 0, sizeof pinAtualTela);
       memset(pin, 0, sizeof pin);
       return;
     }
@@ -1889,9 +1947,10 @@ static void eventoPin(SDL_Keycode k) {
     // Tizen Back close the overlay immediately, whatever is typed — digit
     // deletion is Backspace/Delete's job (:170-177). Legacy keeps its
     // digit-first Back.
+    pinIndice = 0;
     pinDe = -1;
-    pinSetEtapa = 0; pinRascunho[0] = 0;
-    pinMudar = 0; pinRemover = 0; pinAtualTela[0] = 0;
+    pinSetEtapa = 0; memset(pinRascunho, 0, sizeof pinRascunho);
+    pinMudar = 0; pinRemover = 0; memset(pinAtualTela, 0, sizeof pinAtualTela);
     memset(pin, 0, sizeof pin);
     pinErrado = pinRede = 0;
     return;
@@ -1929,7 +1988,7 @@ static void eventoPin(SDL_Keycode k) {
 #endif
   if (k != SDLK_RETURN && k != SDLK_KP_ENTER) return;
 
-  if (pinFoco == PS_PIN_APAGAR) { if (pin[0]) pin[strlen(pin) - 1] = 0; return; }
+  if (pinFoco == PS_PIN_APAGAR) { if (pin[0]) { pin[strlen(pin) - 1] = 0; pinErrado = pinRede = 0; } return; }
   if (pinFoco == PS_PIN_VAZIO) return;
   pinDigito(pinFoco == PS_PIN_ZERO ? 0 : pinFoco + 1);
 }
@@ -1951,10 +2010,12 @@ static void perfilFocar(int slot, int indice) {
 static void cloneEditorAbrir(int slot) {
   const ContaPerfil *p = perfis_item(slot);
   if (!p || preparando || pinDe >= 0) return;
+  psCancelarOk();
   cloneEditorSlot = slot;
   cloneEditorIndice = p->indice;
   cloneEditorAberto = 1;
   cloneEditorCriar = 0;
+  cloneEditorErro[0] = 0;
   // Official edit mode (profileSelectionScreenMethods-05 openEditEditor):
   // focus starts on the name field, the copy-source button is create-only and
   // the picker starts on the "all" category with nothing selected.
@@ -1970,11 +2031,13 @@ static void cloneEditorAbrir(int slot) {
 // submitEditor call, Methods-06:292-298).
 static void cloneEditorCriarAbrir(void) {
   if (preparando || pinDe >= 0 || perfis_n() >= PS_HOME_MAX) return;
+  psCancelarOk();
   memset(&cloneEditorMolde, 0, sizeof cloneEditorMolde);
   snprintf(cloneEditorMolde.corHex, sizeof cloneEditorMolde.corHex, "%s", "#1E88E5");
   cloneEditorSlot = -1;
   cloneEditorAberto = 1;
   cloneEditorCriar = 1;
+  cloneEditorErro[0] = 0;
   cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
   cloneEditorLayout = clone01EditorLayoutBase();
   cloneEditorNome[0] = 0;
@@ -1992,6 +2055,8 @@ static void cloneEditorFechar(void) {
   cloneEditorAberto = 0;
   cloneEditorSlot = -1;
   cloneEditorCriar = 0;
+  cloneEditorErro[0] = 0;
+  cloneEditorNome[0] = 0;
   cloneEditorFoco = clone01EditorFocus(CLONE01_EDITOR_NAME, 0);
 }
 
@@ -2173,6 +2238,7 @@ static void cloneOpcoesFechar(void) {
 static void cloneOpcoesAbrir(int slot) {
   const ContaPerfil *p = perfis_item(slot);
   if (!p || preparando || pinDe >= 0 || cloneEditorAberto || cloneOpcoesAberto) return;
+  psCancelarOk();
   cloneOpcoesAberto = 1;
   cloneOpcoesSlot = slot;
   cloneOpcoesIndice = p->indice;
@@ -2187,13 +2253,25 @@ static void cloneOpcoesAbrir(int slot) {
   psOpcoesSuprimir = 1;
 }
 
+// Resolve the open dialog's profile by profile_index so a list reorder or
+// deletion while Profile Options is open can never redirect an action onto a
+// different profile occupying the stale slot.
+static int cloneOpcoesSlotAtual(void) {
+  int i, n = perfis_n();
+  if (cloneOpcoesIndice <= 0) return -1;
+  for (i = 0; i < n; i++) {
+    const ContaPerfil *p = perfis_item(i);
+    if (p && p->indice == cloneOpcoesIndice) return i;
+  }
+  return -1;
+}
 
 // Methods-07 "open-edit-profile": the dialog closes and the editor opens for
 // the same profile.
 static void cloneOpcoesEditar(void) {
-  int slot = cloneOpcoesSlot;
+  int slot = cloneOpcoesSlotAtual();
   cloneOpcoesFechar();
-  cloneEditorAbrir(slot);
+  if (slot >= 0) cloneEditorAbrir(slot);
 }
 
 // The PIN row exists for every profile: an unlocked one (PERFIL_ACAO_ENTRAR)
@@ -2228,22 +2306,27 @@ static int clone01OpcoesFocoMover(int foco, int linhas, int delta) {
 // flow for an unlocked profile (openPinOverlay type "set", 10.12) or the
 // current-PIN "verify-change" stage for a locked one (10.13).
 static void cloneOpcoesDefinir(void) {
-  int slot = cloneOpcoesSlot;
+  int slot = cloneOpcoesSlotAtual();
+  const ContaPerfil *p;
+  int destravado;
   // The PIN row's eligibility is decided per draw, but activation can arrive
   // after that render: recheck the live lock state before launching — the
   // set flow must not launch for a profile that turned locked, nor the
   // change flow for one that turned unlocked. A stale no keeps the dialog
   // open, where the row list recomputes on the next draw.
   if (!cloneOpcoesLinhaPin(slot)) return;
+  destravado = cloneOpcoesTemPin(slot);
   cloneOpcoesFechar();
-  if (!perfis_item(slot)) return;
+  p = perfis_item(slot);
+  if (!p) return;
+  pinIndice = p->indice;
   pinDe = slot;
-  pin[0] = 0;
+  memset(pin, 0, sizeof pin);
   pinFoco = PS_PIN_INICIO;
   pinErrado = pinRede = 0;
-  pinRascunho[0] = 0;
-  pinAtualTela[0] = 0;
-  if (cloneOpcoesTemPin(slot)) { pinMudar = 0; pinSetEtapa = 1; }
+  memset(pinRascunho, 0, sizeof pinRascunho);
+  memset(pinAtualTela, 0, sizeof pinAtualTela);
+  if (destravado) { pinMudar = 0; pinSetEtapa = 1; }
   else { pinMudar = 1; pinSetEtapa = 0; }
 }
 
@@ -2251,20 +2334,23 @@ static void cloneOpcoesDefinir(void) {
 // closes and the pin overlay opens as the single-entry "verify-remove" flow,
 // where the typed current PIN is the whole request (10.14).
 static void cloneOpcoesRemover(void) {
-  int slot = cloneOpcoesSlot;
+  int slot = cloneOpcoesSlotAtual();
+  const ContaPerfil *p;
   // The Remove row's eligibility is decided per draw, but activation can
   // arrive after that render: recheck the live lock state before launching —
   // a profile that turned unlocked in the meantime keeps the dialog open,
   // where the row list recomputes on the next draw.
   if (perfis_acao(slot) != PERFIL_ACAO_PIN) return;
   cloneOpcoesFechar();
-  if (!perfis_item(slot)) return;
+  p = perfis_item(slot);
+  if (!p) return;
+  pinIndice = p->indice;
   pinDe = slot;
-  pin[0] = 0;
+  memset(pin, 0, sizeof pin);
   pinFoco = PS_PIN_INICIO;
   pinErrado = pinRede = 0;
-  pinRascunho[0] = 0;
-  pinAtualTela[0] = 0;
+  memset(pinRascunho, 0, sizeof pinRascunho);
+  memset(pinAtualTela, 0, sizeof pinAtualTela);
   pinMudar = 0;
   pinRemover = 1;
   pinSetEtapa = 0;
@@ -2495,19 +2581,42 @@ void perfilsel_evento(const SDL_Event *e) {
 #endif
   // A escolha ja foi feita: tecla nenhuma muda o cartao enquanto a home do
   // perfil e preparada. O teto de tempo em app.c garante que isto acaba.
-  if (preparando) return;
+  if (preparando) {
+#ifdef NV_TPK_NUVIO_HOME
+    psCancelarOk();
+#endif
+    return;
+  }
   k = e->key.keysym.sym;
 #ifdef NV_TPK_NUVIO_HOME
-  if (cloneEditorAberto) { cloneEditorEvento(e); return; }
-  if (cloneOpcoesAberto) { cloneOpcoesEvento(e); return; }
+  if (cloneEditorAberto) { psCancelarOk(); cloneEditorEvento(e); return; }
+  if (cloneOpcoesAberto) { psCancelarOk(); cloneOpcoesEvento(e); return; }
 #endif
-  if (pinDe >= 0) { eventoPin(k); return; }
+  if (pinDe >= 0) {
+#ifdef NV_TPK_NUVIO_HOME
+    psCancelarOk();
+#endif
+    eventoPin(k);
+    return;
+  }
 
-  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) { sair = 1; return; }
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+#ifdef NV_TPK_NUVIO_HOME
+    psCancelarOk();
+#endif
+    sair = 1;
+    return;
+  }
   // Com a lista na tela, o OK escolhe. Sem ela (rede caida), o OK e a unica
   // acao que faz sentido: tentar de novo.
   if (m == 0 && sync_estado() == SYNC_FALHOU &&
-      (k == SDLK_RETURN || k == SDLK_KP_ENTER)) { repetir = 1; return; }
+      (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
+#ifdef NV_TPK_NUVIO_HOME
+    psCancelarOk();
+#endif
+    repetir = 1;
+    return;
+  }
 #ifdef NV_TPK_NUVIO_HOME
   // 10.11 remote long-Enter (Methods-05 startPendingProfileHold /
   // completePendingProfileHold): the keydown arms via psArmarOk (Methods-07
@@ -2518,10 +2627,12 @@ void perfilsel_evento(const SDL_Event *e) {
   // the pointer layer never synthesizes a hold RETURN.  The legacy escolher()
   // branch below stays only for the flag-off build.
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-    if (m > 0 && foco == m && !e->key.repeat) { cloneEditorCriarAbrir(); return; }
+    if (m > 0 && foco == m && !e->key.repeat) { psCancelarOk(); cloneEditorCriarAbrir(); return; }
     if (foco >= 0 && foco < m) psArmarOk(e->key.repeat, foco, SDL_GetTicks());
+    else psCancelarOk();
     return;
   }
+  psCancelarOk();
 #endif
 #ifdef NV_TPK_NUVIO_HOME
   if (k == SDLK_RIGHT) { if (foco < clone01UltimoSlot(m)) foco++; }
@@ -2700,13 +2811,34 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     else
 #endif
     if (resultado == 1) {
-      const ContaPerfil *p = perfis_item(pinDe);
+      int alvo = atomic_load(&pinIndice);
+      const ContaPerfil *p = NULL;
+      if (alvo > 0) {
+        int j, m = perfis_n();
+        for (j = 0; j < m; j++) {
+          const ContaPerfil *c = perfis_item(j);
+          if (c && c->indice == alvo) { p = c; break; }
+        }
+      } else {
+        p = perfis_item(pinDe);
+      }
       // Gravar o perfil ativo e do fio de desenho, nunca do fio da rede: e ele
-      // que escreve em disco e que o resto do app le todo quadro.
-      if (p) perfis_definir_ativo(p->indice);
+      // que escreve em disco e que o resto do app le todo quadro. Resolve by
+      // profile_index so a reorder during verification never unlocks another
+      // person's profile.
       memset(pin, 0, sizeof pin);
+#ifdef NV_TPK_NUVIO_HOME
+      memset(pinRascunho, 0, sizeof pinRascunho);
+      memset(pinAtualTela, 0, sizeof pinAtualTela);
+#endif
+      pinIndice = 0;
       pinDe = -1;
-      concluido = 1;
+      if (p) {
+        perfis_definir_ativo(p->indice);
+        concluido = 1;
+      } else {
+        pinRede = 1;
+      }
     } else if (resultado == -2) {
       pinRede = 1;
       memset(pin, 0, sizeof pin);
@@ -2734,9 +2866,17 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     // overlay stays closed. Replies landing while any overlay is open never
     // reach this slot (fioDefinir/fioRemover drop them), so a fresh
     // overlay/session cannot be clobbered.
-    const ContaPerfil *p = perfis_item(pinAtrasadoSlot);
+    int idxAtrasado = atomic_load(&pinAtrasadoIndice);
+    const ContaPerfil *p = NULL;
+    if (idxAtrasado > 0) {
+      int j, m = perfis_n();
+      for (j = 0; j < m; j++) {
+        const ContaPerfil *c = perfis_item(j);
+        if (c && c->indice == idxAtrasado) { p = c; break; }
+      }
+    }
     atomic_store(&resultadoPinAtrasado, 0);
-    pinAtrasadoSlot = -1;
+    atomic_store(&pinAtrasadoIndice, -1);
     snprintf(pinAvisoOk, sizeof pinAvisoOk, "%s",
              atrasado == 2 ? clone01PinRemovida(p ? p->nome : "")
                            : clone01PinSalvo(p ? p->nome : ""));
@@ -2759,16 +2899,28 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
       // accepted route also raises the action toast — saved for the set
       // flow (Methods-06:34-41), removed for verify-remove (:51-68),
       // mounted screen-level at mount.js:259.
-      const ContaPerfil *p = perfis_item(pinDe);
+      const ContaPerfil *p = NULL;
+      int alvo = atomic_load(&pinIndice);
+      if (alvo > 0) {
+        int j, m = perfis_n();
+        for (j = 0; j < m; j++) {
+          const ContaPerfil *c = perfis_item(j);
+          if (c && c->indice == alvo) { p = c; break; }
+        }
+      } else {
+        p = perfis_item(pinDe);
+      }
       snprintf(pinAvisoOk, sizeof pinAvisoOk, "%s",
                pinRemover ? clone01PinRemovida(p ? p->nome : "")
                           : clone01PinSalvo(p ? p->nome : ""));
       pinAvisoOkAte = agora + CLONE01_PIN_TOAST_MS;
       memset(pin, 0, sizeof pin);
-      pinRascunho[0] = 0;
+      memset(pinRascunho, 0, sizeof pinRascunho);
       pinSetEtapa = 0;
+      pinMudar = 0;
       pinRemover = 0;
-      pinAtualTela[0] = 0;
+      memset(pinAtualTela, 0, sizeof pinAtualTela);
+      pinIndice = 0;
       pinDe = -1;
     } else {
       // Boolean contract: every non-acceptance is the official save failure,
@@ -2974,7 +3126,7 @@ static void desenhaPin(void) {
 #else
     { "1","2","3", "4","5","6", "7","8","9", "","0","←" };
 #endif
-  const ContaPerfil *p = perfis_item(pinDe);
+  const ContaPerfil *p = pinPerfilAtual();
   float largura = PS_TECLA_COLS * PS_TECLA + (PS_TECLA_COLS - 1) * PS_TECLA_GAP;
   float x0 = (NV_TELA_W - largura) * 0.5f;
   float y0 = 540.0f;
@@ -3037,8 +3189,8 @@ static void desenhaPin(void) {
     for (k = 0; k < CLONE01_PIN_BOX_N; k++) {
       GfxRect b = { clone01PinBoxX((float)k) + deslocamento, boxY,
                     CLONE01_PIN_BOX_W, CLONE01_PIN_BOX_H };
-      int ativo = clone01PinBoxAtiva(k, n, erro, verificando);
-      float borda = clone01PinBoxBorda(k, n, erro, verificando);
+      int ativo = clone01PinBoxAtiva(k, n, erro, verificando || pinGravando);
+      float borda = clone01PinBoxBorda(k, n, erro, verificando || pinGravando);
       float br = 1.0f, bg = 1.0f, bb = 1.0f, ba = 0.0f;
       if (erro) {
         br = 49.0f / 255.0f; bg = 24.0f / 255.0f; bb = 24.0f / 255.0f; ba = 0.76f;
@@ -3058,7 +3210,7 @@ static void desenhaPin(void) {
         gfx_cor(d, 0.5f, erro ? 0.89f : 1.0f, erro ? 0.36f : 1.0f,
                 erro ? 0.36f : 1.0f, 0.96f * a);
       }
-      if (clone01PinCursorVisivel(n, erro, verificando) && ativo) {
+      if (clone01PinCursorVisivel(n, erro, verificando || pinGravando) && ativo) {
         GfxRect c = { b.x + (b.w - CLONE01_PIN_CURSOR_W) * 0.5f,
                       b.y + (b.h - CLONE01_PIN_CURSOR_H) * 0.5f,
                       CLONE01_PIN_CURSOR_W, CLONE01_PIN_CURSOR_H };
@@ -3076,10 +3228,10 @@ static void desenhaPin(void) {
                     + col * (PS_TECLA + PS_TECLA_GAP),
                     padY + lin * (PS_TECLA_ALT + PS_TECLA_GAP),
                     PS_TECLA, PS_TECLA_ALT };
-      int f = (k == pinFoco && !verificando);
+      int f = (k == pinFoco && !verificando && !pinGravando);
       TxtLinha l;
       if (k == PS_PIN_VAZIO) continue;
-      if (pinDe >= 0 && !verificando && !preparando)
+      if (pinDe >= 0 && !verificando && !pinGravando && !preparando)
         ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, k, pinDe);
       if (f) {
         gfx_cor(r, PS_TECLA_RAIO, NV_COR_FOCO_R, NV_COR_FOCO_G, NV_COR_FOCO_B, a);
