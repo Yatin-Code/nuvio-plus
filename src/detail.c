@@ -80,6 +80,7 @@ static TituloTempo detalheTempo;
 #include "fundo.h"
 #include "notasui.h"
 #include <stdio.h>
+#include <ctype.h>
 #include <string.h>
 #include <strings.h>
 #include <math.h>
@@ -95,6 +96,53 @@ static TituloTempo detalheTempo;
 static void ponteiroDetalhe(int r, int c);   // ponteiro do Magic Remote (#99)
 static int moverFileira(int dy);
 static void heroReiniciar(void);
+
+// Series-like type check (matches detailSeriesLikeType.test.mjs except "tv",
+// which native C reserves for live TV channels across salvospainel/ctxmenu/
+// fontecache/livetv_regras/spotlight and tests/detail_layout.c).
+static int detTipoEhSerie(const char *tipo, int incluiAnime) {
+  char norm[32];
+  size_t n = 0;
+  if (!tipo) return 0;
+  while (*tipo && (unsigned char)*tipo <= ' ') tipo++;
+  while (*tipo && n + 1 < sizeof norm) {
+    unsigned char ch = (unsigned char)*tipo++;
+    if (ch <= ' ') break;
+    norm[n++] = (char)tolower(ch);
+  }
+  norm[n] = 0;
+  while (*tipo && (unsigned char)*tipo <= ' ') tipo++;
+  if (*tipo || !n) return 0;
+  if (!strcmp(norm, "series") || !strcmp(norm, "show") ||
+      !strcmp(norm, "tvshow")) return 1;
+  return incluiAnime && !strcmp(norm, "anime");
+}
+// Canonical season tab order (matches seasonNavigation.js seasonTabOrder):
+// unique non-negative seasons, regular (>0) ascending, specials (0) last.
+static int detTempOrdem(const CatItem *ci, int out[CAT_TEMP_MAX]) {
+  int i, j, n = 0, raw;
+  if (!ci || ci->nTemporadas <= 0) return 0;
+  raw = ci->nTemporadas < CAT_TEMP_MAX ? ci->nTemporadas : CAT_TEMP_MAX;
+  for (i = 0; i < raw; i++) {
+    int s = ci->temporadas[i], dup = 0;
+    if (s < 0) continue;
+    for (j = 0; j < n; j++) if (out[j] == s) { dup = 1; break; }
+    if (!dup && n < CAT_TEMP_MAX) out[n++] = s;
+  }
+  for (i = 0; i < n; i++) {
+    for (j = i + 1; j < n; j++) {
+      if (out[j] > 0 && (out[i] == 0 || out[j] < out[i])) {
+        int tmp = out[i]; out[i] = out[j]; out[j] = tmp;
+      }
+    }
+  }
+  return n;
+}
+static int detTempIndice(const CatItem *ci, int numero) {
+  int ord[CAT_TEMP_MAX], n = detTempOrdem(ci, ord), k;
+  for (k = 0; k < n; k++) if (ord[k] == numero) return k;
+  return -1;
+}
 
 static int detalheRetrato(void) {
 #ifdef NV_TOUCH_UI
@@ -308,7 +356,7 @@ static int nuvioMovie(void) {
 // hero draw/skin applies to series too, with its own label/action map below.
 static int nuvioSeries(void) {
   const CatItem *ci = cat_item(idx);
-  return ci && !strcmp(ci->tipo, "series") && !detalheRetrato() &&
+  return ci && detTipoEhSerie(ci->tipo, 1) && !detalheRetrato() &&
          ajustes_home_layout() == HOME_LAYOUT_MODERNA;
 }
 static int nuvioHero(void) { return nuvioMovie() || nuvioSeries(); }
@@ -342,6 +390,8 @@ static void nuvioRotuloSerie(char *buf, size_t tam, int origem, int temp,
              progTemp, progEpis);
   else if (origem == 3 && epis > 0)
     snprintf(buf, tam, en ? "Next S%dE%d" : i18n("Próximo T%dE%d"), temp, epis);
+  else if (origem == 0 && temp >= 0 && epis > 0)
+    snprintf(buf, tam, en ? "Play S%d E%d" : i18n("Assistir T%dE%d"), temp, epis);
   else
     snprintf(buf, tam, "%s", en ? "Play" : i18n("Reproduzir"));
 }
@@ -1279,8 +1329,8 @@ static void progAbrirTemporada(int col) {
   const CatItem *ci = cat_item(idx);
   int k, c, q;
   if (!ci || col < 0 || col >= d->n) return;
-  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == d->t[col].numero) break;
-  if (k >= ci->nTemporadas) return;
+  k = detTempIndice(ci, d->t[col].numero);
+  if (k < 0) return;
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   irParaTemporada(k, 0);
@@ -1327,8 +1377,8 @@ static void tocarAleatorio(void) {
   const CatItem *ci = cat_item(idx);
   int t, e, k, c, q;
   if (!ci || !sortearEpisodio(&t, &e)) return;
-  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
-  if (k >= ci->nTemporadas) return;
+  k = detTempIndice(ci, t);
+  if (k < 0) return;
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   irParaTemporada(k, 0);
@@ -1380,8 +1430,8 @@ static void tocarShuffleNuvio(void) {
 fim:
   free(arrT); free(arrE); free(visto); free(exibido);
   if (pick < 0) return;
-  for (k = 0; k < ci->nTemporadas; k++) if (ci->temporadas[k] == t) break;
-  if (k >= ci->nTemporadas) return;
+  k = detTempIndice(ci, t);
+  if (k < 0) return;
   temporada = k;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
   irParaTemporada(k, 0);
@@ -1404,7 +1454,8 @@ fim:
 // (dir>0) ou primeira (dir<0) coluna e existe temporada do outro lado.
 static int detail_ep_borda(int dir) {
   const CatItem *ci = cat_item(idx);
-  int nt = ci && ci->nTemporadas > 0 ? ci->nTemporadas : 1, nova = temporada + dir, q, col;
+  int ord[CAT_TEMP_MAX], nt = detTempOrdem(ci, ord), nova = temporada + dir, q, col;
+  if (nt < 1) nt = 1;
   if (nova < 0 || nova >= nt) return 0;
   if (dir > 0 ? foco.coluna < foco.nColunas[SEC_EPISODIOS] - 1 : foco.coluna > 0) return 0;
   temporada = nova;
@@ -1415,7 +1466,7 @@ static int detail_ep_borda(int dir) {
   foco.fileira = SEC_EPISODIOS; foco.coluna = col;
   epAncora = col; foco.colunaLembrada[SEC_EPISODIOS] = col;
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(temporada);
-  { const CatEp *ep = cat_episodio(idx, epAbsoluto(col));
+  { const CatEp *ep = q > 0 ? cat_episodio(idx, epAbsoluto(col)) : NULL;
     comEpT = ep ? ep->temporada : 0; comEpE = ep ? ep->episodio : 0; }
   return 1;
 }
@@ -1630,7 +1681,7 @@ static const char *ABA_ROTULO[ABA_NFIXAS] = {
 // Nota do IMDb do titulo aberto, 0 quando nao ha.
 static int notaDe(int i) {
   const CatItem *ci = cat_item(i);
-  return ci ? imdbnota_obter(ci->imdb, ci->nota, !strcmp(ci->tipo,"series")) : 0;
+  return ci ? imdbnota_obter(ci->imdb, ci->nota, detTipoEhSerie(ci->tipo, 1)) : 0;
 }
 // O que a secao "Notas" e a linha do titulo sabem do titulo aberto: as notas de
 // cada fonte (as que a pessoa escondeu em Ajustes ja chegam zeradas, e o IMDb
@@ -1903,8 +1954,10 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
 }
 static int ehSerie(void) {
   const CatItem *ci = cat_item(idx);
+  const char *p;
   if (!ci) return 0;
-  if (ci->tipo[0]) return strcmp(ci->tipo, "series") == 0;
+  for (p = ci->tipo; *p && (unsigned char)*p <= ' '; p++) {}
+  if (*p) return detTipoEhSerie(ci->tipo, 1);
   return cat_n_episodios(idx) > 0;
 }
 
@@ -2075,8 +2128,8 @@ static void abrirInterno(const HomeItem *it) {
     }
     if (achou && ci0) {
       int k, n = cat_n_episodios(idx), i, col = 0, achouCol = -1;
-      for (k = 0; k < ci0->nTemporadas; k++)
-        if (ci0->temporadas[k] == t) { temporada = k; break; }
+      k = detTempIndice(ci0, t);
+      if (k >= 0) temporada = k;
       for (i = 0; i < n; i++) {
         const CatEp *ep = cat_episodio(idx, i);
         if (!ep || ep->temporada != t) continue;
@@ -2559,19 +2612,19 @@ static void comentariosEscolher(void) {
   if (n <= 0) return;
   // Voltar das temporadas deixa a pagina em outra temporada que a confirmada:
   // reabrir volta para a do episodio de comEpT/comEpE.
-  if (comEpE > 0 && ci && ci->nTemporadas > 0 && temporadaEm(temporada) != comEpT)
-    for (k = 0; k < ci->nTemporadas; k++)
-      if (ci->temporadas[k] == comEpT) {
-        temporada = k;
-        irParaTemporada(k, 0);
-        foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
-        n = foco.nColunas[SEC_EPISODIOS] = epVisiveis();
-        for (c = 0; c < n; c++) {
-          const CatEp *e = cat_episodio(idx, epAbsoluto(c));
-          if (e && e->episodio == comEpE) { epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c; break; }
-        }
-        break;
+  if (comEpE > 0 && ci && ci->nTemporadas > 0 && temporadaEm(temporada) != comEpT) {
+    k = detTempIndice(ci, comEpT);
+    if (k >= 0) {
+      temporada = k;
+      irParaTemporada(k, 0);
+      foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(k);
+      n = foco.nColunas[SEC_EPISODIOS] = epVisiveis();
+      for (c = 0; c < n; c++) {
+        const CatEp *e = cat_episodio(idx, epAbsoluto(c));
+        if (e && e->episodio == comEpE) { epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c; break; }
       }
+    }
+  }
   comPicando = 1;
   foco.fileira = SEC_EPISODIOS;
   foco.coluna = foco.colunaLembrada[SEC_EPISODIOS];
@@ -2816,8 +2869,10 @@ static float alturaSecao(int r) {
 // Quantas ABAS de temporada a serie tem (sem o botao de aleatorio).
 static int nTemps(void) {
   const CatItem *ci = cat_item(idx);
+  int ord[CAT_TEMP_MAX], n;
   if (!ehSerie() || !ci || ci->nTemporadas <= 0) return 0;
-  return ci->nTemporadas < N_ITENS - 1 ? ci->nTemporadas : N_ITENS - 1;
+  n = detTempOrdem(ci, ord);
+  return n < N_ITENS - 1 ? n : N_ITENS - 1;
 }
 // O botao de episodio aleatorio e a PRIMEIRA coluna da fileira, antes da
 // Temporada 1 (dono, #205): no fim de uma serie de muitas temporadas ele caia
@@ -3029,7 +3084,7 @@ static int temInicio(void) {
 static int temRecomendar(void) {
   const CatItem *ci = cat_item(idx);
   if (!recomenda_ativo() || !ci || !ci->imdb[0]) return 0;
-  return !strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series");
+  return !strcmp(ci->tipo, "movie") || detTipoEhSerie(ci->tipo, 1);
 }
 // O BOTAO "LEMBRAR-ME", e as duas condicoes para ele existir.
 //
@@ -3072,7 +3127,7 @@ static Uint32 lembreteEm;
 static int temArte(void) {
   const CatItem *ci = cat_item(idx);
   if (!ci || (!ci->imdb[0] && ci->tmdb <= 0)) return 0;
-  return !strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series");
+  return !strcmp(ci->tipo, "movie") || detTipoEhSerie(ci->tipo, 1);
 }
 // "ASSISTIR TRAILER" (#234): a primeira linha da ilha "Mais opcoes". So
 // existe quando ha trailer para tocar (fonte conhecida na ordem do ajuste, ou
@@ -3081,7 +3136,7 @@ static int temArte(void) {
 // autoplay desligado e justamente quando a pessoa o procura.
 static int temTrailer(void) {
   const CatItem *ci = cat_item(idx);
-  if (!ci || (strcmp(ci->tipo, "movie") && strcmp(ci->tipo, "series"))) return 0;
+  if (!ci || (strcmp(ci->tipo, "movie") && !detTipoEhSerie(ci->tipo, 1))) return 0;
   if (trailer_suportado() && trailerFonte(0, NULL, 1)) return 1;
   return extras_n_trailers() > 0;
 }
@@ -3091,7 +3146,7 @@ static int temTrailer(void) {
 static int temExplorar(void) {
   const CatItem *ci = cat_item(idx);
   if (!ci || !ci->titulo[0]) return 0;
-  return !strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series");
+  return !strcmp(ci->tipo, "movie") || detTipoEhSerie(ci->tipo, 1);
 }
 // "MAIS OPCOES" (dono, 06/10/2026: "muitos botoes na pagina de titulos"): o
 // trailer, o Explorar, o Trocar arte e o Recomendar sairam da linha e moram
@@ -4084,8 +4139,13 @@ static void detail_evento_(const SDL_Event *e) {
   // episodio). Direita no ultimo -> primeiro da proxima; esquerda no primeiro
   // -> ultimo da anterior. Na primeira/ultima temporada nada muda (esquerda no
   // primeiro da T1 continua pedindo o menu lateral).
-  if (ehSerie() && foco.fileira == SEC_EPISODIOS && (k == SDLK_LEFT || k == SDLK_RIGHT) &&
-      detail_ep_borda(k == SDLK_RIGHT ? 1 : -1)) return;
+  if (ehSerie() && foco.fileira == SEC_EPISODIOS && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    int dir = k == SDLK_RIGHT ? 1 : -1;
+    int naBorda = dir > 0 ? (foco.coluna >= foco.nColunas[SEC_EPISODIOS] - 1)
+                          : (foco.coluna <= 0);
+    if (naBorda && e->key.repeat) return;
+    if (detail_ep_borda(dir)) return;
+  }
   // NOTAS: uma parada so (o numero grande); esquerda pede o menu, direita nao
   // anda, cima/baixo saem pela regra comum.
   if (foco.fileira == SEC_NOTAS) {
@@ -4409,9 +4469,10 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   int menuT,menuE;
   if (aberto && episodios_menu_trocou(&menuT,&menuE)) {
     const CatItem *ci=cat_item(idx);
-    for (int i=0;ci && i<ci->nTemporadas;i++) if (ci->temporadas[i]==menuT) {
-      if (temporada!=i) irParaTemporada(i,0);
-      temporada=i; break;
+    int kt = detTempIndice(ci, menuT);
+    if (kt >= 0) {
+      if (temporada!=kt) irParaTemporada(kt,0);
+      temporada=kt;
     }
     for (int c=0;c<epVisiveis();c++) {
       const CatEp *ep=cat_episodio(idx,epAbsoluto(c));
@@ -4483,6 +4544,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // teclado fecha.
   if (trailer_suportado()) {
     int topo = !saindo && nivel == 0 && !pessoaAberta && !episodios_menu_aberto() &&
+               !sinopse_aberta() && !detmais_aberto() && !amtui_aberta() &&
                !trocaarte_aberto() &&
                !pedReproduzir && !pedFontes && !player_aberto() &&
                pg < 0.05f && scrollY < 1.0f &&
@@ -6344,8 +6406,8 @@ static void heroWeb(float a, float desloc) {
 // a 2, e a lista abaixo nao batia com o rotulo.
 static int temporadaEm(int c) {
   const CatItem *ci = cat_item(idx);
-  if (ci && ci->nTemporadas > 0)
-    return (c >= 0 && c < ci->nTemporadas) ? ci->temporadas[c] : ci->temporadas[0];
+  int ord[CAT_TEMP_MAX], n = detTempOrdem(ci, ord);
+  if (n > 0) return (c >= 0 && c < n) ? ord[c] : ord[0];
   return c + 1;
 }
 static void rotuloTemporada(int c, char *dst, size_t n) {

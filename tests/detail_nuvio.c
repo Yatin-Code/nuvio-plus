@@ -1,15 +1,11 @@
 // Opt-in Nuvio 1.4.9 movie detail checks. Reuse detail_layout.c's offline
 // stubs and fixtures, but drive only the preview actions. Compiled with
 // -DNV_TPK_NUVIO_HOME by tests/detail_nuvio.sh.
-// 21: capture the synthetic entity folder instead of opening the real browse,
-// and fake the vertudo layer (open/closed + keys) so the Detail<->entity stack
-// can be exercised without a screen.
+// Check the router request separately from the legacy stack fixture.
 #define NV_TEST_ENTITY_HOOK
-#define vertudo_colecao capturarVertudo
 #define main detail_layout_base_main
 #include "detail_layout.c"
 #undef main
-#undef vertudo_colecao
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,22 +16,19 @@ void extras_shot_relacionados_ids(const char *const *titulo, const char *const *
                                   const char *const *poster, const char *const *imdb,
                                   int n);
 
-static ColFolder capturadaPasta;
-static ColSource capturadas[8];
-static int capturadaN;
-// A grade de mentira: aberta pelo detalhe e fechada pelo Voltar.
 static int falsoEntidadeAberta, falsoEntidadeTeclas, falsoEntidadeVoltar;
-void capturarVertudo(const ColFolder *f) {
-  capturadaN = 0;
-  memset(&capturadaPasta, 0, sizeof capturadaPasta);
-  memset(capturadas, 0, sizeof capturadas);
-  if (!f) return;
-  capturadaPasta = *f;
-  capturadaN = f->nSources < 8 ? f->nSources : 8;
-  for (int i = 0; i < capturadaN; i++) capturadas[i] = f->sources[i];
-  capturadaPasta.sources = capturadas;
-  falsoEntidadeAberta = 1;
+#ifdef NV_TPK_NUVIO_HOME
+static void checkRoute(const char *kind, const char *id, const char *name) {
+  char tipo[16], numero[24], fonte[16], nome[96];
+  assert(detail_pediu_entidade(tipo, sizeof tipo, numero, sizeof numero,
+                               fonte, sizeof fonte, nome, sizeof nome));
+  assert(!strcmp(tipo, kind) && !strcmp(numero, id));
+  assert(!strcmp(fonte, "movie") && !strcmp(nome, name));
+  assert(!detail_pediu_entidade(NULL, 0, NULL, 0, NULL, 0, NULL, 0));
+  assert(aberto && !saindo && !entidadeSob && !entidadePilha);
+  assert(foco.fileira == SEC_ESTUDIOS && scrollY == 321.0f);
 }
+#endif
 
 static int falsoGradeAberta(void) { return falsoEntidadeAberta; }
 static void falsoGradeEvento(const SDL_Event *e) {
@@ -556,11 +549,7 @@ int main(void) {
   fixturePessoaFalhou = fixturePessoaCarregando = fixtureRetries = 0;
   puts("20 actor error dispatch, Retry and Back: ok");
 
-  // 21: OK num logo de produtora/rede monta a pasta completa do TMDB e a
-  // pagina do titulo FICA (cede teclado/tela). O Voltar da grade devolve esta
-  // mesma pagina com foco e rolagem; se um titulo foi aberto a partir da
-  // grade, o Voltar final reabre o titulo de origem. A grade real e do
-  // vertudo; aqui ela e simulada pelos ganchos.
+  // 21: app.c consumes the entity request and opens tmdb_browse_router.
   {
     const char *nomes[] = {"Sample Studios", "Sample Network"};
     const long ids[] = {42, 99};
@@ -585,15 +574,11 @@ int main(void) {
     SDL_Delay(5);
     ok();
     assert(aberto && !saindo);              // o detalhe NAO sai de cena
-    assert(entidadeSob && entidadePilha);   // a grade esta por cima
-    assert(capturadaN == 6);
-    assert(!strcmp(capturadaPasta.title, "Sample Studios"));
-    assert(!strcmp(capturadaPasta.id, "tmdb-company-42"));
-    assert(!strcmp(capturadaPasta.logo,
-                   "https://image.tmdb.org/t/p/w185/studio.png"));
-    assert(!strcmp(capturadaPasta.sources[0].midia, "MOVIE"));
-    assert(!strcmp(capturadaPasta.sources[3].midia, "TV"));
+    checkRoute("company", "42", "Sample Studios");
 
+    // Simulate the old overlay explicitly for its separate Back tests.
+    entidadeGuardarOrigem();
+    falsoEntidadeAberta = 1;
     // As teclas vao para a grade, nao para a pagina de baixo.
     { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_LEFT;
       detail_evento(&e);
@@ -606,14 +591,12 @@ int main(void) {
     assert(idx == 0 && nivel == 1 && botao == 1 && scrollY == 321.0f);
     assert(foco.fileira == SEC_ESTUDIOS && foco.coluna == 0);
 
-    // Rede: so as tres fileiras de serie; a pagina tambem fica por baixo.
     falsoEntidadeVoltar = 0;
     foco.coluna = 1;
     ok();
-    assert(aberto && !saindo && entidadeSob && capturadaN == 3);
-    assert(!strcmp(capturadaPasta.id, "tmdb-network-99"));
-    assert(!strcmp(capturadaPasta.sources[0].tmdbTipo, "NETWORK"));
-    assert(!strcmp(capturadaPasta.sources[0].midia, "TV"));
+    checkRoute("network", "99", "Sample Network");
+    entidadeGuardarOrigem();
+    falsoEntidadeAberta = 1;
 
     // Titulo aberto A PARTIR da grade (o app.c chama detail_abrir): a pagina
     // de origem some para tras, mas a pilha continua guardada.
@@ -644,9 +627,9 @@ int main(void) {
       const char *l2[] = {""};
       extras_shot_estudios(n2, i2, r2, l2, 1); }
     aberto = 1; saindo = 0; nivel = 1; foco.coluna = 0;
-    { int antes = capturadaN;
-      ok();
-      assert(!saindo && !entidadeSob && capturadaN == antes); }
+    ok();
+    assert(!saindo && !entidadeSob);
+    assert(!detail_pediu_entidade(NULL, 0, NULL, 0, NULL, 0, NULL, 0));
     detail_test_entidade_hooks(NULL, NULL);
     falsoEntidadeAberta = 0;
     extras_shot_estudios(NULL, NULL, NULL, NULL, 0);
