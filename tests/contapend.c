@@ -79,6 +79,7 @@ static Vis vis[SV_MAX]; static int nVis;
 typedef struct { int perfil; char id[24]; long long added; } Lib;
 static Lib lib[SV_MAX]; static int nLib;
 static int fora, falhaOffset = -1, nPushLib, nPushVis, nDelVis, nPull;
+static int editDuringPush, ignorePush, failReadback;
 static char ultimoPushLib[1 << 20];
 
 static int achaVis(int p, const char *id, int t, int e) {
@@ -142,6 +143,13 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
     int i, j;
     assert(strstr(corpo, "\"p_origin_client_id\":\"cliente-teste\""));
     nPushLib++;
+    if (editDuringPush) {
+      editDuringPush = 0;
+      assert(contapend_lista("pp-live:svt1","movie","","",0));
+      assert(contapend_lista("pp-live:svt1","movie","New name","",1));
+    }
+    if (ignorePush) return strdup("null");
+    if (failReadback) falhaOffset = 0;
     snprintf(ultimoPushLib, sizeof ultimoPushLib, "%s", corpo);
     // SUBSTITUI a lista do perfil (o pior caso).
     for (i = j = 0; i < nLib; i++) if (lib[i].perfil != p) lib[j++] = lib[i];
@@ -185,6 +193,26 @@ int main(int argc, char **argv) {
     VistoPar pair = {1, 1};
     contapend_relogio(relogio);
     zerar();
+    if (!strcmp(argv[1], "stale") || !strcmp(argv[1], "missing") || !strcmp(argv[1], "readback")) {
+      editDuringPush = !strcmp(argv[1], "stale");
+      failReadback = !strcmp(argv[1], "readback");
+      ignorePush = !strcmp(argv[1], "missing");
+      assert(contapend_lista("pp-live:svt1","movie","Original","",1));
+      contapend_enviar();
+      assert(contapend_lista_pendente("pp-live:svt1"));
+      perfil = 2;
+      assert(!contapend_lista_pendente("pp-live:svt1"));
+      perfil = 1;
+      reabrir();
+      assert(contapend_lista_pendente("pp-live:svt1"));
+      ignorePush = failReadback = 0; falhaOffset = -1;
+      assert(contapend_enviar() == 1);
+      assert(!contapend_lista_pendente("pp-live:svt1"));
+      assert(temLib(1,"pp-live:svt1") && !temLib(2,"pp-live:svt1"));
+      assert(nPushLib == (!strcmp(argv[1],"missing") ? 2 : 1));
+      puts("library revision and profile isolation: ok");
+      return 0;
+    }
     if (!strcmp(argv[1], "retry")) {
       contapend_reenviar_com(retry);
       assert(contapend_gesto("tt0903747", "series", &pair, 1, 1,

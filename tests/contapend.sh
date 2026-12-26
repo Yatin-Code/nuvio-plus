@@ -17,6 +17,9 @@ for modo in off on; do
     "$tmp/contapend-$modo" "$@"
   else
     rc=0
+    "$tmp/contapend-$modo" stale || rc=1
+    "$tmp/contapend-$modo" readback || rc=1
+    "$tmp/contapend-$modo" missing || rc=1
     "$tmp/contapend-$modo" retry || rc=1
     "$tmp/contapend-$modo" progress || rc=1
     "$tmp/contapend-$modo" || rc=1

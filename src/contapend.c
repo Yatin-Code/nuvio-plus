@@ -47,6 +47,7 @@ typedef struct {
   int  temp, ep;       // 0/0 = titulo inteiro (season/episode nulos)
   long long ms;        // quando a pessoa fez o gesto
   long long confMs;
+  unsigned long long revision;  // Local library snapshot identity, independent of wall time.
   char nome[160];
   int destinos;       // Pending watched destinations; zero keeps local evidence.
   char poster[NV_ARTE_URL_MAX];   // o de CatItem.poster (#433); o arquivo e texto com TAB
@@ -54,6 +55,9 @@ typedef struct {
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static Ent *ents;
+// Protected by trava. Reloaded records get fresh identities so an in-flight
+// reply cannot acknowledge a replacement, even after a clock rollback.
+static unsigned long long libraryRevision;
 static int nEnt, capEnt, carregado;
 static char usuario[80];
 static long long (*relogio)(void);
@@ -205,6 +209,7 @@ static void lerArquivo(void) {
       if (k > 10) snprintf(e->nome, sizeof e->nome, "%s", c[10]);
       if (k > 11) snprintf(e->poster, sizeof e->poster, "%s", c[11]);
       e->destinos = k > 12 ? atoi(c[12]) : (e->conf ? 0 : VISTO_CONTA);
+      if (e->sup == 'L') e->revision = ++libraryRevision;
       if (e->perfil > 0) nEnt++;
     }
     linha = fim ? fim + 1 : NULL;
@@ -278,6 +283,7 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
     x->temp = t;
     x->ep = e;
   }
+  if (sup == 'L') x->revision = ++libraryRevision;
   x->op = op;
   x->conf = 0;
   x->destinos = VISTO_CONTA;
@@ -437,7 +443,8 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
   if (carregado && !strcmp(usuario, usu)) {
     for (i = 0; i < n; i++) {
       k = achar(env[i].sup, env[i].perfil, env[i].id, env[i].temp, env[i].ep);
-      if (k >= 0 && ents[k].op == env[i].op && ents[k].ms == env[i].ms && !ents[k].conf) {
+      if (k >= 0 && ents[k].op == env[i].op && ents[k].ms == env[i].ms &&
+          ents[k].revision == env[i].revision && !ents[k].conf) {
         repetirOverrides(&ents[k], destino);
         ents[k].destinos &= ~destino;
         ents[k].conf = !ents[k].destinos;
@@ -487,7 +494,8 @@ static void superar(const char *usu, const Ent *env) {
   pthread_mutex_lock(&trava);
   if (carregado && !strcmp(usuario, usu)) {
     k = achar(env->sup, env->perfil, env->id, env->temp, env->ep);
-    if (k >= 0 && ents[k].op == env->op && ents[k].ms == env->ms) { tirar(k); gravar(); }
+    if (k >= 0 && ents[k].op == env->op && ents[k].ms == env->ms &&
+        ents[k].revision == env->revision) { tirar(k); gravar(); }
   }
   pthread_mutex_unlock(&trava);
 }
@@ -791,26 +799,31 @@ static int enviarLista(const char *usu, int perfil, Ent *ops, int n) {
   paginasLivrar(&pg);
   if (!ok) { free(usado); return -1; }
 
-  // CONFERENCIA: um pull a mais so quando algo mudou. E a prova, no log, de que
-  // o push fez o que se esperava — inclusive se o servidor NAO apagar os
-  // tirados (ai a linha diz, e a entrada fica oculta aqui ate a poda).
+  // A successful write response alone does not prove membership. On retry,
+  // the initial pull resolves already-applied changes without another write.
+  int incomplete = 0;
   { Paginas v;
-    if (puxarListaInteira(perfil, &v) >= 0) {
-      int presentes = 0, ausentes = 0;
-      for (i = 0; i < n; i++) {
-        if (usado[i] == 2) continue;
-        if (ops[i].op == '+') presentes += naLista(&v, ops[i].id);
-        else ausentes += !naLista(&v, ops[i].id);
-      }
-      printf("[sync] lista perfil %d: conferido %d linhas; %d de %d salvos "
-             "presentes, %d de %d tirados ausentes\n", perfil, v.nLinhas,
-             presentes, novos, ausentes, tirados);
-      fflush(stdout);
-      paginasLivrar(&v);
-    } }
-  for (i = 0; i < n; i++) if (usado[i] != 2) confirmar(usu, &ops[i], 1, VISTO_CONTA);
+    if (puxarListaInteira(perfil, &v) < 0) { free(usado); return -1; }
+    int presentes = 0, ausentes = 0;
+    for (i = 0; i < n; i++) {
+      if (usado[i] == 2) continue;
+      int present = naLista(&v, ops[i].id);
+      if (ops[i].op == '+') presentes += present;
+      else ausentes += !present;
+      if (present != (ops[i].op == '+')) {
+        usado[i] = 0;
+        incomplete = 1;
+      } else usado[i] = 1;
+    }
+    printf("[sync] lista perfil %d: conferido %d linhas; %d de %d salvos "
+           "presentes, %d de %d tirados ausentes\n", perfil, v.nLinhas,
+           presentes, novos, ausentes, tirados);
+    fflush(stdout);
+    paginasLivrar(&v);
+  }
+  for (i = 0; i < n; i++) if (usado[i] == 1) confirmar(usu, &ops[i], 1, VISTO_CONTA);
   free(usado);
-  return n;
+  return incomplete ? -1 : n;
 }
 
 // ---------------------------------------------------------------- envio
