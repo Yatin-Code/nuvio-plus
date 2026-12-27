@@ -14,7 +14,7 @@
 #include <stddef.h>
 
 // Writes the visual form of `in` into `out` (NUL terminated, at most tam bytes).
-// Returns 0 when the text needs no change (no Hebrew/Arabic codepoint): `out`
+// Returns 0 when the text needs no change (no strong RTL character): `out`
 // is then a byte-identical copy. Returns 1 when it was reshaped/reordered.
 // Returns -1 when `out` was too small for the result or the line is too long
 // to process: `out` then holds the unchanged text, truncated at a character

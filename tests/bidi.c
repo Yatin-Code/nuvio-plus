@@ -57,6 +57,12 @@ int main(void) {
     int i;
     for (i = 0; i < 5; i++) { CHECK(bidi_visual_utf8(t[i], out, sizeof out) == 0); CHECK(!strcmp(out, t[i])); } }
   CHECK(bidi_visual_utf8(NULL, out, sizeof out) == 0 && !out[0]);
+  // T059: a BOM, digits or punctuation alone must not start RTL layout.
+  ESP("bom-latin", "\uFEFFHello!", 0, 0xFEFF, 'H', 'e', 'l', 'l', 'o', '!');
+  ESP("indic-comma", "\u0661\u0662\u0663\u0664\u060C", 0, 0x0661, 0x0662, 0x0663, 0x0664, 0x060C);
+  ESP("indic-time", "\u0661\u0662:\u0663\u0664", 0, 0x0661, 0x0662, ':', 0x0663, 0x0664);
+  ESP("persian-year", "\u06F2\u06F0\u06F1\u06F9", 0, 0x06F2, 0x06F0, 0x06F1, 0x06F9);
+  ESP("question-marks", "\u061F\u061F", 0, 0x061F, 0x061F);
 
   // "سلام": seen + lam-alef(final) + meem(isolated), reversed.
   ESP("salam", "\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85", 1, 0xFEE1, 0xFEFC, 0xFEB3);

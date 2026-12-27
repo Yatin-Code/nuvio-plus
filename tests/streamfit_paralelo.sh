@@ -12,3 +12,6 @@ for c in 1 4; do
     -DSTREAMFITDIAG_CONEXOES=$c tests/streamfit_paralelo.c src/streamfitdiag.c src/redemarca.c src/streamfit.c src/vazao.c src/rede.c src/redeurl.c -o "$tmp/t$c"
   "$tmp/t$c" "$(cat "$tmp/port")"
 done
+cc -std=gnu11 -O1 -g -Isrc -pthread -DSTREAMFITDIAG_CONEXOES=4 \
+  tests/streamfit_ranges.c src/streamfitdiag.c src/redemarca.c src/streamfit.c src/vazao.c -o "$tmp/ranges"
+"$tmp/ranges"

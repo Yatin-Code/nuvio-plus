@@ -128,7 +128,7 @@ int streamfitdiag_medir(const char *url, const char *const *cab, int segundos,
       if (!vivo[e]) continue;
       pthread_join(fio[e], NULL);
       /* Only a real 206 adds; 200 would be the file from byte 0 again. */
-      if (!ok || ex[e].status != 206 || ex[e].m.invalida) continue;
+      if (!ok || !ex[e].ok || ex[e].status != 206 || ex[e].m.invalida) continue;
       for (j = 0; j < ex[e].m.n && j < STREAMFIT_AMOSTRAS_MAX; j++) {
         if (j < m.n) m.kbps[j] += ex[e].m.kbps[j];
         else if (j == m.n) { m.kbps[j] = ex[e].m.kbps[j]; m.n++; }

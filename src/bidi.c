@@ -8,7 +8,7 @@
 #define BIDI_MAX 1024
 
 static int precisa(unsigned c) {
-  return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF);
+  return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC);
 }
 
 // Lenient decoder: invalid bytes become U+FFFD, one byte at a time.
@@ -157,7 +157,7 @@ static int tipo_base(unsigned c) {
   // "c != 0x200E"). Quem chama as tira da saida depois (text.c, visualDe).
   if (c == 0x200F || c == 0x061C) return T_R;
   if (c == 0x060C || c == 0x061B || c == 0x061F || c == 0x066A || c == 0x066B || c == 0x066C || c == 0x06D4) return T_N;
-  if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return T_R;
+  if (precisa(c)) return T_R;
   if (c < 0x41) return T_N;
   if (c <= 0x5A) return T_L;
   if (c <= 0x60) return T_N;
@@ -194,10 +194,10 @@ int bidi_visual_utf8_ex(const char *in, char *out, size_t tam, TemGlifo tem, voi
   int n = 0, i, len, achou = 0, ncl = 0, p, m, maxN = 0, minImp = 255;
   size_t o = 0;
   if (!tam) return 0;
-  // Fast path: scan for any Hebrew/Arabic codepoint.
+  // A BOM, digits and neutral punctuation do not establish RTL direction.
   for (i = 0; s[i];) {
     unsigned c = decodificar(s + i, &len);
-    if (precisa(c)) achou = 1;
+    if (!achou && precisa(c) && tipo_base(c) == T_R && !marca(c)) achou = 1;
     i += len;
     n++;
   }
