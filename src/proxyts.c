@@ -301,6 +301,7 @@ static void pxDormir(const PxConexao *c, int ms) {
 // controle, que os aceita mas nao diz o endereco final: a base dos segmentos
 // e o endereco pedido. O redirecionamento da FONTE ja foi resolvido uma vez em
 // pxAtender (rede_url_final_cab), e e esse endereco que chega aqui.
+// 1 = lista pronta, 0 = falha temporaria, -1 = resposta HTTP definitiva.
 static int pxPlaylist(const char *url, const char *cabs, PxLista *l, char *final, size_t nf) {
   char atual[4096];
   int volta;
@@ -320,10 +321,17 @@ static int pxPlaylist(const char *url, const char *cabs, PxLista *l, char *final
       ctl.max_bytes = 1048576; ctl.cancelado = NULL;
       snprintf(copia, sizeof copia, "%s", cabs);
       b = rede_baixar_bin_medido_controle(atual, 8, pxVetor(copia, v), &ctl, &n, &md);
-      if (b && (md.status < 200 || md.status >= 300)) { free(b); b = NULL; }
+      st = md.status;
     } else
       b = rede_baixar_trecho_st(atual, 8, 0, 1048575, &n, &st, &er, fin, sizeof fin);
-    if (!b || n <= 0) { free(b); return 0; }
+    if (st == 400 || st == 401 || st == 403 || st == 404 || st == 410 || st == 426) {
+      free(b);
+      return -1;
+    }
+    if (!b || n <= 0 || ((st || (cabs && *cabs)) && (st < 200 || st >= 300))) {
+      free(b);
+      return 0;
+    }
     if (fin[0]) snprintf(atual, sizeof atual, "%s", fin);
     if (!pxLer(b, atual, l)) { free(b); return 0; }
     free(b);
@@ -395,7 +403,9 @@ static void pxHls(PxConexao *c, const char *urlLista, const char *cabs) {
 #define l (*lp)
   while (pxViva(c)) {
     int i, novos = 0;
-    if (!pxPlaylist(urlLista, cabs, &l, base, sizeof base)) {
+    int resultado = pxPlaylist(urlLista, cabs, &l, base, sizeof base);
+    if (resultado < 0) break;
+    if (!resultado) {
       if (++falhas >= PX_FALHAS_MAX) { printf("[proxy-ts] playlist falhou %d vezes: fim\n", falhas); break; }
       pxDormir(c, 1000);
       continue;

@@ -7569,7 +7569,7 @@ static int parsearEpisodios(const char *corpo, CatEp *eps, int max) {
       e->episodio = ne;
       { double rating = js_num(p, f, "imdbRating", 0.0);
         // Cinemeta videos use `rating`; other metadata providers use `imdbRating`.
-        if (rating<=0) rating=js_num(p,f,"rating",0.0);
+        if (rating <= 0.0 || rating > 10.0) rating = js_num(p, f, "rating", 0.0);
         if (rating > 0.0 && rating <= 10.0)
           e->notaImdb = (int)(rating * 10.0 + 0.5); }
       js_texto(p, f, "name", e->nome, sizeof e->nome);

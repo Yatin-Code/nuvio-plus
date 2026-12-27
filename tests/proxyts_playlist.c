@@ -2,6 +2,26 @@
 #include "../src/proxyts.c"
 #include <assert.h>
 int ajustes_livetv_resolucao(void) { return 0; }
+// T043: both download paths can return an HTTP error with or without a body.
+static int status, calls;
+static char *fixture(long *n) {
+  const char *body = "#EXTM3U\npart.ts\n";
+  *n = status && status != 426 ? (long)strlen(body) : 0;
+  return *n ? strdup(body) : NULL;
+}
+char *rede_baixar_trecho_st(const char *url, int seconds, long long start, long long end,
+                            long *n, int *st, int *err, char *final, unsigned cap) {
+  calls++;
+  *st = status;
+  if (status == 503 && calls == 1) status = 426;
+  return fixture(n);
+}
+char *rede_baixar_bin_medido_controle(const char *url, int seconds, const char *const *headers,
+                                     const RedeControle *ctl, long *n, RedeMedida *md) {
+  assert(headers && headers[0]);
+  md->status = status;
+  return fixture(n);
+}
 int main(void) {
   static PxLista l;
   const char *base = "https://cdn.example/a/b.m3u8";
@@ -17,5 +37,24 @@ int main(void) {
   assert(pxInicioLista(probe, 8) == probe + 1);
   assert(!pxInicioLista(probe, 7));
   assert(!pxInicioLista(probe, -1));
+  const int codes[] = {400,401,403,404,410,426,0,302,402,416,425,428,500,503,200,206};
+  char final[256];
+  for (int h = 0; h < 2; h++) {
+    for (size_t i = 0; i < sizeof codes / sizeof *codes; i++) {
+      status = codes[i];
+      int result = pxPlaylist(base, h ? "Accept: */*" : NULL, &l, final, sizeof final);
+      assert(result == (i < 6 ? -1 : codes[i] == 200 || codes[i] == 206));
+    }
+  }
+  PxConexao client = {0};
+  client.sessao = atomic_load(&sessaoAtual);
+  status = 426;
+  calls = 0;
+  pxHls(&client, base, NULL);
+  assert(calls == 1);
+  status = 503;
+  calls = 0;
+  pxHls(&client, base, NULL);
+  assert(calls == 2);
   puts("proxyts_playlist: ok");
 }
