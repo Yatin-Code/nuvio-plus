@@ -54,6 +54,9 @@ static int baixar(const char *url, long maxBytes, unsigned prazoMs,
   }
   pthread_mutex_lock(&mt); emCurso = 0; pthread_cond_broadcast(&cv); pthread_mutex_unlock(&mt);
   if (strstr(url, "/ass")) b = ASS;
+  else if (strstr(url, "/rar")) b = "Rar!\x1a\x07";
+  else if (strstr(url, "/7z")) b = "7z\xbc\xaf\x27\x1c";
+  else if (strstr(url, "/short")) b = "Rar!\x1a";
   else if (strstr(url, "/a")) b = SRT_A;
   else if (strstr(url, "/b")) b = SRT_B;
   else if (strstr(url, "/vazio")) b = "nada aqui\n";
@@ -189,6 +192,12 @@ int main(void) {
   abrirPortao(1);
 
   // 6. Explicit failure/unsupported states, never ACTIVE, no document.
+  legenda2_escolher("a00000000000000d1", "https://x.invalid/rar", "en", "P");
+  assert(esperarFim() == LEG2_NAO_SUPORTADA && !legenda2_documento());
+  legenda2_escolher("a00000000000000d2", "https://x.invalid/7z", "en", "P");
+  assert(esperarFim() == LEG2_NAO_SUPORTADA && !legenda2_documento());
+  legenda2_escolher("a00000000000000d3", "https://x.invalid/short", "en", "P");
+  assert(esperarFim() == LEG2_FALHOU);
   legenda2_escolher("a0000000000000006", "https://x.invalid/ass", "en", "P");
   assert(esperarFim() == LEG2_NAO_SUPORTADA && !legenda2_documento());
   legenda2_escolher("a0000000000000007", "https://x.invalid/vazio", "en", "P");

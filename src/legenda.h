@@ -85,6 +85,8 @@ int  legenda_cues(double posSeg, int atrasoMs, LegendaCue *dst, int max);
  * "-->" e um `Dialogue:` nao tem nenhum, entao um ASS perfeitamente valido
  * devolvia ZERO blocos e a tela ficava sem legenda sem dizer por que. */
 int legenda_extrair(const char *corpo, LegendaCue **saida);
+// RAR e 7z identificados pela assinatura, independente do nome e MIME.
+int legenda_arquivo_nao_suportado(const char *bytes, long n);
 // Bytes do arquivo de legenda -> texto UTF-8 terminado em NUL (malloc; o
 // chamador libera). UTF-16 com BOM, UTF-8 (com ou sem BOM), e o resto como
 // Windows-1252, ou 1251 quando o texto e cirilico. `origem` (opcional) diz qual

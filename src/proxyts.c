@@ -103,6 +103,17 @@ static void pxJuntar(const char *base, const char *rel, char *dst, size_t n) {
   snprintf(dst, n, "%.*s/%s", (int)barra, base, rel);
 }
 
+// Probe buffers may not be NUL terminated. Match the same prefix on reload.
+static const char *pxInicioLista(const char *p, long n) {
+  if (!p) return NULL;
+  while (n >= 7) {
+    if (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') { p++; n--; }
+    else if (!memcmp(p, "\xef\xbb\xbf", 3)) { p += 3; n -= 3; }
+    else return !memcmp(p, "#EXTM3U", 7) ? p : NULL;
+  }
+  return NULL;
+}
+
 // Parse a media/master playlist. Automatic uses the highest variant; an
 // explicit resolution uses the nearest height. Re-read settings on each open.
 static int pxLer(const char *texto, const char *base, PxLista *l) {
@@ -112,11 +123,18 @@ static int pxLer(const char *texto, const char *base, PxLista *l) {
   long banda = 0, melhorBanda = -1;
   memset(l, 0, sizeof *l);
   l->alvo = 6;
-  if (!texto || strncmp(texto, "#EXTM3U", 7)) return 0;
+  p = pxInicioLista(texto, texto ? (long)strlen(texto) : 0);
+  if (!p) return 0;
   while (p && *p) {
     size_t k = strcspn(p, "\r\n");
     char linha[1024];
     snprintf(linha, sizeof linha, "%.*s", (int)(k < sizeof linha ? k : sizeof linha - 1), p);
+    if (linha[0] != '#') {
+      size_t ini = strspn(linha, " \t"), fim = strlen(linha);
+      while (fim > ini && (linha[fim - 1] == ' ' || linha[fim - 1] == '\t')) fim--;
+      memmove(linha, linha + ini, fim - ini);
+      linha[fim - ini] = 0;
+    }
     if (!strncmp(linha, "#EXT-X-TARGETDURATION:", 22)) l->alvo = atoi(linha + 22);
     else if (!strncmp(linha, "#EXT-X-MEDIA-SEQUENCE:", 22)) l->seq0 = atol(linha + 22);
     else if (!strncmp(linha, "#EXT-X-ENDLIST", 14)) l->fim = 1;
@@ -643,13 +661,13 @@ static void *pxAtender(void *u) {
       snprintf(copia, sizeof copia, "%s", cabs);
       b = rede_baixar_bin_medido_controle(c->fonte, 8, pxVetor(copia, v), &ctl, &n, &md);
       st = md.status;
-      if (b && n >= 7 && !strncmp(b, "#EXTM3U", 7) && st >= 200 && st < 300) {
+      if (pxInicioLista(b, n) && st >= 200 && st < 300) {
         snprintf(copia, sizeof copia, "%s", cabs);
         if (!rede_url_final_cab(c->fonte, 8, pxVetor(copia, v), fin, sizeof fin, NULL)) fin[0] = 0;
       }
     } else
       b = rede_baixar_trecho_st(c->fonte, 8, 0, 65535, &n, &st, &er, fin, sizeof fin);
-    if (b && n >= 7 && !strncmp(b, "#EXTM3U", 7) && (!st || (st >= 200 && st < 300))) {
+    if (pxInicioLista(b, n) && (!st || (st >= 200 && st < 300))) {
       free(b);
       c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs);
       if (c->fluxo) {

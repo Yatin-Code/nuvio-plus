@@ -576,6 +576,11 @@ static int utf8Valido(const unsigned char *p, long n) {
   return 1;
 }
 
+int legenda_arquivo_nao_suportado(const char *bytes, long n) {
+  return bytes && n >= 6 && (!memcmp(bytes, "Rar!\x1a\x07", 6) ||
+                            !memcmp(bytes, "7z\xbc\xaf\x27\x1c", 6));
+}
+
 char *legenda_utf8(const char *bytes, long n, const char **origem) {
   const unsigned char *b = (const unsigned char *)bytes;
   const char *o = "utf-8";
@@ -769,7 +774,7 @@ static void *baixar(void *u) {
     printf("[legenda] download: host=%s %ld bytes em %.0f ms%s\n",host,bruto?nb:0L,msAgora()-t0,bruto?"":" (falhou)");
     fflush(stdout);
   }
-  char *corpo=bruto?legenda_utf8(bruto,nb,&cs):NULL; LegendaCue *v=NULL;
+  char *corpo=bruto && !legenda_arquivo_nao_suportado(bruto,nb) ? legenda_utf8(bruto,nb,&cs) : NULL; LegendaCue *v=NULL;
   free(bruto);
   if (corpo && strcmp(cs,"utf-8")) { printf("[legenda] texto em %s, convertido para UTF-8\n",cs); fflush(stdout); }
   int ass=corpo?legenda_eh_ass(corpo):0;
