@@ -3378,6 +3378,35 @@ static void toqueHomeRetomarFoco(void) {
 }
 #endif
 
+#ifdef NV_TPK_NUVIO_HOME
+// T298: keep fractional displacement inside the spring, but draw whole pixels.
+// The closed-form critical spring uses w = sqrt(stiffness) for TV.
+static float scrollRemX[MAX_FIL], scrollRemY;
+static float homeTvScrollStep(float *v, float *rem, float pos, float target,
+                              float dt, int reduced) {
+  target = roundf(target);
+  if (reduced || anim_politica_reduzida || pos == target) {
+    *rem = *v = 0;
+    return target;
+  }
+  float next = anim_mola2(v, pos + (*v ? *rem : 0), target,
+                          fminf(dt, .034f), sqrtf(1100.0f));
+  float pixel = roundf(next);
+  if (pixel == target || (fabsf(*v) <= 55 && fabsf(pixel - target) <= 2)) {
+    *rem = *v = 0;
+    return target;
+  }
+  *rem = next - pixel;
+  return pixel;
+}
+
+// T263: native D-pad navigation stops on a row rather than scrolling
+// through padding. Preserve the reference inset at the final anchor.
+static float homeModernRowTarget(float top, int row, int count) {
+  return count > 0 && row == count - 1 ? fmaxf(0, top - 8) : top;
+}
+#endif
+
 static float homeScrollYPasso(float alvo, float dt, int reduzido) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && toqueHeroYPreso) {
@@ -3392,6 +3421,11 @@ static float homeScrollYPasso(float alvo, float dt, int reduzido) {
   }
   if (telefoneui_ativo() && toqueLivreY)
     return anim_clamp(scrollY, -empurraHero(), toqueHomeMaxY());
+#endif
+#ifdef NV_TPK_NUVIO_HOME
+  if (nuvioHomeModerna())
+    return homeTvScrollStep(&velY, &scrollRemY, scrollY, alvo, dt, reduzido);
+  scrollRemY = 0;
 #endif
   return anim_mola2_reduzida(&velY, scrollY, alvo, dt, NV_MOLA2_SCROLL, reduzido);
 }
@@ -5382,6 +5416,14 @@ static void home_atualizar_(float dt, Uint32 agora) {
       int col = r == foco.fileira ? foco.coluna : foco.colunaLembrada[r];
       float abre = (r == expFileira && col == expColuna) ? expAbre : 0.0f;
       float alvo = alvoScrollFil(r, col, scrollX[r], abre);
+#ifdef NV_TPK_NUVIO_HOME
+      if (nuvioHomeModerna() && fileiras[r].tipo != FILEIRA_PALCO) {
+        scrollX[r] = homeTvScrollStep(&velX[r], &scrollRemX[r], scrollX[r],
+                                      alvo, dt, motionReduzido);
+        continue;
+      }
+      scrollRemX[r] = 0;
+#endif
       if (fileiras[r].tipo != FILEIRA_PALCO)
         scrollX[r] = anim_mola2_reduzida(&velX[r], scrollX[r], alvo, dt,
                                        NV_MOLA2_SCROLL, motionReduzido);
@@ -5415,6 +5457,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     for (int i = 0; i < r && i < nFileiras; i++)
       alvoY += alturaCabecalhoFil(i) + alturaTotalFil(i) + fileiraGapDepois(i);
 #ifdef NV_TPK_NUVIO_HOME
+    if (nuvioHomeModerna()) alvoY = homeModernRowTarget(alvoY, r, nFileiras);
     if (gridCatalogo(r)) alvoY += (float)(foco.coluna / gridColunas()) * gridPassoY();
 #endif
     if (layoutHome() == HOME_LAYOUT_DINAMICA) alvoY = dinRolagemCentrada(r, alvoY);
