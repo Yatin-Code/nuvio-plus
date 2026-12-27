@@ -52,6 +52,7 @@ int  trakt_aguardando(void);
 // Outros workers (extras) capturam ambas as geracoes antes da rede. Troca do
 // Trakt no mesmo perfil invalida resposta sem limpar provas da conta/local.
 unsigned long long trakt_credencial_geracao(void);
+unsigned long long trakt_cache_marca(void);
 int trakt_historico_aplicar(const char *imdb, const char *tipo, int visto,
                             unsigned long long mapa, unsigned long long credencial);
 // 1 quando a ultima resposta do Trakt foi 401 para ESTE token. traktauth

@@ -22,10 +22,12 @@
 //            disfarcada. Sem o vinculo feito em Ajustes nao ha token e a fonte
 //            diz isso, em vez de mostrar uma aba vazia.
 //
-// CONTAGEM DE PEDIDOS. Isto roda numa TV: cada aba custa NO MAXIMO UM pedido
-// (Trakt: um; Nuvio: zero; Simkl: zero para LISTAR — os cinco estados sao
-// fixos e so o que a pessoa abrir e baixado). Abrir uma lista custa um pedido
-// de pagina.
+// CONTAGEM DE PEDIDOS. Isto roda numa TV. Nuvio: zero; Simkl: zero para
+// LISTAR — os cinco estados sao fixos e so o que a pessoa abrir e baixado.
+// Trakt "Minhas listas": a copia guardada (T149) responde sozinha quando a
+// atividade nao mudou; quando mudou, le o indice e os ITENS so das listas que
+// o Trakt tocou — lista intocada reaproveita o retrato guardado, um pedido de
+// pagina por tipo so nas mudadas. Abrir uma lista custa um pedido de pagina.
 #ifndef NV_LISTAS_H
 #define NV_LISTAS_H
 #include "catalogo.h"
@@ -54,6 +56,7 @@ typedef struct {
   char midia[8];          // "MOVIE" | "TV" — ver a nota sobre tipo em listas.c
   int  itens;             // -1 quando a fonte nao informa
   int  curtidas;          // so o Trakt informa; -1 caso contrario
+  char atualizadaEm[40];  // updated_at no Trakt; "" quando nao informado
 } LstLista;
 
 // --- ciclo de vida -----------------------------------------------------------
@@ -150,5 +153,49 @@ int lst_ler_simkl_itens(const char *json, int serie, CatItem *dst, int max);
 // Nome do arquivo de fixadas do perfil ativo. Exposto para o teste provar ONDE
 // escreve.
 const char *lst_arquivo(void);
+
+// --- T149 no consumidor: a COPIA GUARDADA das listas do Trakt ----------------
+// A aba "Minhas listas" guarda as definicoes por CONTA + PERFIL (como o storeKey
+// do web: "trakt-library:ownerId:profileId") e consulta a atividade do Trakt
+// (/sync/last_activities) antes de re-ler: atividade parada serve a copia sem
+// reler o indice, leitura falha preserva a copia E os marcadores, e a renovacao
+// completa roda no maximo uma vez por dia. A copia no disco inclui uma
+// marca de invalidacao da credencial (nenhum token e gravado): desconectar
+// o Trakt, trocar de conta ou renovar o token descarta a copia antiga. O nucleo
+// da decisao e o mesmo do web (trakt_biblioteca_decidir, testes/trakt43.c).
+// O INDICE nao espera pelos membros: a tela recebe as definicoes na hora e os
+// retratos das listas que o Trakt tocou chegam depois, em 3 pedidos em paralelo
+// (TRAKT_LIST_FETCH_CONCURRENCY do web).
+// Quantas listas estao na copia guardada da conta + perfil ativos
+// (diagnostico/teste).
+int lst_remotas_n(void);
+// Gancho de teste: congela o relogio usado pela copia (0 volta ao relogio real).
+void lst_teste_hora(long long ms);
+// A hora usada pela copia agora (ms); exposta para o teste ancorar o dia.
+long long lst_hora_ms(void);
+
+// MEMBRO DE LISTAS com escrita SO DA DIFERENCA (paridade do web:
+// applyMembershipChanges). `inicial` e o que a tela mostrou quando o usuario
+// comecou a mexer; `desejada`, o que ele decidiu. Listas iguais NAO saem em
+// pedido nenhum — nem se a copia guardada mudou no meio (outro aparelho mexeu):
+// a conta e contra o retrato inicial, e o que o upstream conserta. Entrada com
+// `inicial < 0` (retrato desconhecido) e lista que a copia da credencial ATUAL
+// nao conhece nao saem em pedido; se havia diferenca e nenhuma pôde sair, o
+// devolve e -1 (escolhedor vencido — troca de conta, logout). Sincrono:
+// chamar de fio de trabalho, nunca do laco de desenho. Devolve quantos POSTs
+// sairam; -1 sem credencial, sem id de item ou com credencial trocada no meio.
+// ADD e POST /users/me/lists/<id>/items e REMOVE .../items/remove, como o web.
+typedef struct { long traktId; int inicial, desejada; } LstMembro;
+int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n);
+// O RETRATO INICIAL que a copia guardada conhece: 1 quando o item esta na
+// lista pessoal, 0 quando nao esta NUM RETRATO COMPLETO, -1 quando a copia nao
+// sabe (lista ausente, retrato em renovacao ou incompleto — o Trakt tinha mais
+// itens do que o teto guardou —, ou item sem IMDb). E o `initialMembership` do
+// escolhedor de listas; em retrato incompleto a ausencia nunca e "fora".
+int lst_membro_inicial(long traktId, const char *imdb);
+// O retrato desta lista ja e final na copia? 1 sim; 0 renovando agora; -1
+// lista que a copia nao conhece. O escolhedor espera 1 antes de oferecer
+// escrita (upstream: getMembershipSnapshot espera a renovacao terminar).
+int lst_membro_pronto(long traktId);
 
 #endif

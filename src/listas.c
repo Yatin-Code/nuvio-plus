@@ -9,6 +9,7 @@
 #include "fileiras.h"
 #include "dados.h"
 #include "perfis.h"
+#include "perfisessao.h"
 #include "rede.h"
 #include "js.h"
 #include <stdio.h>
@@ -16,6 +17,7 @@
 #include <string.h>
 #include <strings.h>
 #include <pthread.h>
+#include <time.h>
 
 #ifndef LST_SO_ITENS
 // A TABELA E COMPARTILHADA COM UM FIO DE REDE, entao tudo que a tela le passa
@@ -76,6 +78,73 @@ static void chaveDe(const LstLista *l, char *dst, size_t n) {
   if (l->fonte == LST_TRAKT)      snprintf(dst, n, "%ld", l->traktId);
   else if (l->fonte == LST_NUVIO) snprintf(dst, n, "%s", l->colId);
   else                            snprintf(dst, n, "%s", l->estado);
+}
+
+// ---------------------------------------------- copia guardada (T149) ----
+// AS LISTAS PESSOAIS GUARDADAS POR CONTA + PERFIL. O web (traktLibraryActivity-
+// Refresh) guarda o estado sob a chave dono:perfil (resolveRemoteStoreKey) e so
+// re-le a biblioteca quando a ATIVIDADE do Trakt mudou; uma leitura que falhou
+// preserva copia E marcadores. Aqui a aba "Minhas listas" guardava NADA: cada
+// entrada na tela refazia /users/me/lists, e a resposta falha apagava a fila
+// inteira diante do usuario. Tudo aqui passa pela `trava` da tabela (quem le e
+// quem publica e o mesmo fio de rede + a tela).
+#define LST_REMOTAS_ARQ "listas-remotas"
+#define LST_MEMBRO_MAX 120          // retrato de membros por lista (teto do menu)
+#define LST_MEMBRO_ID 13            // "tt1234567" + nulo
+#define LST_MEMBRO_PAGINA 100       // limit do Trakt (TRAKT_PAGE_LIMIT do web)
+#define LST_MEMBRO_PAGINAS 3        // teto de paginas por tipo (o cap larga antes)
+#define LST_MEMBRO_FIOS 3           // TRAKT_LIST_FETCH_CONCURRENCY do web
+typedef struct {
+  LstLista lista;             // definicao guardada (com atualizadaEm)
+  char membro[LST_MEMBRO_MAX][LST_MEMBRO_ID];  // imdb dentro desta lista
+  int nMembro;
+  int incompleto;             // 1: o Trakt tinha mais itens do que o teto guardou
+  int pendente;               // 1: definicao nova na tela, retrato em renovacao
+} LstRemota;
+static LstRemota remotas[LST_MAX];
+static int nRemotas;
+static TraktBiblEstado remotoEstado;
+static int remotasLidas, remotasPerfil = -1;
+// A ligacao da copia carregada: impressao digital da credencial que a escreveu.
+static unsigned long long remotaLigacao;
+static char arquivoLido[208];
+// VERSAO DE MUTACAO (traktMutationVersion do web): sobe a cada escrita de
+// membro; uma renovacao que começou antes dela se descarta em vez de regravar
+// por cima do que o usuario acabou de mudar.
+static unsigned long long membroVersao;
+// Tentativa atual de renovacao "Minhas listas" (uma por lst_pedir deste aba).
+static unsigned tentativaMinhas;
+
+static void lerRemotas(void);
+static void gravarRemotas(void);
+
+// Relogio da copia. O teste congela (lst_teste_hora) para provar a renovacao
+// diaria sem esperar um dia.
+static long long horaTeste;
+long long lst_hora_ms(void) {
+  return horaTeste ? horaTeste : (long long)time(NULL) * 1000LL;
+}
+void lst_teste_hora(long long ms) { horaTeste = ms; }
+
+// O DONO da copia: CONTA Nuvio no nome do arquivo (paridade do storeKey do
+// web: "trakt-library:ownerId:profileId") + impressao digital da CREDENCIAL
+// Trakt no cabecalho gravado. Sair da conta, entrar em outra, desconectar o
+// Trakt ou trocar o token muda um dos dois — e nada da copia de um dono
+// aparece para o proximo.
+extern const char *sessao_usuario(void) NV_PERFIL_OPCIONAL;
+// Chamado sob trava. Codificar o identificador inteiro, sem colisoes
+// por truncamento, caracteres especiais ou a conta local.
+static const char *lst_arquivo_remota(void) {
+  static char nome[208];
+  char conta[162] = "local";
+  const char *s = sessao_usuario ? sessao_usuario() : NULL;
+  if (s && *s) {
+    conta[0] = 'u';
+    for (size_t i = 0; s[i] && i < 80; i++)
+      snprintf(conta + 1 + 2*i, 3, "%02x", (unsigned char)s[i]);
+  }
+  snprintf(nome, sizeof nome, LST_REMOTAS_ARQ "-%s-p%d.txt", conta, perfis_ativo());
+  return nome;
 }
 
 static const char *nomeFonte(int f) {
@@ -283,6 +352,11 @@ void lst_iniciar(void) {
 void lst_esquecer(void) {
   pthread_mutex_lock(&trava);
   nTabela = 0; aviso[0] = 0; geracao++;
+  // A copia guardada volta a ser lida do disco na proxima consulta: troca de
+  // perfil e saida de sessao nao podem herdar o retrato do anterior.
+  tentativaMinhas++;
+  nRemotas = 0; remotasLidas = 0; remotasPerfil = -1;
+  memset(&remotoEstado, 0, sizeof remotoEstado);
   pthread_mutex_unlock(&trava);
   nFixas = 0; fixasLidas = 0; perfilLido = -1;
   col_extra_definir(NULL, 0);
@@ -290,8 +364,13 @@ void lst_esquecer(void) {
 
 void lst_esquecer_conta(void) {
   // Apaga ANTES de soltar a memoria: lst_arquivo() depende de perfis_ativo(),
-  // que continua valendo aqui, e nao do que ficou em `perfilLido`.
+  // que continua valendo aqui, e nao do que ficou em `perfilLido`. A copia
+  // guardada (T149) e dado da conta: sai junto com ela, so do perfil ativo.
   dados_apagar(lst_arquivo());
+  pthread_mutex_lock(&trava);
+  tentativaMinhas++;
+  dados_apagar(lst_arquivo_remota());
+  pthread_mutex_unlock(&trava);
   lst_esquecer();
 }
 
@@ -375,6 +454,10 @@ static int lerListaTrakt(const char *p, const char *f, LstLista *d) {
   d->itens    = (int)js_num(p, f, "item_count", -1.0);
   d->curtidas = (int)js_num(p, f, "likes", -1.0);
   if (d->curtidas < 0) d->curtidas = (int)js_num(p, f, "like_count", -1.0);
+  // QUANDO O TRAKT TOCOU A LISTA. E a marca da copia guardada (T149): com ela,
+  // uma releitura reaproveita a definicao intocada em vez de trocar a fila
+  // inteira, e a copia sabe se a atividade que viu ja e esta.
+  js_texto_raiz_em(p, f, "updated_at", d->atualizadaEm, sizeof d->atualizadaEm);
   // TIPO DE MIDIA: a lista do Trakt mistura filme e serie, e /lists/<id>/items
   // pede UM tipo por vez (e assim que descoberta.c ja monta a URL). O padrao e
   // filme e a tela oferece a troca — inventar "ambos" aqui seria prometer o que
@@ -532,6 +615,260 @@ static int montarFixadas(void) {
   return n;
 }
 
+// ---------------------------------------------- copia guardada (T149) ----
+// A copia so vale para a credencial que a escreveu. Desconectar o Trakt,
+// trocar de conta ou renovar o token muda a impressao digital: a copia em
+// memoria sai inteira — o disco fica (o proximo estado bom o regrava com a
+// ligacao nova). Roda ANTES de qualquer uso, inclusive do early-return.
+static void copiaConferirLigacao(void) {
+  unsigned long long atual;
+  if (!remotasLidas) return;
+  atual = trakt_cache_marca();
+  if (atual && remotaLigacao == atual) return;
+  memset(remotas, 0, sizeof remotas); nRemotas = 0;
+  memset(&remotoEstado, 0, sizeof remotoEstado);
+  remotaLigacao = atual;
+}
+
+// LE a copia do disco da CONTA + perfil ATIVOS. Como lerFixas: uma leitura por
+// dono, e a troca abandona o que veio do anterior. Primeira linha util =
+// marcadores (com a ligacao da credencial); as demais, listas.
+static void lerRemotas(void) {
+  char *b, *linha, *fim;
+  int p = perfis_ativo();
+  int marcadoresVistos = 0;
+  copiaConferirLigacao();
+  const char *arquivo = lst_arquivo_remota();
+  if (remotasLidas && p == remotasPerfil && !strcmp(arquivoLido, arquivo)) return;
+  snprintf(arquivoLido, sizeof arquivoLido, "%s", arquivo);
+  memset(remotas, 0, sizeof remotas); nRemotas = 0; remotasLidas = 1; remotasPerfil = p;
+  memset(&remotoEstado, 0, sizeof remotoEstado);
+  remotaLigacao = trakt_cache_marca();
+  if (!remotaLigacao) return;
+  b = dados_ler(arquivoLido);
+  if (!b) return;
+  for (linha = b; *linha; linha = fim) {
+    char *campo[8]; int c = 0; char *s;
+    fim = strchr(linha, '\n');
+    if (fim) *fim++ = 0; else fim = linha + strlen(linha);
+    if (linha[0] == '#' || !linha[0]) continue;
+    campo[c++] = linha;
+    for (s = linha; *s && c < 8; s++) if (*s == '\t') { *s = 0; campo[c++] = s + 1; }
+    if (!marcadoresVistos) {
+      marcadoresVistos = 1;
+      if (c >= 4) {
+        snprintf(remotoEstado.listasAtiv, sizeof remotoEstado.listasAtiv, "%s", campo[0]);
+        snprintf(remotoEstado.watchlistAtiv, sizeof remotoEstado.watchlistAtiv, "%s", campo[1]);
+        remotoEstado.sincronizadoEm = atoll(campo[2]);
+        remotoEstado.renovacaoCompletaEm = atoll(campo[3]);
+      }
+      // Ligacao gravada: sem ela (arquivo antigo) a copia nao prova dono.
+      remotaLigacao = c >= 5 ? strtoull(campo[4], NULL, 16) : 0;
+      continue;
+    }
+    if (c != 7 && c != 8) continue;
+    if (nRemotas >= LST_MAX) continue;
+    { LstRemota *r = &remotas[nRemotas];
+      LstLista *d = &r->lista;
+      memset(d, 0, sizeof *d);
+      memset(r->membro, 0, sizeof r->membro);
+      d->fonte = LST_TRAKT;
+      d->itens = -1; d->curtidas = -1;
+      r->pendente = 0;              // no disco nao existe retrato "em renovacao"
+      // Arquivo sem a coluna de incompleto: conservador — a ausencia vira
+      // "desconhecido", nunca um falso negativo.
+      r->incompleto = c < 8 ? 1 : (campo[7][0] == '1');
+      d->traktId = atol(campo[0]);
+      snprintf(d->titulo, sizeof d->titulo, "%s", campo[1]);
+      snprintf(d->atualizadaEm, sizeof d->atualizadaEm, "%s", campo[2]);
+      if (c > 3) snprintf(d->autor, sizeof d->autor, "%s", campo[3]);
+      if (c > 4) { d->itens = atoi(campo[4]);
+                   if (d->itens <= 0) d->itens = -1; }
+      if (c > 5) { d->curtidas = atoi(campo[5]);
+                   if (d->curtidas <= 0) d->curtidas = -1; }
+      if (c > 6) {   // membros guardados: imdb separado por virgula
+        const char *m = campo[6];
+        while (*m && r->nMembro < LST_MEMBRO_MAX) {
+          size_t n = strcspn(m, ",");
+          if (n && n < LST_MEMBRO_ID) {
+            memcpy(r->membro[r->nMembro], m, n);
+            r->membro[r->nMembro][n] = 0;
+            r->nMembro++;
+          }
+          m += n + (m[n] ? 1 : 0);
+        }
+      }
+      if (d->traktId > 0 && d->titulo[0]) nRemotas++; }
+  }
+  free(b);
+  // O arquivo pode ter nascido de OUTRA credencial (troca de conta no mesmo
+  // conta+perfil): a ligacao veio do disco, entao a conferencia roda de novo —
+  // a copia nunca chega a quem le com a ligacao errada.
+  copiaConferirLigacao();
+}
+
+// GRAVA a copia da CONTA + perfil ativos. Mesmo formato TSV comentado das
+// fixadas: quem abrir o arquivo primeiro sera alguem depurando a TV de outra
+// pessoa. A segunda linha leva a ligacao (impressao digital da credencial,
+// marca para invalidar o cache) — NENHUM material de credencial vai para o disco. static: a
+// copia inteira com retratos de membros passa de 100 KB — nada disso na pilha
+// de TV.
+static void gravarRemotas(void) {
+  static char txt[LST_MAX * 1900 + 512];
+  size_t k = 0;
+  int i;
+  k += (size_t)snprintf(txt + k, sizeof txt - k,
+      "# Copia das listas pessoais do Trakt desta conta e perfil (T149).\n"
+      "# A marca serve apenas para invalidar o cache.\n");
+  k += (size_t)snprintf(txt + k, sizeof txt - k, "%s\t%s\t%lld\t%lld\t%016llx\n",
+                        remotoEstado.listasAtiv, remotoEstado.watchlistAtiv,
+                        remotoEstado.sincronizadoEm, remotoEstado.renovacaoCompletaEm,
+                        remotaLigacao);
+  for (i = 0; i < nRemotas && k + 1900 < sizeof txt; i++) {
+    const LstLista *d = &remotas[i].lista;
+    char titulo[128], autor[64];
+    limpo(titulo, sizeof titulo, d->titulo);
+    limpo(autor, sizeof autor, d->autor);
+    k += (size_t)snprintf(txt + k, sizeof txt - k, "%ld\t%s\t%s\t%s\t%d\t%d\t",
+                          d->traktId, titulo, d->atualizadaEm, autor,
+                          d->itens, d->curtidas);
+    for (int m = 0; m < remotas[i].nMembro && k + 24 < sizeof txt; m++)
+      k += (size_t)snprintf(txt + k, sizeof txt - k, "%s%s",
+                            m ? "," : "", remotas[i].membro[m]);
+    k += (size_t)snprintf(txt + k, sizeof txt - k, "\t%d\n", remotas[i].incompleto ? 1 : 0);
+  }
+  if (remotaLigacao && remotaLigacao == trakt_cache_marca() && !strcmp(arquivoLido, lst_arquivo_remota()))
+    dados_gravar(arquivoLido, txt);
+}
+
+// A COPIA VIRA TABELA DA TELA. Mesmo contrato do fio: substitui o lote inteiro.
+static void publicarRemotas(void) {
+  nTabela = 0;
+  for (int i = 0; i < nRemotas && nTabela < LST_MAX; i++)
+    tabela[nTabela++] = remotas[i].lista;
+}
+
+int lst_remotas_n(void) {
+  int v;
+  pthread_mutex_lock(&trava);
+  lerRemotas();
+  v = nRemotas;
+  pthread_mutex_unlock(&trava);
+  return v;
+}
+
+// O MESMO LOOP de lst_ler_trakt, para um destino LOCAL do fio: a fusao T149
+// precisa das definicoes ANTES de decidir que itens baixar, e rede sob a
+// trava da tabela e proibido aqui dentro.
+static int lerListasLocal(const char *json, LstLista *dst, int max) {
+  const char *p;
+  int n = 0;
+  if (!json) return 0;
+  p = *json == '[' ? js_raiz_array(json) : NULL;
+  for (; p && *p == '{' && n < max; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    if (lerListaTrakt(p, f, &dst[n])) n++;
+  }
+  return n;
+}
+
+// MEMBROS DE UMA LISTA PESSOAL (/users/me/lists/<id>/items/movie e show).
+// Devolve quantas ENTRADAS o corpo traz (contadas mesmo acima do teto) — e a
+// pagina curta que diz ao chamador que o tipo acabou. Membro que o Trakt
+// confirmou mas o teto nao guardou marca `incompleto`: ausencia deixara de ser
+// "fora da lista" e passara a "desconhecido" (nunca um falso negativo).
+static int lerMembrosCorpo(const char *corpo, LstRemota *r) {
+  const char *p;
+  int entradas = 0;
+  if (!corpo) return 0;
+  p = *corpo == '[' ? js_raiz_array(corpo) : NULL;
+  for (; p && *p == '{'; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p), *obj = NULL;
+    char dentro[900] = "", ids[300] = "", imdb[32] = "";
+    const char *oi, *of;
+    entradas++;
+    if (r->nMembro >= LST_MEMBRO_MAX) { r->incompleto = 1; continue; }
+    if (brutoRaiz(p, f, "movie", dentro, sizeof dentro)) obj = "movie";
+    else if (brutoRaiz(p, f, "show", dentro, sizeof dentro)) obj = "show";
+    if (!obj) { r->incompleto = 1; continue; }
+    oi = dentro; of = dentro + strlen(dentro);
+    (void)obj;
+    if (!brutoRaiz(oi, of, "ids", ids, sizeof ids)) { r->incompleto = 1; continue; }
+    js_texto(ids, ids + strlen(ids), "imdb", imdb, sizeof imdb);
+    if (strncmp(imdb, "tt", 2) || !imdb[2] || imdb[2 + strspn(imdb + 2, "0123456789")]) { r->incompleto = 1; continue; }
+    { int dupla = 0;
+      for (int k = 0; k < r->nMembro; k++)
+        if (!strcmp(r->membro[k], imdb)) { dupla = 1; break; }
+      if (dupla) continue;
+      if (strlen(imdb) >= LST_MEMBRO_ID) { r->incompleto = 1; continue; }
+      memcpy(r->membro[r->nMembro], imdb, strlen(imdb) + 1);
+      r->nMembro++;
+    }
+  }
+  return entradas;
+}
+
+static int respostaLista(const char *corpo) {
+  if (!corpo) return 0;
+  corpo += strspn(corpo, " \t\r\n");
+  if (*corpo != '[') return 0;
+  const char *fim = js_fim(corpo);
+  if (fim <= corpo || fim[-1] != ']' || fim[strspn(fim, " \t\r\n")]) return 0;
+  const char *p = corpo + 1;
+  p += strspn(p, " \t\r\n");
+  while (p < fim - 1) {
+    if (*p != '{') return 0;
+    p = js_fim(p);
+    if (p >= fim || p[-1] != '}') return 0;
+    p += strspn(p, " \t\r\n");
+    if (p == fim - 1) return 1;
+    if (*p++ != ',') return 0;
+    p += strspn(p, " \t\r\n");
+    if (p >= fim - 1) return 0;
+  }
+  return p == fim - 1;
+}
+
+// Array valido e VAZIO ("[]"): indice sem listas e real, nao e falha de parse.
+static int corpoSoVazio(const char *corpo) {
+  if (!corpo) return 0;
+  corpo += strspn(corpo, " \t\r\n");
+  if (corpo[0] != '[' || corpo[1] != ']') return 0;
+  return corpo[2 + strspn(corpo + 2, " \t\r\n")] == 0;
+}
+
+// PAGINAS DE MEMBROS de uma lista (movie e show). O web pagina ate o fim
+// (fetchAllTraktPages); aqui o teto e o retrato do escolhedor (120), entao a
+// leitura para no teto — e o que ficou de fora vira `incompleto`. Falha em
+// qualquer pagina e renovacao FALHA inteira — paridade do fetchTraktPersonal-
+// State do web, que deixa a copia guardada de pe em vez de gravar metade.
+static int baixarMembros(const char *const *cab, long traktId, LstRemota *r) {
+  static const char *tipos[] = { "movie", "show" };
+  char url[160];
+  r->nMembro = 0; r->incompleto = 0; r->pendente = 0;
+  for (unsigned k = 0; k < sizeof tipos / sizeof tipos[0]; k++) {
+    int pagina = 1;
+    for (;;) {
+      char *corpo;
+      int entradas;
+      snprintf(url, sizeof url,
+               "https://api.trakt.tv/users/me/lists/%ld/items/%s?limit=%d&page=%d",
+               traktId, tipos[k], LST_MEMBRO_PAGINA, pagina);
+      corpo = rede_baixar_com(url, 15, cab);
+      if (!respostaLista(corpo)) { free(corpo); return 0; }
+      entradas = lerMembrosCorpo(corpo + strspn(corpo, " \t\r\n"), r);
+      free(corpo);
+      if (entradas < LST_MEMBRO_PAGINA) break;   // pagina curta: fim deste tipo
+      if (r->nMembro >= LST_MEMBRO_MAX || pagina >= LST_MEMBRO_PAGINAS) {
+        r->incompleto = 1;                       // teto atingido: valido, mas parcial
+        return 1;
+      }
+      pagina++;
+    }
+  }
+  return 1;
+}
+
 // ------------------------------------------------------------ fio de rede
 
 static void escapar(const char *s, char *dst, size_t n) {
@@ -547,20 +884,174 @@ static void escapar(const char *s, char *dst, size_t n) {
 
 typedef struct {
   unsigned geracao;
+  unsigned long long credencial;
+  char arquivo[208];
+  unsigned tentativa;    // tentativa da renovacao "Minhas listas"
   uint64_t sessao;
   int qual;
   char termo[96], aut[200], chave[200];
 } ListaTarefa;
+
+// RESULTADO VENCIDO (paridade dos dois guardas do web: storeKey + traktMutation-
+// Version, fetchTraktLibrary). Chamado sob `trava`. A leitura descartada nao
+// toca copia nem marcadores: a proxima checada repete o que faltou. Troca de
+// perfil ou de credencial (logout, outra conta, 401 confirmado), escrita de
+// membro no meio da leitura ou pedido novo da mesma aba: nada do que veio
+// antes publica.
+static int resultadoVencido(const ListaTarefa *t, unsigned long long credCap,
+                            unsigned long long membroCap) {
+  return t->geracao != geracao || t->tentativa != tentativaMinhas ||
+         trakt_credencial_geracao() != credCap || membroVersao != membroCap ||
+         trakt_sessao_e_morta();
+}
+
+// O DONO da copia (conta + perfil) mudou no meio da leitura? O storeKey do web
+// e re-resolvido DEPOIS da rede e a leitura descartada se mudou; aqui o nome
+// do arquivo da copia e a mesma prova. Chamado sob `trava`.
+static int donoMudou(const char *dono) {
+  return strcmp(dono, lst_arquivo_remota()) != 0;
+}
+
+// FASE B DA RENOVACAO: membros das listas mudadas em LST_MEMBRO_FIOS fios
+// (mapWithConcurrency(3) do web). Cada fio so escreve no slot que pegou; a
+// rede nunca segura a `trava` da tabela. Sem fios, em serie, mesmo resultado.
+typedef struct {
+  const char *const *cab;
+  LstRemota **pend;
+  int n, proxima, falha;
+  pthread_mutex_t m;
+} MembrosFila;
+
+static void *fioMembros(void *u) {
+  MembrosFila *f = u;
+  for (;;) {
+    int i;
+    pthread_mutex_lock(&f->m);
+    i = f->proxima++;
+    pthread_mutex_unlock(&f->m);
+    if (i >= f->n) return NULL;
+    if (!baixarMembros(f->cab, f->pend[i]->lista.traktId, f->pend[i])) {
+      pthread_mutex_lock(&f->m);
+      f->falha = 1;
+      pthread_mutex_unlock(&f->m);
+    }
+  }
+}
+
+static int baixarPendentes(const char *const *cab, LstRemota *fusao, int nFusao) {
+  LstRemota *pend[LST_MAX];
+  pthread_t fios[LST_MEMBRO_FIOS];
+  MembrosFila fila;
+  int nPend = 0, criados = 0;
+  for (int i = 0; i < nFusao && nPend < LST_MAX; i++)
+    if (fusao[i].pendente) pend[nPend++] = &fusao[i];
+  if (!nPend) return 1;
+  fila.cab = cab; fila.pend = pend; fila.n = nPend;
+  fila.proxima = 0; fila.falha = 0;
+  pthread_mutex_init(&fila.m, NULL);
+  for (int q = 0; q < LST_MEMBRO_FIOS; q++)
+    if (pthread_create(&fios[criados], NULL, fioMembros, &fila) == 0) criados++;
+  if (!criados) fioMembros(&fila);
+  for (int q = 0; q < criados; q++) pthread_join(fios[q], NULL);
+  pthread_mutex_destroy(&fila.m);
+  return !fila.falha;
+}
 
 static void *fioListas(void *u) {
   ListaTarefa *t = u;
   char url[300], termo[300], *corpo = NULL;
   int qual = t->qual;
   escapar(t->termo, termo, sizeof termo);
+  // CICLO T149 PARA "MINHAS LISTAS": atividade primeiro, so o que mudou e
+  // re-lido, e a copia guardada responde quando nada mudou ou tudo falhou.
+  // A rede roda FORA da trava; a publicacao vem depois, com geracao nova.
+  char ativListas[40] = "", ativWatch[40] = "";
+  TraktBiblEstado estadoLocal;
+  TraktBiblPlano plano;
+  int minhas = 0, copiaDisponivel = 0, pendentes = 0;
+  LstRemota *fusaoLocal = NULL;   // resultado da fusao (heap, liberado abaixo)
+  LstRemota *copiaLocal = NULL;   // retrato guardado, lido sob trava
+  int nFusaoLocal = 0, nCopia = 0, itensOkLocal = 1;
+  // CREDENCIAL capturada antes de qualquer rede: o que vier dela so publica
+  // se ela continuar a mesma no fim (logout no meio descarta, nao regrava).
+  unsigned long long credCap = t->credencial;
+  unsigned long long membroCap = 0;
+  const char *cabMinhas[4];       // vive ate o fim do fio: as fases A e B usam
+  char dono[208];                  // dono da copia na hora da leitura
+  dono[0] = 0;
+  if (qual == PED_TRAKT_MINHAS) copiaLocal = malloc(sizeof *copiaLocal * LST_MAX);
   if (perfis_sessao_atual(t->sessao)) {
     if (qual == PED_TRAKT_MINHAS && t->aut[0]) {
-      const char *cab[] = { t->aut, "trakt-api-version: 2", t->chave, NULL };
-      corpo = rede_baixar_com("https://api.trakt.tv/users/me/lists", 15, cab);
+      char *corpoAtiv, obj[240];
+      minhas = 1;
+      cabMinhas[0] = t->aut; cabMinhas[1] = "trakt-api-version: 2";
+      cabMinhas[2] = t->chave; cabMinhas[3] = NULL;
+      corpoAtiv = rede_baixar_com("https://api.trakt.tv/sync/last_activities", 15, cabMinhas);
+      if (corpoAtiv) {
+        // Ilegivel fica "": a decisao trata "" como atividade que nao conta.
+        if (brutoRaiz(corpoAtiv, NULL, "lists", obj, sizeof obj))
+          js_texto_raiz_em(obj, obj + strlen(obj), "updated_at", ativListas, sizeof ativListas);
+        if (brutoRaiz(corpoAtiv, NULL, "watchlist", obj, sizeof obj))
+          js_texto_raiz_em(obj, obj + strlen(obj), "updated_at", ativWatch, sizeof ativWatch);
+        free(corpoAtiv);
+      }
+      pthread_mutex_lock(&trava);
+      membroCap = membroVersao;
+      lerRemotas();
+      snprintf(dono, sizeof dono, "%s", t->arquivo);
+      estadoLocal = remotoEstado;
+      copiaDisponivel = nRemotas > 0;
+      nCopia = 0;
+      if (copiaLocal)
+        for (int i = 0; i < nRemotas && nCopia < LST_MAX; i++) copiaLocal[nCopia++] = remotas[i];
+      pthread_mutex_unlock(&trava);
+      // Decisao PURA (trakt.h): completa diaria + o que a atividade mudou.
+      trakt_biblioteca_decidir(&estadoLocal,
+                               &(TraktBiblAtividade){ ativWatch, ativListas },
+                               lst_hora_ms(), &plano);
+      if (plano.listas) {
+        corpo = rede_baixar_com("https://api.trakt.tv/users/me/lists", 15, cabMinhas);
+        if (corpo && !respostaLista(corpo)) {
+          free(corpo); corpo = NULL;   // nao-array nao e "lista vazia": e falha
+        }
+        if (corpo) {
+          LstRemota *fusao = calloc(LST_MAX, sizeof *fusao);
+          int nFusao = 0;
+          if (fusao) {
+            LstLista novo[LST_MAX];
+            int nNovo = lerListasLocal(corpo + strspn(corpo, " \t\r\n"), novo, LST_MAX);
+            // Array com objetos que nao viraram lista nao e "sem listas": e
+            // falha de leitura (a copia guardada fica de pe, marcadores tambem).
+            if (!nNovo && !corpoSoVazio(corpo)) itensOkLocal = 0;
+            for (int i = 0; i < nNovo; i++) {
+              int k;
+              fusao[nFusao].lista = novo[i];
+              fusao[nFusao].pendente = 1;   // ate provar que o retrato guardado vale
+              for (k = 0; k < nCopia; k++)
+                if (copiaLocal[k].lista.traktId == novo[i].traktId) break;
+              // Na RENOVACAO COMPLETA o web le os itens sem copia anterior
+              // (fetchTraktPersonalState(null)): nada e "intocado". Retrato
+              // PENDENTE (renovacao anterior nao terminou) tambem nao se
+              // reusa: nao se sabe o que o Trakt tem la dentro.
+              if (!plano.completa && k < nCopia && !copiaLocal[k].pendente &&
+                  trakt_lista_nao_mudada(novo[i].atualizadaEm,
+                                         copiaLocal[k].lista.atualizadaEm, 1)) {
+                // INTOCADA: definicao fresca, retrato de membros guardado.
+                fusao[nFusao].nMembro = copiaLocal[k].nMembro;
+                fusao[nFusao].incompleto = copiaLocal[k].incompleto;
+                memcpy(fusao[nFusao].membro, copiaLocal[k].membro,
+                       sizeof fusao[0].membro);
+                fusao[nFusao].pendente = 0;
+              } else {
+                pendentes++;   // fase B baixa; o indice nao espera por isso
+              }
+              nFusao++;
+            }
+            nFusaoLocal = nFusao;
+            fusaoLocal = fusao;
+          } else itensOkLocal = 0;
+        }
+      }
     } else if (qual != PED_TRAKT_MINHAS && t->chave[0]) {
       const char *cab[] = { "trakt-api-version: 2", t->chave, NULL };
       if (termo[0])
@@ -569,26 +1060,145 @@ static void *fioListas(void *u) {
       corpo = rede_baixar_com(url, 15, cab);
     }
   }
+  // FASE A: o INDICE vai para a tela antes de qualquer pagina de membros. O
+  // web le a copia guardada enquanto a renovacao roda (getMembershipSnapshot
+  // com wait=false); aqui a tela nem espera — "Carregando listas" acaba no
+  // indice, os retratos das listas mudadas chegam na fase B.
+  if (minhas && fusaoLocal && itensOkLocal && pendentes > 0) {
+    int publicado = 0;
+    if (perfis_sessao_travar(t->sessao)) {
+      pthread_mutex_lock(&trava);
+      if (t->geracao == geracao) fioVivo = 0;
+      if (!resultadoVencido(t, credCap, membroCap) && !donoMudou(dono)) {
+        nTabela = 0;
+        for (int i = 0; i < nFusaoLocal && nTabela < LST_MAX; i++)
+          tabela[nTabela++] = fusaoLocal[i].lista;
+        aviso[0] = 0;
+        // O RETRATO ANTIGO das listas que o Trakt tocou nao pode mais alimentar
+        // o escolhedor: pendente na copia em memoria ate a fase B. O disco
+        // continua com o ultimo estado bom — marcadores so avancam com tudo ok.
+        for (int i = 0; i < nFusaoLocal; i++)
+          if (fusaoLocal[i].pendente)
+            for (int k = 0; k < nRemotas; k++)
+              if (remotas[k].lista.traktId == fusaoLocal[i].lista.traktId) {
+                remotas[k].pendente = 1;
+                break;
+              }
+        fioVivo = 0;
+        publicado = 1;
+      }
+      pthread_mutex_unlock(&trava);
+      perfis_sessao_destravar();
+    }
+    if (publicado) {
+      // FASE B: so agora os membros saem, em LST_MEMBRO_FIOS fios — um pedido
+      // de pagina nunca prende o indice (e um Trakt lento nao segura a tela).
+      int itensOk = baixarPendentes(cabMinhas, fusaoLocal, nFusaoLocal);
+      if (perfis_sessao_travar(t->sessao)) {
+        pthread_mutex_lock(&trava);
+        // Sem `t->geracao == geracao` de proposito: a copia guardada e dado da
+        // CONTA, nao da aba — outra aba na tela nao descarta a renovacao. O
+        // que descarta: tentativa nova, credencial nova (logout, troca de
+        // conta, 401 confirmado), escrita de membro no meio da leitura ou o
+        // dono (conta + perfil) que mudou depois da leitura.
+        if (t->tentativa == tentativaMinhas &&
+            trakt_credencial_geracao() == credCap && membroVersao == membroCap &&
+            !trakt_sessao_e_morta() && !donoMudou(dono)) {
+          if (itensOk) {
+            nRemotas = 0;
+            for (int i = 0; i < nFusaoLocal && nRemotas < LST_MAX; i++) {
+              fusaoLocal[i].pendente = 0;
+              remotas[nRemotas++] = fusaoLocal[i];
+            }
+            trakt_biblioteca_aplicar(&estadoLocal,
+                                     &(TraktBiblAtividade){ ativWatch, ativListas },
+                                     lst_hora_ms(), plano.completa, 1);
+            remotoEstado = estadoLocal;
+            gravarRemotas();
+          } else {
+            snprintf(aviso, sizeof aviso,
+                     "Sem resposta do Trakt agora: as listas podem estar desatualizadas");
+          }
+        }
+        // VENCIDO (sessao/credencial/membro mudou): descarta calado. A checada
+        // seguinte repete a leitura; nada do resultado antigo toca a copia.
+        pthread_mutex_unlock(&trava);
+        perfis_sessao_destravar();
+      }
+    }
+    free(corpo); free(fusaoLocal); free(copiaLocal);
+    memset(t, 0, sizeof *t); free(t);
+    return NULL;
+  }
+
   // Publicacao e troca de sessao se excluem; a rede nunca segura essa trava.
   if (perfis_sessao_travar(t->sessao)) {
     pthread_mutex_lock(&trava);
-    if (t->geracao == geracao) {
-      nTabela = 0;
-      if (corpo) lst_ler_trakt(corpo, qual != PED_TRAKT_MINHAS);
-      if (!nTabela) {
-        if (qual == PED_TRAKT_MINHAS)
+    if (t->geracao == geracao) fioVivo = 0;
+    if (t->geracao == geracao &&
+        (!minhas || (!resultadoVencido(t, credCap, membroCap) && !donoMudou(dono)))) {
+      if (minhas) {
+        long long agora = lst_hora_ms();
+        if (plano.listas && corpo && fusaoLocal && itensOkLocal) {
+          // LEITURA BOA: definicoes frescas + retratos (reusados ou baixados).
+          // Lista apagada no Trakt sai; marcadores avancam; copia gravada.
+          nTabela = 0;
+          for (int i = 0; i < nFusaoLocal && nTabela < LST_MAX; i++)
+            tabela[nTabela++] = fusaoLocal[i].lista;
+          nRemotas = 0;
+          for (int i = 0; i < nFusaoLocal && nRemotas < LST_MAX; i++)
+            remotas[nRemotas++] = fusaoLocal[i];
+          trakt_biblioteca_aplicar(&estadoLocal,
+                                   &(TraktBiblAtividade){ ativWatch, ativListas },
+                                   agora, plano.completa, 1);
+          remotoEstado = estadoLocal;
+          gravarRemotas();
+        } else if (plano.listas && corpo && !itensOkLocal) {
+          // ITENS FALHARAM: renovacao inteira falha (paridade do web) — copia
+          // E marcadores de pe, tela segue com o que ja tinha.
+          if (copiaDisponivel) publicarRemotas();
+          snprintf(aviso, sizeof aviso,
+                   "Sem resposta do Trakt agora: mostrando a cópia guardada");
+        } else if (!plano.listas) {
+          // ATIVIDADE PARADA: a copia guardada responde, zero releitura.
+          publicarRemotas();
+          trakt_biblioteca_aplicar(&estadoLocal,
+                                   &(TraktBiblAtividade){ ativWatch, ativListas },
+                                   agora, plano.completa, 1);
+          remotoEstado = estadoLocal;
+          gravarRemotas();   // so a hora da checada avancou
+        } else if (copiaDisponivel) {
+          // LEITURA FALHA: copia E marcadores ficam como estao (a proxima
+          // checada repete o que faltou) e a tela nao fica vazia.
+          publicarRemotas();
+          snprintf(aviso, sizeof aviso,
+                   "Sem resposta do Trakt agora: mostrando a cópia guardada");
+        } else {
+          snprintf(aviso, sizeof aviso,
+                   "Não foi possível carregar suas listas do Trakt agora");
+        }
+        if (!nTabela && !copiaDisponivel && (!plano.listas || corpo))
           snprintf(aviso, sizeof aviso, "%s", t->aut[0]
             ? "Você ainda não criou listas no Trakt"
             : "Conecte sua conta do Trakt em Ajustes para ver suas listas");
-        else snprintf(aviso, sizeof aviso, "%s", t->chave[0]
-            ? "Nenhuma lista pública para este termo" : "Este pacote não tem a chave do Trakt");
+      } else {
+        nTabela = 0;
+        if (corpo) lst_ler_trakt(corpo, 1);
+        if (!nTabela) {
+          if (qual == PED_TRAKT_MINHAS)
+            snprintf(aviso, sizeof aviso,
+                     "Conecte sua conta do Trakt em Ajustes para ver suas listas");
+          else snprintf(aviso, sizeof aviso, "%s", t->chave[0]
+              ? "Nenhuma lista pública para este termo" : "Este pacote não tem a chave do Trakt");
+        }
       }
       fioVivo = 0;
     }
     pthread_mutex_unlock(&trava);
     perfis_sessao_destravar();
   }
-  free(corpo); memset(t, 0, sizeof *t); free(t);
+  free(corpo); free(fusaoLocal); free(copiaLocal);
+  memset(t, 0, sizeof *t); free(t);
   return NULL;
 }
 
@@ -602,12 +1212,17 @@ static void disparar(int qual) {
   // pode ler as credenciais nem a geracao do pedido seguinte.
   if (qual == PED_TRAKT_MINHAS) {
     const char *cab[4];
+    t->credencial = trakt_credencial_geracao();
     trakt_cabecalhos(cab, t->aut, sizeof t->aut, t->chave, sizeof t->chave);
   } else if (nuvem_trakt_cliente()[0]) {
     snprintf(t->chave, sizeof t->chave, "trakt-api-key: %s", nuvem_trakt_cliente());
   }
   pthread_mutex_lock(&trava);
   t->geracao = ++geracao;
+  if (qual == PED_TRAKT_MINHAS) {
+    t->tentativa = ++tentativaMinhas;
+    snprintf(t->arquivo, sizeof t->arquivo, "%s", lst_arquivo_remota());
+  }
   snprintf(t->termo, sizeof t->termo, "%s", termoBusca);
   nTabela = 0; aviso[0] = 0; fioVivo = 1;
   if (pthread_create(&fio, NULL, fioListas, t) != 0) {
@@ -879,5 +1494,133 @@ void lst_abrir_sessao(void) {
   itEstado[0] = itMidia[0] = 0;
   pthread_mutex_unlock(&itTrava);
   lst_iniciar();
+}
+
+// ------------------------------------------------------ membro de listas ----
+// ESCRITA SO DA DIFERENCA (T149 upstream, applyMembershipChanges). O usuario
+// decide membros contra o retrato que a tela mostrou; outro aparelho pode ter
+// mexido na copia guardada no meio — a conta continua sendo contra o retrato
+// INICIAL, e nao contra a copia de agora, ou o app regravaria o que o usuario
+// nao pediu.
+//
+// GUARDAS DE ESCRITA VENCIDA (upstream: traktMutationVersion + storeKey):
+//  - a lista precisa existir na copia da CREDENCIAL ATUAL — escolhedor aberto
+//    antes de desconectar/trocar conta nao escreve na conta nova;
+//  - `inicial < 0` (retrato desconhecido ou incompleto) nao sai em pedido;
+//  - credencial que muda NO MEIO dos POSTs para tudo na hora.
+// A copia local reflete o que o Trakt aceitou (copiaMembroAjustar) e
+// membroVersao sobe na entrada, para renovacao em voo se descartar.
+static int lstListaAchar(long traktId) {
+  for (int k = 0; k < nRemotas; k++)
+    if (remotas[k].lista.traktId == traktId) return k;
+  return -1;
+}
+
+static void copiaMembroAjustar(long traktId, const char *imdb, int entrar, const char *dono, unsigned long long cred) {
+  pthread_mutex_lock(&trava);
+  int k = lstListaAchar(traktId);
+  // A ligacao confere DE NOVO: entre o POST e aqui a credencial pode ter
+  // mudado — escrita de uma conta nao deve sobrar no arquivo de outra.
+  if (k >= 0 && !remotas[k].pendente && !donoMudou(dono) && !strcmp(dono, arquivoLido) &&
+      cred == trakt_credencial_geracao() && remotaLigacao == trakt_cache_marca()) {
+    int pos = -1;
+    for (int m = 0; m < remotas[k].nMembro; m++)
+      if (!strcmp(remotas[k].membro[m], imdb)) { pos = m; break; }
+    if (entrar && pos < 0 && strlen(imdb) < LST_MEMBRO_ID) {
+      if (remotas[k].nMembro < LST_MEMBRO_MAX) {
+        memcpy(remotas[k].membro[remotas[k].nMembro], imdb, strlen(imdb) + 1);
+        remotas[k].nMembro++;
+      } else remotas[k].incompleto = 1;   // teto cheio: deixa de ser completo
+    } else if (!entrar && pos >= 0) {
+      memmove(&remotas[k].membro[pos], &remotas[k].membro[pos + 1],
+              sizeof remotas[k].membro[0] * (size_t)(remotas[k].nMembro - pos - 1));
+      remotas[k].nMembro--;
+      memset(remotas[k].membro[remotas[k].nMembro], 0, LST_MEMBRO_ID);
+    }
+    gravarRemotas();
+  }
+  pthread_mutex_unlock(&trava);
+}
+
+int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n) {
+  const char *cab[4];
+  char aut[200], chave[140], corpo[220], url[160], id[24];
+  int i, pedidos = 0, diffs = 0;
+  unsigned long long credCap;
+  if (!imdb || strncmp(imdb, "tt", 2) || !imdb[2] ||
+      imdb[2 + strspn(imdb + 2, "0123456789")] || !v || n < 1 ||
+      !tipo || (strcmp(tipo, "movie") && strcmp(tipo, "series")) ||
+      strlen(imdb) >= sizeof id) return -1;
+  uint64_t sessao = perfis_sessao_geracao();
+  char dono[208];
+  credCap = trakt_credencial_geracao();
+  snprintf(id, sizeof id, "%s", imdb);
+  if (!trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) return -1;
+  if (trakt_sessao_e_morta()) return -1;
+  pthread_mutex_lock(&trava);
+  lerRemotas();
+  snprintf(dono, sizeof dono, "%s", arquivoLido);
+  membroVersao++;   // paridade do traktMutationVersion: renovacao em voo descarta
+  pthread_mutex_unlock(&trava);
+  const char *vetor = (tipo && !strcmp(tipo, "series")) ? "shows" : "movies";
+  snprintf(corpo, sizeof corpo, "{\"%s\":[{\"ids\":{\"imdb\":\"%s\"}}]}", vetor, id);
+  for (i = 0; i < n; i++) {
+    int st = 0;
+    char *r;
+    if (v[i].traktId <= 0 || v[i].inicial == v[i].desejada) continue;
+    if (v[i].inicial < 0) continue;          // retrato desconhecido: sem chute
+    diffs++;
+    pthread_mutex_lock(&trava);
+    int conhecida = !donoMudou(dono) && !strcmp(arquivoLido, dono) && lstListaAchar(v[i].traktId) >= 0;
+    pthread_mutex_unlock(&trava);
+    if (!conhecida) continue;                // lista de outra credencial: nunca
+    // PARIDADE DO WEB (applyMembershipChangesInternal): ADD e POST /items,
+    // REMOVE e POST /items/remove — nao existe "items/add" no Trakt.
+    snprintf(url, sizeof url, "https://api.trakt.tv/users/me/lists/%ld/items%s",
+             v[i].traktId, v[i].desejada ? "" : "/remove");
+    if (!perfis_sessao_atual(sessao) || trakt_credencial_geracao() != credCap || trakt_sessao_e_morta()) return -1;
+    r = rede_postar_st(url, 20, cab, corpo, &st);
+    free(r);
+    if (!perfis_sessao_atual(sessao) || trakt_credencial_geracao() != credCap) return -1;   // saiu no meio: para
+    if (st < 200 || st >= 300) continue;
+    pedidos++;
+    copiaMembroAjustar(v[i].traktId, id, v[i].desejada, dono, credCap);
+  }
+  if (diffs && !pedidos) return -1;   // havia diferenca e nada pôde sair
+  return pedidos;
+}
+
+// O RETRATO INICIAL que a copia guardada conhece. 1 = na lista; 0 = fora DE
+// UM RETRATO COMPLETO; -1 = a copia nao sabe: lista ausente, retrato em
+// renovacao (pendente) ou incompleto (o teto guardou menos do que o Trakt
+// tem). A ausencia em retrato incompleto nunca e "fora da lista".
+int lst_membro_inicial(long traktId, const char *imdb) {
+  int r = -1;
+  if (traktId <= 0 || !imdb || strncmp(imdb, "tt", 2)) return -1;
+  pthread_mutex_lock(&trava);
+  lerRemotas();
+  int k = lstListaAchar(traktId);
+  if (k >= 0 && !remotas[k].pendente) {
+    r = 0;
+    for (int m = 0; m < remotas[k].nMembro; m++)
+      if (!strcmp(remotas[k].membro[m], imdb)) { r = 1; break; }
+    if (r == 0 && remotas[k].incompleto) r = -1;
+  }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+// O RETRATO desta lista ja e final na copia? 1 sim; 0 renovando agora (fase
+// B); -1 lista que a copia nao conhece. O escolhedor espera 1 antes de
+// oferecer escrita (upstream: getMembershipSnapshot espera a renovacao).
+int lst_membro_pronto(long traktId) {
+  int r = -1;
+  if (traktId <= 0) return -1;
+  pthread_mutex_lock(&trava);
+  lerRemotas();
+  int k = lstListaAchar(traktId);
+  if (k >= 0) r = remotas[k].pendente ? 0 : 1;
+  pthread_mutex_unlock(&trava);
+  return r;
 }
 #endif

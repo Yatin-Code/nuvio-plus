@@ -88,6 +88,20 @@ static int historicoPedidoAtual(HistoricoPedido p) {
   pedidoDestravar();
   return 1;
 }
+// Marca de invalidacao, nunca usada para autenticar. Nao adquirir a trava
+// do perfil aqui: o leitor ja pode estar sob a trava das listas.
+unsigned long long trakt_cache_marca(void) {
+  unsigned long long h = 0;
+  pthread_mutex_lock(&travaCred);
+  if (ligado && !sessaoMorta) {
+    h = 14695981039346656037ULL;
+    for (const char *p = token; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+    h *= 1099511628211ULL;
+    for (const char *p = cliente; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+  }
+  pthread_mutex_unlock(&travaCred);
+  return h;
+}
 unsigned long long trakt_credencial_geracao(void) {
   unsigned long long g;
   pthread_mutex_lock(&travaCred); g = credGeracao; pthread_mutex_unlock(&travaCred);
