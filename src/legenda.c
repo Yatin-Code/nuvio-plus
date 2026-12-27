@@ -931,25 +931,37 @@ void legenda_desligar(void) {
   assrender_limpar_fontes();
 }
 
-// Primeiro bloco cujo INICIO passa de `t`. Com o vetor ordenado, tudo o que
-// pode estar vivo em `t` esta ANTES daqui.
-static int primeiroDepois(double t) {
-  int lo=0,hi=nCues;
-  while(lo<hi){int m=(lo+hi)/2; if(cues[m].inicio<=t) lo=m+1; else hi=m;}
-  return lo;
-}
-
 static int cmpOrdem(const void *a, const void *b) {
   const LegendaCue *x=a, *y=b;
   return (x->ordem > y->ordem) - (x->ordem < y->ordem);
 }
 
-// A busca percorre os tempos de inicio ao contrario. Restaurar a ordem do
-// arquivo mesmo quando as falas sobrepostas vieram fora de ordem cronologica.
-static void ordemArquivo(LegendaCue *dst, int n) {
-  for (int i=0;i<n/2;i++) {
-    LegendaCue tmp=dst[i]; dst[i]=dst[n-1-i]; dst[n-1-i]=tmp;
+// A janela e cronologica, mas o limite vale para a ordem do arquivo.
+// Mesmo com o destino cheio, um bloco posterior pode ter ordem menor.
+static int selecionarCues(const LegendaCue *v, int total, double dur, double t,
+                          LegendaCue *dst, int max) {
+  int lo = 0, hi = total, n = 0, ultimo = 0;
+  while (lo < hi) {
+    int m = lo + (hi - lo) / 2;
+    if (v[m].inicio < t - dur) lo = m + 1;
+    else hi = m;
   }
+  for (int i = lo; i < total && v[i].inicio <= t; ++i) {
+    if (t >= v[i].fim) continue;
+    if (n < max) {
+      dst[n] = v[i];
+      if (dst[n].ordem > dst[ultimo].ordem) ultimo = n;
+      ++n;
+    } else if (v[i].ordem < dst[ultimo].ordem) {
+      dst[ultimo] = v[i];
+      for (int j = 0; j < n; ++j)
+        if (dst[j].ordem > dst[ultimo].ordem) ultimo = j;
+    }
+  }
+  return n;
+}
+
+static void ordemArquivo(LegendaCue *dst, int n) {
   for (int i=1;i<n;i++) if (dst[i-1].ordem > dst[i].ordem) {
     qsort(dst, (size_t)n, sizeof *dst, cmpOrdem);
     break;
@@ -958,18 +970,9 @@ static void ordemArquivo(LegendaCue *dst, int n) {
 
 int legenda_cues(double posSeg, int atrasoMs, LegendaCue *dst, int max) {
   double t = posSeg + (double)atrasoMs/1000.0;
-  int achados=0, i, k;
-  if (!dst || max<=0) return 0;
+  if (!dst || max<=0 || !isfinite(t)) return 0;
   pthread_mutex_lock(&trava);
-  k = primeiroDepois(t);
-  // ANDA PARA TRAS e para no primeiro bloco que comecou antes da janela da
-  // maior duracao do arquivo: dali para tras nao existe bloco que ainda possa
-  // estar no ar. Sem esse limite a varredura seria o arquivo inteiro, a cada
-  // quadro — e um ASS de anime tem milhares de eventos.
-  for (i=k-1; i>=0 && achados<max; i--) {
-    if (cues[i].inicio < t - maiorDur) break;
-    if (t >= cues[i].inicio && t < cues[i].fim) dst[achados++]=cues[i];
-  }
+  int achados = selecionarCues(cues, nCues, maiorDur, t, dst, max);
   pthread_mutex_unlock(&trava);
   ordemArquivo(dst, achados);
   return achados;
@@ -1100,14 +1103,9 @@ const LegendaCue *legenda_documento_dados(const LegendaDocumento *d,int *n) {
 uint64_t legenda_documento_hash(const LegendaDocumento *d) {return d?d->hash:0;}
 int legenda_documento_cues(const LegendaDocumento *d,double posSeg,
                            int atrasoMs,LegendaCue *dst,int max) {
-  double t=posSeg+(double)atrasoMs/1000;int lo=0,hi,i,n=0;
+  double t=posSeg+(double)atrasoMs/1000;
   if(!d||!dst||max<=0||!isfinite(t))return 0;
-  hi=d->n;
-  while(lo<hi){int m=(lo+hi)/2;if(d->cues[m].inicio<=t)lo=m+1;else hi=m;}
-  for(i=lo-1;i>=0&&n<max;i--){
-    if(d->cues[i].inicio<t-d->maiorDur)break;
-    if(t<d->cues[i].fim)dst[n++]=d->cues[i];
-  }
+  int n = selecionarCues(d->cues, d->n, d->maiorDur, t, dst, max);
   ordemArquivo(dst, n);
   return n;
 }

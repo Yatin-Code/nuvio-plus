@@ -33,6 +33,36 @@ static void cueIndex(void) {
       if (ms >= 1000 && ms < 3000) assert(n < count && !strcmp(v[n++].texto, "Second"));
       if (ms == 3000) assert(n < count && !strcmp(v[n++].texto, "Blink"));
       assert(count == n);
+      if (n > 1) {
+        // Capping the output must keep the same first cue as the full lookup.
+        LegendaCue one;
+        int got = d ? legenda_documento_cues(doc, t, 0, &one, 1) : legenda_cues(t, 0, &one, 1);
+        assert(got == 1 && !strcmp(one.texto, v[0].texto));
+      }
+    }
+  }
+  legenda_documento_liberar(doc);
+  legenda_desligar();
+}
+
+static void crowded(void) {
+  const char *srt =
+    "1\n00:00:05,000 --> 00:00:09,000\nA\n\n"
+    "2\n00:00:04,000 --> 00:00:09,000\nB\n\n"
+    "3\n00:00:01,000 --> 00:00:09,000\nC\n\n"
+    "4\n00:00:02,000 --> 00:00:09,000\nD\n\n"
+    "5\n00:00:03,000 --> 00:00:09,000\nE\n\n";
+  LegendaDocumentoInfo info = {0};
+  LegendaDocumento *doc = legenda_documento_criar(srt, &info);
+  assert(doc);
+  legenda_definir_corpo(srt);
+  for (int d = 0; d < 2; ++d) {
+    for (int cap = 0; cap <= 5; ++cap) {
+      LegendaCue v[6] = {0};
+      int n = d ? legenda_documento_cues(doc, 4.5, 500, v, cap)
+                : legenda_cues(4.5, 500, v, cap);
+      assert(n == cap && v[cap].texto[0] == 0);
+      for (int i = 0; i < n; ++i) assert(v[i].texto[0] == 'A' + i);
     }
   }
   legenda_documento_liberar(doc);
@@ -40,6 +70,7 @@ static void cueIndex(void) {
 }
 
 int main(void) {
+  crowded();
   cueIndex();
   const char *documents[] = {
     "1\n00:00:01,000 --> 00:00:03,000\nEarly\n\n"
