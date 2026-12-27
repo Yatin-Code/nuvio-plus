@@ -36,23 +36,23 @@ done
 chave=$( { printf 'v2\n'; printf '%s\n' "${flags[@]}"; printf '%s' "$shared" | xargs "${hashcmd[@]}"; } | "${hashcmd[@]}" | cut -d' ' -f1 )
 if [ ! -f "$cache/stamp" ] || [ "$(cat "$cache/stamp")" != "$chave" ]; then
   rm -f "$cache"/*.o "$cache/stamp"
-  cc "${flags[@]}" -Drede_baixar=buscar_fixture -c src/descoberta.c -o "$cache/descoberta.o"
   printf '%s' "$shared" | xargs -P "${NV_JOBS:-$(nproc)}" -I {} bash -c 'build_one "$@"' _ {} \
     || { rm -f "$cache/stamp"; exit 1; }
   printf '%s' "$chave" > "$cache/stamp"
 fi
 cp "$cache"/*.o "$work"/
-objects=("$work/descoberta.o")
+objects=()
 for source in $shared; do
   objects+=("$work/$(basename "$source" .c).o")
 done
 for modo in off on; do
   opt=()
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME)
+  cc "${flags[@]}" "${opt[@]}" -Drede_baixar=buscar_fixture -c src/descoberta.c -o "$work/descoberta-$modo.o"
   cc "${flags[@]}" "${opt[@]}" -c src/pessoa.c -o "$work/pessoa-$modo.o"
   cc "${flags[@]}" "${opt[@]}" -c src/tmdbent.c -o "$work/tmdbent-$modo.o"
   cc "${flags[@]}" "${opt[@]}" -c tests/detail182.c -o "$work/test-$modo.o"
-  cc "${objects[@]}" "$work/pessoa-$modo.o" "$work/tmdbent-$modo.o" "$work/test-$modo.o" -o "$work/test-$modo" -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
+  cc "$work/descoberta-$modo.o" "${objects[@]}" "$work/pessoa-$modo.o" "$work/tmdbent-$modo.o" "$work/test-$modo.o" -o "$work/test-$modo" -lm -lz "${glFlags[@]}" "${sdlFlags[@]}"
   echo "== detail182 flag=$modo"
   "$work/test-$modo"
 done

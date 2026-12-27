@@ -905,6 +905,17 @@ static TrailerCinema trailerCinema;
 static char trailerCheiaLogada[32];
 #endif
 static int trailerSemFonteLogado = 0;
+#include "trailermeta.h"
+static const TrailerMeta *detTrailerDireto(void) {
+#if defined(NV_TPK_NUVIO_HOME) && !defined(__EMSCRIPTEN__)
+  static TrailerMeta copia;
+  const CatItem *ci = cat_item(idx);
+  if (ci && trailerfonte_ajuste() == TRF_AUTO &&
+      desc_trailer_direto(ci->imdb, ci->tipo, &copia)) return &copia;
+#endif
+  return NULL;
+}
+
 static const char *trailerFonte(int k, int *qual, int cheia) {
   const CatItem *ci = cat_item(idx);
   TrailerCandidatos c;
@@ -913,6 +924,12 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   TrailerDecisao d;
   memset(&c, 0, sizeof c);
   if (qual) *qual = 0;
+  // Direct add-on media is for explicit playback. Leave autoplay and
+  // provider-specific preferences on the existing ladder.
+  if (cheia && k == 0) {
+    const TrailerMeta *direto = detTrailerDireto();
+    if (direto) return direto->url;
+  }
   if (ci && ci->imdb[0]) {
     c.apple = trailerapple_url(ci->imdb);
     c.appleRespondeu = trailerapple_respondeu(ci->imdb);
@@ -2943,7 +2960,7 @@ static int secaoN(int r) {
 #else
       // #417: no nativo nao ha player de YouTube; todo cartao tocava o MESMO
       // trailer do titulo (Apple/IMDb). Um cartao so, que e o que de fato toca.
-      return extras_n_trailers() > 0 ? 1 : 0;
+      return (extras_n_trailers() > 0 || (detTrailerDireto() && trailer_suportado())) ? 1 : 0;
 #endif
     case SEC_RELACIONADOS: {
       int n;
@@ -7112,7 +7129,9 @@ static void cartaoVidro(GfxRect r, float f, float a);
 // na pagina — e o mesmo tipo de card (video com legenda embaixo), entao o foco
 // tem de ser o mesmo. `f` e a animacao do foco da secao (animFoco).
 static void desenhaTrailer(float x, float y, int c, float f, float a) {
-  const char *mini = extras_trailer_miniatura(c);
+  const TrailerMeta *direto = c == 0 ? detTrailerDireto() : NULL;
+  const char *mini = direto ? direto->mini : extras_trailer_miniatura(c);
+  const char *nomeTrailer = direto ? (direto->nome[0] ? direto->nome : "Trailer") : extras_trailer_nome(c);
   GfxRect v = { x, y, NV_DETF_TR_W, NV_DETF_TR_VIDEO_H };
   float raio = NV_DETF_TR_RAIO / NV_DETF_TR_VIDEO_H;   // fracao do MENOR lado
   GLuint tex = (mini && mini[0]) ? tex_obter_larg(mini, NV_DETF_TR_W) : 0;
@@ -7143,7 +7162,7 @@ static void desenhaTrailer(float x, float y, int c, float f, float a) {
   // B2: name and source in a tint chip on the frame, not under it.
   if (ajustes_vidro()) {
     GfxRect ch = { v.x + 16.0f, v.y + v.h - 96.0f, v.w - 32.0f, 80.0f };
-    TxtLinha ln = txt_linha_corta(TXT_DET_META2, extras_trailer_nome(c), 245, 248, 255, 255, ch.w - 36.0f);
+    TxtLinha ln = txt_linha_corta(TXT_DET_META2, nomeTrailer, 245, 248, 255, 255, ch.w - 36.0f);
     TxtLinha lt = txt_linha(TXT_CAPTION2, "YouTube", 200, 200, 200, 255);
     gfx_cor(ch, 18.0f / ch.h, 0.071f, 0.078f, 0.094f, 0.62f * a);   // tint rgb 18,20,24
     gfx_vidro_aro(ch, 18.0f / ch.h, 1.0f, 1, 1, 1, 0.14f * a);
@@ -7151,7 +7170,7 @@ static void desenhaTrailer(float x, float y, int c, float f, float a) {
     txt_desenhar_alpha(lt, ch.x + 18.0f, ch.y + 12.0f + (float)ln.h, a * 0.9f);
     return;
   }
-  { TxtLinha ln = txt_linha_corta(TXT_ROW_TITULO, extras_trailer_nome(c),
+  { TxtLinha ln = txt_linha_corta(TXT_ROW_TITULO, nomeTrailer,
                                   245, 248, 255, 255, NV_DETF_TR_W);
     txt_desenhar_alpha(ln, x, y + NV_DETF_TR_NOME_DY, a); }
   { TxtLinha lt = txt_linha(TXT_CAPTION2, "YouTube", 179, 179, 179, 255);

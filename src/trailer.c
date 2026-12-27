@@ -427,7 +427,7 @@ void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
   // no registro da proxima Samsung, sem precisar de TV na mesa.
   if (nova) {
     printf("[trailer] tentativa: aberto=%d cheia=%d falhou=%d estado=%d anterior=%.40s\n",
-           aberto, cheia, falhouUltima, trailer_js_estado(), fonteAtual[0] ? fonteAtual : "-");
+           aberto, cheia, falhouUltima, trailer_js_estado(), fonteAtual[0] ? (strstr(fonteAtual, "://") ? "video" : fonteAtual) : "-");
     fflush(stdout);
   }
 #endif
@@ -462,7 +462,7 @@ void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
     geracao++;
     snprintf(fonteAtual, sizeof fonteAtual, "%s", fonte);
     abertoEm = SDL_GetTicks();
-    printf("[trailer] %.60s %s%s\n", fonte, modoCheia ? "tela cheia" : "no fundo", som ? " com som" : " mudo");
+    printf("[trailer] %.60s %s%s\n", strstr(fonte, "://") ? "video" : fonte, modoCheia ? "tela cheia" : "no fundo", som ? " com som" : " mudo");
     fflush(stdout);
   }
   rect = r; aberto = 1; cheia = modoCheia; comSom = som;
@@ -523,7 +523,7 @@ int trailer_continuar(GfxRect r, int som) {
   snprintf(f, sizeof f, "%s", fonteAtual);
   noCartao = 0;   // o destino ja pertence ao detalhe antes de recalcular
   trailer_abrir(f, r, som, 0);
-  printf("[trailer] continua %.60s %s\n", f, comSom ? "com som" : "mudo");
+  printf("[trailer] continua %.60s %s\n", strstr(f, "://") ? "video" : f, comSom ? "com som" : "mudo");
   fflush(stdout);
   return 1;
 }

@@ -7666,6 +7666,49 @@ static pthread_key_t epPedidoKey;
 static pthread_once_t epPedidoOnce = PTHREAD_ONCE_INIT;
 static pthread_mutex_t epPedidoTrava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned epGeracao;
+#if defined(NV_TPK_NUVIO_HOME) && !defined(__EMSCRIPTEN__)
+#include "trailermeta.h"
+// The carousel can prefetch neighbors while one title is visible.
+typedef struct {
+  char id[64], tipo[8];
+  NvPerfilSessao sessao;
+  TrailerMeta direto;
+} TrailerPublicado;
+static TrailerPublicado trailersMeta[4];
+static unsigned trailerPos;
+
+// Called under epPedidoTrava after checking the request generation.
+static void publicarDireto(const CatItem *ci, NvPerfilSessao sessao, const TrailerMeta *d) {
+  TrailerPublicado *slot = NULL;
+  for (int i = 0; i < 4; ++i)
+    if (!strcmp(ci->imdb, trailersMeta[i].id) && !strcmp(ci->tipo, trailersMeta[i].tipo)) {
+      slot = &trailersMeta[i]; break;
+    }
+  if (!slot && !d) return;
+  if (!slot) slot = &trailersMeta[trailerPos++ % 4];
+  memset(slot, 0, sizeof *slot);
+  if (!d) return;
+  memcpy(slot->id, ci->imdb, sizeof slot->id);
+  memcpy(slot->tipo, ci->tipo, sizeof slot->tipo);
+  slot->sessao = sessao;
+  slot->direto = *d;
+}
+
+int desc_trailer_direto(const char *id, const char *tipo, TrailerMeta *out) {
+  if (!id || !*id || !tipo || !out) return 0;
+  int ok = 0;
+  pthread_mutex_lock(&epPedidoTrava);
+  for (int i = 0; i < 4; ++i) {
+    TrailerPublicado *slot = &trailersMeta[i];
+    if (!strcmp(id, slot->id) && !strcmp(tipo, slot->tipo) && nv_perfil_sessao_atual(slot->sessao)) {
+      *out = slot->direto;
+      ok = 1; break;
+    }
+  }
+  pthread_mutex_unlock(&epPedidoTrava);
+  return ok;
+}
+#endif
 static void epPedidoKeyCriar(void) { pthread_key_create(&epPedidoKey, NULL); }
 static EpPedido *epPedidoAtual(void) {
   pthread_once(&epPedidoOnce, epPedidoKeyCriar);
@@ -8627,14 +8670,26 @@ static void *buscarEps(void *u) {
             } } }
     completarRaso(&edit, corpo, ehFilme ? "movie" : "series");
     if (viaCatalogo) completarFicha(&edit, &mf, ehFilme ? "movie" : "series");
+#if defined(NV_TPK_NUVIO_HOME) && !defined(__EMSCRIPTEN__)
+    // Parse outside the publication lock. No extra request for trailers.
+    TrailerLista *listaMeta = calloc(1, sizeof *listaMeta);
+    if (listaMeta) tmetaLer(corpo, listaMeta);
+#endif
     // A logo e a ficha basica nao esperam a traducao/fotos opcionais.
     alvoItem = epPublicacaoIniciar(alvoItem);
     if (alvoItem >= 0) {
+#if defined(NV_TPK_NUVIO_HOME) && !defined(__EMSCRIPTEN__)
+      const TrailerMeta *direto = listaMeta ? tmetaDireto(listaMeta) : NULL;
+      publicarDireto(&edit, descSessao(), direto);
+#endif
       descCatSinopse(alvoItem, edit.imdb, edit.sinopse, edit.titulo);
       descCatBasico(alvoItem, &edit);
       marco("detalhe: campos primarios publicados antes dos extras");
     }
     pthread_mutex_unlock(&epPedidoTrava);
+#if defined(NV_TPK_NUVIO_HOME) && !defined(__EMSCRIPTEN__)
+    free(listaMeta);
+#endif
     // TITULO, SINOPSE E GENEROS DO ADDON DE METADADOS (#176). So campo que o
     // addon preencheu troca o do Cinemeta; o que ele nao tem fica como estava.
     if (aplicar) {
@@ -9891,6 +9946,9 @@ void desc_abrir_sessao(void) {
   // O pedido de episodios em voo e da sessao anterior: cede e nao publica.
   pthread_mutex_lock(&epPedidoTrava);
   epGeracao++; fioEpVivo = 0;
+#if defined(NV_TPK_NUVIO_HOME) && !defined(__EMSCRIPTEN__)
+  memset(trailersMeta, 0, sizeof trailersMeta);
+#endif
   pthread_mutex_unlock(&epPedidoTrava);
   pthread_mutex_lock(&vtTrava);
   vtGeracao++; vtN = 0; vtPagina = 0; vtFim = 1; vtErro = 0;
