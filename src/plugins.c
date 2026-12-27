@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
 #include <time.h>
 
 #define PLUG_HIT_S         (30 * 24 * 3600)  // successful scrapers stay preferred for 30 days
@@ -42,7 +43,7 @@
 
 typedef struct {
   char id[64], nome[96], arquivo[256], url[700];
-  int filme, serie, ativo, repo, anime;
+  int filme, serie, ativo, repo, anime, usaSeries;
   time_t ultimoHit;        // Round-local ordering score; not configuration.
 } Scraper;
 
@@ -279,10 +280,15 @@ static int aplicarManifesto(Estado *s, int i, const char *json, const char *urlM
     if (!sc->id[0] || !sc->arquivo[0]) continue;
     if (!sc->nome[0]) snprintf(sc->nome, sizeof sc->nome, "%s", sc->id);
     js_bruto(p, f, "supportedTypes", tipos, sizeof tipos);
+    for (char *q = tipos; *q; q++) *q = (char)tolower((unsigned char)*q);
     sc->filme = !tipos[0] || strstr(tipos, "\"movie\"") != NULL;
-    sc->serie = !tipos[0] || strstr(tipos, "\"tv\"") || strstr(tipos, "\"series\"") || strstr(tipos, "\"anime\"");
-    sc->anime = strstr(tipos, "\"anime\"") && !sc->filme &&
-                !strstr(tipos, "\"tv\"") && !strstr(tipos, "\"series\"");
+    sc->usaSeries = strstr(tipos, "\"series\"") != NULL;
+    sc->serie = !tipos[0] || sc->usaSeries || strstr(tipos, "\"tv\"") ||
+                strstr(tipos, "\"show\"") || strstr(tipos, "\"other\"");
+    if (strstr(tipos, "\"anime\"")) {
+      sc->anime = !sc->filme && !sc->serie;
+      sc->serie = 1;
+    }
     sc->ativo = !(js_bruto(p, f, "enabled", en, sizeof en) && !strcmp(en, "false"));
     { const Escolha *e = escolhaDe(s, urlMan, sc->id); if (e) sc->ativo = e->ativo; }
     sc->repo = i;
@@ -814,6 +820,11 @@ static long tmdbDe(const char *imdb, int serie, RedeJob *job) {
 
 // ------------------------------------------------------------ consulta
 
+static int tipoSeriePlugin(const char *tipo) {
+  return !strcasecmp(tipo, "series") || !strcasecmp(tipo, "anime") ||
+         !strcasecmp(tipo, "tv") || !strcasecmp(tipo, "show") || !strcasecmp(tipo, "other");
+}
+
 void plugins_resumo(const char *id, const char *tipo, PlugResumo *saida) {
   *saida = (PlugResumo){0};
   if (!plugins_ligado() || !id || !tipo) return;
@@ -824,7 +835,7 @@ void plugins_resumo(const char *id, const char *tipo, PlugResumo *saida) {
     const Scraper *s = &E.scr[k];
     if (s->ativo && s->repo >= 0 && s->repo < E.nRepos && E.repos[s->repo].r.ativo &&
         (!strcmp(tipo, "movie") ? s->filme :
-         (!strcmp(tipo, "series") || !strcmp(tipo, "anime")) && s->serie))
+         tipoSeriePlugin(tipo) && s->serie))
       saida->enfileirados++;
   }
   pthread_mutex_unlock(&trava);
@@ -863,7 +874,7 @@ static void ordenarScrapers(Scraper *lista, int n, int anime) {
 typedef void (*AvisoFn)(void *u, int k, const char *nome, int estado, const void *fontes, int n);
 typedef struct {
   Scraper *lista; int n, prox;
-  char tmdb[24]; const char *tipo; int t, e;
+  char tmdb[24]; const char *tipo; int t, e, temEpisodio;
   int cancel;              // atomico: 1 = descarta tudo; 2 = corte (fica o que terminou)
   int vivos, terminados;
   pthread_mutex_t m;
@@ -874,6 +885,16 @@ typedef struct {
   DebridContexto debrid;
   int incompleta;          // atomico: o preparo nao aceita resposta parcial
 } Rodada;
+
+static void prepararTipoPlugin(Rodada *r, int serie) {
+  r->tipo = serie ? "tv" : "movie";
+  r->temEpisodio = serie && r->t >= 0 && r->e > 0;
+  if (!serie) r->t = r->e = 0;
+  else if (!r->temEpisodio) {
+    if (r->t <= 0) r->t = 1;
+    if (r->e <= 0) r->e = 1;
+  }
+}
 
 static int rodadaParou(Rodada *r) {
   return __atomic_load_n(&r->cancel, __ATOMIC_ACQUIRE) || rede_job_estado(r->job) != REDE_OK;
@@ -924,7 +945,9 @@ static void rodarScrapers(Rodada *r) {
     memset(&p, 0, sizeof p);
     p.codigo = semCarimbo(cod); p.nCodigo = strlen(p.codigo);
     p.arquivo = s->arquivo; p.idScraper = s->id; p.nomeScraper = s->nome;
-    p.tmdbId = r->tmdb; p.tipo = r->tipo; p.temporada = r->t; p.episodio = r->e;
+    p.tmdbId = r->tmdb;
+    p.tipo = s->usaSeries && r->temEpisodio ? "series" : r->tipo;
+    p.temporada = r->t; p.episodio = r->e;
     p.tmdbChave = r->capturada ? r->capturada->chaveTmdb : desc_chave_tmdb_reserva();
     p.ajustesJson = "{}";
     p.prazoMs = PLUG_PRAZO_MS; p.redeSegundos = PLUG_REDE_S;
@@ -974,7 +997,7 @@ int plugins_consultar(const char *id, const char *tipo, int (*cancelado)(void *)
   Stream *todos = NULL;
   *saida = NULL;
   if (!plugins_ligado() || !id || !tipo) return 0;
-  serie = !strcmp(tipo, "series") || !strcmp(tipo, "anime");
+  serie = tipoSeriePlugin(tipo);
   if (!serie && strcmp(tipo, "movie")) return 0;
   memset(&r, 0, sizeof r);
   r.job = rede_job_criar(grupoDe());
@@ -990,9 +1013,7 @@ int plugins_consultar(const char *id, const char *tipo, int (*cancelado)(void *)
     if (!tm) { printf("[plugins] %s: sem id do TMDB, plugins fora\n", base); rede_job_soltar(r.job); return 0; }
     snprintf(r.tmdb, sizeof r.tmdb, "%ld", tm);
   } else { rede_job_soltar(r.job); return 0; }   // kitsu:, mal: ... ficam para depois
-  if (serie && (r.t <= 0 || r.e <= 0)) { r.t = r.t > 0 ? r.t : 1; r.e = r.e > 0 ? r.e : 1; }
-  if (!serie) r.t = r.e = 0;
-  r.tipo = serie ? "tv" : "movie";
+  prepararTipoPlugin(&r, serie);
 
   pthread_mutex_lock(&trava);
   r.lista = malloc(sizeof(Scraper) * (size_t)(E.nScr ? E.nScr : 1));
@@ -1093,7 +1114,7 @@ int plugins_consulta_consultar(const PluginsConsulta *c, const char *id, const c
   if (!c || !id || !*id || !tipo || !*tipo || !plugins_consulta_atual(c) ||
       (cancelado && cancelado(ctx))) return -1;
   if (!c->ligado || !c->disponivel) return 0;
-  int serie = !strcmp(tipo, "series") || !strcmp(tipo, "anime");
+  int serie = tipoSeriePlugin(tipo);
   if (!serie && strcmp(tipo, "movie")) return 0;
   Rodada r = {0};
   r.capturada = c; r.job = c->job; r.debrid = c->debrid;
@@ -1123,10 +1144,8 @@ int plugins_consulta_consultar(const PluginsConsulta *c, const char *id, const c
         !(cancelado && cancelado(ctx)) ? 0 : -1; }
     snprintf(r.tmdb, sizeof r.tmdb, "%ld", tm);
   } else { free(r.lista); return 0; }
-  if (serie) { r.t = r.t > 0 ? r.t : 1; r.e = r.e > 0 ? r.e : 1; }
-  else r.t = r.e = 0;
+  prepararTipoPlugin(&r, serie);
   r.debrid.temporada = r.t; r.debrid.episodio = r.e;
-  r.tipo = serie ? "tv" : "movie";
   r.res = calloc((size_t)r.n, sizeof *r.res);
   r.nRes = calloc((size_t)r.n, sizeof *r.nRes);
   if (!r.res || !r.nRes) { free(r.lista); free(r.res); free(r.nRes); return -1; }

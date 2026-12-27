@@ -30,8 +30,8 @@ typedef struct {
   const char *arquivo;         // nome para mensagens de erro ("providers/x.js")
   const char *idScraper, *nomeScraper;
   const char *tmdbId;          // "27205"
-  const char *tipo;            // "movie" | "tv"
-  int temporada, episodio;     // <= 0 = null
+  const char *tipo;            // "movie" | "tv" | "series"
+  int temporada, episodio;     // temporada 0 com episodio positivo = especiais
   const char *tmdbChave;       // TMDB_API_KEY do scraper ("" = nenhuma)
   const char *ajustesJson;     // SCRAPER_SETTINGS ("{}")
   int prazoMs;                 // o scraper inteiro (0 = 20 s)

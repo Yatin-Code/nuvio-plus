@@ -31,10 +31,15 @@ char *dados_ler(const char *nome) {
   return strdup(text);
 }
 int dados_gravar(const char *nome, const char *text) { (void)nome; free(saved); saved = strdup(text); return 1; }
+int dados_gravar_leve(const char *nome, const char *text) { (void)nome; (void)text; return 1; }
 size_t pj_pilha(void) { return 1024 * 1024; }
 int pj_executar(const PjPedido *p, PjResultado *r) {
   memset(r, 0, sizeof *r);
   assert(p->prazoMs == 20000 && p->redeSegundos == 15);
+  if (p->episodio > 0) {
+    assert(!strcmp(p->tipo, !strcmp(p->idScraper, "hit") ? "series" : "tv"));
+    if (p->episodio == 3) assert(p->temporada == 0);
+  } else assert(!strcmp(p->tipo, "movie"));
   if (slow) {
     while (!__atomic_load_n(p->cancelado, __ATOMIC_ACQUIRE)) {
       struct timespec t = {0, 1000000}; nanosleep(&t, NULL);
@@ -104,6 +109,17 @@ int main(void) {
                      {.id="general"}, {.id="old", .ultimoHit=time(NULL)-PLUG_HIT_S-1}};
   ordenarScrapers(list, 3, 0);
   assert(!strcmp(list[0].id, "general") && !strcmp(list[1].id, "old") && !strcmp(list[2].id, "anime"));
+  const char *aliases = "{\"scrapers\":["
+    "{\"id\":\"hit\",\"filename\":\"a.js\",\"supportedTypes\":[\"SERIES\",\"tv\",\"movie\"]},"
+    "{\"id\":\"show\",\"filename\":\"b.js\",\"supportedTypes\":[\"SHOW\"]},"
+    "{\"id\":\"other\",\"filename\":\"c.js\",\"supportedTypes\":[\"other\"]}]}";
+  assert(aplicarManifesto(&E, 0, aliases, E.repos[0].r.url) == 3);
+  assert(plugins_consultar("tmdb:603:0:3", "tv", NULL, NULL, NULL, NULL, &out) == 0);
+  plugins_resumo("tmdb:603:0:3", "tv", &p);
+  assert(p.terminados == 3);
+  assert(plugins_consultar("tmdb:603", "movie", NULL, NULL, NULL, NULL, &out) == 0);
+  plugins_resumo("tmdb:603", "movie", &p);
+  assert(p.terminados == 1);
   free(saved);
   puts("plugins_fila: ok");
   return 0;

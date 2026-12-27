@@ -1003,7 +1003,7 @@ int pj_executar(const PjPedido *p, PjResultado *r) {
     jsonTexto(nome, sizeof nome, p->nomeScraper ? p->nomeScraper : "");
     jsonTexto(tmdb, sizeof tmdb, p->tmdbId ? p->tmdbId : "");
     jsonTexto(tipo, sizeof tipo, p->tipo ? p->tipo : "movie");
-    if (p->temporada > 0) snprintf(temp, sizeof temp, "%d", p->temporada); else snprintf(temp, sizeof temp, "null");
+    if (p->temporada > 0 || (p->temporada == 0 && p->episodio > 0)) snprintf(temp, sizeof temp, "%d", p->temporada); else snprintf(temp, sizeof temp, "null");
     if (p->episodio > 0) snprintf(ep, sizeof ep, "%d", p->episodio); else snprintf(ep, sizeof ep, "null");
     snprintf(chamada, sizeof chamada,
              "(async function(){var ex=globalThis.__ex||{};"
