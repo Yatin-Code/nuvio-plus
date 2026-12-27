@@ -16,6 +16,7 @@
 #include "perfisessao.h"
 #include "idbase.h"
 #include <stdatomic.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1389,6 +1390,14 @@ static void traktBuscar(AgBusca *b, const char *imdb) {
 
 // --- 3. CINEMETA ------------------------------------------------------------
 //
+static int numeroAgenda(double n) {
+  return n >= 1 && n <= INT_MAX && n == (int)n ? (int)n : 0;
+}
+
+static int episodioAgenda(const char *v, const char *fim) {
+  return numeroAgenda(js_num(v, fim, "episode", js_num(v, fim, "number", 0.0)));
+}
+
 // `released` e instante UTC como o do Trakt, mas NAO E a hora da exibicao: o
 // Cinemeta poe a data do TVDB num horario fixo por serie (05:00Z, 08:00Z,
 // 11:00Z nas medidas de 22/09). Converter para o fuso da TV fingiria uma
@@ -1444,11 +1453,11 @@ static int cinemetaLer(AgBusca *b, const char *corpo, const char *hoje) {
   for (v = js_array(m, fim, "videos"); v && v < fim; ) {
     const char *vf = js_fim(v);
     char rel[40] = "", dia[12];
-    int t = (int)js_num(v, vf, "season", 0.0);
-    int e = (int)js_num(v, vf, "episode", 0.0);
+    int t = numeroAgenda(js_num(v, vf, "season", 0.0));
+    int e = episodioAgenda(v, vf);
     if (t > maxT) maxT = t;
     js_texto_raiz_em(v, vf, "released", rel, sizeof rel);
-    if (t > 0 && ehIso(rel) && ehIso(hoje)) {
+    if (t > 0 && e > 0 && ehIso(rel) && ehIso(hoje)) {
       snprintf(dia, sizeof dia, "%.10s", rel);
       if (strcmp(dia, hoje) >= 0) {
         int c = pData[0] ? strcmp(dia, pData) : -1;
@@ -1669,8 +1678,8 @@ static int lerVideos(const char *corpo, AgEp *saida, int max) {
     char rel[40] = "";
     AgEp e;
     memset(&e, 0, sizeof e);
-    e.temporada = (int)js_num(v, vf, "season", 0.0);
-    e.episodio  = (int)js_num(v, vf, "episode", 0.0);
+    e.temporada = numeroAgenda(js_num(v, vf, "season", 0.0));
+    e.episodio  = episodioAgenda(v, vf);
     js_texto_raiz_em(v, vf, "released", rel, sizeof rel);
     // O DIA do `released`, e nao o instante convertido: ver a nota de
     // cinemetaLer — o horario do Cinemeta e fixo por serie e nao e a exibicao.

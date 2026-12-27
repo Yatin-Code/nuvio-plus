@@ -40,6 +40,19 @@ int main(void) {
   VcEntrada h[] = { { "tt1", 0, "movie", 0 }, { "", 100, "movie", 0 }, { "tt1", 100, "movie", 0 } };
   CHECA(vistocont_contar(h, 3, &n) == 1 && n == 0);
 
+  // T155: o prefixo tmdb nao e o id. Filme e serie podem ter o mesmo numero.
+  VcEntrada mix[] = { { "tmdb:1399", 1399, "movie", 1 },
+                      { "tmdb:1399", 1399, "series", 0 },
+                      { "tmdb:1400", 1400, "series", 1 } };
+  CHECA(vistocont_contar(mix, 2, &n) == 2 && n == 1);
+  CHECA(vistocont_contar(mix + 1, 2, &n) == 2 && n == 1);
+  CHECA(vistocont_contar(mix, 3, &n) == 3 && n == 2);
+  VcEntrada eps[] = { { "tmdb:1399:1:2", 0, "series", 1 },
+                      { "tmdb:1399", 0, "series", 0 },
+                      { "tmdb:1400:1:2", 0, "series", 1 } };
+  CHECA(vistocont_contar(eps, 2, &n) == 1 && n == 1);
+  CHECA(vistocont_contar(eps, 3, &n) == 2 && n == 2);
+
   // Percentual para o anel.
   CHECA(vistocont_pct(1, 3) == 33 && vistocont_pct(0, 0) == 0 && vistocont_pct(5, 5) == 100);
 

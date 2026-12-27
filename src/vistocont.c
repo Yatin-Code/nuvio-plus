@@ -2,12 +2,24 @@
 #include <string.h>
 #include "vistocont.h"
 
-// Id base: corta o ":temp:ep".
+// So corta ":temp:ep" numerico. O prefixo "tmdb:" faz parte do id.
+static size_t tamanhoBase(const char *id) {
+  size_t len = strlen(id), pos = len;
+  for (int campo = 0; campo < 2; campo++) {
+    size_t fim = pos;
+    while (pos && id[pos - 1] >= '0' && id[pos - 1] <= '9') pos--;
+    if (pos == fim || pos <= 1 || id[pos - 1] != ':') return len;
+    pos--;
+  }
+  if (pos == 4 && !strncmp(id, "tmdb:", 5)) return len;
+  return pos;
+}
+
 static int mesmoImdb(const char *a, const char *b) {
   size_t la, lb;
   if (!a || !b || !a[0] || !b[0]) return 0;
-  la = strcspn(a, ":");
-  lb = strcspn(b, ":");
+  la = tamanhoBase(a);
+  lb = tamanhoBase(b);
   return la == lb && !strncmp(a, b, la);
 }
 
@@ -28,8 +40,9 @@ int vistocont_contar(const VcEntrada *e, int n, int *vistos) {
   for (i = 0; i < n; i++) {
     grupo[i] = i;
     for (j = 0; j < i; j++) {
+      if (!mesmoTipo(e[i].tipo, e[j].tipo)) continue;
       if (mesmoImdb(e[i].imdb, e[j].imdb) ||
-          (e[i].tmdb && e[i].tmdb == e[j].tmdb && mesmoTipo(e[i].tipo, e[j].tipo))) {
+          (e[i].tmdb && e[i].tmdb == e[j].tmdb)) {
         int a = i, b = j;
         while (grupo[a] != a) a = grupo[a];
         while (grupo[b] != b) b = grupo[b];
