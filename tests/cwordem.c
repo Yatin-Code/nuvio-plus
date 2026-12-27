@@ -38,7 +38,7 @@ int main(void) {
     for (i = 0; i < 6; i++) assert(perm[i] == esperado[i]); }
   puts("ok  default: last-watched order across paused and next-up items");
 
-  { static const int esperado[6] = { 0, 5, 2, 4, 1, 3 };
+  { static const int esperado[6] = { 0, 2, 4, 5, 3, 1 };
     p = cwo_ordenar(v, 6, CWO_STREAMING, AGORA, perm);
     assert(p == 4);
     for (i = 0; i < 6; i++) assert(perm[i] == esperado[i]);

@@ -17,8 +17,8 @@
 // estreia: `released <= Date.now()`; sem data, conta como exibido).
 //
 //   default          -> most recently watched first, across both groups (#610).
-//   streaming_style  -> pausados, sugestoes exibidas e futuros, nessa ordem;
-//                       recencia dentro de cada grupo.
+//   streaming_style  -> exibidos e pausados por recencia, depois futuros
+//                       por data de estreia.
 //   split_upcoming   -> a mesma lista, mas os futuros saem da fileira e viram
 //                       uma fileira propria logo abaixo ("Proximos", a
 //                       `upcoming_section` do web, titulo upcoming_section_title).
@@ -59,7 +59,7 @@ typedef struct {
 int cwo_futuro(const CwoItem *it, long long agoraMs);
 
 // Reordena `perm` (indices em `v`, que chegam na ordem por instante) segundo o
-// modo. Pausados primeiro; dentro de cada grupo a recencia recebida se mantem.
+// modo. Preserva recencia na parte principal e nos empates de estreia.
 // Nos modos streaming/separar os futuros ficam no fim. Devolve quantos itens
 // ficaram na parte principal — o resto, de perm[principal] em diante, sao os
 // futuros. No modo padrao o retorno e `n`.

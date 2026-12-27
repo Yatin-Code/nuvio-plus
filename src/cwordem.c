@@ -17,12 +17,18 @@ int cwo_ordenar(const CwoItem *v, int n, int modo, long long agoraMs, int *perm)
     for (i = 0; i < n; i++) perm[i] = i;
     return n;
   }
-  for (i = 0; i < n; i++) if (!v[i].aSeguir) perm[w++] = i;
   for (i = 0; i < n; i++)
-    if (v[i].aSeguir && (modo == CWO_PADRAO || !cwo_futuro(&v[i], agoraMs))) perm[w++] = i;
+    if (!cwo_futuro(&v[i], agoraMs)) perm[w++] = i;
   principal = w;
-  if (modo != CWO_PADRAO)
-    for (i = 0; i < n; i++) if (cwo_futuro(&v[i], agoraMs)) perm[w++] = i;
+  // Estreias mais proximas primeiro, mantendo a recencia nos empates.
+  for (i = 0; i < n; i++) if (cwo_futuro(&v[i], agoraMs)) {
+    int j = w++;
+    while (j > principal && v[perm[j-1]].estreiaMs > v[i].estreiaMs) {
+      perm[j] = perm[j-1];
+      j--;
+    }
+    perm[j] = i;
+  }
   return principal;
 }
 

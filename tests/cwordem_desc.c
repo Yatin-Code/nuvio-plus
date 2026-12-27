@@ -329,10 +329,10 @@ int main(void) {
     assert(!cwo_e_futuro("ttA:1:3") && !cwo_e_futuro("ttB:2:1"));
     puts("ok  padrao: pelo instante, nenhum futuro publicado"); }
 
-  { static const char *const e[] = { "tt1", "tt2", "ttC:1:8", "ttA:1:3", "ttB:2:1" };
+  { static const char *const e[] = { "tt1", "ttC:1:8", "tt2", "ttB:2:1", "ttA:1:3" };
     modoTeste = CWO_STREAMING;
     conferir("streaming", e, 5);
-    puts("ok  streaming: pausados primeiro, futuros no fim por recencia");
+    puts("ok  streaming: recencia, futuros no fim por estreia");
     modoTeste = CWO_SEPARAR;
     conferir("separar", e, 5);
     assert(cwo_e_futuro("ttA:1:3") && cwo_e_futuro("ttB:2:1"));
@@ -342,11 +342,11 @@ int main(void) {
   // Fileira curta: os futuros e que ficam de fora do corte.
   { CatItem lote[CONT_MAX];
     int nc = montarContinuar(lote, 4);
-    assert(nc == 4 && !strcmp(lote[3].imdb, "ttA:1:3"));
-    assert(cwo_e_futuro("ttA:1:3") && !cwo_e_futuro("ttB:2:1"));
+    assert(nc == 4 && !strcmp(lote[3].imdb, "ttB:2:1"));
+    assert(cwo_e_futuro("ttB:2:1") && !cwo_e_futuro("ttA:1:3"));
     puts("ok  fileira curta: o futuro fica com o lugar reservado, o outro sai"); }
 
-  { static const char *const e[] = { "tt1", "tt2", "ttC:1:8" };
+  { static const char *const e[] = { "tt1", "ttC:1:8", "tt2" };
     naoExibidosTeste = 0;
     conferir("nao exibidos desligado", e, 3);
     assert(!cwo_e_futuro("ttA:1:3") && !cwo_e_futuro("ttB:2:1"));
@@ -377,7 +377,7 @@ int main(void) {
       int nc;
       modoTeste = CWO_PADRAO;
       nc = montarContinuar(lote, CONT_MAX);
-      assert(nc == 21 && !strcmp(lote[0].imdb, "tt6773088:1:4"));
+      assert(nc == 21 && !strcmp(lote[9].imdb, "tt6773088:1:4"));
       assert(!cwo_e_futuro("tt6773088:1:6"));
       puts("ok  brothers padrao: S1E4 pausado fica; com teto 40 cabem os 9 remotos"); }
 
@@ -387,13 +387,13 @@ int main(void) {
       modoTeste = CWO_SEPARAR;
       nc = montarContinuar(lote, CONT_MAX);
       assert(nc == 21);
-      assert(!strcmp(lote[0].imdb, "tt6773088:1:4") && lote[0].progresso == 40);
+      assert(!strcmp(lote[9].imdb, "tt6773088:1:4") && lote[9].progresso == 40);
       assert(!cwo_e_futuro("tt6773088:1:6"));
       assert(!cwo_e_futuro("tt32260680:1:2") && !cwo_e_futuro("tt31937954:1:3"));
       puts("ok  brothers separar: S1E4 preservado, S1E6 ainda fora (mesma obra)");
       modoTeste = CWO_STREAMING;
       nc = montarContinuar(lote, CONT_MAX);
-      assert(nc == 21 && !strcmp(lote[0].imdb, "tt6773088:1:4"));
+      assert(nc == 21 && !strcmp(lote[9].imdb, "tt6773088:1:4"));
       puts("ok  brothers streaming: S1E4 preservado"); }
 
     // showUnairedNextUp desligado: o pausado de Brothers continua.
@@ -403,7 +403,7 @@ int main(void) {
       modoTeste = CWO_SEPARAR;
       nc = montarContinuar(lote, CONT_MAX);
       assert(nc == 21);
-      assert(!strcmp(lote[0].imdb, "tt6773088:1:4"));
+      assert(!strcmp(lote[9].imdb, "tt6773088:1:4"));
       assert(!cwo_e_futuro("tt6773088:1:6"));
       puts("ok  brothers nao exibidos desligado: S1E6 fora (mesma obra)"); }
 
@@ -415,7 +415,7 @@ int main(void) {
       semDataPrimeiro = 1;
       nc = montarContinuar(lote, CONT_MAX);
       semDataPrimeiro = 0;
-      assert(nc == 21 && !strcmp(lote[0].imdb, "tt6773088:1:4"));
+      assert(nc == 21 && !strcmp(lote[9].imdb, "tt6773088:1:4"));
       assert(!cwo_e_futuro("tt6773088:1:6"));
       puts("ok  brothers sem data: pausado preservado"); }
     naoExibidosTeste = 1; }
@@ -483,9 +483,9 @@ int main(void) {
     modoTeste = CWO_PADRAO;
     nc = montarContinuar(lote, CONT_MAX);
     assert(nc == 2);
-    assert(!strcmp(lote[1].imdb, "ttP:1:5") && lote[1].temporada == 1 &&
-           lote[1].episodio == 5 && lote[1].progresso == 100);
-    assert(!strcmp(lote[0].imdb, "ttQ:2:1") && lote[0].progresso == 30);
+    assert(!strcmp(lote[0].imdb, "ttP:1:5") && lote[0].temporada == 1 &&
+           lote[0].episodio == 5 && lote[0].progresso == 100);
+    assert(!strcmp(lote[1].imdb, "ttQ:2:1") && lote[1].progresso == 30);
     puts("ok  trakt velho: S1E3 nao volta por cima do S1E5 visto aqui; o adiante fica");
     fonteTeste = 0; nTabela = 0; }
 
@@ -522,7 +522,8 @@ int main(void) {
     consultadas = 0;
     nc = montarContinuar(lote, CONT_MAX);
     assert(nc == 14);
-    for (k = 0; k < 12; k++) assert(lote[k].progresso == 40);
+    assert(!strcmp(lote[0].imdb, "ttT:4:10") && !strcmp(lote[1].imdb, "ttM:1:4"));
+    for (k = 2; k < 14; k++) assert(lote[k].progresso == 40);
     // A semente da serie ja pausada nem vai ao Cinemeta; a que acabou vai e sai.
     assert(consultadas == 3);
     for (k = 0; k < nc; k++)
@@ -535,14 +536,17 @@ int main(void) {
     modoTeste = CWO_SEPARAR;
     nc = montarContinuar(lote, CONT_MAX);
     assert(nc == 14 && cwo_e_futuro("ttT:4:10"));
+    assert(!strcmp(lote[0].imdb, "ttM:1:4") && !strcmp(lote[13].imdb, "ttT:4:10"));
+    for (k = 1; k < 13; k++) assert(lote[k].progresso == 40);
+    assert(montarContinuar(lote, 12) == 12);
     for (k = 0; k < 12; k++) assert(lote[k].progresso == 40);
-    puts("ok  #199 conta separar: 12 pausados preservados, sementes no fim");
+    puts("ok  #199 conta separar: 12 pausados preservados, futuro no fim");
 
     // "Mostrar nao exibidos" desligado: o futuro sai, o que ja foi ao ar fica.
     naoExibidosTeste = 0;
     modoTeste = CWO_PADRAO;
     nc = montarContinuar(lote, CONT_MAX);
-    assert(nc == 13 && lote[0].progresso == 40);
+    assert(nc == 13 && !strcmp(lote[0].imdb, "ttM:1:4") && lote[1].progresso == 40);
     for (k = 0; k < nc; k++) assert(strncmp(lote[k].imdb, "ttT", 3));
     puts("ok  #199 conta nao exibidos desligado: so o nao lancado sai");
     naoExibidosTeste = 1;
@@ -591,12 +595,12 @@ int main(void) {
     contaAntigaId = NULL;
     traktAtivoTeste = 1;
     puts("ok  conta + Trakt: semente da conta de 61 dias permanece");
-    // Com lugares livres, sementes da conta entram apos os pausados.
+    // Com lugares livres, sementes da conta entram por recencia.
     prog_remover("tt7000010"); prog_remover("tt7000011");
     nc = montarContinuar(lote, CONT_MAX);
-    assert(nc == 12 && !strcmp(lote[10].imdb, "ttT:4:10") &&
-           !strcmp(lote[11].imdb, "ttM:1:4"));
-    for (k = 0; k < 10; k++) assert(lote[k].progresso == 40);
+    assert(nc == 12 && !strcmp(lote[0].imdb, "ttT:4:10") &&
+           !strcmp(lote[1].imdb, "ttM:1:4"));
+    for (k = 2; k < 12; k++) assert(lote[k].progresso == 40);
     puts("ok conta: sugestoes preenchem somente os dois lugares livres");
     contaBaseMs = 0;
     contaSementesTeste = 0;

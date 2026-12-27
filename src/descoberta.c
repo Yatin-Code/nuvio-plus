@@ -3625,10 +3625,7 @@ static int montarContinuar(CatItem *saida, int max) {
     while (k > 0) {
       long long a = juntos[k].ms, b = juntos[k - 1].ms;
       int troca;
-      int pa = emAndamento(juntos[k].item->progresso);
-      int pb = emAndamento(juntos[k - 1].item->progresso);
-      if (ajustes_cw_ordem() != CWO_PADRAO && pa != pb) troca = pa;
-      else if (a != b) troca = a > b;
+      if (a != b) troca = a > b;
       else        troca = juntos[k].ord < juntos[k - 1].ord;
       if (!troca) break;
       { Cand t = juntos[k - 1]; juntos[k - 1] = juntos[k]; juntos[k] = t; }
@@ -3637,7 +3634,7 @@ static int montarContinuar(CatItem *saida, int max) {
   }
 
   // A ORDENACAO ESCOLHIDA EM AJUSTES (issue #127) — ver cwordem.h. Ate aqui a
-  // lista esta por grupo e recencia. "Estilo streaming" e
+  // lista esta por recencia. "Estilo streaming" e
   // "Separar futuros" levam os "a seguir" que ainda nao foram ao ar para o fim,
   // pela estreia; no segundo a home ainda os tira desta fileira e monta
   // "Proximos episodios" com eles. `showUnairedNextUp` desligado os tira de vez
@@ -3691,13 +3688,21 @@ static int montarContinuar(CatItem *saida, int max) {
     // 22 candidatos para 12 lugares na C9 do dono — os futuros eram sempre os
     // cortados, e "Separar futuros"/"Estilo streaming" nao mudavam nada.
     // Reserva para futuros apenas DEPOIS dos pausados, nunca contra eles.
-    { int pausados = 0;
-      while (pausados < principal && emAndamento(ordenados[pausados].item->progresso)) pausados++;
+    { int pausados = 0, vagas, usados = 0;
+      for (i = 0; i < principal; i++)
+        if (emAndamento(ordenados[i].item->progresso)) pausados++;
       if (pausados > max) pausados = max;
-      cwo_corte(principal - pausados, nJ - principal, max - pausados, &mp, &mf);
-      mp += pausados;
+      cwo_corte(principal - pausados, nJ - principal, max - pausados, &vagas, &mf);
+      mp = pausados + vagas;
+      // Reservar lugares sem alterar a ordem de exibicao.
+      for (i = 0; i < principal && usados < mp; i++) {
+        if (!emAndamento(ordenados[i].item->progresso)) {
+          if (!vagas) continue;
+          vagas--;
+        }
+        juntos[usados++] = ordenados[i];
+      }
     }
-    for (i = 0; i < mp; i++) juntos[i] = ordenados[i];
     for (i = 0; i < mf; i++) {
       juntos[mp + i] = ordenados[principal + i];
       futIds[nFut++] = juntos[mp + i].item->imdb;
