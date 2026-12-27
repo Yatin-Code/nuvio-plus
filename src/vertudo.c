@@ -475,8 +475,18 @@ static int yearOf(const CatItem *it) {
   int a = nv_ano_meta(it->meta);
   return a ? a : 9999;
 }
+// Immutable snapshot of a single search response. Never continue an
+// unrelated Home catalog cursor while this grid owns the screen.
+static CatItem searchPage[DESC_BUSCA_POR_ALVO];
+static int searchCount, pedMenu;
+static NvPerfilSessao searchSession;
 static int nItens(void);
 static int itemDaLista(int i, CatItem *out) {
+  if (searchCount) {
+    if (!out || i < 0 || i >= searchCount || !nv_perfil_sessao_atual(searchSession)) return 0;
+    *out = searchPage[i];
+    return 1;
+  }
   if (vitTudo && vitTudoFiltro) {
     if (i < 0 || i >= nItens()) return 0;
     i = vitTudoIdx[i];
@@ -708,6 +718,7 @@ void vertudo_colecao(const ColFolder *folder) {
   int i;
   pedRelogio = 0;
   if(!folder||!folder->nSources)return;
+  searchCount = 0;
   catalogoSeeAll = 0;
 #ifdef NV_TPK_NUVIO_HOME
   seeAllAddon[0] = 0;
@@ -734,6 +745,7 @@ void vertudo_colecao(const ColFolder *folder) {
 
 void vertudo_abrir(const char *base, const char *tipo, const char *catId,
                    const char *tit) {
+  searchCount = 0;
   catalogoSeeAll = 1;
 #ifdef NV_TPK_NUVIO_HOME
   semFonte = 0;
@@ -779,6 +791,43 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
   desc_vertudo_abrir(base, tipo, catId);
 }
 
+void vertudo_busca(int provider, const char *query, int gen) {
+  if (aberta || !query || !query[0] || provider < 0) return;
+  if (gen != desc_busca_geracao()) return;
+  NvPerfilSessao session = nv_perfil_sessao_ler();
+  int n = desc_busca_alvo_n(provider, query);
+  if (n < 1 || n > DESC_BUSCA_POR_ALVO) return;
+  for (int i = 0; i < n; ++i)
+    if (!desc_busca_alvo_item(provider, i, &searchPage[i])) return;
+  if (gen != desc_busca_geracao() || !nv_perfil_sessao_atual(session)) return;
+  vitCancelar();
+#ifdef NV_TOUCH_UI
+  toqueLivre = 0;
+  toquerol_limpar(&toqueAbas);
+#endif
+  vitTudo = vitTudoTecla = pedRelogio = pedMenu = 0;
+  searchSession = session;
+  searchCount = n;
+  catalogoSeeAll = 1;
+  semFonte = ranked = 0;
+  collection = NULL;
+  catalogId[0] = 0;
+  snprintf(titulo, sizeof titulo, "%s", desc_busca_alvo_titulo(provider));
+#ifdef NV_TPK_NUVIO_HOME
+  snprintf(seeAllAddon, sizeof seeAllAddon, "%s", desc_busca_alvo_addon(provider));
+#endif
+  limparFocoCatalogo();
+  source = tabCursor = tabFocus = foco = exibAberta = vcTotal = 0;
+  orderN = celLay = pedAbrir = -1;
+  scrollY = velY = pillAnim = tabRol = 0;
+  abasReiniciar();
+  semVitrineAuto = 1;
+  layEscolha = VT_LAY_GRADE;
+  resolverLayout();
+  armarOnda();
+  aberta = 1;
+}
+
 int vertudo_aberta(void) { return aberta; }
 int vertudo_foco(void) { return foco; }
 void vertudo_fechar_seco(void) { vitTudo = 0; vitTudoTecla = 0; vitCancelar(); aberta = 0; anim = 0.0f; pedRelogio = 0; }
@@ -786,11 +835,12 @@ int vertudo_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
 // ESQUERDA na coluna 0 da grade (ou na primeira aba da colecao): a barra
 // lateral abre POR CIMA da lista (dono, 03/10). Antes a coluna 0 voltava para
 // o ultimo da linha de cima. app.c le no mesmo evento.
-static int pedMenu;
+
 int vertudo_pediu_menu(void) { int v = pedMenu; pedMenu = 0; return v; }
 int vertudo_pediu_relogio(void) { int v = pedRelogio; pedRelogio = 0; return v; }
 
 static int nItens(void) {
+  if (searchCount) return searchCount;
   int n = desc_vertudo_n();
   if (!vitTudo || !vitTudoFiltro) return n;
   unsigned rev = desc_vertudo_revisao();
@@ -890,11 +940,14 @@ static int menuNoFocado(void) {
 
 #ifdef NV_TPK_NUVIO_HOME
 static int erroImpedeAbrir(void) {
+  if (searchCount) return 0;
   // Falha de paginacao do See All mantem os cartazes ja carregados acionaveis.
   return desc_vertudo_erro() && (!seeAllNuvio() || nItens() == 0);
 }
 #else
-#define erroImpedeAbrir desc_vertudo_erro
+static int erroImpedeAbrir(void) {
+  return !searchCount && desc_vertudo_erro();
+}
 #endif
 
 static int celulaAceitaMenu(void) {
@@ -1060,7 +1113,7 @@ static void montar(int n) {
 }
 static int precisaMontar(int n);
 static int atualizarGrade(void) {
-  unsigned revisao = desc_vertudo_revisao();
+  unsigned revisao = searchCount ? 0 : desc_vertudo_revisao();
   int n = nItens(), mudou = gradeRevisaoValida && gradeRevisao != revisao;
   if (n > VT_MAX) n = VT_MAX;
   if (mudou) {
@@ -2205,7 +2258,7 @@ static int toqueVertudoRolar(const PonteiroRolagem *e) {
   if (e->fase == PONT_ROL_MOVER || e->fase == PONT_ROL_INERCIA) {
     float antes = scrollY;
     scrollY = anim_clamp(scrollY - e->delta / escala, 0.0f, toqueVertudoMax());
-    if (scrollY + NV_TELA_H >= VT_TOPO + celFim - 2.0f * (VT_CARD_H + VT_GAP_Y)) desc_vertudo_mais();
+    if (!searchCount && scrollY + NV_TELA_H >= VT_TOPO + celFim - 2.0f * (VT_CARD_H + VT_GAP_Y)) desc_vertudo_mais();
     return fabsf(scrollY - antes) > 0.001f;
   }
   return 1;
@@ -2230,7 +2283,7 @@ void vertudo_evento(const SDL_Event *e) {
   int n, k;
   pedRelogio = 0;
   if (!aberta) return;
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
+  if ((searchCount && !nv_perfil_sessao_atual(searchSession)) || (vitTudo && !nv_perfil_sessao_atual(vitSessao))) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
   n = nItens();
   // O OK que abriu a grade termina aqui, sem ativar seu primeiro cartaz.
   if (vitTudoTecla && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) &&
@@ -2313,7 +2366,7 @@ void vertudo_evento(const SDL_Event *e) {
       foco = vertudo_seeall_movimento(n, foco, VT_COLS, delta);
       if (k == SDLK_UP && linha == 0) { scrollY = 0.0f; velY = 0.0f; }
       lembrarFoco();
-      if (vertudo_quer_mais(ordenaPorAno(), n, foco, 600,
+      if (!searchCount && vertudo_quer_mais(ordenaPorAno(), n, foco, 600,
                             desc_vertudo_carregando(), desc_vertudo_fim(),
                             desc_vertudo_erro())) desc_vertudo_mais();
       return;
@@ -2335,7 +2388,7 @@ void vertudo_evento(const SDL_Event *e) {
   // Chegando perto do fim, pede a proxima pagina. Antes de o dono ver o vazio,
   // e nao quando ele ja esta olhando para ele.
   if (vitTudo && vitTudoFiltro) vitTudoAvancar(n);
-  else if (vertudo_quer_mais(ordenaPorAno(), n, foco, 600, desc_vertudo_carregando(),
+  else if (!searchCount && vertudo_quer_mais(ordenaPorAno(), n, foco, 600, desc_vertudo_carregando(),
                         desc_vertudo_fim(), desc_vertudo_erro())) desc_vertudo_mais();
 }
 
@@ -2356,7 +2409,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   int n = nItens();
   anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
-  if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
+  if ((searchCount && !nv_perfil_sessao_atual(searchSession)) || (vitTudo && !nv_perfil_sessao_atual(vitSessao))) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
   if (lay != VT_LAY_VITRINE) n = atualizarGrade();
   // SEGUROU OK NUM CARTAO ATE O LIMIAR: o menu do cartaz, com o dedo ainda no
   // botao (ctxlista.h).
@@ -2364,7 +2417,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   if (n > VT_MAX) n = VT_MAX;
   vitTudoAvancar(n);
   // Tela cronologica pede todas as paginas sem esperar o foco descer.
-  if (!(vitTudo && vitTudoFiltro) && ordenaPorAno() && vertudo_quer_mais(1, n, foco, VT_MAX, desc_vertudo_carregando(),
+  if (!searchCount && !(vitTudo && vitTudoFiltro) && ordenaPorAno() && vertudo_quer_mais(1, n, foco, VT_MAX, desc_vertudo_carregando(),
                                           desc_vertudo_fim(), desc_vertudo_erro()))
     desc_vertudo_mais();
   // A SONDA PODE CHEGAR DEPOIS DA TELA. Enquanto a fonte nao tem endereco,
@@ -2615,7 +2668,7 @@ static void ponteiroCartaz(int i, int b) {
   tabFocus = 0; foco = i; ddAberto = 0;
   lembrarFoco();
   if (vitTudo && vitTudoFiltro) vitTudoAvancar(nItens());
-  else if (foco >= nItens() - VT_COLS * 2) desc_vertudo_mais();
+  else if (!searchCount && foco >= nItens() - VT_COLS * 2) desc_vertudo_mais();
 }
 
 // Streaming com a lista pronta: a contagem e "organizado por servico" so
@@ -2944,7 +2997,7 @@ static void themeHeader(float a,float x0) {
     snprintf(caption,sizeof caption,"%s",
       mensagemSemFonte(collection&&source<collection->nSources?&collection->sources[source]:NULL));
   }
-  else if(desc_vertudo_erro())snprintf(caption,sizeof caption,"%s",i18n("Não foi possível carregar. OK para tentar novamente."));
+  else if(!searchCount && desc_vertudo_erro())snprintf(caption,sizeof caption,"%s",i18n("Não foi possível carregar. OK para tentar novamente."));
   else if(!n)snprintf(caption,sizeof caption,"%s",desc_vertudo_carregando()?"Carregando títulos…":"Nenhum título nesta lista.");
   else snprintf(caption,sizeof caption,i18n("%d títulos%s  ·  %s"),n,"",i18n(legendaGrupo()));
   // SAGA: quanto da franquia ja foi visto, na mesma linha.
@@ -3897,7 +3950,7 @@ void vertudo_desenhar(Uint32 agora) {
       txt_desenhar_alpha(vazio, 48.0f, VT_TOPO + 24.0f, a);
       emptyH = vazio.h;
     }
-    if (desc_vertudo_carregando()) {
+    if (!searchCount && desc_vertudo_carregando()) {
       int linhas = n > 0 ? (n + VT_COLS - 1) / VT_COLS : 0;
       float fim = linhas ? VT_TOPO + (linhas - 1) *
                             (VT_CARD_H + VT_GRADE_GAP_Y) + VT_CARD_H +

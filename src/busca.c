@@ -28,6 +28,7 @@
 // no maximo 5+6 toques e ~5 em media.
 #include "menu.h"
 #include "busca.h"
+#include "vertudo.h"
 #include "posterprov.h"
 #include "idioma.h"
 #include "gfx.h"
@@ -166,6 +167,8 @@ static char consultaFiltrada[BU_MAX_CONSULTA];
 static struct {
   const char *titulo;      // nome do catalogo ("Top 100 Today - Filme")
   const char *origem;      // "from <addon>"; vazio quando nao se sabe
+  int generation;
+  int provider; // discovery index + 1, not the filtered row number
   int itens[BU_MAX_POR_FIL];
   int n;
   int melhor;              // 1 = a entrada do MELHOR RESULTADO (1 item, tile grande)
@@ -465,6 +468,12 @@ static int    voltaItem = -1, voltaPend = 0;
 static void refiltrar(void);
 static void refiltrarJa(void) { redeImediata = 1; refiltrar(); redeImediata = 0; }
 
+enum { BU_PREVIEW = 15, BU_SEE_ALL = -1 };
+static int seeAllCard(int r, int c) {
+  return r >= 0 && r < nFil && fil[r].provider > 0 &&
+         c >= 0 && c < fil[r].n && fil[r].itens[c] == BU_SEE_ALL;
+}
+
 static void redeDisparar(void) {
   redePend = 0;
   snprintf(redeDisparado, sizeof redeDisparado, "%s", consulta);
@@ -477,6 +486,11 @@ static void refiltrar(void) {
   if (mesmaConsulta && painel == 1 && focoRes.fileira < nFil && !fil[focoRes.fileira].pessoas &&
       focoRes.coluna < fil[focoRes.fileira].n)
     anterior = fil[focoRes.fileira].itens[focoRes.coluna];
+  int generation = desc_busca_geracao();
+  int previousProvider = mesmaConsulta && painel == 1 && seeAllCard(focoRes.fileira, focoRes.coluna) &&
+                         fil[focoRes.fileira].generation == generation
+                         ? fil[focoRes.fileira].provider : 0;
+  for (int r = 0; r < BU_MAX_FILEIRAS; ++r) fil[r].provider = 0;
   snprintf(consultaFiltrada, sizeof consultaFiltrada, "%s", consulta);
   normalizar(consulta, alvo, sizeof alvo);
   nFil = 0; nPess = 0;
@@ -578,6 +592,8 @@ static void refiltrar(void) {
         }
       }
       if (achou > 0) {
+        fil[nFil].generation = generation;
+        fil[nFil].provider = nRem >= BU_PREVIEW ? alvoIdx + 1 : 0;
         fil[nFil].titulo = desc_busca_alvo_titulo(alvoIdx);
         fil[nFil].origem = mostraFonte ? desc_busca_alvo_addon(alvoIdx) : NULL;
         fil[nFil].n = achou;
@@ -654,6 +670,7 @@ static void refiltrar(void) {
     int melhorIdx = fil[0].itens[0];
     memmove(&fil[1], &fil[0], (size_t)nFil * sizeof fil[0]);
     nFil++;
+    fil[0].provider = 0;
     fil[0].titulo = NULL; fil[0].origem = NULL;
     fil[0].itens[0] = melhorIdx; fil[0].n = 1; fil[0].melhor = 1;
     memmove(&fil[1].itens[0], &fil[1].itens[1], (size_t)(fil[1].n - 1) * sizeof(int));
@@ -707,6 +724,12 @@ montado:
         }
     } }
 
+  // The first poster may already be in the Best Result tile.
+  for (int r = 0; r < nFil; ++r) {
+    if (!fil[r].provider) continue;
+    if (fil[r].n > BU_PREVIEW) fil[r].n = BU_PREVIEW;
+    fil[r].itens[fil[r].n++] = BU_SEE_ALL;
+  }
   int cols[BU_MAX_FILEIRAS];
   for (int i = 0; i < nFil; i++) cols[i] = fil[i].n;
   // T353: uma resposta parcial refaz as fileiras, mas nao pode apagar a coluna
@@ -718,7 +741,14 @@ montado:
       for (int r = 0; r < nFil; r++)
         if (lembrada[r] >= 0 && lembrada[r] < fil[r].n) focoRes.colunaLembrada[r] = lembrada[r];
   }
-  if (anterior >= 0) {
+  if (previousProvider) {
+    for (int r = 0; r < nFil; ++r)
+      if (fil[r].provider == previousProvider && seeAllCard(r, fil[r].n - 1)) {
+        focoRes.fileira = r;
+        focoRes.coluna = focoRes.colunaLembrada[r] = fil[r].n - 1;
+        break;
+      }
+  } else if (anterior >= 0) {
     int encontrado = 0;
     for (int r = 0; r < nFil && !encontrado; r++)
       for (int c = 0; c < fil[r].n; c++)
@@ -897,6 +927,12 @@ static void ponteiroTecla(int f, int c) {
   painel = 0; campoFoco = 0; focoKb.fileira = f; focoKb.coluna = c; focoKb.colunaLembrada[f] = c;
 }
 static void ponteiroResultado(int r, int c) {
+  // Negative column carries the source key across an asynchronous insertion.
+  if (c < 0) {
+    for (r = 0; r < nFil && fil[r].provider != -c; ++r) {}
+    if (r == nFil || !seeAllCard(r, fil[r].n - 1)) return;
+    c = fil[r].n - 1;
+  }
   if (r < 0 || r >= nFil || c < 0 || c >= fil[r].n) return;
 #ifdef NV_TOUCH_UI
   toqueBuscaLimpar();
@@ -1094,6 +1130,7 @@ int busca_item_focado(HomeItem *out) {
       fil[focoRes.fileira].pessoas || focoRes.coluna < 0 ||
       focoRes.coluna >= fil[focoRes.fileira].n) return 0;
   int i = fil[focoRes.fileira].itens[focoRes.coluna];
+  if (i < 0) return 0;
   const CatItem *ci = cat_item(i);
   if (!ci) return 0;
   // Events can select another card before the next draw. Only reuse its rect
@@ -1110,6 +1147,12 @@ int busca_item_focado(HomeItem *out) {
 // O OK num resultado (toque curto). Titulo: o pedido do indice; pessoa: a
 // filmografia dela, que app.c abre.
 static void abrirResultado(void) {
+  int r = focoRes.fileira;
+  if (seeAllCard(r, focoRes.coluna)) {
+    registrarConsulta();
+    vertudo_busca(fil[r].provider - 1, consulta, fil[r].generation);
+    return;
+  }
   if (focoRes.fileira < nFil && focoRes.coluna < fil[focoRes.fileira].n) {
     registrarConsulta();
     snprintf(voltaConsulta, sizeof voltaConsulta, "%s", consulta);
@@ -1130,7 +1173,7 @@ static void abrirResultado(void) {
 
 // O resultado em foco aceita o menu do cartaz?
 static int resultadoAceitaMenu(void) {
-  return painel == 1 && temItemFoco && focoRes.fileira >= 0 && focoRes.fileira < nFil &&
+  return painel == 1 && temItemFoco && !seeAllCard(focoRes.fileira, focoRes.coluna) && focoRes.fileira >= 0 && focoRes.fileira < nFil &&
          !fil[focoRes.fileira].pessoas && focoRes.coluna < fil[focoRes.fileira].n &&
          itemFoco.indice >= 0 && itemFoco.indice < cat_n();
 }
@@ -2127,17 +2170,19 @@ static void desenhaResultados(Uint32 agora) {
         for (int c = 0; c < fil[r].n && c < BU_MAX_POR_FIL; c++) {
           float f = animRes[r][c];
           if ((passe == 1) != (f > 0.01f)) continue;
-          const CatItem *ci = cat_item(fil[r].itens[c]);
-          if (!ci) continue;
+          int all = seeAllCard(r, c);
+          int pointerCol = all ? -fil[r].provider : c;
+          const CatItem *ci = all ? NULL : cat_item(fil[r].itens[c]);
+          if (!all && !ci) continue;
           float px = BU_RES_X + c * passo - scrollX[r];
           if (px > BU_DIR + 30.0f || px + cw < BU_RES_X - passo) continue;
           if (passe == 0 || f > 0.01f) {
-            if (buTelefone()) buAlvoResultado((GfxRect){px, cy - 6.0f, cw, ch + 40.0f}, ponteiroResultado, r, c);
+            if (buTelefone()) buAlvoResultado((GfxRect){px, cy - 6.0f, cw, ch + 40.0f}, ponteiroResultado, r, pointerCol);
             else {
               float ax = px < BU_RES_X - 30.0f ? BU_RES_X - 30.0f : px;
               float aw = (px + cw > BU_DIR + 30.0f ? BU_DIR + 30.0f : px + cw) - ax;
               if (aw > 0.0f) ponteiro_alvo_faixa(ax, cy - 6.0f, aw, ch + 40.0f, BU_RES_Y - 20.0f,
-                                                 BU_RES_Y + BU_RES_AREA_H + 20.0f, ponteiroResultado, NULL, r, c);
+                                                 BU_RES_Y + BU_RES_AREA_H + 20.0f, ponteiroResultado, NULL, r, pointerCol);
             }
           }
           float entra = filEntraEm[r]
@@ -2150,6 +2195,13 @@ static void desenhaResultados(Uint32 agora) {
           if (f > 0.01f)
             gfx_rect((GfxRect){ p.x - 16, p.y - 4, p.w + 32, p.h + 40 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
                      0, 0, 0, 0.50f * f);
+          if (all) {
+            TxtLinha label = txt_linha_corta(TXT_ILHA_NOME,
+                ajustes_idioma_ingles() ? "See All" : i18n("Ver tudo"), BU_TX, p.w - 16);
+            gfx_cor(p, raio, .12f + .22f*f, .14f + .22f*f, .18f + .22f*f, 1);
+            txt_desenhar_alpha(label, p.x + (p.w-label.w)/2, p.y + (p.h-label.h)/2, 1);
+            continue;
+          }
           { const char *arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
             if (!arte[0]) arte = ci->backdrop[0] ? ci->backdrop : NULL;
             GLuint tex = arte ? tex_obter_larg(arte, p.w) : 0;
