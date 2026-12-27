@@ -636,6 +636,17 @@ static void emitirLinha(Jsw *w, const char *p, const char *f, char *buf, size_t 
   }
   // `logo` e coluna da tabela e o web nao manda; se veio, volta.
   if (js_bruto(p, f, "logo", buf, tam)) { jsw_chave(w, "logo"); jsw_bruto(w, buf); }
+  // status/status_updated_at: o web (toRemoteItem, savedLibrarySyncService.js)
+  // SEMPRE manda as duas chaves — nulo quando nao ha status valido. Sem elas,
+  // cada push do jornal regravava a linha remota SEM status e apagava na conta
+  // o "watching"/"completed" que outro aparelho (ou a automacao do web,
+  // libraryStatusRules) tinha posto. Os valores vao crus, como os demais.
+  jsw_chave(w, "status");
+  if (js_bruto(p, f, "status", buf, tam)) jsw_bruto(w, buf); else jsw_nulo(w);
+  jsw_chave(w, "status_updated_at");
+  if ((js_bruto(p, f, "status_updated_at", buf, tam) && strcmp(buf, "null")) ||
+      js_bruto(p, f, "statusUpdatedAt", buf, tam)) jsw_bruto(w, buf);
+  else jsw_nulo(w);
   jsw_ci(w, "added_at", addedMs > 0 ? addedMs : contapend_agora_ms());
   jsw_obj_fim(w);
 }
@@ -653,6 +664,8 @@ static void emitirNovo(Jsw *w, const Ent *e) {
   jsw_chave(w, "imdb_rating"); jsw_nulo(w);
   jsw_chave(w, "genres"); jsw_arr_ini(w); jsw_arr_fim(w);
   jsw_chave(w, "addon_base_url"); jsw_nulo(w);
+  jsw_chave(w, "status"); jsw_nulo(w);
+  jsw_chave(w, "status_updated_at"); jsw_nulo(w);
   jsw_ci(w, "added_at", e->ms);
   jsw_obj_fim(w);
 }
