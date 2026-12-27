@@ -454,8 +454,20 @@ int main(int argc,char **argv) {
     assert(!strcmp(url, "https://api.theintrodb.org/v4/media?imdb_id=tt12409194&season=0&episode=1&duration_ms=1200000"));
     assert(intro_resposta_confere("{\"season\":0,\"episode\":1}", 0, 1));
     assert(!intro_resposta_confere("{\"season\":1,\"episode\":1}", 0, 1));
+    {
+      IntroTrecho mixed[3];
+      const char *j = "{\"found\":true,\"results\":["
+        "{\"skipType\":\"mixed-ed\",\"interval\":{\"startTime\":1350,\"endTime\":1440},\"episodeLength\":1440},"
+        "{\"skipType\":\"mixed-op\",\"interval\":{\"startTime\":5,\"endTime\":65},\"episodeLength\":1440},"
+        "{\"skipType\":\"x\",\"ed\":1,\"startTime\":50,\"endTime\":90}]}";
+      assert(intro_extrair_aniskip(j, 1440, mixed, 3) == 2);
+      assert(mixed[0].tipo == INTRO_ABERTURA && mixed[0].inicio == 5);
+      assert(mixed[1].tipo == INTRO_CREDITOS && mixed[1].inicio == 1350 && mixed[1].fim == 0 && mixed[1].ani);
+      assert(intro_extrair_aniskip(j, 1440, mixed, 1) == 1);
+      assert(intro_extrair_aniskip(j, 1100, mixed, 3) == 0);
+    }
     intro_montar_url_aniskip(url, sizeof url, 21, 1, 1500.0);
-    assert(strstr(url, "skip-times/21/1?types[]=op&types[]=ed&types[]=recap&episodeLength=1500"));
+    assert(strstr(url, "skip-times/21/1?types[]=op&types[]=ed&types[]=recap&types[]=mixed-op&types[]=mixed-ed&episodeLength=1500"));
     puts("ok  URLs: tmdb_id + par do TMDB + duration_ms; imdb sozinho no filme; AniSkip");
   }
   intro_definir_buscador(fakeBuscar);

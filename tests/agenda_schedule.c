@@ -2,6 +2,23 @@
 #include "../src/agenda.c"
 #include <assert.h>
 int main(void) {
+  // T012: saved premieres can precede season metadata. Server IDs are private.
+  CatItem ci = {.tipo = "series", .imdb = "srv1:connection:item"};
+  assert(!ehSerieCat(&ci));
+  strcpy(ci.imdb, "  SrV:connection:item");
+  ci.nTemporadas = 2;
+  assert(!ehSerieCat(&ci));
+  ci.nTemporadas = 0;
+  strcpy(ci.imdb, "srvx:123");
+  assert(ehSerieCat(&ci));
+  strcpy(ci.imdb, "kitsu:500");
+  const char *types[] = {"series", " TV ", "show", "TvShow", "anime"};
+  for (int i = 0; i < 5; i++) {
+    strcpy(ci.tipo, types[i]);
+    assert(ehSerieCat(&ci));
+  }
+  strcpy(ci.tipo, "movie");
+  assert(!ehSerieCat(&ci));
   AgBusca b = {0};
   AgEp eps[6];
   const char *body = "{\"meta\":{\"name\":\"Show\",\"videos\":["

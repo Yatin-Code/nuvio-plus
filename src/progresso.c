@@ -479,6 +479,24 @@ static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
 static struct { int perfil; char obra[24]; long long ms; } ocultos[OCULTOS_MAX];
 static int nOcultos, ocultosCarregado;
 
+// Android antigo guardava "obra|temporada|episodio". Normalize apenas
+// as dispensas, sem alterar as chaves dos registros de progresso.
+static void ocultoChave(char *dst, size_t tam, const char *id) {
+  const char *espacos = " \t\r\n\f\v";
+  size_t n, base;
+  if (!id) id = "";
+  id += strspn(id, espacos);
+  n = strcspn(id, "|");
+  base = idbase_len(id);
+  if (base < n) n = base;
+  while (n && strchr(espacos, id[n-1])) n--;
+  if (n >= tam) n = tam - 1;
+  memcpy(dst, id, n);
+  dst[n] = 0;
+}
+
+static int ocultoIndice(int perfil, const char *obra);
+
 static void ocultosCarregar(void) {
   char *buf, *linha, *ctx;
   if (ocultosCarregado) return;
@@ -488,8 +506,15 @@ static void ocultosCarregar(void) {
   if (!buf) return;
   for (linha = strtok_r(buf, "\n", &ctx); linha && nOcultos < OCULTOS_MAX;
        linha = strtok_r(NULL, "\n", &ctx)) {
-    int perfil = 0, n = 0; long long ms = 0; char obra[24];
-    if (sscanf(linha, "%d\t%23[^\t]\t%lld%n", &perfil, obra, &ms, &n) < 3) continue;
+    int perfil = 0, i; long long ms = 0; char obra[24], chave[128];
+    if (sscanf(linha, "%d\t%127[^\t]\t%lld", &perfil, chave, &ms) < 3) continue;
+    ocultoChave(obra, sizeof obra, chave);
+    if (!obra[0]) continue;
+    i = ocultoIndice(perfil, obra);
+    if (i >= 0) {
+      if (ms > ocultos[i].ms) ocultos[i].ms = ms;
+      continue;
+    }
     ocultos[nOcultos].perfil = perfil;
     snprintf(ocultos[nOcultos].obra, sizeof ocultos[nOcultos].obra, "%s", obra);
     ocultos[nOcultos].ms = ms;
@@ -520,7 +545,7 @@ void prog_ocultar_continuar(const char *imdb) {
   char obra[24];
   int i, perfil = perfis_ativo();
   long long agora = prog_agora_ms();
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  ocultoChave(obra, sizeof obra, imdb);
   if (!obra[0]) return;
   TRANCAR();
   ocultosCarregar();
@@ -552,7 +577,7 @@ static int ocultoVence(int perfil, const char *obra, long long instanteMs) {
 int prog_oculto_vence(const char *imdb, long long instanteMs) {
   char obra[24];
   int r;
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  ocultoChave(obra, sizeof obra, imdb);
   if (!obra[0]) return 0;
   TRANCAR();
   ocultosCarregar();
@@ -564,7 +589,7 @@ int prog_oculto_vence(const char *imdb, long long instanteMs) {
 int prog_oculto_soltar(const char *imdb, long long instanteMs) {
   char obra[24];
   int i, r = 0, perfil = perfis_ativo();
-  prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
+  ocultoChave(obra, sizeof obra, imdb);
   if (!obra[0]) return 0;
   TRANCAR();
   ocultosCarregar();

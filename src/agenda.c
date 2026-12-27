@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <pthread.h>
 
@@ -929,7 +930,20 @@ int agenda_devidos(const AgItem **saida, int max) {
 // montagem do calendario
 // ---------------------------------------------------------------------------
 static int ehSerieCat(const CatItem *ci) {
-  return ci && (!strcmp(ci->tipo, "series") || ci->nTemporadas > 0);
+  static const char *const tipos[] = {"series", "tv", "show", "tvshow", "anime"};
+  const char *branco = " \t\n\r\f\v";
+  if (!ci) return 0;
+  // IDs locais de servidor nao identificam uma serie no calendario.
+  const char *id = ci->imdb + strspn(ci->imdb, branco);
+  if (!*id) return 0;
+  if (!strncasecmp(id, "srv", 3) && id[3 + strspn(id + 3, "0123456789")] == ':') return 0;
+  if (ci->nTemporadas > 0) return 1;
+  const char *tipo = ci->tipo + strspn(ci->tipo, branco);
+  size_t n = strlen(tipo);
+  while (n && strchr(branco, tipo[n - 1])) n--;
+  for (size_t i = 0; i < sizeof tipos / sizeof *tipos; i++)
+    if (n == strlen(tipos[i]) && !strncasecmp(tipo, tipos[i], n)) return 1;
+  return 0;
 }
 
 static int jaNaLista(const char *imdb) {

@@ -79,7 +79,7 @@ static int buscarInterno(const char *url,char **corpo,int *status);
 // --- ANISKIP (anime, 2.0.3) ----------------------------------------------
 //
 // api.aniskip.com/v2/skip-times/<malId>/<episodio>?types[]=op&types[]=ed&
-// types[]=recap&episodeLength=<s>, sem chave. Indexado pelo MyAnimeList: o id
+// types[]=recap&types[]=mixed-op&types[]=mixed-ed&episodeLength=<s>, sem chave. Indexado pelo MyAnimeList: o id
 // do MAL vem do proprio item ("mal:21") ou do Kitsu ("kitsu:12" -> mappings do
 // Kitsu, um GET sem chave, guardado). Numero do episodio = o do item, so na
 // temporada 1 para ids kitsu:/mal:. IMDb/TMDB usa a lista Fribb por temporada
@@ -89,22 +89,20 @@ static int buscarInterno(const char *url,char **corpo,int *status);
 // marcado. Como o AIOMetadata: fica o mais perto da nossa duracao, e se ele
 // difere mais que INTRO_ANISKIP_TOLERA (10%) e outro corte e nao vale.
 int intro_extrair_aniskip(const char *j,double dur,IntroTrecho *out,int max){
-  static const struct{const char *nome;int tipo;}T[]={
-    {"\"op\"",INTRO_ABERTURA},{"\"ed\"",INTRO_CREDITOS},{"\"recap\"",INTRO_RESUMO}};
+  static const struct{const char *nome,*misto;int tipo;}T[]={
+    {"op","mixed-op",INTRO_ABERTURA},{"ed","mixed-ed",INTRO_CREDITOS},{"recap",NULL,INTRO_RESUMO}};
   const char *p;int n=0;size_t k;
   double melhorDif[3]={-1,-1,-1};int melhorIdx[3]={-1,-1,-1};
   IntroTrecho cand[3];
   if(!j||!out||max<1)return 0;
   p=js_array(j,NULL,"results");
   for(;p;p=js_prox(js_fim(p))){
-    const char *f=js_fim(p),*tp;
+    const char *f=js_fim(p);char tipo[32];
     double a=js_num(p,f,"startTime",-1),b=js_num(p,f,"endTime",-1),len=js_num(p,f,"episodeLength",0);
     double dif;
-    tp=strstr(p,"\"skipType\"");
-    if(!tp||tp>f||b<=a||a<0)continue;
+    if(b<=a||a<0||!js_texto_raiz_em(p,f,"skipType",tipo,sizeof tipo))continue;
     for(k=0;k<3;k++){
-      const char *v=strstr(tp,T[k].nome);
-      if(!v||v>f||v-tp>16)continue;
+      if(strcmp(tipo,T[k].nome)&&(!T[k].misto||strcmp(tipo,T[k].misto)))continue;
       // DURACAO: sem a nossa ou sem a do lancamento nao ha como comparar.
       dif=(dur>1.0&&len>1.0)?(len>dur?len-dur:dur-len)/dur:0.0;
       if(dur>1.0&&len>1.0&&dif>INTRO_ANISKIP_TOLERA)break;
@@ -121,7 +119,7 @@ int intro_extrair_aniskip(const char *j,double dur,IntroTrecho *out,int max){
 }
 
 void intro_montar_url_aniskip(char *url,size_t n,long mal,int ep,double dur){
-  snprintf(url,n,"https://api.aniskip.com/v2/skip-times/%ld/%d?types[]=op&types[]=ed&types[]=recap&episodeLength=%.0f",
+  snprintf(url,n,"https://api.aniskip.com/v2/skip-times/%ld/%d?types[]=op&types[]=ed&types[]=recap&types[]=mixed-op&types[]=mixed-ed&episodeLength=%.0f",
            mal,ep,dur>1.0?dur:0.0);
 }
 
