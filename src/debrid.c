@@ -862,7 +862,7 @@ static int resolverTB(const char *infoHash, int fileIdx, char *url, unsigned n,
   // Nao-2xx aqui NAO e "fora de cache": era como o 1.4.0 escrevia, e uma chave
   // recusada (401/403) aparecia no log como se o conteudo so nao estivesse la.
   if (!ok2xx(r, st)) { int v = falha(STB, "checkcached", st, r); free(r); return v; }
-  if (!js_array(r, NULL, "data")) {
+  if (!js_array_raiz_em(r, NULL, "data")) {
     printf("[debrid] TorBox: %s fora de cache (HTTP %d)\n", h, st);
     free(r); return FORA;
   }

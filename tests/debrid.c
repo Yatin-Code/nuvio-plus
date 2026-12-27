@@ -38,6 +38,7 @@ time_t debrid_test_time(time_t *dst) {
 
 // ---------------------------------------------------------------- rede falsa
 
+static const char *tbResposta;
 static int   pmEmCache = 1, tbEmCache = 1;     // o que a consulta de cache diz
 static char  corpoSelectRD[100];               // files=<id> do Real-Debrid
 static char  ctCriarTB[120];                   // Content-Type do createtorrent
@@ -275,6 +276,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
       bateuTB[0]++;
       // hash SEMPRE em minusculas: o teste manda "DEADBEEF" e a API compara texto
       assert(strstr(url, "hash=deadbeef") && strstr(url, "format=list"));
+      if (tbResposta) return dup2s(tbResposta);
       return dup2s(tbEmCache
         ? "{\"success\":true,\"error\":null,\"data\":"
           "[{\"name\":\"Show S02\",\"size\":3900000000,\"hash\":\"deadbeef\"}]}"
@@ -428,6 +430,22 @@ static void torbox(void) {
   assert(!url[0]);
   assert(bateuTB[0] == 1 && bateuTB[1] == 0 && bateuTB[2] == 0 && bateuTB[3] == 0);
   OK("TorBox fora de cache devolve 0 sem criar torrent");
+
+  // A nested result is not this request's cache status.
+  tbResposta = "{\"meta\":{\"data\":[{\"hash\":\"other\"}]},\"data\":[]}";
+  memset(bateuTB, 0, sizeof bateuTB);
+  fora = 0;
+  assert(!debrid_resolver_cache("DEADBEEF", -1, url, sizeof url, &fora));
+  assert(fora && !url[0] && bateuTB[0] == 1 && !bateuTB[1]);
+  OK("TorBox ignores nested cache entries");
+
+  // A single canonical result may use a different hash.
+  tbResposta = "{\"meta\":{\"data\":[]},\"data\":[{\"hash\":\"CAFEBABE\",\"size\":10}]}";
+  memset(bateuTB, 0, sizeof bateuTB);
+  assert(debrid_resolver_cache("DEADBEEF", -1, url, sizeof url, &fora));
+  assert(!fora && url[0] && bateuTB[0] == 1 && bateuTB[1] == 1);
+  OK("TorBox accepts a single canonical alias without another lookup");
+  tbResposta = NULL;
   tbEmCache = 1;
 }
 
