@@ -23,6 +23,7 @@
 #define NV_TXT_TELA   // NV_TELA_W/H = tela virtual da escala de texto (escala.h)
 #include "escala.h"
 #include "detail.h"
+#include "detail_runtime.h"
 #include "biblioteca.h"
 #include "detail_acoes.h"
 #include "focoprof.h"
@@ -5569,7 +5570,7 @@ static void desenhaHeroNuvio(float a, float desloc) {
                                           -1, 0, textoW, 40.0f, 0, 3);
   char ano[32], dur[64], runtime[64], primMeta[320] = "", secMeta[240] = "";
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
-  desc_duracao_txt(dur, runtime, sizeof runtime);
+  detailRuntime(dur, runtime, sizeof runtime);
   const char *g = generoDe(idx);
   const char *separador = g ? strstr(g, "·") : NULL;
   if (separador) {
