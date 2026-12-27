@@ -453,6 +453,12 @@ static int okLongDisparado = 0;
 static int okConsumirSoltura = 0;
 static float okHold = 0.0f;
 static float okDip = 1.0f;   // escala do card sob o OK apertado (pressdip.h)
+static int okAlvoHero = 0, okAlvoT = 0, okAlvoE = 0;
+static char okAlvoChave[192], okAlvoImdb[64], okAlvoTipo[8];
+static uint64_t okAlvoSessao = 0;
+static int homeOculta = 0, heroOcultoAntes = 0;
+static int homePainel = 0, homePainelFoi = 0;
+static int homeOverlayAberto = 0;
 
 // --- hero-carrossel ---
 // O DESTAQUE E A PRIMEIRA FILEIRA DA HOME, e nao um cabecalho decorativo.
@@ -2031,8 +2037,9 @@ static void heroPasso(int d) {
 // escrever o historico local e tirar o card pela remocao de sempre.
 enum { CW_OP_DETALHES = 1, CW_OP_MANUAL, CW_OP_INICIO, CW_OP_ASSISTIDO, CW_OP_REMOVER };
 static int cwMenuAberto, cwMenuN, cwMenuFoco;
-static int cwMenuFileira = -1;
+static int cwMenuFileira = -1, cwMenuColuna = -1;
 static int cwMenuItem = -1, cwMenuNextUp, cwMenuT, cwMenuE;
+static uint64_t cwMenuSessao;
 static char cwMenuImdb[64];
 static char cwMenuChave[192];
 static struct { int acao; const char *rot; } cwMenuOps[5];
@@ -2042,6 +2049,7 @@ static struct { int acao; const char *rot; } cwMenuOps[5];
 #define CW_REMOVIDOS_MAX 16
 static char cwRemovidos[CW_REMOVIDOS_MAX][64];
 static int nCwRemovidos;
+static unsigned cwRemovidosRev;
 
 static int cwMesmaObra(const char *a, const char *b) {
   size_t na = a ? strcspn(a, ":") : 0, nb = b ? strcspn(b, ":") : 0;
@@ -2056,6 +2064,7 @@ static int cwRemovido(const char *imdb) {
 static void cwEsquecerRemovidos(void) {
   nCwRemovidos = 0;
   memset(cwRemovidos, 0, sizeof cwRemovidos);
+  cwRemovidosRev++;
 }
 static void cwAnotarRemovido(const char *imdb) {
   if (!imdb || !imdb[0] || cwRemovido(imdb)) return;
@@ -2065,6 +2074,7 @@ static void cwAnotarRemovido(const char *imdb) {
     nCwRemovidos = CW_REMOVIDOS_MAX - 1;
   }
   snprintf(cwRemovidos[nCwRemovidos++], sizeof cwRemovidos[0], "%s", imdb);
+  cwRemovidosRev++;
 }
 
 // O mesmo cartao "a seguir" que o resto do app reconhece: progresso zero e a
@@ -2130,6 +2140,7 @@ static void cwMenuMontar(const CatItem *ci, int nextUp) {
 static int cwMenuAbrir(void) {
   const Fileira *f;
   const CatItem *ci;
+  if (homeOculta || homePainel || homeOverlayAberto) return 0;
   if (focoHero || foco.fileira < 0 || foco.fileira >= nFileiras) return 0;
   f = &fileiras[foco.fileira];
   if (!cwFileiraMenu(f)) return 0;
@@ -2138,6 +2149,8 @@ static int cwMenuAbrir(void) {
   ci = cat_item(cwMenuItem);
   if (!ci || !ci->imdb[0]) return 0;
   cwMenuFileira = foco.fileira;
+  cwMenuColuna = foco.coluna;
+  cwMenuSessao = perfis_sessao_geracao();
   snprintf(cwMenuChave, sizeof cwMenuChave, "%s", f->chave);
   snprintf(cwMenuImdb, sizeof cwMenuImdb, "%s", ci->imdb);
   cwMenuT = ci->temporada;
@@ -2153,18 +2166,26 @@ static int cwMenuAbrir(void) {
 // pela chave e o item pelo id; se a fileira sumiu (ultimo card removido), o
 // foco cai na primeira navegavel — nunca num indice solto.
 static void cwMenuFechar(int restaurar) {
-  int r;
+  int r = -1, col;
   cwMenuAberto = 0;
   cwMenuN = 0;
-  if (!restaurar) return;
-  r = cwMenuFileira;
-  if (r < 0 || r >= nFileiras || strcmp(fileiras[r].chave, cwMenuChave)) return;
+  if (!restaurar || !perfis_sessao_atual(cwMenuSessao)) return;
+  if (cwMenuFileira >= 0 && cwMenuFileira < nFileiras &&
+      !strcmp(fileiras[cwMenuFileira].chave, cwMenuChave)) {
+    r = cwMenuFileira;
+  } else if (cwMenuChave[0]) {
+    for (int i = 0; i < nFileiras; i++)
+      if (!strcmp(fileiras[i].chave, cwMenuChave)) { r = i; break; }
+  }
+  if (r < 0) return;
   focoHero = 0;
   foco.fileira = r;
-  if (foco.coluna < 0) foco.coluna = 0;
-  if (foco.coluna >= fileiras[r].n) foco.coluna = fileiras[r].n - 1;
-  if (foco.coluna < 0) foco.coluna = 0;
-  if (r < FOCUS_MAX_FILEIRAS) foco.colunaLembrada[r] = foco.coluna;
+  col = cwMenuColuna >= 0 ? cwMenuColuna : foco.coluna;
+  if (col < 0) col = 0;
+  if (col >= fileiras[r].n) col = fileiras[r].n - 1;
+  if (col < 0) col = 0;
+  foco.coluna = col;
+  if (r < FOCUS_MAX_FILEIRAS) foco.colunaLembrada[r] = col;
 }
 
 // Acha de novo o item do menu depois de uma republicacao. O id sozinho nao
@@ -2232,6 +2253,7 @@ static void cwRemover(int indice, const CatItem *ci, int nextUp) {
 // quadro em que o player abrir, player_do_inicio() — a mesma trava que o botao
 // "Assistir do começo" do detalhe arma. O progresso gravado NAO e apagado.
 static int cwPendInicio, cwPendInicioIndice;
+static uint64_t cwPendInicioSessao;
 static char cwPendInicioImdb[64];
 static Uint32 cwPendInicioEm;
 
@@ -2239,6 +2261,7 @@ static Uint32 cwPendInicioEm;
 // alvo chega, a home abre a folha nativa — a mesma que "Fontes deste episodio"
 // abre — e a escolha da pessoa toca pelo caminho do app.
 static int cwPendManual, cwPendManualIndice, cwPendManualT, cwPendManualE;
+static uint64_t cwPendManualSessao;
 static char cwPendManualImdb[64];
 static Uint32 cwPendManualEm;
 
@@ -2246,18 +2269,26 @@ static void cwMenuAtivar(void) {
   int acao, indice;
   const CatItem *ci;
   if (!cwMenuAberto || cwMenuFoco < 0 || cwMenuFoco >= cwMenuN) return;
+  if (!perfis_sessao_atual(cwMenuSessao) || homeOculta || homePainel ||
+      homeOverlayAberto) {
+    cwMenuFechar(0);
+    return;
+  }
   acao = cwMenuOps[cwMenuFoco].acao;
   indice = cwMenuIndiceAtual();
   ci = indice >= 0 ? cat_item(indice) : NULL;
   if (!ci) { cwMenuFechar(1); return; }
   if (acao == CW_OP_DETALHES) {
+    cwPendInicio = cwPendManual = 0;
     cwMenuFechar(1);
     pedidoAbrir = 1;
     return;
   }
   if (acao == CW_OP_MANUAL) {
     cwMenuFechar(1);
+    cwPendInicio = 0;
     cwPendManual = 1;
+    cwPendManualSessao = perfis_sessao_geracao();
     cwPendManualIndice = indice;
     cwPendManualT = ci->temporada;
     cwPendManualE = ci->episodio;
@@ -2268,7 +2299,9 @@ static void cwMenuAtivar(void) {
   }
   if (acao == CW_OP_INICIO) {
     cwMenuFechar(1);
+    cwPendManual = 0;
     cwPendInicio = 1;
+    cwPendInicioSessao = perfis_sessao_geracao();
     cwPendInicioIndice = indice;
     snprintf(cwPendInicioImdb, sizeof cwPendInicioImdb, "%s", ci->imdb);
     cwPendInicioEm = SDL_GetTicks();
@@ -2276,12 +2309,14 @@ static void cwMenuAtivar(void) {
     return;
   }
   if (acao == CW_OP_ASSISTIDO) {
+    cwPendInicio = cwPendManual = 0;
     cwMenuFechar(1);
     cwMarcarAssistido(indice, ci);
     return;
   }
   if (acao == CW_OP_REMOVER) {
     int nextUp = cwMenuNextUp;
+    cwPendInicio = cwPendManual = 0;
     cwMenuFechar(1);
     cwRemover(indice, ci, nextUp);
   }
@@ -2316,10 +2351,13 @@ static int cwMenuTecla(const SDL_Event *e) {
 // Fecha o menu se outra camada tomou a tela (detalhe, player, menu do catalogo)
 // e aplica os pedidos que dependem do player/detalhe ja estarem no ar.
 static void cwPassoPendentes(Uint32 agora) {
-  if (cwMenuAberto && (player_aberto() || detail_aberto() || ctx_aberto()))
+  if (cwMenuAberto && (homeOculta || homePainel || !perfis_sessao_atual(cwMenuSessao)))
+    cwMenuFechar(0);
+  else if (cwMenuAberto && (player_aberto() || detail_aberto() || ctx_aberto()))
     cwMenuFechar(1);
   if (cwPendInicio) {
-    if (agora - cwPendInicioEm > 10000u) {
+    if (homeOculta || homePainel || !perfis_sessao_atual(cwPendInicioSessao) ||
+        agora - cwPendInicioEm > 10000u) {
       cwPendInicio = 0;
     } else if (player_aberto()) {
       const CatItem *ci = cat_item(player_indice());
@@ -2329,7 +2367,8 @@ static void cwPassoPendentes(Uint32 agora) {
   }
   if (cwPendManual) {
     const CatItem *ci;
-    if (agora - cwPendManualEm > 10000u || player_aberto() || stream_folha_aberta()) {
+    if (homeOculta || homePainel || !perfis_sessao_atual(cwPendManualSessao) ||
+        agora - cwPendManualEm > 10000u || player_aberto() || stream_folha_aberta()) {
       cwPendManual = 0;
       return;
     }
@@ -2411,6 +2450,85 @@ static int foco_pode_pressao_longa(void) {
     return fil_estilos(s->chave, NULL, NULL, FIL_TIPO_N) > 0;
   if (s->verTudo && foco.coluna == s->n) return 0;
   return foco.coluna >= 0 && foco.coluna < s->n;
+}
+
+static int homeEventoAtivo(void) {
+  if (homeOculta || homePainel || homeOverlayAberto) return 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (cwMenuAberto) return 0;
+#endif
+  return 1;
+}
+
+static int homeAtivaParaAcao(void) {
+  if (detail_aberto() || player_aberto() || ctx_aberto()) return 0;
+  return homeEventoAtivo();
+}
+
+static void okCancelar(void) {
+  okDesde = 0;
+  okPressionando = 0;
+  okLongDisparado = 0;
+  okConsumirSoltura = 0;
+  okHold = 0.0f;
+  okAlvoHero = 0;
+  okAlvoT = okAlvoE = 0;
+  okAlvoChave[0] = okAlvoImdb[0] = okAlvoTipo[0] = 0;
+  okAlvoSessao = 0;
+}
+
+static void okCapturarAlvo(void) {
+  okAlvoSessao = perfis_sessao_geracao();
+  okAlvoHero = focoHero ? 1 : 0;
+  okAlvoT = okAlvoE = 0;
+  okAlvoChave[0] = okAlvoImdb[0] = okAlvoTipo[0] = 0;
+  if (focoHero) {
+    const CatItem *ci = cat_item_exato(heroAtual);
+    if (ci) {
+      snprintf(okAlvoImdb, sizeof okAlvoImdb, "%s", ci->imdb);
+      snprintf(okAlvoTipo, sizeof okAlvoTipo, "%s", ci->tipo);
+    }
+    return;
+  }
+  if (foco.fileira >= 0 && foco.fileira < nFileiras) {
+    const Fileira *fl = &fileiras[foco.fileira];
+    snprintf(okAlvoChave, sizeof okAlvoChave, "%s", fl->chave);
+    if (foco.coluna >= 0 && foco.coluna < fl->n) {
+      const CatItem *ci = cat_item_exato(fileiraItemIndice(fl, foco.coluna));
+      if (ci && ci->imdb[0]) {
+        snprintf(okAlvoImdb, sizeof okAlvoImdb, "%s", ci->imdb);
+        snprintf(okAlvoTipo, sizeof okAlvoTipo, "%s", ci->tipo);
+        okAlvoT = ci->temporada;
+        okAlvoE = ci->episodio;
+      } else {
+        okAlvoT = foco.coluna;
+      }
+    } else {
+      okAlvoT = foco.coluna;
+    }
+  }
+}
+
+static int okAlvoAtual(void) {
+  if (!perfis_sessao_atual(okAlvoSessao)) return 0;
+  if ((focoHero ? 1 : 0) != okAlvoHero) return 0;
+  if (focoHero) {
+    const CatItem *ci = cat_item_exato(heroAtual);
+    if (okAlvoImdb[0]) {
+      return ci && !strcmp(ci->imdb, okAlvoImdb) && !strcmp(ci->tipo, okAlvoTipo);
+    }
+    return 1;
+  }
+  if (foco.fileira < 0 || foco.fileira >= nFileiras) return 0;
+  const Fileira *fl = &fileiras[foco.fileira];
+  if (strcmp(fl->chave, okAlvoChave)) return 0;
+  if (okAlvoImdb[0]) {
+    if (foco.coluna < 0 || foco.coluna >= fl->n) return 0;
+    const CatItem *ci = cat_item_exato(fileiraItemIndice(fl, foco.coluna));
+    return ci && !strcmp(ci->imdb, okAlvoImdb) && !strcmp(ci->tipo, okAlvoTipo) &&
+           ci->temporada == okAlvoT && ci->episodio == okAlvoE;
+  }
+  return foco.coluna == okAlvoT;
 }
 
 
@@ -3507,6 +3625,7 @@ static HomePos posViva[MAX_FIL];
 static int     nPosViva;
 static char    posVivaFoco[192];
 static int     posVivaCol;
+static unsigned posVivaCatRev;
 
 static const HomePos *posAchar(const HomePos *t, int n, const char *chave) {
   int i;
@@ -3526,6 +3645,8 @@ static int posIgnora(const char *chave) {
 
 static void posCapturar(void) {
   int r, antigoN = nPosViva;
+  unsigned catRev = cat_revisao();
+  int catMudou = (antigoN > 0 && catRev != posVivaCatRev);
   HomePos antigo[MAX_FIL];
   char antigoFoco[192];
   memcpy(antigo, posViva, sizeof antigo);
@@ -3550,7 +3671,8 @@ static void posCapturar(void) {
       p->itemId[0] = p->itemTipo[0] = 0;
       for (a = 0; a < antigoN; a++)
         if (!strcmp(antigo[a].chave, p->chave) && antigo[a].itemId[0]) {
-          if (r != foco.fileira || !strcmp(antigoFoco, p->chave)) {
+          if ((catMudou || p->coluna == antigo[a].coluna) &&
+              (r != foco.fileira || !strcmp(antigoFoco, p->chave))) {
             snprintf(p->itemId, sizeof p->itemId, "%s", antigo[a].itemId);
             snprintf(p->itemTipo, sizeof p->itemTipo, "%s", antigo[a].itemTipo);
             break;
@@ -3563,6 +3685,7 @@ static void posCapturar(void) {
     }
     p->scrollX = (int)(scrollX[r] + 0.5f);
   }
+  posVivaCatRev = catRev;
   if (foco.fileira >= 0 && foco.fileira < nFileiras
       && !posIgnora(fileiras[foco.fileira].chave)) {
     snprintf(posVivaFoco, sizeof posVivaFoco, "%s", fileiras[foco.fileira].chave);
@@ -3833,14 +3956,17 @@ static void home_evento_(const SDL_Event *e) {
   // — e ele era descartado logo abaixo, junto com todo evento que nao fosse
   // KEYDOWN. A tela de titulo ja usa esta mesma medida (NV_HOLD_MS) para
   // separar "Reproduzir" de "escolher fonte".
-  { SDL_Keycode kk = e->key.keysym.sym;
+  if (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) {
+    SDL_Keycode kk = e->key.keysym.sym;
     int ehOk = (kk == SDLK_RETURN || kk == SDLK_KP_ENTER || kk == SDLK_SPACE);
     if (e->type == SDL_KEYDOWN && ehOk) {
+      if (!homeEventoAtivo()) return;
       if (!okPressionando) {
         okPressionando = 1;
         okLongDisparado = 0;
         okConsumirSoltura = 0;
         okDesde = SDL_GetTicks();
+        okCapturarAlvo();
       }
       return;
     } else if (e->type == SDL_KEYUP && ehOk) {
@@ -3857,10 +3983,11 @@ static void home_evento_(const SDL_Event *e) {
       // OK que fecha qualquer folha desenhada acima da home.
       if (!okPressionando) { okDesde = 0; okHold = 0.0f; return; }
       if (okConsumirSoltura) {
-        okConsumirSoltura = 0;
-        okDesde = 0;
-        okPressionando = 0;
-        okHold = 0.0f;
+        okCancelar();
+        return;
+      }
+      if (!homeEventoAtivo() || !okAlvoAtual()) {
+        okCancelar();
         return;
       }
       Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : (okDesde ? SDL_GetTicks() - okDesde : 0);
@@ -4249,8 +4376,8 @@ static void sincronizarFileiras(void) {
   // O "Remover" do menu de Continuar Assistindo (02.12) tira o cartao pela
   // lista da sessao; sem este termo, um "a seguir" que nao tem ponto de
   // retomada nao bumpa cat_revisao e a fileira ficaria com o cartao removido.
-  static int ultCwRemovidos;
-  int cwRemovidosN = nCwRemovidos;
+  static unsigned ultCwRemovidosRev;
+  unsigned cwRemovidosN = cwRemovidosRev;
 #endif
   unsigned catRev = cat_revisao(), filRev = fil_revisao();
   unsigned itensRev = ajustes_ocultar_filmes_vistos() || ajustes_bib_home() ? cat_revisao_itens() : 0;
@@ -4270,7 +4397,7 @@ static void sincronizarFileiras(void) {
       filLim == ultFilLim && cwoRev == ultCwoRev &&
       retomarAplicada == retomarRev && cw_retido_rev() == ultRetRev &&
 #ifdef NV_TPK_NUVIO_HOME
-      cwRemovidosN == ultCwRemovidos &&
+      cwRemovidosN == ultCwRemovidosRev &&
 #endif
       curRev == ultCurRev &&
       ultCatRev) {   // ultCatRev=0: primeira chamada, cai no hash
@@ -4289,7 +4416,7 @@ static void sincronizarFileiras(void) {
   ultOrdemRev = ordemRev;
   ultRetRev = cw_retido_rev();
 #ifdef NV_TPK_NUVIO_HOME
-  ultCwRemovidos = cwRemovidosN;
+  ultCwRemovidosRev = cwRemovidosN;
 #endif
   ultCurRev = curRev;
   unsigned revisao = 2166136261u;
@@ -4320,7 +4447,7 @@ static void sincronizarFileiras(void) {
   // O titulo retido pelo cartao/faixa (cwretido.h) muda a fileira desenhada.
   revisao = (revisao ^ cw_retido_rev()) * 16777619u;
 #ifdef NV_TPK_NUVIO_HOME
-  revisao = (revisao ^ (unsigned)cwRemovidosN) * 16777619u;
+  revisao = (revisao ^ cwRemovidosN) * 16777619u;
 #endif
   // A curadoria também pesa no hash: ela muda sem o catálogo mudar.
   revisao = (revisao ^ curRev) * 16777619u;
@@ -4938,6 +5065,7 @@ int home_tem_fileiras(void) { return nFileiras > 0; }
 // reaplicaria por chave (Continuar assistindo, Em alta...) no perfil novo.
 void home_ir_topo(void) {
   int r;
+  okCancelar();
 #ifdef NV_TPK_NUVIO_HOME
   cwMenuAberto = cwMenuN = 0;
   cwPendInicio = cwPendManual = 0;
@@ -4955,6 +5083,7 @@ void home_ir_topo(void) {
   scrollY = 0.0f;
   velY = 0.0f;
   nPosViva = 0;
+  posVivaCatRev = 0;
   posVivaFoco[0] = 0;
   posVivaCol = 0;
   sairPerguntadoEm = 0;
@@ -4967,16 +5096,32 @@ void home_ir_topo(void) {
 // na C9 (08/10, 2.0.3): 38 min na escolha de perfil, 0 linhas `[hero] espera` e
 // 327 de `pre-busca nao saiu: desejado=322`. Escondida, vale o mesmo que o
 // detalhe/player na frente: o hero nao muda e o relogio e rearmado na volta.
-static int homeOculta, heroOcultoAntes;
-void home_oculta(int oculta) { homeOculta = oculta ? 1 : 0; }
+void home_oculta(int oculta) {
+  homeOculta = oculta ? 1 : 0;
+  if (homeOculta) {
+    okCancelar();
+#ifdef NV_TPK_NUVIO_HOME
+    if (cwMenuAberto) cwMenuFechar(0);
+    cwPendInicio = cwPendManual = 0;
+#endif
+  }
+}
 // O painel de Salvos/Social na frente: a home de tras fica congelada numa copia
 // (spainel_fundo) e so e desenhada nas repinturas dela, entao o carrossel nao
 // pode girar por baixo: a troca e efetivada no DESENHO e uma repintura caia no
 // quadro inicial dela (texto em opacidade 0, arte velha ja despejada), que a
 // copia guardava ate fechar o painel (relato do dono, 13/10: sem fileiras e sem
 // destaque atras do painel).
-static int homePainel, homePainelFoi;
-void home_painel_aberto(int aberto) { homePainel = aberto ? 1 : 0; }
+void home_painel_aberto(int aberto) {
+  homePainel = aberto ? 1 : 0;
+  if (homePainel) {
+    okCancelar();
+#ifdef NV_TPK_NUVIO_HOME
+    if (cwMenuAberto) cwMenuFechar(0);
+    cwPendInicio = cwPendManual = 0;
+#endif
+  }
+}
 
 // Pede (uma vez por posicao) a arte do hero de heroAtual+-1, em prioridade
 // baixa. Barato no quadro: depois de pedidos os dois, so compara dois inteiros;
@@ -5087,8 +5232,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
   // observada e a seleção de logo poderia divergir do detalhe que acabou de
   // sair. O relógio é rearmado na volta, preservando a escolha visível.
   const int heroOculto = detail_aberto() || player_aberto() || homeOculta || homePainel;
+  homeOverlayAberto = detail_aberto() || player_aberto() || ctx_aberto();
   if (homePainel) homePainelFoi = 1;
-  static int heroOcultoAntes;
   if (heroOculto) {
     if (!heroOcultoAntes) {
       // Um desejo armado antes da abertura nao pode ser efetivado pelo
@@ -5116,6 +5261,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
 #ifdef NV_TOUCH_UI
   toqueHeroAtualizar(dt, agora, heroOculto, motionReduzido);
 #endif
+  if (okPressionando && (!homeAtivaParaAcao() || !okAlvoAtual()))
+    okCancelar();
   if (okPressionando && foco_pode_pressao_longa())
     // O MESMO NV_HOLD_MS do resto do app: a barra que enche na tela E o
     // gatilho, entao ela nao pode correr num relogio proprio. Aqui havia um
@@ -5315,7 +5462,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   }
   }
   // Relogio da expansao. Zera a cada movimento; conta so com o foco parado.
-  if (ajustes_expandir_poster() && !homeRetratoTelefone()) {
+  if (ajustes_expandir_poster() && !homeRetratoTelefone() && podeExpandir(foco.fileira)) {
     if (foco.fileira != expFileira || foco.coluna != expColuna) {
       expFileira = foco.fileira; expColuna = foco.coluna;
       expDesde = agora;
@@ -5325,18 +5472,22 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // o menu contextual aberto ele nao expande"). O relogio nao anda e a mola
     // fica onde esta: o que ja abriu continua aberto, o que nao abriu espera.
     // Ao fechar, a contagem do atraso recomeca do zero — sem salto.
-    if (ctx_aberto() || (okPressionando && okHold > 0.0f)) {
+#ifdef NV_TPK_NUVIO_HOME
+    if (heroOculto || ctx_aberto() || cwMenuAberto || (okPressionando && okHold > 0.0f)) {
+#else
+    if (heroOculto || ctx_aberto() || (okPressionando && okHold > 0.0f)) {
+#endif
       if (expAbre < 0.999f) expDesde = agora;
     } else
     { float atraso = ajustes_expandir_poster_atraso();
       int pronto = expDesde && (agora - expDesde) >= (Uint32)(atraso * 1000.0f);
       // Fileira DEITADA (e a de continuar assistindo) ja mostra a arte larga:
       // nao ha para o que expandir.
-      if (pronto && podeExpandir(foco.fileira))
+      if (pronto)
         expAbre = motionReduzido ? 1.0f
                    : anim_mola(expAbre, 1.0f, dt, NV_MOLA_TELA); }
   } else {
-    expAbre = 0.0f; expFileira = expColuna = -1;
+    expAbre = 0.0f; expFileira = expColuna = -1; expDesde = 0;
   }
 
 #ifdef NV_TPK_NUVIO_HOME
@@ -10420,6 +10571,7 @@ void home_abrir_sessao(void) {
   memset(&cartaoFoco, 0, sizeof cartaoFoco);
   itemFocoSessao = 0; itemFocoCatalogo = 0;
   sair = pedidoAbrir = pedidoTocar = pedidoMenu = pedidoRelogio = 0;
+  homeOverlayAberto = 0;
   pedidoSocial = pedidoPessoaSocial = pedidoGuia = 0;
 #ifdef NV_TPK_NUVIO_HOME
   cwMenuAberto = cwMenuN = 0;
@@ -10427,8 +10579,7 @@ void home_abrir_sessao(void) {
   cwEsquecerRemovidos();
 #endif
   memset(&pessoaSocial, 0, sizeof pessoaSocial); guiaId[0] = 0;
-  okDesde = 0; okPressionando = okLongDisparado = okConsumirSoltura = 0;
-  okHold = 0.0f;
+  okCancelar();
   home_retomar_esquecer();
   nFileiras = nStreamBarra = nProxHome = 0;
   memset(fileiras, 0, sizeof fileiras);
