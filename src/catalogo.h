@@ -478,6 +478,7 @@ typedef struct {
   // Social-only account generation captured BEFORE fetching its source data.
   // Metadata/progress revisions never make an old account row current.
   unsigned socialGeracao;
+  int exigeExtraDiscover;  // catalogo requer parametro indisponivel no Discover
 } CatFileira;
 
 int cat_n_fileiras(void);

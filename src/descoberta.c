@@ -20,6 +20,7 @@
 #include "nuvem.h"
 #include "cwordem.h"
 #include "js.h"
+#include "discover_extras.h"
 #include "recomenda.h"
 #include "trakt.h"
 #include "simkl.h"
@@ -1712,6 +1713,7 @@ typedef struct {
   // continua servindo a BUSCA; o que ele nao pode e virar fileira. Ver a nota
   // em exigeBusca(), inclusive por que isto NAO vale para os outros extras.
   int exigeParam;
+  int exigeExtraDiscover;
   char nomeAddon[64];   // "Xperience", para a linha "de <addon>" no resultado
 } Decl;
 
@@ -2691,6 +2693,7 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
                                        : (addonId[0] ? addonId : "addon"));
         } }
       d->exigeParam = exige;
+      d->exigeExtraDiscover = discover_extra_incompativel(p, f);
       d->paginavel = aceitaSkip(p, f);
       snprintf(d->tipo, sizeof d->tipo, "%s", tipo);
       snprintf(d->id,   sizeof d->id,   "%s", id);
@@ -3349,17 +3352,15 @@ static void localizarContinuarPublicado(void);
 // mais abaixo tratam o futuro igual ao do Trakt. Junta com os pausados pelo
 // instante (o do episodio-ancora) e devolve quantos ficaram em `lista`.
 //
-// So sem Trakt e sem Simkl no ar: e quando o web le os vistos da conta
-// (shouldUseSupabaseWatchProgressSync) e quando sync.c os aplica. Com um deles
-// vinculado, o "a seguir" ja vem dele.
-#define CONTA_JANELA_MS (60LL * 24 * 3600 * 1000)
-static int contaASeguir(CatItem *lista, int n, int max, int comOutraFonte) {
+// A janela de dias e da fonte Trakt. Ao escolher Conta, o vinculo
+// com outro provedor nao limita a idade dos vistos da conta.
+static int contaASeguir(CatItem *lista, int n, int max) {
   static ContaSemente sem[PROX_MAX_BUSCAS];
   static const char *ids[PROX_MAX_BUSCAS];
   static char idsTxt[PROX_MAX_BUSCAS][sizeof(((CatItem *)0)->imdb)];
   CatItem *lote;
   int nSem, nLote = 0, i, j, confirmados, entraram = 0;
-  int fVelho = 0, fVisto = 0, fPausado = 0;
+  int fVisto = 0, fPausado = 0;
   if (!ajustes_cw_proximo()) { descCwoDefinir(cwo_conta_definir, NULL, 0); return n; }
   nSem = contalib_sementes_a_seguir(sem, PROX_MAX_BUSCAS,
                                     ajustes_cw_do_episodio_mais_alto());
@@ -3385,14 +3386,6 @@ static int contaASeguir(CatItem *lista, int n, int max, int comOutraFonte) {
     // Visto em QUALQUER fonte (conta, Trakt, Simkl, esta TV): nao e "a seguir".
     if (vistoep_estado(sem[i].id, sem[i].temporada, sem[i].episodio) == 1) {
       fVisto++;
-      continue;
-    }
-    // Com Trakt/Simkl vinculado, serie sem toque ha mais de 60 dias nao volta
-    // so porque a conta a conhece (mesmo corte que o web aplica ao a seguir do
-    // Trakt). Sozinha, a conta mantem o comportamento da #199: sem corte.
-    if (comOutraFonte && sem[i].vistoMs > 0 &&
-        (long long)time(NULL) * 1000LL - sem[i].vistoMs > CONTA_JANELA_MS) {
-      fVelho++;
       continue;
     }
     snprintf(d->tipo, sizeof d->tipo, "series");
@@ -3436,8 +3429,8 @@ static int contaASeguir(CatItem *lista, int n, int max, int comOutraFonte) {
       lista[b + 1] = t;
     } }
   printf("[desc] continuar assistindo: a seguir da conta: %d da conta, %d ja pausada(s), "
-         "%d vista(s) em outra fonte, %d velha(s) (>60 dias), %d consultada(s), "
-         "%d confirmada(s), %d na lista\n", nSem, fPausado, fVisto, fVelho, nLote,
+         "%d vista(s) em outra fonte, %d consultada(s), "
+         "%d confirmada(s), %d na lista\n", nSem, fPausado, fVisto, nLote,
          confirmados, entraram);
   free(lote);
   return n;
@@ -3530,7 +3523,7 @@ static int montarContinuar(CatItem *saida, int max) {
   // Fonte "Conta" escolhida: a conta da o "a seguir" mesmo com Trakt/Simkl
   // vinculado (decisao do dono). Em "Ambas" ele continua sendo do vinculo.
   if (querConta && (fonte == AJ_CWF_CONTA || (!trakt_ativo() && !simkl_ativo())))
-    nL = contaASeguir(daConta, nL, CONT_MAX, trakt_ativo() || simkl_ativo());
+    nL = contaASeguir(daConta, nL, CONT_MAX);
   else
     descCwoDefinir(cwo_conta_definir, NULL, 0);
 
@@ -5136,6 +5129,7 @@ static void *montar(void *u) {
             snprintf(f->tipo,   sizeof f->tipo,   "%s", d->tipo);
             snprintf(f->base,   sizeof f->base,   "%s", d->base);
             snprintf(f->catId,  sizeof f->catId,  "%s", d->id);
+            f->exigeExtraDiscover = d->exigeExtraDiscover;
             f->ini = n; f->n = got; f->estado = estadoLinha;
           }
           n += got;
@@ -5237,6 +5231,7 @@ static void *montar(void *u) {
               snprintf(f->tipo,   sizeof f->tipo,   "%s", dh->tipo);
               snprintf(f->base,   sizeof f->base,   "%s", dh->base);
               snprintf(f->catId,  sizeof f->catId,  "%s", dh->id);
+              f->exigeExtraDiscover = dh->exigeExtraDiscover;
               memcpy(lote + n, hItens, sizeof(CatItem) * (size_t)got);
               f->ini = n; f->n = got;
               n += got;

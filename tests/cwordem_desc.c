@@ -29,6 +29,7 @@ Uint32 SDL_GetTicks(void) { return 0; }
 #include <assert.h>
 #include <stdio.h>
 #include <unistd.h>
+#define NV_TEST_SERVIDORES_APENAS
 #include "jellyfin_stub.inc"
 
 // --- DUBLES: so fazem descoberta.c linkar (o conjunto de tests/cateps.c) -----
@@ -36,6 +37,7 @@ int         ajustes_idioma_ingles(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 const char *i18n(const char *s)         { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
+char *dados_caminho(char *d, unsigned n, const char *s) { (void)d; (void)n; (void)s; return NULL; }
 const char *dados_dir(void)             { return ""; }
 const char *sessao_usuario(void)        { return ""; }
 int         perfis_ativo(void)          { return 1; }
@@ -256,7 +258,7 @@ static const SemFalsa CONTA[] = {
 // -1 = os vistos da conta NAO foram puxados (ou estao velhos): contrato de
 // contalib_sementes_a_seguir. contaBaseMs soma ao instante de cada ancora: 0
 // deixa os "de 1970" dos testes antigos; os do vinculo (Trakt no ar) usam um
-// instante real, que e o que a janela de 60 dias mede.
+// instante real, para testar a idade da semente.
 static long long contaBaseMs;
 static const char *contaAntigaId;     // semente cuja ancora foi ha 61 dias
 static const char *vistoEmOutraTeste; // episodio "id:t:e" que outra fonte viu
@@ -578,17 +580,17 @@ int main(void) {
     vistoEmOutraTeste = NULL;
     puts("ok  conta + Trakt: episodio visto em outra fonte nao volta");
 
-    // (c) serie parada ha 61 dias: nao ressuscita quando ha outra fonte...
+    // (c) T259: a fonte escolhida e Conta, sem o limite de dias do Trakt.
     contaAntigaId = "ttM";
     nc = montarContinuar(lote, CONT_MAX);
-    assert(!cwo_conta_a_seguir("ttM:1:4") && cwo_conta_a_seguir("ttT:4:10"));
-    // ...mas sozinha (sem Trakt/Simkl) a conta mantem o comportamento da #199.
+    assert(cwo_conta_a_seguir("ttM:1:4") && cwo_conta_a_seguir("ttT:4:10"));
+    // Sozinha (sem Trakt/Simkl) a conta mantem o comportamento da #199.
     traktAtivoTeste = 0;
     nc = montarContinuar(lote, CONT_MAX);
     assert(cwo_conta_a_seguir("ttM:1:4"));
     contaAntigaId = NULL;
     traktAtivoTeste = 1;
-    puts("ok  conta + Trakt: serie parada ha 61 dias nao ressuscita");
+    puts("ok  conta + Trakt: semente da conta de 61 dias permanece");
     // Com lugares livres, sementes da conta entram apos os pausados.
     prog_remover("tt7000010"); prog_remover("tt7000011");
     nc = montarContinuar(lote, CONT_MAX);

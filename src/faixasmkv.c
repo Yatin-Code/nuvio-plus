@@ -5,6 +5,7 @@
 #include "audioinfo.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define SEP "  \xc2\xb7  "
 #define MKV_AUDIO 2
@@ -14,11 +15,15 @@ const char *faixasmkv_canais(int c) {
   return c == 8 ? "7.1" : c == 6 ? "5.1" : c == 2 ? "2.0" : "";
 }
 
-// Idioma da faixa: o do ARQUIVO quando ele etiqueta, senao o do player; e o
-// NOME ganha dos dois quando cita outro idioma com todas as letras (mesma
-// regra do video.c da LG: "Português" etiquetado eng e comum em release
-// remontado).
-//
+// Em audio o nome so preenche um idioma ausente ou refina a mesma lingua.
+// Em legendas o nome ainda pode corrigir uma etiqueta conflitante.
+static int idiomaAudioValido(const char *id) {
+  size_t n = strcspn(id, "-_");
+  return n && strcasecmp(id, "unknown") &&
+         !(n == 3 && (!strncasecmp(id, "und", n) || !strncasecmp(id, "unk", n) ||
+                      !strncasecmp(id, "zxx", n)));
+}
+
 // O ARQUIVO PRIMEIRO desde o #269. Antes era o player, e o player do .tpk da
 // Samsung troca o codigo: "jp" para ja, "cz" para cs, "du" para nl, e "fr"
 // para as legendas fil e fi do mesmo MKV (medido no log p2p-20). O cabecalho
@@ -26,6 +31,14 @@ const char *faixasmkv_canais(int c) {
 // o MKV e a fonte da verdade.
 static void idiomaFinal(const VideoFaixa *f, const MkvFaixa *m, char *id, size_t t) {
   const char *peloNome = ling_do_nome(m->nome);
+  if (m->tipo == MKV_AUDIO) {
+    const char *cod = idiomaAudioValido(m->idioma) ? m->idioma : f->idioma;
+    if (!idiomaAudioValido(cod)) cod = peloNome ? peloNome : "";
+    else if (peloNome && !strcmp(peloNome, "pob") &&
+             (!strcasecmp(cod, "pt") || !strcasecmp(cod, "por"))) cod = peloNome;
+    snprintf(id, t, "%s", cod);
+    return;
+  }
   snprintf(id, t, "%s", (m->idioma[0] && strcmp(m->idioma, "und")) ? m->idioma : f->idioma);
   if (peloNome && (!id[0] || !ling_casa(peloNome, id))) snprintf(id, t, "%s", peloNome);
 }

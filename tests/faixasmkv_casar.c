@@ -33,6 +33,23 @@ int main(void) {
   MkvFaixa fx[8];
   VideoFaixa a[4];
 
+  // T328: explicit audio codes beat unrelated titles, unlike subtitle corrections.
+  {
+    static const struct { const char *file, *host, *title, *expected; } cases[] = {
+      {"fi", "fr", "French", "fi"}, {"fin", "", "French", "fin"},
+      {"und", "fi", "French", "fi"}, {"und", "", "Suomi", "fin"},
+      {"zxx", "und", "Finnish", "fin"}, {"pt", "", "Brazilian Portuguese", "pob"},
+      {"pt-PT", "", "Brazilian Portuguese", "pt-PT"}, {"eng", "fr", "French", "eng"}
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+      mkv(fx, 2, "A_AC3", cases[i].file, cases[i].title, 2);
+      tv(a, 0, cases[i].host);
+      faixasmkv_aplicar(a, 1, NULL, 0, fx, 1);
+      ok(!strcmp(a->idioma, cases[i].expected), cases[i].title, a->idioma);
+      if (!i) ok(strstr(a->rotulo, "Finlandês") != NULL, "Finnish label", a->rotulo);
+    }
+  }
+
   // 1) MKV [DTS eng 5.1, AC3 por 5.1], TV lista 1 [por]: a portuguesa ganha o rotulo do arquivo.
   mkv(&fx[0], 1, "V_MPEG4/ISO/AVC", "", "", 0);
   mkv(&fx[1], 2, "A_DTS", "eng", "", 6);

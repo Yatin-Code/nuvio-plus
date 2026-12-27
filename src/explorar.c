@@ -273,7 +273,7 @@ static void discCatalogosMontar(void) {
   discTipo = 0; discCatalogo = -1;
   for (int i = 0; i < n && discNCatalogos < EX_DISC_CAT_MAX; i++) {
     const CatFileira *f = cat_fileira(i);
-    if (!f || !f->base[0] || !f->catId[0] ||
+    if (!f || f->exigeExtraDiscover || !f->base[0] || !f->catId[0] ||
         (strcmp(f->tipo, "movie") && strcmp(f->tipo, "series"))) continue;
     int t = !strcmp(f->tipo, "series") ? 1 : 0;
     if (!discTipos[t]) { discTipos[t] = 1; discNTipos++; }
