@@ -1518,6 +1518,14 @@ static void eventoAberta(SDL_Keycode k) {
   }
 }
 
+static void subirDoPicker(void) {
+#ifdef NV_TPK_NUVIO_HOME
+  foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
+#else
+  pediuRelogio = 1;
+#endif
+}
+
 static void biblioteca_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
   // O TECLADO DA BUSCA E MODAL: enquanto ele esta na tela, ele fica com TODAS
@@ -1617,7 +1625,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
 #else
     int limite = pickerCount(), p = local;
 #endif
-    if (k == SDLK_UP && linha == BIB_FIL_PICK) { pediuRelogio = 1; return; }
+    if (k == SDLK_UP && linha == BIB_FIL_PICK) { subirDoPicker(); return; }
     if (k == SDLK_RIGHT && local < limite - 1) { pickSel = p + 1; foco.coluna = local + 1; return; }
     if (k == SDLK_LEFT && local > 0) { pickSel = p - 1; foco.coluna = local - 1; return; }
     if (k == SDLK_LEFT && linha == BIB_FIL_PICK) { foco.fileira = BIB_FIL_MODO; foco.coluna = BIB_N_MODOS - 1; return; }

@@ -55,7 +55,7 @@ static Buf capitulos(const Cap *c, int n, long folga) {
 
 // Arquivo virtual: [0,headN) = cabecalho; [capPos, capPos+capN) = Chapters.
 static Buf head, chap; static long long capPos;
-static int pedidos, falhar503;
+static int pedidos, falhar503, expirar206;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
 // cabecalho: EBML + Segment(tam desconhecido-ish 8B) + SeekHead + Info + Tracks + Void (+ Chapters opcional)
@@ -87,6 +87,12 @@ char *rede_baixar_trecho_st(const char *url, int s, long long ini, long long fim
   long n; char *p; (void)s; (void)url; (void)final; (void)tamFinal;
   *tam = 0; if (status) *status = 0; if (erro) *erro = 0;
   pthread_mutex_lock(&trava); pedidos++;
+  if (ini > 0 && pedidos == expirar206) {
+    pthread_mutex_unlock(&trava);
+    if (status) *status = 206;
+    if (erro) *erro = 28;
+    return NULL;
+  }
   if (ini > 0 && falhar503 > 0) { falhar503--; pthread_mutex_unlock(&trava); if (status) *status = 503; return NULL; }
   pthread_mutex_unlock(&trava);
   if (ini < head.n) {
@@ -160,6 +166,14 @@ int main(void) {
   pedidos = 0; falhar503 = 1;
   n = capmkv_ler_agora("https://x.test/b.mkv", caps, MKV_MAX_CAPS, 0);
   ok(n == 5, "segunda tentativa leu os capitulos");
+
+  // T309: HTTP 206 headers arrived but the body stalled on either SeekHead read.
+  for (expirar206 = 2; expirar206 <= 3; expirar206++) {
+    pedidos = 0;
+    n = capmkv_ler_agora("https://x.test/b.mkv", caps, MKV_MAX_CAPS, 0);
+    ok(n == 5 && pedidos == expirar206 + 3, "206 sem corpo por timeout: tenta de novo");
+  }
+  expirar206 = 0;
 
   puts("capmkv: SeekHead nao aponta Chapters e eles estao fora da janela");
   pedidos = 0;

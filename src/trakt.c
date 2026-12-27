@@ -582,6 +582,21 @@ static char *cinemetaDaSerie(const char *tipo, const char *serie) {
   return c;
 }
 
+// Next Up: uma data sem hora comeca a meia-noite local do espectador.
+static long long estreiaLocalMs(const char *raw) {
+  const char *s = raw + strspn(raw, " \t\r\n");
+  int y, m, d;
+  if (strcspn(s, " \t\r\n") == 10 && !s[10 + strspn(s+10, " \t\r\n")] &&
+      s[4] == '-' && s[7] == '-' && strspn(s, "0123456789") == 4 &&
+      strspn(s+5, "0123456789") == 2 && strspn(s+8, "0123456789") == 2 &&
+      sscanf(s, "%4d-%2d-%2d", &y, &m, &d) == 3) {
+    struct tm local = {.tm_year=y-1900, .tm_mon=m-1, .tm_mday=d, .tm_isdst=-1};
+    time_t t = mktime(&local);
+    if (t != (time_t)-1) return (long long)t * 1000;
+  }
+  return js_ms_iso(s);
+}
+
 static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
   if (!nv_perfil_sessao_atual(sessao)) return 0;
   char url[300], *corpo;
@@ -706,7 +721,7 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
     char quando[40] = "";
     long long ms;
     if (metaep_lancamento(epc, d->temporada, d->episodio, quando, sizeof quando)) {
-      ms = js_ms_iso(quando);
+      ms = estreiaLocalMs(quando);
       if (nv_perfil_sessao_travar(sessao)) {
         cwo_marcar_estreia(d->imdb, ms > 0 ? ms : CWO_SEM_DATA); nv_perfil_sessao_destravar();
       }

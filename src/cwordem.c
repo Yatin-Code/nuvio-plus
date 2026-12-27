@@ -126,12 +126,10 @@ int cwo_data_curta(long long estreiaMs, long long agoraMs, int idioma, int maius
   if (!dst || cap < 1) return 0;
   dst[0] = 0;
   if (estreiaMs == CWO_SEM_DATA) return 0;
-  // Pelo calendario UTC, como o `released` do Cinemeta (ver agenda.h, ponto
-  // 3): o fuso de uma TV nem sempre esta certo, e com ele a estreia andaria
-  // um dia de aparelho para aparelho.
+  // Mostrar a data no mesmo fuso local usado para a estreia sem hora.
   te = (time_t)(estreiaMs / 1000LL);
   ta = (time_t)(agoraMs / 1000LL);
-  if (!gmtime_r(&te, &e) || !gmtime_r(&ta, &a)) return 0;
+  if (!localtime_r(&te, &e) || !localtime_r(&ta, &a)) return 0;
   if (e.tm_mon < 0 || e.tm_mon > 11) return 0;
   snprintf(mes, sizeof mes, "%s", idioma_mes_curto(idioma, e.tm_mon));
   if (maiusc) { char cx[16]; idioma_maiusc_em(idioma, cx, sizeof cx, mes); snprintf(mes, sizeof mes, "%s", cx); }

@@ -598,7 +598,8 @@ static int capsPorPosicao(const char *url, long long pos, MkvCap *caps, int max,
 #endif
   long tam;
   char *b = rede_baixar_trecho_st(url, 15, pos, pos + MKV_CAP_PRIMEIRO - 1, &n, &st, NULL, NULL, 0);
-  if (status) *status = st;
+  // HTTP 206 sem corpo (ex.: timeout) e falha de transporte, nao lista vazia.
+  if (status) *status = !b && st >= 200 && st < 300 ? 0 : st;
   if (!b) return 0;
 #ifdef NV_RUST_MKVCORE
   { long long t = nv_mkvcore_cap_cabecalho((const unsigned char *)b, n, &ui);
@@ -612,7 +613,7 @@ static int capsPorPosicao(const char *url, long long pos, MkvCap *caps, int max,
   if (need > n) {
     free(b);
     b = rede_baixar_trecho_st(url, 15, pos, pos + need - 1, &n, &st, NULL, NULL, 0);
-    if (status) *status = st;
+    if (status) *status = !b && st >= 200 && st < 300 ? 0 : st;
     if (!b || n < need) { free(b); return 0; }
   }
 #ifdef NV_RUST_MKVCORE

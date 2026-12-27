@@ -214,6 +214,18 @@ int main(void) {
   foco.fileira = BIB_FIL_PICK; foco.coluna = BIB_PICK_EXIB;
   assert(pickerFocado(BIB_PICK_EXIB));
 #endif
+  // T306: Up from the first picker row returns to the selected view tab.
+  for (modo = MODO_SALVOS; modo < BIB_N_MODOS; modo++) {
+    foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel = 1;
+    pediuRelogio = 0;
+    subirDoPicker();
+#ifdef NV_TPK_NUVIO_HOME
+    assert(foco.fileira == BIB_FIL_MODO && foco.coluna == modo);
+    assert(!pediuRelogio && pickSel == 1);
+#else
+    assert(pediuRelogio && foco.fileira == BIB_FIL_PICK);
+#endif
+  }
   puts("biblioteca filtro: PASS (regressao sintetica; sem prova da TV)");
   return 0;
 }

@@ -105,7 +105,7 @@ unsigned cwo_revisao(void);
 // T1E6, 24/09). O futuro diz QUANDO: "Estreia 21 out" / "Airs Oct 21".
 // Esta e so a data: "21 out" (PT) / "Oct 21" (EN), com o ano quando nao e o
 // de `agoraMs` ("21 out 2027" / "Oct 21, 2027"); `maiusc` para o hero
-// ("21 OUT"). Dia pelo calendario UTC. Devolve 0, com dst vazio, sem data.
+// ("21 OUT"). Dia pelo calendario local. Devolve 0, com dst vazio, sem data.
 //
 // `idioma` e um IDIOMA_* (idiomacod.h). 0 = pt e 1 = en, como o `ingles` que
 // este parametro era: quem passa 0/1 continua certo. Romeno, ucraniano e russo
@@ -134,7 +134,7 @@ void cwo_conta_trocar(const char *velho, const char *novo);
 // Watching (homeScreen.js:1845, CW_NEXT_UP_NEW_SEASON_UNAIRED_WINDOW_DAYS):
 // sem isto, toda serie terminada com a temporada seguinte anunciada no
 // Cinemeta (sem data, ou para daqui a um ano) viraria um card "a seguir".
-// Dias contados pelo calendario UTC, como cwo_data_curta.
+// Dias contados pelo calendario UTC.
 int cwo_virada_aceita(long long estreiaMs, long long agoraMs);
 
 #endif

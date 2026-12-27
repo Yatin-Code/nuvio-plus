@@ -4,6 +4,8 @@
 // tests/fixtures/{nuvio,cinemeta}_the_rookie.json.
 #include "trakt.h"
 #include <assert.h>
+#include "js.h"
+static int dateOnly;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +31,14 @@ char *rede_baixar(const char *url, int s) {
     nuvioGets++; return ler("nuvio_the_rookie.json");
   }
   if (strstr(url, "cinemeta") && strstr(url, "tt7587890")) {
-    cineGets++; return ler("cinemeta_the_rookie.json");
+    cineGets++;
+    char *body = ler("cinemeta_the_rookie.json");
+    if (dateOnly) {
+      char *p = strstr(body, "2027-01-13T06:00:00.000Z");
+      assert(p);
+      memmove(p+10, p+24, strlen(p+24)+1);
+    }
+    return body;
   }
   return NULL;
 }
@@ -65,7 +74,8 @@ static int um(int t, int e, CatItem *o) {
   return n;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+  dateOnly = argc == 2;
   CatItem r;
   // Nuvio tem o episodio: nao ha por que perguntar ao Cinemeta.
   nuvioGets = cineGets = 0;
@@ -77,7 +87,7 @@ int main(void) {
   assert(cineGets == 1);
   assert(!strcmp(r.imdb, "tt7587890:9:2"));
   assert(r.nomeEpisodio[0]);
-  assert(estreiaMs > 0);   // released do Cinemeta (2027)
+  assert(estreiaMs == js_ms_iso(dateOnly ? argv[1] : "2027-01-13T06:00:00Z"));
   // Em nenhuma das duas: cai (nao ha S9E19 nem S10E1).
   assert(um(9, 19, &r) == 0);
   puts("trakt_ep_cinemeta: PASS");

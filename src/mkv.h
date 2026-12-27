@@ -129,7 +129,7 @@ double mkv_creditos_ultimo(const MkvCap *caps, int n);
 // (o inicio do arquivo, ja baixado) traz Chapters inteiro, devolve; senao segue
 // o SeekHead com UM Range e le o elemento inteiro. Devolve quantos capitulos;
 // `status` (opcional) recebe -1 quando nao houve pedido extra (resultado
-// definitivo) ou o HTTP do pedido extra (0 = sem resposta).
+// definitivo) ou o HTTP do pedido extra (0 = sem resposta ou 2xx sem corpo).
 // BLOQUEIA: chamar de fio proprio.
 int mkv_capitulos_alem(const char *url, const unsigned char *cab, long cabN,
                        MkvCap *caps, int maxCaps, int *status);
