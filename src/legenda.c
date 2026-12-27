@@ -939,6 +939,23 @@ static int primeiroDepois(double t) {
   return lo;
 }
 
+static int cmpOrdem(const void *a, const void *b) {
+  const LegendaCue *x=a, *y=b;
+  return (x->ordem > y->ordem) - (x->ordem < y->ordem);
+}
+
+// A busca percorre os tempos de inicio ao contrario. Restaurar a ordem do
+// arquivo mesmo quando as falas sobrepostas vieram fora de ordem cronologica.
+static void ordemArquivo(LegendaCue *dst, int n) {
+  for (int i=0;i<n/2;i++) {
+    LegendaCue tmp=dst[i]; dst[i]=dst[n-1-i]; dst[n-1-i]=tmp;
+  }
+  for (int i=1;i<n;i++) if (dst[i-1].ordem > dst[i].ordem) {
+    qsort(dst, (size_t)n, sizeof *dst, cmpOrdem);
+    break;
+  }
+}
+
 int legenda_cues(double posSeg, int atrasoMs, LegendaCue *dst, int max) {
   double t = posSeg + (double)atrasoMs/1000.0;
   int achados=0, i, k;
@@ -951,14 +968,10 @@ int legenda_cues(double posSeg, int atrasoMs, LegendaCue *dst, int max) {
   // quadro — e um ASS de anime tem milhares de eventos.
   for (i=k-1; i>=0 && achados<max; i--) {
     if (cues[i].inicio < t - maiorDur) break;
-    if (t >= cues[i].inicio && t <= cues[i].fim) dst[achados++]=cues[i];
+    if (t >= cues[i].inicio && t < cues[i].fim) dst[achados++]=cues[i];
   }
   pthread_mutex_unlock(&trava);
-  // A varredura devolve do mais NOVO para o mais antigo; quem desenha espera a
-  // ordem do arquivo.
-  for (i=0;i<achados/2;i++) {
-    LegendaCue tmp=dst[i]; dst[i]=dst[achados-1-i]; dst[achados-1-i]=tmp;
-  }
+  ordemArquivo(dst, achados);
   return achados;
 }
 
@@ -1093,8 +1106,8 @@ int legenda_documento_cues(const LegendaDocumento *d,double posSeg,
   while(lo<hi){int m=(lo+hi)/2;if(d->cues[m].inicio<=t)lo=m+1;else hi=m;}
   for(i=lo-1;i>=0&&n<max;i--){
     if(d->cues[i].inicio<t-d->maiorDur)break;
-    if(t<=d->cues[i].fim)dst[n++]=d->cues[i];
+    if(t<d->cues[i].fim)dst[n++]=d->cues[i];
   }
-  for(i=0;i<n/2;i++){LegendaCue tmp=dst[i];dst[i]=dst[n-1-i];dst[n-1-i]=tmp;}
+  ordemArquivo(dst, n);
   return n;
 }

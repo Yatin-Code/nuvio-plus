@@ -3009,6 +3009,24 @@ static int continuarLocal(CatItem *saida, int max) {
     if (r->durSeg < 60.0) continue;
     p = r->posSeg / r->durSeg;
     if (!prog_inicio_continuar(r, ajustes_cw_minimo()) || p * 100.0 >= ajustes_cw_concluido()) continue;
+    // Next Up pelo episodio mais avancado. prog_ler ordena por recencia:
+    // rever um episodio anterior nao invalida a pausa num episodio posterior.
+    if (r->episodio > 0) {
+      const int limite = ajustes_cw_concluido();
+      for (j = 0; j < i; j++) {
+        const ProgRegistro *fim = &regs[j];
+        if (fim->lastWatchedMs <= r->lastWatchedMs) break;
+        if (fim->lastWatchedMs > 0 && fim->episodio > 0 &&
+            (fim->temporada > r->temporada ||
+             (fim->temporada == r->temporada && fim->episodio >= r->episodio)) &&
+            fim->durSeg > 0 && fim->posSeg / fim->durSeg * 100.0 >= limite &&
+            !strcmp(fim->contentId, r->contentId)) {
+          repetido = 1;
+          break;
+        }
+      }
+      if (repetido) continue;
+    }
     // Uma serie com varios episodios gravados entra UMA vez, no mais recente.
     for (j = 0; j < n; j++) {
       size_t L = idbase_len(saida[j].imdb);   // "kitsu:41370" inteiro, nao "kitsu"

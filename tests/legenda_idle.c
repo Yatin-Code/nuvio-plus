@@ -14,7 +14,33 @@ char *rede_baixar_bin(const char *url, int segundos, long *n) {
   (void)url; (void)segundos; (void)n; return NULL;
 }
 
+static void cueIndex(void) {
+  const char *srt =
+    "1\n00:00:02,000 --> 00:00:04,000\nFirst\n\n"
+    "2\n00:00:01,000 --> 00:00:03,000\nSecond\n\n"
+    "3\n00:00:03,000 --> 00:00:03,001\nBlink\n\n";
+  LegendaDocumentoInfo info = {0};
+  LegendaDocumento *doc = legenda_documento_criar(srt, &info);
+  LegendaCue v[3];
+  assert(doc);
+  legenda_definir_corpo(srt);
+  for (int d = 0; d < 2; d++) {
+    for (int ms = 0; ms <= 4000; ms++) {
+      const double t = ms / 1000.0;
+      int count = d ? legenda_documento_cues(doc, t, 0, v, 3) : legenda_cues(t, 0, v, 3);
+      int n = 0;
+      if (ms >= 2000 && ms < 4000) assert(n < count && !strcmp(v[n++].texto, "First"));
+      if (ms >= 1000 && ms < 3000) assert(n < count && !strcmp(v[n++].texto, "Second"));
+      if (ms == 3000) assert(n < count && !strcmp(v[n++].texto, "Blink"));
+      assert(count == n);
+    }
+  }
+  legenda_documento_liberar(doc);
+  legenda_desligar();
+}
+
 int main(void) {
+  cueIndex();
   const char *documents[] = {
     "1\n00:00:01,000 --> 00:00:03,000\nEarly\n\n"
     "2\n00:05:00,000 --> 00:05:02,000\nFive minutes\n\n"
