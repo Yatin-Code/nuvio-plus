@@ -605,9 +605,17 @@ static void pxServirFluxo(PxConexao *c) {
   free(b);
 }
 
+static void pxRedirecionar(PxConexao *c) {
+  char cab[sizeof c->fonte + 128];
+  if (strpbrk(c->fonte, "\r\n")) return;
+  snprintf(cab, sizeof cab, "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\n"
+           "Connection: close\r\n\r\n", c->fonte);
+  pxEnviar(c->s, cab, strlen(cab));
+}
+
 static void *pxAtender(void *u) {
   PxConexao *c = u;
-  char req[4096], cab[512], cabs[512];
+  char req[4096], cabs[512];
   ssize_t r, tot = 0;
   unsigned s = 0;
   const char *q;
@@ -693,9 +701,7 @@ static void *pxAtender(void *u) {
              c->sessao, ts ? "ja e TS continuo" : "nao e playlist", st, n);
       atomic_store(&sessaoRedirecionada, c->sessao);
       fflush(stdout);
-      snprintf(cab, sizeof cab, "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\n"
-               "Connection: close\r\n\r\n", c->fonte);
-      pxEnviar(c->s, cab, strlen(cab));
+      pxRedirecionar(c);
     }
   }
 sair:

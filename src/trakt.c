@@ -2281,11 +2281,22 @@ int trakt_lista_cresc(const char *qual, CatItem **saida, int max) {
 // a taxa). A decisao de qual chamada mandar mora em traktscrobble.c.
 static pthread_mutex_t travaScr = PTHREAD_MUTEX_INITIALIZER;
 static ScrobbleEstado scrEstado;
+// Entries retain their playback generation even after exit or profile change.
+static uint64_t scrGeracao;
 typedef struct ScrPendente {
+  uint64_t geracao;
   int acao; char id[64]; double pct; HistoricoPedido pedido; struct ScrPendente *proximo;
 } ScrPendente;
 static ScrPendente *scrPrimeiro, *scrUltimo;
 static int scrFioVivo;
+#ifdef NV_DUBLE_SESSAO
+int trakt_teste_scr_ocupado(void) {
+  pthread_mutex_lock(&travaScr);
+  int vivo = scrFioVivo;
+  pthread_mutex_unlock(&travaScr);
+  return vivo;
+}
+#endif
 
 static void idsScrobble(const char *id, ScrobbleEpIds *out) {
   char base[64], *dp;
@@ -2305,12 +2316,12 @@ static void idsScrobble(const char *id, ScrobbleEpIds *out) {
   free(meta);
 }
 
-static void enviarScrobble(int acao, const char *id, double pct, HistoricoPedido pedido) {
+static int enviarScrobble(int acao, const char *id, double pct, HistoricoPedido pedido) {
   const char *cab[4];
   char aut[200], chave[140], corpo[400], url[64], *r;
   ScrobbleEpIds epIds;
   int status = 0;
-  if (!cabecalhosCongelados(pedido, cab, aut, sizeof aut, chave, sizeof chave)) return;
+  if (!cabecalhosCongelados(pedido, cab, aut, sizeof aut, chave, sizeof chave)) return -1;
   idsScrobble(id, &epIds);
   scrobble_corpo_ep(corpo, sizeof corpo, id, pct, &epIds);
   snprintf(url, sizeof url, "https://api.trakt.tv/scrobble/%s", scrobble_nome(acao));
@@ -2326,9 +2337,13 @@ static void enviarScrobble(int acao, const char *id, double pct, HistoricoPedido
            status, r && *r ? " corpo=" : "", r ? r : "");
   fflush(stdout);
   free(r);
+  return (status >= 200 && status < 300) || status == 409;
 }
 
 static void *fioScrobble(void *u) {
+  // The single worker may stop between requests. Keep its streak across restarts.
+  static uint64_t geracaoAnterior;
+  static int falhas;
   (void)u;
   for (;;) {
     int acao; char id[64]; double pct; HistoricoPedido pedido;
@@ -2336,11 +2351,15 @@ static void *fioScrobble(void *u) {
     if (!scrPrimeiro) { scrFioVivo = 0; pthread_mutex_unlock(&travaScr); return NULL; }
     ScrPendente *pendente = scrPrimeiro;
     scrPrimeiro = pendente->proximo; if (!scrPrimeiro) scrUltimo = NULL;
+    uint64_t geracao = pendente->geracao;
     acao = pendente->acao; pct = pendente->pct; pedido = pendente->pedido;
     snprintf(id, sizeof id, "%s", pendente->id);
     memset(pendente, 0, sizeof *pendente); free(pendente);
     pthread_mutex_unlock(&travaScr);
-    enviarScrobble(acao, id, pct, pedido);
+    if (geracao != geracaoAnterior) { geracaoAnterior = geracao; falhas = 0; }
+    if (falhas >= 3) continue;
+    int ok = enviarScrobble(acao, id, pct, pedido);
+    if (ok >= 0) falhas = ok ? 0 : falhas + 1;
   }
 }
 
@@ -2348,7 +2367,7 @@ static void *fioScrobble(void *u) {
 // pe" a proxima abertura do mesmo titulo nao mandaria /scrobble/start.
 static int recusar(int evento) {
   if (evento == SCR_EV_SAIU) {
-    pthread_mutex_lock(&travaScr); scrEstado.ativo = 0; pthread_mutex_unlock(&travaScr);
+    pthread_mutex_lock(&travaScr); scrEstado.ativo = 0; scrGeracao++; pthread_mutex_unlock(&travaScr);
   }
   return SCR_NADA;
 }
@@ -2373,6 +2392,7 @@ int trakt_scrobble(int evento, const char *imdb, double posSeg, double durSeg, d
   HistoricoPedido pedido = historicoPedido();
   if (!pedido.aut[0] || !nv_perfil_sessao_travar(pedido.sessao)) return recusar(evento);
   pthread_mutex_lock(&travaScr);
+  if (strcmp(scrEstado.id, imdb)) scrGeracao++;
   acao = scrobble_decidir(&scrEstado, evento, imdb, pct);
   if (acao != SCR_NADA) {
     if (acao == SCR_STOP) {
@@ -2393,6 +2413,7 @@ int trakt_scrobble(int evento, const char *imdb, double posSeg, double durSeg, d
     }
     if (!pendente) { acao = SCR_NADA; }
     else {
+      pendente->geracao = scrGeracao;
       pendente->acao = acao; pendente->pct = pct; pendente->pedido = pedido;
       snprintf(pendente->id, sizeof pendente->id, "%s", imdb);
     }
@@ -2402,6 +2423,7 @@ int trakt_scrobble(int evento, const char *imdb, double posSeg, double durSeg, d
       else pthread_detach(t);
     }
   }
+  if (evento == SCR_EV_SAIU) scrGeracao++;
   pthread_mutex_unlock(&travaScr);
   nv_perfil_sessao_destravar();
   return acao;
@@ -2429,6 +2451,7 @@ static int fioListaVivo, fioHistVivo;
 static uint64_t listaSessao, histSessao;
 static void escritasAbrirSessao(void) {
   pthread_mutex_lock(&travaScr);
+  scrGeracao++;
   memset(&scrEstado, 0, sizeof scrEstado);
   // Keep an already queued final outgoing action with its immutable auth.
   pthread_mutex_unlock(&travaScr);

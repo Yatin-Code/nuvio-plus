@@ -68,6 +68,11 @@ static void espera(int esperado) {
   pthread_mutex_unlock(&lock);
 }
 
+extern int trakt_teste_scr_ocupado(void);
+static void drain(void) {
+  while (trakt_teste_scr_ocupado()) sched_yield();
+}
+
 int main(void) {
   trakt_definir("token", "client");
 
@@ -155,6 +160,27 @@ int main(void) {
   espera(15);
   assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 850, 1000, 1, 0) == SCR_STOP);
   espera(16);
+  drain();
+  proximoStatus = 500;
+  for (int i = 0; i < 4; i++) {
+    trakt_scrobble(i ? SCR_EV_PONTO : SCR_EV_TOCANDO, "tt7777777", 100, 1000, 99, 0);
+    drain();
+  }
+  assert(chamadas == 19);
+  trakt_scrobble(SCR_EV_SAIU, "tt7777777", 100, 1000, 99, 0);
+  drain();
+  assert(chamadas == 19);
+  proximoStatus = 201;
+  trakt_scrobble(SCR_EV_TOCANDO, "tt7777777", 100, 1000, 99, 0);
+  drain();
+  assert(chamadas == 20 && strstr(ultimaUrl, "/scrobble/start"));
+  const int responses[] = {500, 500, 201, 500, 500, 201};
+  for (int i = 0; i < 6; i++) {
+    proximoStatus = responses[i];
+    trakt_scrobble(SCR_EV_PONTO, "tt7777777", 150, 1000, 110, 0);
+    drain();
+    assert(chamadas == 21 + i);
+  }
   puts("trakt contracts: PASS (intent, scope, failure, retry, seek completion and playback guards)");
   return 0;
 }

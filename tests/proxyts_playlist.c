@@ -56,5 +56,25 @@ int main(void) {
   calls = 0;
   pxHls(&client, base, NULL);
   assert(calls == 2);
+  // A long signed source must reach the player with a complete response.
+  int pair[2];
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+  client.s = pair[0];
+  memset(client.fonte, 'a', sizeof client.fonte);
+  memcpy(client.fonte, "https://example.invalid/", 24);
+  client.fonte[sizeof client.fonte - 1] = 0;
+  pxRedirecionar(&client);
+  close(pair[0]);
+  char reply[sizeof client.fonte + 128] = {0};
+  ssize_t got = recv(pair[1], reply, sizeof reply - 1, MSG_WAITALL);
+  close(pair[1]);
+  assert(got > 4 && strstr(reply, client.fonte) && !strcmp(reply + got - 4, "\r\n\r\n"));
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+  client.s = pair[0];
+  strcpy(client.fonte, "https://example.invalid/a\r\nb");
+  pxRedirecionar(&client);
+  close(pair[0]);
+  assert(recv(pair[1], reply, sizeof reply, 0) == 0);
+  close(pair[1]);
   puts("proxyts_playlist: ok");
 }
