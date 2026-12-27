@@ -178,4 +178,134 @@ int trakt_ler_filmes_vistos(const char *corpo);
 // Nota de 1 a 10 em /sync/ratings (a reacao dos creditos, reacao.c). Nao
 // bloqueia; 0 quando o Trakt esta desligado ou o id nao e IMDb.
 int trakt_avaliar(const char *imdb, const char *tipo, int nota);
+
+// ------------------------------------------------------------------
+// PARIDADE DO WEB 1.8.2 (data/repository/trakt*.test.mjs): cinco comportamentos
+// que a referencia conserta e aqui ainda nao existiam. O nucleo e PURO (listas
+// ja lidas, sem rede) para o teste offline cobrir sem SDL nem conta — quem
+// baixa as respostas e o consumidor, como ja faz trakt_continuar.
+// ------------------------------------------------------------------
+
+// T147 (traktCalendarSiblings): IRMAOS DE ID das series vistas. A agenda do
+// tracker e o catalogo podem usar IDs primarios diferentes; um alias imdb /
+// tmdb:N / trakt:N / tvdb:N / slug aponta para os OUTROS aliases da mesma
+// serie. Quando UM alias pertence a DUAS series vistas ele fica ambiguo
+// ("__ambiguous__"): colapsar duas temporadas distintas apagava a errada.
+// Serie com um id so nao cria entrada. Devolve quantas entradas escreveu em
+// `saida` (ate `max`); `irmaos` guarda ate 4 (cinco aliases menos o proprio).
+#define TRAKT_AMBIGUO "__ambiguous__"
+typedef struct {
+  char imdb[24];
+  long long tmdb, trakt, tvdb;   // 0 = a serie nao tem este id
+  char slug[48];
+} TraktSerieIds;
+typedef struct {
+  char alias[56];
+  char irmaos[4][56];
+  int nIrmaos;
+  int ambiguo;                   // alias compartilhado por duas series
+} TraktIrmaos;
+int trakt_irmaos_ids(const TraktSerieIds *series, int n, TraktIrmaos *saida, int max);
+
+// T148 (traktEpisodeMappingService): TRADUCAO DE NUMERACAO entre o addon e o
+// Trakt (Android TraktEpisodeMappingService). Anime dividido em temporadas
+// diferentes (TMDB S1E35 = addon S2E11) perdia a marca e o scrobble. Os tres
+// estados do web: o numero ja vale (INALTERADO), tem traducao (MAPEADO) ou o
+// episodio nao existe na outra lista (INDISPONIVEL — o web derruba da escrita,
+// nunca grava numero chutado).
+typedef struct {
+  int temporada, episodio;       // > 0
+  char titulo[96];               // "" = sem titulo
+  char videoId[48];
+  long long estreiaMs;           // first_aired em ms; 0 = desconhecido
+} TraktEp;
+enum { TRAKT_EP_INALTERADO = 0, TRAKT_EP_MAPEADO, TRAKT_EP_INDISPONIVEL };
+// Mesmos numeros de temporada E mesma contagem por temporada (hasSameSeasonStructure).
+int trakt_ep_estrutura_igual(const TraktEp *a, int na, const TraktEp *b, int nb);
+// Mesmos numeros de temporada, contagem pode diferir (hasSameSeasonNumbers).
+int trakt_ep_numeros_iguais(const TraktEp *a, int na, const TraktEp *b, int nb);
+// remapEpisodeBetweenLists: acha o episodio pedido na origem (videoId, depois
+// temporada/numero) e devolve o correspondente no alvo — titulo unico, entao
+// par de estreias confirmado, entao mesmo numero (quando `prefereMesmoNumero`,
+// que evita o indice global deslocar temporadas inteiras), entao indice.
+// 1 com *saida preenchida; 0 sem correspondencia.
+int trakt_ep_remapear(int temporada, int episodio, const char *videoId,
+                      const char *tituloPedida,
+                      const TraktEp *origem, int nOrigem,
+                      const TraktEp *alvo, int nAlvo,
+                      int prefereMesmoNumero, TraktEp *saida);
+// resolveTraktEpisode sem rede: decisao com as duas listas ja baixadas. Lista
+// vazia de qualquer lado e INDISPONIVEL, nao "deixa como esta" — gravar o
+// numero do addon num Trakt que nao o conhecia apagava a marca real.
+int trakt_ep_resolver(const TraktEp *addon, int nAddon,
+                      const TraktEp *provedor, int nProvedor,
+                      int temporada, int episodio, const char *videoId,
+                      const char *tituloPedida, TraktEp *saida);
+// remapItemsToTrakt: percorre itens e aplica `resolver` (TRAKT_EP_*); MAPEADO
+// troca temporada/episodio pelo de *saida, INDISPONIVEL SAI do vetor,
+// INALTERADO e item sem episodio (temporada <= 0) passam intactos. Devolve o
+// novo tamanho.
+typedef struct { char imdb[24]; int temporada, episodio; } TraktItemEp;
+typedef int (*TraktEpResolverFn)(TraktItemEp *item, TraktEp *saida);
+int trakt_itens_para_trakt(TraktItemEp *itens, int n, TraktEpResolverFn resolver);
+
+// T149 (traktLibraryActivityRefresh): RENOVAR A BIBLIOTECA SO COM O QUE O
+// TRAKT DIZ QUE MUDOU (Android TraktLibraryService). Reler watchlist e todas
+// as listas a cada checada gastava a cota e desfazia mudanca feita no meio.
+// Decisao pura: `atividade` vem de /sync/last_activities (NULL ou "" =
+// ilegivel, que NAO e mudanca); `estado` e a copia guardada. `plano.completa`
+// marca a renovacao inteira, que roda no maximo uma vez por dia.
+#define TRAKT_BIBL_RENOVACAO_MS (24LL * 60 * 60 * 1000)
+typedef struct {
+  long long sincronizadoEm;        // hora da ultima checada (0 = nunca)
+  long long renovacaoCompletaEm;   // hora da ultima leitura completa
+  char watchlistAtiv[40];          // updated_at guardado da watchlist
+  char listasAtiv[40];             // updated_at guardado das listas
+} TraktBiblEstado;
+typedef struct { const char *watchlist; const char *listas; } TraktBiblAtividade;
+typedef struct { int completa, watchlist, listas; } TraktBiblPlano;
+int trakt_biblioteca_decidir(const TraktBiblEstado *estado,
+                             const TraktBiblAtividade *atividade,
+                             long long agoraMs, TraktBiblPlano *plano);
+// Publica o resultado de uma checada. So avanca marcadores quando `ok` (a
+// leitura inteira deu certo): falha preserva a copia guardada E os marcadores,
+// para a proxima checada repetir o que faltou. `completa` renova
+// renovacaoCompletaEm. Devolve 1 quando escreveu em *estado.
+int trakt_biblioteca_aplicar(TraktBiblEstado *estado,
+                             const TraktBiblAtividade *atividade,
+                             long long agoraMs, int completa, int ok);
+// unchangedEntries: 1 quando o Trakt nao tocou a lista desde a leitura
+// guardada (mesmo updated_at e mesma ordenacao) e a copia pode ser
+// reaproveitada em vez de relida.
+int trakt_lista_nao_mudada(const char *atualizadaEm, const char *guardadaEm,
+                           int mesmaOrdenacao);
+
+// T152 (traktWatchedShowReset) e T153 (traktWatchedStats): SERIES VISTAS com
+// temporadas (o /sync/watched/shows SEM noseasons) e as contas da conta.
+// reset_at (rewatch no Trakt) recomeca a serie: episodio visto ANTES do reset
+// nao conta mais como visto; a ESTATISTICA continua contando todo play.
+// Especiais (temporada 0) ficam de fora das temporadas que contam.
+typedef struct { int numero, plays; long long vistoMs; } TraktEpVisto;
+typedef struct { int numero; const TraktEpVisto *eps; int nEps; } TraktTemporada;
+typedef struct {
+  int runtimeMin;
+  long long resetMs;                  // 0 = sem reset
+  const TraktTemporada *todas;        // allSeasons: numero > 0
+  int nTodas;
+  const TraktTemporada *especiais;    // numero == 0
+  int nEspec;
+} TraktSerieVista;
+// Episodios da temporada que CONTAM depois do reset (vistoMs > resetMs,
+// plays > 0, numero > 0), na ordem original. resetMs <= 0: todos com plays > 0.
+// Devolve a quantidade escrita em `saida` (ate `max`).
+int trakt_temporada_contada(const TraktTemporada *t, long long resetMs,
+                            TraktEpVisto *saida, int max);
+typedef struct { int filmes, series, episodios, horas; } TraktStats;
+typedef struct { int plays, runtimeMin; } TraktFilmeVisto;
+// countTraktWatchedStats: contas da conta lidas das listas de vistos. Filme
+// conta com plays > 0; serie conta se tiver algum episodio com plays > 0
+// (temporada 0 nao conta); horas = floor(minutos/60), minutos = runtime x
+// plays (filme) ou runtime x soma dos plays dos episodios contados.
+TraktStats trakt_stats_contar(const TraktFilmeVisto *filmes, int nFilmes,
+                              const TraktSerieVista *series, int nSeries);
 #endif

@@ -2592,3 +2592,421 @@ int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
   pthread_detach(f);
   return 1;
 }
+// ======================================================================
+// PARIDADE DO WEB 1.8.2 (T147-T149, T152-T153). Nucleo puro das cinco
+// condutas que a referencia conserta: declaracoes em trakt.h, cenarios
+// espelhados dos testes do web em tests/trakt43.c. Sem rede: quem baixa
+// e o consumidor, como ja faz trakt_continuar.
+// ======================================================================
+
+// ---------------------------------------------------------------- T147
+// showIdSiblings: um alias em duas series vistas fica ambiguo em vez de
+// colapsar duas temporadas distintas (a agenda abria a serie errada).
+int trakt_irmaos_ids(const TraktSerieIds *series, int n, TraktIrmaos *saida, int max) {
+  if (!series || n < 1 || !saida || max < 1) return 0;
+  int nSaida = 0;
+  for (int s = 0; s < n; s++, series++) {
+    // Aliases desta serie, sem repeticao (imdb e slug ficam como vem;
+    // ids numericos levam o prefixo da fonte, como o web monta).
+    char aliases[5][56] = {{0}};
+    int nAliases = 0;
+    if (series->imdb[0] && strlen(series->imdb) < sizeof aliases[0])
+      snprintf(aliases[nAliases++], sizeof aliases[0], "%s", series->imdb);
+    if (series->tmdb > 0)
+      snprintf(aliases[nAliases++], sizeof aliases[0], "tmdb:%lld", series->tmdb);
+    if (series->trakt > 0)
+      snprintf(aliases[nAliases++], sizeof aliases[0], "trakt:%lld", series->trakt);
+    if (series->tvdb > 0)
+      snprintf(aliases[nAliases++], sizeof aliases[0], "tvdb:%lld", series->tvdb);
+    if (series->slug[0] && strlen(series->slug) < sizeof aliases[0])
+      snprintf(aliases[nAliases++], sizeof aliases[0], "%s", series->slug);
+    // Dedup dentro da serie (imdb igual ao slug, por exemplo).
+    for (int i = 0; i < nAliases; i++)
+      for (int j = i + 1; j < nAliases; j++)
+        if (!strcmp(aliases[i], aliases[j])) { aliases[j][0] = 0; }
+    int unicos = 0;
+    for (int i = 0; i < nAliases; i++)
+      if (aliases[i][0]) { if (unicos != i) memcpy(aliases[unicos], aliases[i], sizeof aliases[0]); unicos++; }
+    nAliases = unicos;
+    if (nAliases <= 1) continue;   // id unico nao cria irmao (teste 3 do web)
+
+    for (int i = 0; i < nAliases; i++) {
+      TraktIrmaos *achou = NULL;
+      for (int k = 0; k < nSaida; k++)
+        if (!strcmp(saida[k].alias, aliases[i])) { achou = &saida[k]; break; }
+      if (achou) {
+        // Ja era de outra serie: ambiguo, e para de acumular irmaos.
+        if (!achou->ambiguo) {
+          achou->ambiguo = 1;
+          achou->nIrmaos = 1;
+          snprintf(achou->irmaos[0], sizeof achou->irmaos[0], "%s", TRAKT_AMBIGUO);
+        }
+        continue;
+      }
+      if (nSaida >= max) continue;
+      TraktIrmaos *novo = &saida[nSaida++];
+      memset(novo, 0, sizeof *novo);
+      memcpy(novo->alias, aliases[i], sizeof novo->alias);
+      for (int j = 0; j < nAliases && novo->nIrmaos < 4; j++) {
+        if (j == i) continue;
+        memcpy(novo->irmaos[novo->nIrmaos], aliases[j], sizeof novo->irmaos[0]);
+        novo->nIrmaos++;
+      }
+    }
+  }
+  return nSaida;
+}
+
+// ---------------------------------------------------------------- T148
+// Ordenacao estavel por (temporada, episodio), como o sortEpisodes do web.
+static void tkEpOrdenar(TraktEp *v, int n) {
+  for (int i = 1; i < n; i++) {
+    TraktEp x = v[i];
+    int j = i - 1;
+    while (j >= 0 && (v[j].temporada > x.temporada ||
+                      (v[j].temporada == x.temporada && v[j].episodio > x.episodio))) {
+      v[j + 1] = v[j];
+      j--;
+    }
+    v[j + 1] = x;
+  }
+}
+
+// seasonCounts: numeros de temporada (> 0) com a contagem de episodios; o
+// numero do episodio NAO entra (o web conta a temporada mesmo com episodio 0).
+static int tkCompararNumero(const void *a, const void *b) {
+  const int x = *(const int *)a, y = *(const int *)b;
+  return (x > y) - (x < y);
+}
+
+// -1: erro, 0: temporadas diferentes, 1: mesmos numeros, 2: contagens iguais.
+static int tkCompararTemporadas(const TraktEp *a, int na, const TraktEp *b, int nb) {
+  if (na < 0 || nb < 0 || (!a && na) || (!b && nb) ||
+      (size_t)na > SIZE_MAX / sizeof(int) - (size_t)nb ||
+      (size_t)nb > SIZE_MAX / sizeof(int)) return -1;
+  size_t total = (size_t)na + (size_t)nb;
+  int local[256], *x = total <= 256 ? local : malloc(total * sizeof *x);
+  if (!x) return -1;
+  int *y = x + na, nx = 0, ny = 0;
+  for (int i = 0; i < na; i++) if (a[i].temporada > 0) x[nx++] = a[i].temporada;
+  for (int i = 0; i < nb; i++) if (b[i].temporada > 0) y[ny++] = b[i].temporada;
+  if (nx > 1) qsort(x, nx, sizeof *x, tkCompararNumero);
+  if (ny > 1) qsort(y, ny, sizeof *y, tkCompararNumero);
+  int resultado = 2, i = 0, j = 0;
+  while (i < nx && j < ny && x[i] == y[j]) {
+    int t = x[i], inicioX = i, inicioY = j;
+    while (i < nx && x[i] == t) i++;
+    while (j < ny && y[j] == t) j++;
+    if (i - inicioX != j - inicioY) resultado = 1;
+  }
+  if (i != nx || j != ny) resultado = 0;
+  if (x != local) free(x);
+  return resultado;
+}
+
+int trakt_ep_estrutura_igual(const TraktEp *a, int na, const TraktEp *b, int nb) {
+  return tkCompararTemporadas(a, na, b, nb) == 2;
+}
+
+int trakt_ep_numeros_iguais(const TraktEp *a, int na, const TraktEp *b, int nb) {
+  return tkCompararTemporadas(a, na, b, nb) >= 1;
+}
+
+// normalizeEpisodeTitle: minusculas, nao alfanumericos viram espaco, espacos
+// colapsados. Titulo que so repete o numero ("Episode 3") nunca casa com o
+// de outro servico (isUsefulEpisodeTitle).
+static void tkTituloNormalizar(const char *raw, char *dst, size_t n) {
+  size_t o = 0;
+  int espaco = 0, comecou = 0;
+  if (!n) return;
+  for (const unsigned char *p = (const unsigned char *)(raw ? raw : ""); *p; p++) {
+    unsigned char c = *p;
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+      if (espaco && comecou && o + 1 < n) dst[o++] = ' ';
+      espaco = 0; comecou = 1;
+      if (o + 1 < n) dst[o++] = (char)c;
+    } else if (c >= 'A' && c <= 'Z') {
+      if (espaco && comecou && o + 1 < n) dst[o++] = ' ';
+      espaco = 0; comecou = 1;
+      if (o + 1 < n) dst[o++] = (char)(c - 'A' + 'a');
+    } else {
+      espaco = 1;
+    }
+  }
+  dst[o] = 0;
+}
+
+static int tkTituloUtil(const char *norm) {
+  if (!norm[0]) return 0;
+  const char *num = NULL;
+  if (!strncmp(norm, "episode ", 8)) num = norm + 8;
+  else if (!strncmp(norm, "ep ", 3)) num = norm + 3;
+  else if (!strncmp(norm, "e ", 2)) num = norm + 2;
+  if (num && *num) {
+    for (const char *d = num; *d; d++)
+      if (*d < '0' || *d > '9') return 1;
+    return 0;   // so digitos: "episode 3"
+  }
+  return 1;
+}
+
+// AirDateMatcher: 60 h de janela e ancoragem ate 30 episodios.
+#define TK_ESTREIA_JANELA_MS (60LL * 60 * 60 * 1000)
+#define TK_ANCORA_DISTANCIA 30
+
+static int tkEstreiaPerto(long long a, long long b) {
+  long long d = a - b;
+  if (d < 0) d = -d;
+  return d <= TK_ESTREIA_JANELA_MS;
+}
+
+// O unico episodio do ALVO na janela de estreia de origem[i], quando a
+// recupera exatamente o indice i. -1 quando nao confirma.
+static int tkCandidatoEstreia(const TraktEp *src, int nSrc, const TraktEp *dst, int nDst, int i) {
+  if (i < 0 || i >= nSrc) return -1;
+  long long t = src[i].estreiaMs;
+  if (t <= 0) return -1;
+  int alvo = -1;
+  for (int k = 0; k < nDst; k++) {
+    if (dst[k].estreiaMs > 0 && tkEstreiaPerto(dst[k].estreiaMs, t)) {
+      if (alvo >= 0) return -1;
+      alvo = k;
+    }
+  }
+  if (alvo < 0) return -1;
+  long long ta = dst[alvo].estreiaMs;
+  int so = -1, cont = 0;
+  for (int k = 0; k < nSrc; k++) {
+    if (src[k].estreiaMs > 0 && tkEstreiaPerto(src[k].estreiaMs, ta)) {
+      cont++;
+      if (cont > 1) return -1;
+      so = k;
+    }
+  }
+  return so == i ? alvo : -1;
+}
+
+static int tkEstreiaConfirmada(const TraktEp *src, int nSrc, const TraktEp *dst, int nDst, int i) {
+  int alvo = tkCandidatoEstreia(src, nSrc, dst, nDst, i);
+  if (alvo < 0) return -1;
+  if (tkCandidatoEstreia(src, nSrc, dst, nDst, i - 1) == alvo - 1) return alvo;
+  if (tkCandidatoEstreia(src, nSrc, dst, nDst, i + 1) == alvo + 1) return alvo;
+  return -1;
+}
+
+static int tkEstreiaAncorada(const TraktEp *src, int nSrc, const TraktEp *dst, int nDst, int i) {
+  for (int d = 1; d <= TK_ANCORA_DISTANCIA; d++) {
+    int ancoras[2] = { i - d, i + d };
+    for (int a = 0; a < 2; a++) {
+      int alvo = tkEstreiaConfirmada(src, nSrc, dst, nDst, ancoras[a]);
+      if (alvo >= 0) return alvo + (i - ancoras[a]);
+    }
+  }
+  return -1;
+}
+
+int trakt_ep_remapear(int temporada, int episodio, const char *videoId,
+                      const char *tituloPedida,
+                      const TraktEp *origem, int nOrigem,
+                      const TraktEp *alvo, int nAlvo,
+                      int prefereMesmoNumero, TraktEp *saida) {
+  if (!saida || !origem || nOrigem < 1 || !alvo || nAlvo < 1) return 0;
+  if ((size_t)nOrigem > SIZE_MAX / sizeof(TraktEp) ||
+      (size_t)nAlvo > SIZE_MAX / sizeof(TraktEp)) return 0;
+  TraktEp *src = malloc(sizeof(TraktEp) * (size_t)nOrigem);
+  TraktEp *dst = malloc(sizeof(TraktEp) * (size_t)nAlvo);
+  if (!src || !dst) { free(src); free(dst); return 0; }
+  memcpy(src, origem, sizeof(TraktEp) * (size_t)nOrigem);
+  memcpy(dst, alvo, sizeof(TraktEp) * (size_t)nAlvo);
+  tkEpOrdenar(src, nOrigem);
+  tkEpOrdenar(dst, nAlvo);
+
+  // O episodio pedido na origem: videoId primeiro, numero depois.
+  int i = -1;
+  if (videoId && videoId[0]) {
+    for (int k = 0; k < nOrigem; k++)
+      if (src[k].videoId[0] && !strcmp(src[k].videoId, videoId)) { i = k; break; }
+  }
+  if (i < 0) {
+    for (int k = 0; k < nOrigem; k++)
+      if (src[k].temporada == temporada && src[k].episodio == episodio) { i = k; break; }
+  }
+  if (i < 0) { free(src); free(dst); return 0; }
+
+  // Titulo unico no alvo (o pedido, senao o da origem).
+  const char *base = (tituloPedida && tituloPedida[0]) ? tituloPedida : src[i].titulo;
+  char norm[96];
+  tkTituloNormalizar(base, norm, sizeof norm);
+  if (tkTituloUtil(norm)) {
+    int unica = -1, qtd = 0;
+    for (int k = 0; k < nAlvo; k++) {
+      char n2[96];
+      tkTituloNormalizar(dst[k].titulo, n2, sizeof n2);
+      if (n2[0] && !strcmp(n2, norm)) {
+        qtd++;
+        if (qtd > 1) break;
+        unica = k;
+      }
+    }
+    if (qtd == 1) { *saida = dst[unica]; free(src); free(dst); return 1; }
+  }
+
+  int alvoIdx = tkEstreiaConfirmada(src, nOrigem, dst, nAlvo, i);
+  if (alvoIdx >= 0) { *saida = dst[alvoIdx]; free(src); free(dst); return 1; }
+
+  // A escrita prefere manter o numero quando o alvo tem exatamente esse
+  // episodio: o indice global deslocaria temporadas inteiras.
+  if (prefereMesmoNumero) {
+    for (int k = 0; k < nAlvo; k++)
+      if (dst[k].temporada == src[i].temporada && dst[k].episodio == src[i].episodio) {
+        *saida = dst[k]; free(src); free(dst); return 1;
+      }
+  }
+
+  alvoIdx = tkEstreiaAncorada(src, nOrigem, dst, nAlvo, i);
+  if (alvoIdx >= 0 && alvoIdx < nAlvo) { *saida = dst[alvoIdx]; free(src); free(dst); return 1; }
+
+  if (i < nAlvo) { *saida = dst[i]; free(src); free(dst); return 1; }
+  free(src);
+  free(dst);
+  return 0;
+}
+
+int trakt_ep_resolver(const TraktEp *addon, int nAddon,
+                      const TraktEp *provedor, int nProvedor,
+                      int temporada, int episodio, const char *videoId,
+                      const char *tituloPedida, TraktEp *saida) {
+  if (nAddon < 1 || nProvedor < 1) return TRAKT_EP_INDISPONIVEL;
+  int comparacao = tkCompararTemporadas(addon, nAddon, provedor, nProvedor);
+  if (comparacao < 0) return TRAKT_EP_INDISPONIVEL;
+  if (comparacao == 2) return TRAKT_EP_INALTERADO;
+  int prefere = comparacao == 1;
+  if (trakt_ep_remapear(temporada, episodio, videoId, tituloPedida,
+                        addon, nAddon, provedor, nProvedor, prefere, saida))
+    return TRAKT_EP_MAPEADO;
+  return TRAKT_EP_INDISPONIVEL;
+}
+
+int trakt_itens_para_trakt(TraktItemEp *itens, int n, TraktEpResolverFn resolver) {
+  if (!itens || n < 1 || !resolver) return 0;
+  int escritos = 0;
+  for (int i = 0; i < n; i++) {
+    if (itens[i].temporada <= 0 || itens[i].episodio <= 0) {
+      itens[escritos++] = itens[i];   // filme ou item sem episodio passa
+      continue;
+    }
+    TraktEp m = {0};
+    int st = resolver(&itens[i], &m);
+    if (st != TRAKT_EP_MAPEADO && st != TRAKT_EP_INALTERADO) continue;   // nao grava numero chutado
+    if (st == TRAKT_EP_MAPEADO) {
+      if (m.temporada <= 0 || m.episodio <= 0) continue;
+      itens[i].temporada = m.temporada;
+      itens[i].episodio = m.episodio;
+    }
+    itens[escritos++] = itens[i];
+  }
+  return escritos;
+}
+
+// ---------------------------------------------------------------- T149
+// isChanged: atividade ILEGIVEL nao e mudanca — uma checada sem resposta
+// nao pode apagar marcadores bons.
+static int tkAtividadeMudou(const char *guardada, const char *atual) {
+  return atual && atual[0] && (!guardada || strcmp(guardada, atual) != 0);
+}
+
+int trakt_biblioteca_decidir(const TraktBiblEstado *estado,
+                             const TraktBiblAtividade *atividade,
+                             long long agoraMs, TraktBiblPlano *plano) {
+  if (!plano) return 0;
+  plano->completa = plano->watchlist = plano->listas = 0;
+  if (!estado || !atividade) return 0;
+  int completa = !estado->sincronizadoEm || estado->renovacaoCompletaEm < 0 ||
+                 agoraMs < estado->renovacaoCompletaEm ||
+                 agoraMs - estado->renovacaoCompletaEm >= TRAKT_BIBL_RENOVACAO_MS;
+  plano->completa = completa;
+  plano->watchlist = completa || tkAtividadeMudou(estado->watchlistAtiv, atividade->watchlist);
+  plano->listas = completa || tkAtividadeMudou(estado->listasAtiv, atividade->listas);
+  return 1;
+}
+
+int trakt_biblioteca_aplicar(TraktBiblEstado *estado,
+                             const TraktBiblAtividade *atividade,
+                             long long agoraMs, int completa, int ok) {
+  if (!estado || !ok) return 0;
+  estado->sincronizadoEm = agoraMs;
+  if (completa) estado->renovacaoCompletaEm = agoraMs;
+  if (atividade) {
+    if (atividade->watchlist && atividade->watchlist[0])
+      snprintf(estado->watchlistAtiv, sizeof estado->watchlistAtiv, "%s", atividade->watchlist);
+    if (atividade->listas && atividade->listas[0])
+      snprintf(estado->listasAtiv, sizeof estado->listasAtiv, "%s", atividade->listas);
+  }
+  return 1;
+}
+
+int trakt_lista_nao_mudada(const char *atualizadaEm, const char *guardadaEm,
+                           int mesmaOrdenacao) {
+  if (!mesmaOrdenacao) return 0;
+  if (!atualizadaEm || !atualizadaEm[0] || !guardadaEm || !guardadaEm[0]) return 0;
+  return !strcmp(atualizadaEm, guardadaEm);
+}
+
+// ------------------------------------------------------------ T152/T153
+// countedSeasons: quem conta depois do reset_at do Trakt (rewatch recomeca a
+// serie). Episodio sem instante conhecido (vistoMs 0) cai quando ha reset,
+// como no web (Date.parse("") e NaN). resetMs <= 0: nada e filtrado.
+int trakt_temporada_contada(const TraktTemporada *t, long long resetMs,
+                            TraktEpVisto *saida, int max) {
+  if (!t || !t->eps || t->nEps < 1 || !saida || max < 1) return 0;
+  int n = 0;
+  for (int i = 0; i < t->nEps && n < max; i++) {
+    const TraktEpVisto *ep = &t->eps[i];
+    if (ep->numero <= 0 || ep->plays <= 0) continue;
+    if (resetMs > 0 && ep->vistoMs <= resetMs) continue;
+    saida[n++] = *ep;
+  }
+  return n;
+}
+
+// countTraktWatchedStats: a conta inteira, lida das listas de vistos. O reset
+// NAO corta estatistica — todo play entra (por isso allSeasons e nao as
+// contadas). Especiais (temporada 0) ficam em `especiais` e nao contam.
+TraktStats trakt_stats_contar(const TraktFilmeVisto *filmes, int nFilmes,
+                              const TraktSerieVista *series, int nSeries) {
+  TraktStats st = { 0, 0, 0, 0 };
+  long long minutos = 0;
+  if (filmes) {
+    for (int i = 0; i < nFilmes; i++) {
+      if (filmes[i].plays <= 0) continue;
+      st.filmes++;
+      if (filmes[i].runtimeMin > 0)
+        minutos += (long long)filmes[i].runtimeMin * filmes[i].plays;
+      if (minutos > 60LL * INT_MAX) minutos = 60LL * INT_MAX;
+    }
+  }
+  if (series) {
+    for (int i = 0; i < nSeries; i++) {
+      const TraktSerieVista *s = &series[i];
+      if (!s->todas) continue;
+      int episodios = 0;
+      for (int k = 0; k < s->nTodas; k++) {
+        const TraktTemporada *t = &s->todas[k];
+        if (t->numero <= 0 || !t->eps) continue;
+        for (int j = 0; j < t->nEps; j++) {
+          if (t->eps[j].numero > 0 && t->eps[j].plays > 0) {
+            episodios = 1;
+            if (st.episodios < INT_MAX) st.episodios++;
+            if (s->runtimeMin > 0) minutos += (long long)s->runtimeMin * t->eps[j].plays;
+            if (minutos > 60LL * INT_MAX) minutos = 60LL * INT_MAX;
+          }
+        }
+      }
+      if (!episodios) continue;   // serie sem episodio visto nao conta
+      st.series++;
+
+    }
+  }
+  st.horas = (int)(minutos / 60);
+  return st;
+}

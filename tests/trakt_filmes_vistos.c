@@ -185,3 +185,14 @@ int main(void) {
   if (!falhas) puts("trakt filmes vistos: PASS (paginacao, integridade, falhas e atividades)");
   return falhas ? 1 : 0;
 }
+
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  (void)p;
+  r->erro = REDE_INDISPONIVEL;
+  return 0;
+}
+void rede_resposta_limpar(RedeResposta *r) { (void)r; }
+char *rede_baixar_st_retry(const char *url, int s, const char *const *cab, int *st, int *retry) {
+  if (retry) *retry = 0;
+  return rede_baixar_st(url, s, cab, st);
+}
