@@ -45,6 +45,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 typedef void (*FnAbrir)(const char *url, const char *cabecalhos);
 typedef void (*FnSemArg)(void);
@@ -835,7 +836,29 @@ static int trilhaParaConverter(int tvLista);
 static int trilhaPelaOrdem(void);
 static int videoConvertivel(void);
 
+// 0 unknown, 1 probe allowed, -1 unsupported by embedded track readers.
+static int formatoFaixas(const char *nome) {
+  static const char *const semLeitor[] = {
+    "avi","divx","wmv","asf","mpg","mpeg","mpe","m1v","m2v","vob",
+    "flv","ogv","rm","rmvb","ts","m2ts","mts","mxf","wtv"
+  };
+  if (!nome) return 0;
+  size_t n = strcspn(nome, "?#"), i;
+  while (n && strchr(" \t\n\r", nome[n-1])) n--;
+  i = n;
+  while (i && n-i < 6 && strchr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", nome[i-1])) i--;
+  if (!i || nome[i-1] != '.' || n-i < 2 || n-i > 5) return 0;
+  for (size_t k = 0; k < sizeof semLeitor / sizeof *semLeitor; k++)
+    if (strlen(semLeitor[k]) == n-i && !strncasecmp(nome+i, semLeitor[k], n-i)) return -1;
+  return 1;
+}
+
+static int formatoProximo;
+void video_tpk_nome_faixas(const char *nome) { formatoProximo = formatoFaixas(nome); }
+
 int video_tocar(const char *u) {
+  int formato = formatoProximo ? formatoProximo : formatoFaixas(u);
+  formatoProximo = 0;
   cdn.arquivo = 0;
   parado = 0; resgateAte = 0;
   if (cv.ativo || cv.sondando) dts_tpk_fechar();
@@ -852,9 +875,9 @@ int video_tocar(const char *u) {
   reconPermitida = reconProxima; reconProxima = 0;
   if (reconPermitida) capmkv_iniciar(urlAtual);
   else capmkv_zerar();
-  mkvGeracao++; mkvN = 0; faixasNovas = 0; mkvOlhou = 0; mkvSondarJa = 0; mkvNaoMkv = !reconPermitida;
+  mkvGeracao++; mkvN = 0; faixasNovas = 0; mkvOlhou = 0; mkvSondarJa = 0; mkvNaoMkv = !reconPermitida || formato < 0;
   // Um fio da fonte anterior ainda na rede ve a geracao mudada e descarta.
-  mkvEstado = urlAtual[0] && reconPermitida ? 1 : 0;
+  mkvEstado = urlAtual[0] && !mkvNaoMkv ? 1 : 0;
   pausaPedida = 0; reconPausa = -1;
   nv_recon_zerar(&recon);
   reconIniciou = 0; reconErroPend = 0; reconLinhaRede = 0;
@@ -863,7 +886,7 @@ int video_tocar(const char *u) {
   // ja abre convertido, sem o original mudo antes.
   // Lido sempre que a pre-busca trouxe o cabecalho: as legendas ASS decidem
   // a abertura pelo servidor local (mfEsperarAntes); o conversor, o resto.
-  if (urlAtual[0] && reconPermitida && mkvass_cabecalho(urlAtual, NULL, NULL)) {
+  if (urlAtual[0] && !mkvNaoMkv && mkvass_cabecalho(urlAtual, NULL, NULL)) {
     unsigned char *cab = NULL; long cabN = 0;
     if (mkvass_cabecalho(urlAtual, &cab, &cabN)) {
       MkvFaixa *fx = calloc(MKV_MAX_FAIXAS, sizeof *fx);

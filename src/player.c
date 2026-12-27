@@ -697,6 +697,12 @@ static int idxAtual(void) {
   return idx;
 }
 static int ehCanal(void) { return canalSessao; }
+#ifdef NV_TPK
+static void prepararNomeFaixas(const char *url) {
+  const Stream *fonte = ehCanal() ? NULL : stream_item(stream_atual());
+  video_tpk_nome_faixas(fonte && url && !strcmp(fonte->url, url) ? fonte->arquivo : NULL);
+}
+#endif
 // A MARCA DO DTS da faixa que esta tocando (DTS, DTS-HD, DTS:X), ou -1. Aparece
 // em todo estado do DTS — a TV tocando sozinha, o app convertendo, a conversao
 // desligada ou falha (dono, 06/10: "a badge do DTS ... quando for ativado ou
@@ -2210,6 +2216,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
   { int pad = ajustes_proporcao_padrao(); if (pad >= 0 && pad < PLR_ASP_N) aspecto = pad; }
   toastAte = 0; toastTexto[0] = 0; avisouAudio = 0;
   // Reconexao so no filme/episodio: canal ao vivo tem o watchdog de app.c.
+#ifdef NV_TPK
+  prepararNomeFaixas(url);
+#endif
   video_definir_reconexao(!ehCanal());
   video_definir_modo_live(ehCanal() ? guia_modo_do_canal(player_id_canal(), ajustes_livetv_modo()) : 0);
   // F07: seek cache for this open (live channels never; the backend also
@@ -2407,6 +2416,9 @@ static void tocarFonteInterno(const char *url) {
   marco("abrir: url ao pipeline");
   skipLiberado = 0;
   loadEm = SDL_GetTicks();   // #202: do pipeline ao primeiro quadro ("[player] load->1o quadro")
+#ifdef NV_TPK
+  prepararNomeFaixas(url);
+#endif
   video_definir_reconexao(!ehCanal());
   video_definir_modo_live(ehCanal() ? guia_modo_do_canal(player_id_canal(), ajustes_livetv_modo()) : 0);
   cacheboost_backend_cache(ehCanal() ? 0 : ajustes_cache_seek_mb());   // F07, ver player_abrir

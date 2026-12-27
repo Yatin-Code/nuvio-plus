@@ -9,6 +9,21 @@ static void openLive(const char *url, const char *headers) {
   aberturas++;
 }
 
+static void openVod(const char *url, const char *headers) {
+  (void)headers;
+  assert(url && *url);
+  aberturas++;
+}
+
+static void checkProbe(const char *url, int skip) {
+  video_definir_reconexao(1);
+  video_tocar(url);
+  assert(reconPermitida);
+  assert(mkvEstado == (skip ? 0 : 1));
+  assert(video_mkv_sondado() == (skip ? 2 : 0));
+  video_parar();
+}
+
 int main(void) {
   nv_tpk_video_registrar(openLive, parar, pausar, buscar, NULL, NULL, pos);
   video_definir_mp4(0);
@@ -30,6 +45,17 @@ int main(void) {
   assert(video_terminou());
   video_parar();
 
+  nv_tpk_video_registrar(openVod, parar, pausar, buscar, NULL, NULL, pos);
+  checkProbe("http://test/movie.AVI?x=.mkv", 1);
+  checkProbe("http://test/movie.ts#x", 1);
+  checkProbe("http://test/movie.wmv", 1);
+  checkProbe("http://test/movie.3gp", 0);
+  checkProbe("http://test/id?x=.avi", 0);
+  video_tpk_nome_faixas("Così.Per.Gioco.avi");
+  checkProbe("http://test/id?token=abc", 1);
+  checkProbe("http://test/id?token=abc", 0);
+  video_tpk_nome_faixas("film.mkv");
+  checkProbe("http://test/movie.ts", 0);
   // A later VOD session must still inspect MKV tracks.
   nv_tpk_video_registrar(abrir, parar, pausar, buscar, NULL, NULL, pos);
   video_definir_reconexao(1);

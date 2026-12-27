@@ -182,6 +182,8 @@ int  video_modo_live_consumir(void);
 // recarregando; 0 fora disso. Enquanto nao e 0, video_falhou fica em 0.
 int    video_reconectando(void);
 #ifdef NV_TPK
+// Optional filename hint for the next TPK track probe only.
+void video_tpk_nome_faixas(const char *nome);
 // Seek sent and not yet confirmed by the TV (video_tpk.c), and a counter of
 // seeks the TV refused (EV_BUSCA_FALHOU). Used by player.c to hold the bar on
 // the target instead of the stale position.
