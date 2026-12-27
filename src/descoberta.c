@@ -6063,17 +6063,11 @@ void desc_ocultar_vistos_atualizar(void) {
 // kilobytes de JSON por pilula apertada, e era isso que o dono sentia como
 // "demora para atualizar quando troca de temporada".
 //
-// Guardar apenas a ultima serie fazia voltar ao titulo anterior repetir a
-// transferencia inteira. Quatro respostas cobrem a navegacao normal de ida e
-// volta sem deixar o uso de memoria crescer sem limite.
-//
-// 12 e nao 4 desde que a ficha "catalogo primeiro" (metaCatalogo) guarda ate
-// quatro respostas por titulo aberto (addon de origem, outro addon, Cinemeta,
-// ARM): com 4 lugares um titulo sozinho levava o cache inteiro. O id ficou em
-// 96 porque "xperience:<id longo>" passava dos 40 e dois ids com o mesmo comeco
-// dividiriam a chave.
-#define META_CACHE_N 12
-static struct { char id[256]; char *corpo; unsigned uso; time_t quando; } metaCache[META_CACHE_N];
+// Ate 200 chaves como no web. Limite os corpos em memoria ao equivalente
+// a 12 respostas do tamanho maximo aceito pelo cache de disco.
+#define META_CACHE_N 200
+#define META_CACHE_BYTES (12u * 256u * 1024u)
+static struct { char id[256]; char *corpo; unsigned uso; time_t quando; size_t bytes; } metaCache[META_CACHE_N];
 static unsigned metaRelogio;
 static pthread_mutex_t metaTrava = PTHREAD_MUTEX_INITIALIZER;
 #define META_TTL_S (6 * 60 * 60)
@@ -6167,15 +6161,34 @@ static void metaCacheGuardar(const char *id, const char *corpo) {
   char chave[256];
   metaChaveContexto(id, chave, sizeof chave);
   int vaga = 0;
-  char *copia = strdup(corpo);
-  if (!copia) return;
+  size_t bytes = strlen(corpo) + 1, total = 0;
+  char *copia = bytes <= META_CACHE_BYTES ? strdup(corpo) : NULL;
+  if (!copia && bytes <= META_CACHE_BYTES) return;
   pthread_mutex_lock(&metaTrava);
   for (int i = 0; i < META_CACHE_N; i++) {
     if (metaCache[i].corpo && !strcmp(metaCache[i].id, chave)) { vaga = i; break; }
-    if (!metaCache[i].corpo || metaCache[i].uso < metaCache[vaga].uso) vaga = i;
+    if (!metaCache[i].corpo || (metaCache[vaga].corpo && metaCache[i].uso < metaCache[vaga].uso)) vaga = i;
+  }
+  if (!copia && (!metaCache[vaga].corpo || strcmp(metaCache[vaga].id, chave))) {
+    pthread_mutex_unlock(&metaTrava);
+    return;
   }
   free(metaCache[vaga].corpo);
+  metaCache[vaga].corpo = NULL;
+  if (!copia) { pthread_mutex_unlock(&metaTrava); return; }
+  for (int i = 0; i < META_CACHE_N; i++)
+    if (metaCache[i].corpo) total += metaCache[i].bytes;
+  while (total + bytes > META_CACHE_BYTES) {
+    int antigo = -1;
+    for (int i = 0; i < META_CACHE_N; i++)
+      if (metaCache[i].corpo && (antigo < 0 || metaCache[i].uso < metaCache[antigo].uso)) antigo = i;
+    if (antigo < 0) break;
+    total -= metaCache[antigo].bytes;
+    free(metaCache[antigo].corpo);
+    metaCache[antigo].corpo = NULL;
+  }
   metaCache[vaga].corpo = copia;
+  metaCache[vaga].bytes = bytes;
   metaCache[vaga].uso = ++metaRelogio;
   metaCache[vaga].quando = time(NULL);
   snprintf(metaCache[vaga].id, sizeof metaCache[vaga].id, "%s", chave);

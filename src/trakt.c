@@ -20,6 +20,7 @@
 extern int simkl_e_a_seguir(const char *) NV_PERFIL_OPCIONAL;
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <time.h>
@@ -2561,14 +2562,14 @@ static void *enviarNota(void *u) {
 int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
   AlvoNota *a;
   pthread_t f;
-  const char *dp;
-  if (!ligado || !imdb || imdb[0] != 't' || nota < 1 || nota > 10) return 0;
+  // Sem mapeamento de episodio, nao envie a nota para a serie inteira.
+  if (!ligado || !imdb || nota < 1 || nota > 10 ||
+      (tipo && !strcasecmp(tipo, "episode")) ||
+      strncasecmp(imdb, "tt", 2) || !imdb[2] ||
+      imdb[2 + strspn(imdb + 2, "0123456789")] || strlen(imdb) >= sizeof a->id) return 0;
   a = (AlvoNota *)calloc(1, sizeof *a);
   if (!a) return 0;
-  dp = strchr(imdb, ':');
-  { size_t k = dp ? (size_t)(dp - imdb) : strlen(imdb);
-    if (k >= sizeof a->id) k = sizeof a->id - 1;
-    memcpy(a->id, imdb, k); a->id[k] = 0; }
+  memcpy(a->id, imdb, strlen(imdb) + 1);
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo_item(tipo, imdb));
   a->nota = nota; a->pedido = historicoPedido();
   if (!a->pedido.aut[0]) { free(a); return 0; }

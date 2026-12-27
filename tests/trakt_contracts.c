@@ -181,6 +181,22 @@ int main(void) {
     drain();
     assert(chamadas == 21 + i);
   }
+  // T150: an unmapped episode must never turn into a whole-show rating.
+  assert(!trakt_avaliar("tt1234567:2:4", "series", 8));
+  assert(!trakt_avaliar("tt1234567", "episode", 8));
+  assert(!trakt_avaliar("tmdb:123", "movie", 7));
+  assert(!trakt_avaliar("tt", "movie", 7));
+  assert(!trakt_avaliar("tt123x", "movie", 7));
+  assert(!trakt_avaliar("tt1234567890123456789012", "movie", 7));
+  assert(!trakt_avaliar("tt1234567", "movie", 11));
+  assert(chamadas == 26);
+  assert(trakt_avaliar("tt1234567", "movie", 8));
+  espera(27);
+  assert(strstr(ultimaUrl, "/sync/ratings"));
+  assert(!strcmp(ultimoCorpo, "{\"movies\":[{\"rating\":8,\"ids\":{\"imdb\":\"tt1234567\"}}]}"));
+  assert(trakt_avaliar("TT7654321", "series", 9));
+  espera(28);
+  assert(!strcmp(ultimoCorpo, "{\"shows\":[{\"rating\":9,\"ids\":{\"imdb\":\"TT7654321\"}}]}"));
   puts("trakt contracts: PASS (intent, scope, failure, retry, seek completion and playback guards)");
   return 0;
 }
