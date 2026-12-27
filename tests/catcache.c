@@ -1,3 +1,5 @@
+#include <utime.h>
+#include <time.h>
 // Cache em disco do catalogo: ONDE ele e gravado e DE QUEM ele e.
 //
 // Os dois defeitos que este arquivo cobre eram invisiveis no Mac e fatais no
@@ -118,6 +120,17 @@ int main(void) {
   confere("arquivo na pasta gravavel",    existe(dirDados, "catalogo-rede.bin"));
   confere("NADA na pasta do pacote",     !existe(dirPacote, "catalogo-rede.bin"));
   confere("nenhum .tmp esquecido",       !existe(dirDados, "catalogo-rede.bin.tmp"));
+  {
+    char path[768];
+    snprintf(path, sizeof path, "%s/catalogo-rede.bin", dirDados);
+    time_t old = time(NULL) - 13 * 3600;
+    struct utimbuf times = {old, old};
+    confere("envelhece cache de cartoes", utime(path, &times) == 0);
+    confere("cartoes vencidos recusados e apagados",
+            !cat_ler_cache(dirPacote) && !existe(dirDados, "catalogo-rede.bin"));
+    semearCatalogo("alice");
+    confere("nova gravacao apos vencimento", cat_gravar_cache(dirPacote));
+  }
   // E o leitor tem de achar o que o escritor deixou, recebendo o MESMO dirArte.
   confere("cat_ler_cache acha o que foi gravado", cat_ler_cache(dirPacote) == 1);
   confere("catalogo do cache na memoria", cat_n() == 4 && cat_do_cache());

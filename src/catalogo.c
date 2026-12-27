@@ -2,6 +2,7 @@
 #define NV_DUBLE_CONTAPEND
 #include "jfid.h"
 #include "catalogo.h"
+#include "homeestado.h"
 #include "idbase.h"
 #include "tendencia.h"
 #include "artereserva.h"
@@ -1196,6 +1197,17 @@ int cat_ler_cache(const char *dirArte) {
     legado = f != NULL;
   }
   if (!f) return 0;
+  // Verificar a data do arquivo aberto, pois o gravador publica por rename.
+  struct stat aberto, atual;
+  time_t agora = time(NULL);
+  if (agora > 0 && fstat(fileno(f), &aberto) == 0 &&
+      (aberto.st_mtime <= 0 || aberto.st_mtime > agora ||
+       agora - aberto.st_mtime > HOMEESTADO_SNAP_TTL_S)) {
+    if (!stat(caminho, &atual) && atual.st_dev == aberto.st_dev && atual.st_ino == aberto.st_ino)
+      remove(caminho);
+    fclose(f);
+    return 0;
+  }
   if (fread(&c, sizeof c, 1, f) != 1) { fclose(f); return 0; }
   // RECUSA em vez de ler torto. Struct diferente = arquivo de outra build.
   if ((c.magia != CACHE_MAGIA && c.magia != CACHE_MAGIA_RLE) ||

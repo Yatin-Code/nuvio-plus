@@ -33,6 +33,12 @@ typedef struct {
 #define HOMEESTADO_MUDOU_ESTRUTURA (HOMEESTADO_MUDOU_AJUSTES | HOMEESTADO_MUDOU_FILEIRAS | \
                                     HOMEESTADO_MUDOU_ORDEM_CONTA | HOMEESTADO_MUDOU_COLECOES)
 
+// Versao do formato do snapshot estrutural e validade de 12 h (T112). A
+// versao sobe quando o formato muda ou quando a semantica de uma assinatura
+// muda: arquivos antigos sao recusados E apagados na leitura, uma vez.
+#define HOMEESTADO_SNAP_VERSAO 3
+#define HOMEESTADO_SNAP_TTL_S  (12 * 60 * 60)
+
 void homeestado_contexto(HomeContexto *c);
 // Bits HOMEESTADO_MUDOU_* do que difere entre `antes` e `agora`.
 int homeestado_mudancas(const HomeContexto *antes, const HomeContexto *agora);
@@ -49,6 +55,12 @@ void homeestado_salvar(const CatFileira *fils, int n);
 int homeestado_salvar_se_geracao(const CatFileira *fils, int n, unsigned geracao);
 int homeestado_identidade_geracao(unsigned geracao, char *dono, unsigned tamDono,
                                   int *perfil);
+// Esquece o snapshot estrutural de UM perfil do dono corrente, sem listar o
+// diretorio (equivalente T113 do cursor-only: `CONTA_PERFIL_MAX` slots fixos).
+// Chamar na limpeza de perfil/local, NAO na troca comum de perfil (o snapshot
+// do outro perfil continua util no proximo arranque, e a geracao ja impede que
+// ele autorize o catalogo ao vivo antes da publicacao nova).
+void homeestado_esquecer_perfil(int perfil);
 void homeestado_esquecer(void);
 
 #endif

@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <time.h>
+#include <errno.h>
 
 #define HOMEESTADO_LEGADO "home-estado-v1.txt"
 #define HOMEESTADO_MAX CAT_FIL_MAX
@@ -118,16 +120,19 @@ static unsigned hashFileiras(void) {
   for (i = 0; i < n; i++) {
     const char *c = fil_chave(i);
     int oculta = fil_linha_oculta(i), tipo = fil_linha_tipo(i);
-    int tam = fil_linha_tam(i), contaOculta = catordem_oculta(c, "");
+    int tam = fil_linha_tam(i);
     unsigned l;
-    if (!ordem && !oculta && tipo == FIL_TIPO_AUTO && tam == FIL_TAM_PADRAO &&
-        !contaOculta)
+    // A ordem e a VISIBILIDADE da conta (catordem_oculta) nao entram na
+    // assinatura do snapshot: catordem_unir/catordem_oculta aplicam as duas
+    // na pintura, como o HomeCatalogSnapshotStore do web (T112). Entrava-las
+    // aqui fazia qualquer mudanca de ordem no celular descartar as chaves ja
+    // buscadas e exigir rede de novo.
+    if (!ordem && !oculta && tipo == FIL_TIPO_AUTO && tam == FIL_TAM_PADRAO)
       continue;
     l = hashTexto(2166136261u, c);
     l = hashBytes(l, &oculta, sizeof oculta);
     l = hashBytes(l, &tipo, sizeof tipo);
     l = hashBytes(l, &tam, sizeof tam);
-    l = hashBytes(l, &contaOculta, sizeof contaOculta);
     if (ordem) h = hashBytes(h, &l, sizeof l);
     else soma += l;
   }
@@ -204,13 +209,17 @@ const char *homeestado_mudancas_texto(int m, char *buf, unsigned tam) {
   return buf;
 }
 
-// `snap=2` (#195): snapshot gravado ate a 1.6.2 podia ter perdido a chave de um
-// catalogo que falhou ou veio vazio naquela volta, e a montagem de entao so
-// pedia chave do snapshot. Mudar o texto recusa esses arquivos UMA vez; o
-// primeiro arranque monta sem snapshot e grava um no formato novo.
+// `snap=3` (#195 + T112): snap=2 recusava uma vez os arquivos que podiam ter
+// perdido chaves de catalogos falhos; snap=3 muda a assinatura para nao incluir
+// `ordemConta` (ordem e visibilidade da conta sao aplicadas na pintura, nao no
+// dado buscado) e passa a exigir cabecalho de versao + savedAt com validade de
+// 12 h. Arquivos snap=2/antigos ou vencidos sao recusados E apagados na
+// leitura; o primeiro arranque monta sem snapshot e grava um no formato novo.
+// `ordemConta` continua em HomeContexto e em homeestado_mudancas, para a
+// descoberta remontar a estrutura sem rede quando a conta muda.
 static void contextoTexto(const HomeContexto *c, char *out, size_t tam) {
-  snprintf(out, tam, "%s|snap=2|ad=%08x|cfg=%08x.%08x.%08x.%08x", c->identidade,
-           c->addons, c->ajustes, c->fileiras, c->ordemConta, c->colecoes);
+  snprintf(out, tam, "%s|snap=%d|ad=%08x|cfg=%08x.%08x.%08x", c->identidade,
+           HOMEESTADO_SNAP_VERSAO, c->addons, c->ajustes, c->fileiras, c->colecoes);
 }
 
 static void contextoAtual(char *out, size_t tam, unsigned *dono, int *perfil,
@@ -223,31 +232,55 @@ static void contextoAtual(char *out, size_t tam, unsigned *dono, int *perfil,
   if (partes) *partes = c;
 }
 
-static void carregarSnapshot(const char *atual, const char *arquivo) {
+// O snapshot estrutural e um cache de CHAVES, nao de titulos: o corpo dos
+// cartoes (CatItem) ja tem o cache binario completo em catalogo.c
+// (catalogo-rede.bin, com versao, dono, perfil, idioma, RLE e apagamento no
+// logout). Nao duplicamos aqui um segundo store de poster/count.
+//
+// T112/T113 neste caminho: versao explicita, savedAt com TTL de 12 h,
+// recusa E apagamento de arquivo vencido/de outra versao/assinatura/ilha de
+// conta, e fallback limpo (valido=0) para a montagem normal pela rede. Sem
+// relogio disponivel (agora <= 0), a assinatura+versao ainda valem como fallback.
+static void carregarSnapshot(const char *atual, const char *arquivo, time_t agora) {
   char *blob = dados_ler(arquivo), *linha, *prox;
+  char versao[32];
+  int indice = 0, descartar = 0;
   valido = 0;
   nChaves = 0;
   if (!blob) return;
-  linha = blob;
-  prox = strchr(linha, '\n');
-  if (prox) *prox++ = 0;
-  if (!strncmp(linha, "ctx\t", 4) && !strcmp(linha + 4, atual)) {
-    valido = 1;
-    while (prox && *prox && nChaves < HOMEESTADO_MAX) {
-      char *fim = strchr(prox, '\n');
-      char chave[192];
-      int n;
-      if (fim) *fim = 0;
-      if (!strncmp(prox, "row\t", 4)) {
-        n = (int)strcspn(prox + 4, "\t\r\n");
-        if (n > 0 && n < (int)sizeof chave) {
-          memcpy(chave, prox + 4, (size_t)n); chave[n] = 0;
-          snprintf(chaves[nChaves++], sizeof chaves[0], "%s", chave);
-        }
+  snprintf(versao, sizeof versao, "nvhs\t%d", HOMEESTADO_SNAP_VERSAO);
+  for (linha = blob; *linha; linha = prox, indice++) {
+    prox = strchr(linha, '\n');
+    if (!prox) { descartar = 1; break; }
+    *prox++ = 0;
+    if (indice == 0) {
+      descartar = strcmp(linha, versao) != 0;
+    } else if (indice == 1) {
+      descartar = strncmp(linha, "ctx\t", 4) || strcmp(linha + 4, atual);
+    } else if (indice == 2) {
+      char *fim;
+      if (strncmp(linha, "savedAt\t", 8) || linha[8] < '0' || linha[8] > '9') break;
+      errno = 0;
+      long long salvo = strtoll(linha + 8, &fim, 10);
+      descartar = errno || *fim || salvo <= 0 ||
+                  (agora > 0 && (salvo > agora || agora - salvo > HOMEESTADO_SNAP_TTL_S));
+    } else {
+      if (strncmp(linha, "row\t", 4) || nChaves >= HOMEESTADO_MAX) {
+        descartar = 1; break;
       }
-      if (!fim) break;
-      prox = fim + 1;
+      size_t n = strcspn(linha + 4, "\t\r");
+      if (!n || n >= sizeof chaves[0] || linha[4+n]) { descartar = 1; break; }
+      memcpy(chaves[nChaves++], linha + 4, n + 1);
     }
+    if (descartar) break;
+  }
+  if (descartar || indice < 3) {
+    printf("[homeestado] snapshot vencido ou de outra versao/assinatura descartado: %s\n", arquivo);
+    fflush(stdout);
+    dados_apagar(arquivo);
+    valido = 0; nChaves = 0;
+  } else {
+    valido = 1;
   }
   free(blob);
 }
@@ -264,7 +297,7 @@ void homeestado_iniciar(void) {
   snprintf(contexto, sizeof contexto, "%s", atual);
   snprintf(caminho, sizeof caminho, "%s", arquivo);
   donoHash = dono;
-  carregarSnapshot(atual, arquivo);
+  carregarSnapshot(atual, arquivo, time(NULL));
   geracao++;
   pthread_mutex_unlock(&trava);
 }
@@ -292,6 +325,10 @@ unsigned homeestado_geracao(void) {
     // the new generation publishes and saves its own rows.
     valido = 0; nChaves = 0;
     geracao++;
+  } else {
+    // So ordem/visibilidade da conta mudou: as chaves buscadas continuam
+    // valendo, mas `partesAtuais` acompanha a conta para `homeestado_mudancas`.
+    partesAtuais = partes;
   }
   g = geracao;
   pthread_mutex_unlock(&trava);
@@ -360,7 +397,9 @@ int homeestado_salvar_se_geracao(const CatFileira *fils, int n, unsigned esperad
     for (j = 0; j < novoN; j++) if (!strcmp(novas[j], fils[i].chave)) break;
     if (j == novoN) snprintf(novas[novoN++], sizeof novas[0], "%s", fils[i].chave);
   }
-  used = (size_t)snprintf(buf, sizeof buf, "ctx\t%s\n", atual);
+  used = (size_t)snprintf(buf, sizeof buf, "nvhs\t%d\nctx\t%s\nsavedAt\t%lld\n",
+                          HOMEESTADO_SNAP_VERSAO, atual, (long long)time(NULL));
+  if (used >= sizeof buf) { pthread_mutex_unlock(&trava); return 0; }
   for (i = 0; i < novoN && used < sizeof buf; i++) {
     int escrito = snprintf(buf + used, sizeof buf - used, "row\t%s\n", novas[i]);
     if (escrito < 0 || (size_t)escrito >= sizeof buf - used) {
@@ -400,16 +439,24 @@ int homeestado_identidade_geracao(unsigned esperada, char *dono, unsigned tamDon
   return ok;
 }
 
-void homeestado_esquecer(void) {
-  unsigned dono;
-  int p;
+// Manter o mesmo dono durante toda a limpeza, inclusive no logout.
+static void apagarPerfilSobTrava(int perfil) {
+  char arquivo[64];
+  caminhoIdentidade(arquivo, sizeof arquivo, donoHash, perfil);
+  dados_apagar(arquivo);
+}
+
+void homeestado_esquecer_perfil(int perfil) {
+  if (perfil < 1 || perfil > CONTA_PERFIL_MAX) return;
   pthread_mutex_lock(&trava);
-  dono = donoHash;
-  for (p = 1; p <= CONTA_PERFIL_MAX; p++) {
-    char arquivo[64];
-    caminhoIdentidade(arquivo, sizeof arquivo, dono, p);
-    dados_apagar(arquivo);
-  }
+  apagarPerfilSobTrava(perfil);
+  if (perfil == partesAtuais.perfil) { valido = 0; nChaves = 0; geracao++; }
+  pthread_mutex_unlock(&trava);
+}
+
+void homeestado_esquecer(void) {
+  pthread_mutex_lock(&trava);
+  for (int p = 1; p <= CONTA_PERFIL_MAX; p++) apagarPerfilSobTrava(p);
   dados_apagar(HOMEESTADO_LEGADO);
   valido = 0; nChaves = 0; geracao++;
   pthread_mutex_unlock(&trava);
