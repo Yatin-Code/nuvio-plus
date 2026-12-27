@@ -54,6 +54,7 @@ static int arqDiscoTem(const char *dst);
 #include "cachearte.h"
 #include "artefalta.h"
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -542,8 +543,26 @@ static int enfileirarDecodeSemEspera(int idx) {
   return 1;
 }
 
+static const char *inicioHttpArte(const char *s) {
+  return s + strspn(s, " \t\r\n");
+}
+
 static int caminhoLocal(const char *caminho) {
-  return strncmp(caminho, "http://", 7) && strncmp(caminho, "https://", 8);
+  const char *s = inicioHttpArte(caminho);
+  return strncasecmp(s, "http://", 7) && strncasecmp(s, "https://", 8);
+}
+
+// Normalize only for transport. Keep the original cache key and signed path.
+static const char *urlRedeArte(const char *url, char *buf, size_t tam) {
+  const char *s = inicioHttpArte(url);
+  size_t n = strlen(s);
+  while (n && strchr(" \t\r\n", s[n - 1])) n--;
+  if (caminhoLocal(s) || n >= tam) return NULL;
+  size_t prefixo = s[4] == ':' ? 7 : 8;
+  memcpy(buf, prefixo == 7 ? "http://" : "https://", prefixo);
+  memcpy(buf + prefixo, s + prefixo, n - prefixo);
+  buf[n] = 0;
+  return buf;
 }
 
 // FNV-1a do caminho. A busca abaixo roda para cada card visivel em cada
@@ -1806,7 +1825,9 @@ static char *baixarImagem(const char *url, long *n, TexFetchTrace *trace) {
   }
   // Ja se sabe que esta URL nao tem arte (ver negTem): falha na hora, sem
   // ocupar o fio — quem desenha cai na proxima fonte como num 404.
-  if (negTem(url)) return NULL;
+  char transporte[NV_TEX_URL_MAX];
+  url = urlRedeArte(url, transporte, sizeof transporte);
+  if (!url || negTem(url)) return NULL;
   // 8 s e nao 25: isto e uma IMAGEM. Com 25 s, duas URLs mortas seguravam os
   // dois fios de decode por quase um minuto e a tela inteira parava de receber
   // arte — repetidamente, porque nada guarda a falha.
@@ -1965,7 +1986,7 @@ static int garantirLocal(const char *url, char *dst, size_t tam, int *foiRede,
   char *corpo;
   long n = 0;
   if (foiRede) *foiRede = 0;
-  if (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) {
+  if (caminhoLocal(url)) {
     snprintf(dst, tam, "%s", url);
     return 1;
   }
@@ -2058,7 +2079,7 @@ static int garantirLocal(const char *url, char *dst, size_t tam, int *foiRede,
   long n = 0;
   int ok;
   if (foiRede) *foiRede = 0;
-  if (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) {
+  if (caminhoLocal(url)) {
     snprintf(dst, tam, "%s", url);
     return 1;
   }
@@ -2108,7 +2129,7 @@ static int baixarParaItem(int idx, const char *url, char *dst, size_t tam, int *
   int limitePedido;
   SDL_LockMutex(mtx); limitePedido = limiteDaVariante(&itens[idx]); SDL_UnlockMutex(mtx);
 #ifdef __EMSCRIPTEN__
-  if (!strncmp(url, "http://", 7) || !strncmp(url, "https://", 8)) {
+  if (!caminhoLocal(url)) {
     long n = 0;
     unsigned char *corpo;
     char menor[600];
@@ -2203,7 +2224,7 @@ static int baixarParaItem(int idx, const char *url, char *dst, size_t tam, int *
   // devolvia: na C9, `net_ms=962 persist_ms=8786` num mesmo fetch, e o
   // destaque desistia aos 613 ms com a imagem ja na memoria.
   // GIF continua sincrono por garantirLocal: gif.c le por caminho.
-  if (dirCache[0] && (!strncmp(url, "http://", 7) || !strncmp(url, "https://", 8))) {
+  if (dirCache[0] && !caminhoLocal(url)) {
     unsigned char *corpo = NULL;
     long n = 0;
     // A VARIANTE DO TAMANHO DO DESENHO (artetamanho.h), antes do nome de
@@ -4152,7 +4173,7 @@ const char *tex_arquivo(const char *url) {
   long n = 0;
   if (!url || !*url) return NULL;
   // Ja e arquivo: e o caso das pastas do pacote, cujo caminho vem do disco.
-  if (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)) return url;
+  if (caminhoLocal(url)) return url;
   if (!dirCache[0]) return NULL;
   nomeDeCache(url, local, sizeof local);
   f = fopen(local, "rb");
