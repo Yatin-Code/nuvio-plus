@@ -2317,56 +2317,55 @@ static int maniIdentidadePendente(const char *url, unsigned versao, NvPerfilSess
 // unica exigencia que o app sabe que nao consegue satisfazer e o termo de
 // busca, porque ele so existe quando alguem digita.
 //
-// Percorre os objetos de `extra` na faixa deste catalogo. `extraSupported` (o
-// formato antigo) e uma lista de STRINGS, sem obrigatoriedade nenhuma.
-static int exigeBusca(const char *p, const char *f) {
-  const char *ex = strstr(p, "\"extra\"");
-  const char *o;
-  if (!ex || ex >= f) return 0;
-  o = strchr(ex, '[');
-  if (!o || o >= f) return 0;
-  for (o = strchr(o, '{'); o && o < f; o = strchr(o + 1, '{')) {
-    const char *fo = strchr(o, '}');
-    const char *req, *nome;
-    if (!fo || fo > f) break;
-    req = strstr(o, "\"isRequired\"");
-    if (req && req < fo) {
-      // Aceita `true` e `"true"`: ha manifesto que escreve o booleano como
-      // texto, e recusar so o primeiro deixaria o defeito de pe para ele.
-      const char *v = req + 12;
-      while (*v && (*v == ':' || *v == ' ' || *v == '"')) v++;
-      if (!strncmp(v, "true", 4)) {
-        // O `name` DESTE extra, e nao qualquer "search" na faixa: um catalogo
-        // com `genre` obrigatorio e `search` opcional continua sendo fileira.
-        nome = strstr(o, "\"name\"");
-        if (nome && nome < fo) {
-          const char *w = nome + 6;
-          while (*w && (*w == ':' || *w == ' ' || *w == '"')) w++;
-          if (!strncmp(w, "search", 6)) return 1;
-          // Cinemeta "Calendar videos"/"Last videos": exigem a lista de series
-          // da biblioteca da pessoa, que a home nao manda. Sem ela voltam vazios.
-          if (!strncmp(w, "calendarVideosIds", 17) || !strncmp(w, "lastVideosIds", 13)) return 1;
+enum { EXTRA_BUSCA = 1, EXTRA_SKIP = 2, EXTRA_SEM_FILEIRA = 4 };
+
+static int extrasCatalogo(const char *p, const char *f) {
+  const char *campos[] = {"extra", "extraRequired", "extraSupported"};
+  char mostrar[12];
+  int flags = 0;
+  if (js_bruto_raiz_em(p, f, "showInHome", mostrar, sizeof mostrar) && !strcmp(mostrar, "false"))
+    flags |= EXTRA_SEM_FILEIRA;
+  for (int i = 0; i < 3; i++) {
+    const char *ex = js_array_raiz_em(p, f, campos[i]);
+    while (ex && ex < f) {
+      const char *fim;
+      char nome[128] = "", req[12];
+      int obrigatorio = i == 1;
+      if (*ex == '{') {
+        fim = js_fim(ex);
+        if (fim <= ex || fim > f) break;
+        js_texto_raiz_em(ex, fim, "name", nome, sizeof nome);
+        if (i == 0 && js_bruto_raiz_em(ex, fim, "isRequired", req, sizeof req))
+          obrigatorio = !strcmp(req, "true") || !strcmp(req, "\"true\"");
+      } else if (*ex == '"') {
+        // js_fim so avanca em objetos e arrays.
+        fim = ex + 1;
+        while (fim < f && *fim != '"') {
+          if (*fim == '\\' && fim + 1 < f) fim++;
+          fim++;
         }
-      }
+        if (fim == f) break;
+        fim++;
+        js_cadeia(ex, nome, sizeof nome);
+      } else break;
+      char *inicio = nome + strspn(nome, " \t\r\n");
+      size_t n = strlen(inicio);
+      while (n && strchr(" \t\r\n", inicio[n - 1])) inicio[--n] = 0;
+      if (!strcasecmp(inicio, "search")) {
+        flags |= EXTRA_BUSCA;
+        if (obrigatorio) flags |= EXTRA_SEM_FILEIRA;
+      } else if (!strcasecmp(inicio, "skip")) flags |= EXTRA_SKIP;
+      else if (obrigatorio && (!strcasecmp(inicio, "calendarVideosIds") ||
+                               !strcasecmp(inicio, "lastVideosIds")))
+        flags |= EXTRA_SEM_FILEIRA;
+      ex = fim < f ? js_prox(fim) : NULL;
     }
   }
-  return 0;
+  return flags;
 }
 
-static int aceitaSkip(const char *p, const char *f) {
-  const char *ex = js_array(p, f, "extra");
-  for (; ex && ex < f; ex = js_prox(js_fim(ex))) {
-    char nome[32] = "";
-    if (*ex == '{') js_texto_raiz_em(ex, js_fim(ex), "name", nome, sizeof nome);
-    else js_cadeia(ex, nome, sizeof nome);
-    if (!strcmp(nome, "skip")) return 1;
-  }
-  ex = js_array(p, f, "extraSupported");
-  for (; ex && ex < f; ex = js_prox(js_fim(ex))) {
-    char nome[32] = "";
-    if (*ex == '"' && js_cadeia(ex, nome, sizeof nome) && !strcmp(nome, "skip")) return 1;
-  }
-  return 0;
+static int exigeBusca(const char *p, const char *f) {
+  return (extrasCatalogo(p, f) & EXTRA_SEM_FILEIRA) != 0;
 }
 
 // NOMES DOS CATALOGOS DECLARADOS, por (base, tipo, id) — issue #76. A colecao
@@ -2632,7 +2631,8 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
     // que nao responde e pior que uma fileira a menos.
     if (tipo[0] && id[0]) {
       Decl local, *d;
-      int exige = exigeBusca(p, f), guardar = 0;
+      int extras = extrasCatalogo(p, f);
+      int exige = (extras & EXTRA_SEM_FILEIRA) != 0, guardar = 0;
       registrarNomeCatalogo(base, tipo, id, nome);
       if (!ativo) { p = js_prox(f); continue; }
       // QUEM A COTA LE sai de escolherPelaCota; sem escolha (cabem todos, ou a
@@ -2650,18 +2650,8 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
       d = guardar ? &saida[n] : &local;
       memset(d, 0, sizeof *d);
       snprintf(d->base, sizeof d->base, "%s", base);
-      // BUSCA: procura "search" dentro do bloco `extra`/`extraSupported` DESTE
-      // catalogo (a faixa [p,f) e o objeto dele, entao nao vaza para o vizinho).
-      //
-      // So filme e serie. O Akashi declara busca em `event` e `channel`
-      // tambem, e o AIOStreams em `collections` — tipos que este app nao tem
-      // tela para mostrar. Consultar seria trafego que nao vira nada.
-      { const char *ex = strstr(p, "\"extra\"");
-        if (!ex || ex >= f) ex = strstr(p, "\"extraSupported\"");
-        if (ex && ex < f) {
-          const char *sc = strstr(ex, "\"search\"");
-          if (sc && sc < f) d->buscavel = 1;
-        }
+      {
+        d->buscavel = (extras & EXTRA_BUSCA) != 0;
         // CANAL TAMBEM E BUSCAVEL. O que continua de fora e `event` e
         // `collections`, que nao tem tela. Canal tem: o card abre a pagina de
         // titulo e o pedido de stream ja sai com o tipo certo
@@ -2694,7 +2684,7 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
         } }
       d->exigeParam = exige;
       d->exigeExtraDiscover = discover_extra_incompativel(p, f);
-      d->paginavel = aceitaSkip(p, f);
+      d->paginavel = (extras & EXTRA_SKIP) != 0;
       snprintf(d->tipo, sizeof d->tipo, "%s", tipo);
       snprintf(d->id,   sizeof d->id,   "%s", id);
       addons_catalogo_chave(addonId, base, tipo, id, d->chave, sizeof d->chave);

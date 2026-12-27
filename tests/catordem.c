@@ -79,6 +79,19 @@ int main(void) {
   confereTexto("primeira", catordem_chave(0), "xperience_movie_foryou");
   confereTexto("segunda (type normalizado)", catordem_chave(1), "cinemeta_series_trending");
 
+  {
+    static const char *muitos[7000];
+    static int ordemGrande[7000];
+    for (int i = 0; i < 7000; i++) muitos[i] = "local";
+    muitos[6999] = LOCAIS[0];
+    int n = catordem_unir(muitos, 7000, ordemGrande, 7000);
+    confere("uniao preserva mais de 6144 catalogos", n, 7000);
+    confere("preferencia depois do limite vem primeiro", ordemGrande[0], 6999);
+    confere("restante na ordem local", ordemGrande[6999], 6998);
+    confere("primeiro lote limitado", catordem_unir(muitos, 7000, ordemGrande, 1), 1);
+    confere("primeiro lote inclui favorito distante", ordemGrande[0], 6999);
+  }
+
   printf("\nuniao, nao substituicao:\n");
   unir(LOCAIS, 3, linha, sizeof linha);
   confereTexto("remoto primeiro, local desconhecido no FIM", linha,

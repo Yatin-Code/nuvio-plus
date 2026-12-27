@@ -102,4 +102,9 @@ int js_texto_raiz(const char *corpo, const char *chave, char *dst, size_t tam);
 int js_texto_raiz_em(const char *ini, const char *fim, const char *chave,
                      char *dst, size_t tam);
 
+// Como js_array e js_bruto, ignorando chaves de objetos aninhados.
+const char *js_array_raiz_em(const char *ini, const char *fim, const char *chave);
+int js_bruto_raiz_em(const char *ini, const char *fim, const char *chave,
+                     char *dst, size_t tam);
+
 #endif

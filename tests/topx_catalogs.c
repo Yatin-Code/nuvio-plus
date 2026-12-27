@@ -14,6 +14,21 @@ int catordem_n(void) { return 0; }
 const char *catordem_chave(int i) { (void)i; return ""; }
 
 int main(void) {
+  const char *shortForm = "{\"extraRequired\":[\"genre\",\" Search \"]}";
+  const char *full = "{\"extra\":[{\"name\":\" SEARCH \",\"isRequired\":true}]}";
+  const char *hidden = "{\"showInHome\":false}";
+  const char *prefix = "{\"extra\":[{\"name\":\"searchable\",\"isRequired\":true}]}";
+  const char *genre = "{\"extra\":[{\"name\":\"genre\",\"isRequired\":true}]}";
+  const char *skip = "{\"extraSupported\":[\"genre\",\"Skip\"]}";
+  assert(extrasCatalogo(shortForm, js_fim(shortForm)) == (EXTRA_BUSCA | EXTRA_SEM_FILEIRA));
+  assert(exigeBusca(full, js_fim(full)));
+  assert(exigeBusca(hidden, js_fim(hidden)));
+  assert(!exigeBusca(prefix, js_fim(prefix)));
+  assert(!exigeBusca(genre, js_fim(genre)));
+  assert(extrasCatalogo(skip, js_fim(skip)) & EXTRA_SKIP);
+  const char *nested = "{\"meta\":{\"showInHome\":false,\"extraRequired\":[\"search\"]},"
+                       "\"extra\":[{\"name\":\"search\",\"meta\":{\"isRequired\":true}}]}";
+  assert(extrasCatalogo(nested, js_fim(nested)) == EXTRA_BUSCA);
   char body[8192];
   FILE *f = fopen("tests/fixtures/topx_manifest.json", "rb");
   assert(f);
@@ -33,7 +48,7 @@ int main(void) {
   for (const char *p = js_array(body, NULL, "catalogs"); p; p = js_prox(js_fim(p))) {
     const char *end = js_fim(p);
     char name[96] = "", type[8] = "", id[96] = "", url[512];
-    assert(!exigeBusca(p, end) && aceitaSkip(p, end));
+    assert(!exigeBusca(p, end) && (extrasCatalogo(p, end) & EXTRA_SKIP));
     assert(js_texto_raiz_em(p, end, "name", name, sizeof name) && name[0] == '#');
     assert(js_texto_raiz_em(p, end, "type", type, sizeof type));
     assert(js_texto_raiz_em(p, end, "id", id, sizeof id));

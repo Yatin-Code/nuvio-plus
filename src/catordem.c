@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "catordem.h"
 #include "js.h"
 #include <stdio.h>
@@ -339,11 +340,16 @@ const char *catordem_chave(int i) {
 int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
   int n = 0, i, j;
   Banca *b;
-  // Locais vem do registro de fileiras (FIL_MAX) ou dos catalogos declarados;
-  // nao do tamanho da ordem da conta. Pilha fixa, como era (6 KB).
-  char usado[6144];
-  if (!locais || !saida || nLocais < 1) return 0;
-  if (nLocais > (int)sizeof usado) nLocais = (int)sizeof usado;
+  unsigned char pilha[6144], *usado = pilha;
+  if (!locais || !saida || nLocais < 1 || max < 1) return 0;
+  if (nLocais > (int)sizeof pilha) {
+    usado = malloc((size_t)nLocais);
+    if (!usado) {
+      // Sem memoria, preservar a ordem local em vez de perder fileiras.
+      for (j = 0; j < nLocais && j < max; j++) saida[j] = j;
+      return j;
+    }
+  }
   memset(usado, 0, (size_t)nLocais);
   pthread_mutex_lock(&trava);
   b = vivo;
@@ -357,6 +363,7 @@ int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
   // ja estava. Sem este laco, todo catalogo instalado depois de a ordem ter
   // sido gravada sumiria da home a cada sync.
   for (j = 0; j < nLocais && n < max; j++) if (!usado[j]) saida[n++] = j;
+  if (usado != pilha) free(usado);
   return n;
 }
 
