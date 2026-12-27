@@ -4,9 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-legendasui.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-flags=()
+flags=(-Wl,-dead_strip)
+if [ "$(uname -s)" != Darwin ]; then flags=(-Wl,--gc-sections -I/usr/include/SDL2); fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all); fi
 cc ${flags[@]+"${flags[@]}"} tests/legendasui.c src/linguas.c src/bidi.c -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -std=gnu11 -g -ffunction-sections -fdata-sections -Wl,-dead_strip \
-  -Wall -Wextra -Wno-unused-function -Wno-macro-redefined -o "$work/t"
+  -std=gnu11 -g -ffunction-sections -fdata-sections \
+  -Wall -Wextra -Wno-unused-function -Wno-macro-redefined -o "$work/t" -lm
 "$work/t"

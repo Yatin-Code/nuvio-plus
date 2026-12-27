@@ -265,6 +265,20 @@ int main(void) {
   escolhidaEmb = -99; escolhidasExt = 0;
   todas = 1; legendasui_abrir(); assert(mais);
   assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
+  // T119: a segunda preferencia sozinha tambem permite filtrar.
+  todas = 0;
+  ling_local_legenda(""); ling_local_legenda2("");
+  ling_conta_legenda("off"); ling_conta_legenda2("en");
+  legendasui_abrir();
+  assert(!mais && linhaDe("rec|p") < 0 && linhaDe("rec|s") >= 0);
+  assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
+  ling_conta_legenda2("forced");
+  legendasui_abrir(); assert(mais);
+  assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
+  ling_conta_legenda2("");
+  ling_local_legenda("none"); ling_local_legenda2("en");
+  legendasui_abrir(); assert(!mais && linhaDe("rec|s") >= 0);
+  assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
   todas = 0; ling_local_legenda("*"); legendasui_abrir(); assert(mais);
   assert(escolhidaEmb == -99 && !escolhidasExt);
   assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);

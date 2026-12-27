@@ -299,8 +299,12 @@ static int recP = -2, recQ = -2;   // cache de montarLinhas; -2 = nunca calculad
 static uint64_t recAssin;
 
 static int temPreferencia(void) {
-  const char *p = prefLinha(0);
-  return p[0] && strcmp(p, "forced") && strcmp(p, "*");
+  if (ling_legenda_todas_local()) return 0;
+  for (int slot = 0; slot < 2; slot++) {
+    const char *p = prefLinha(slot);
+    if (*p && strcasecmp(p, "forced") && strcasecmp(p, "off") && strcmp(p, "*")) return 1;
+  }
+  return 0;
 }
 
 static void linhaCandidata(int i, int slot, const char *chave) {

@@ -297,6 +297,7 @@ static const char *emVigor(const char *local, const char *conta) {
   if (local[0] == '~') return origAtual;
   return local;
 }
+int ling_legenda_todas_local(void) { return localLeg[0] == '*'; }
 const char *ling_legenda(void)  { return emVigor(localLeg, contaLeg); }
 // A SECUNDARIA (F04): Ajustes desta TV agora tem a linha dela. Escolhida
 // aqui, vale a regra da principal (emVigor). Em "Da conta" fica o

@@ -68,6 +68,8 @@ int ling_afinidade(const char *cod, const char *pref);
 // Preferencias em vigor. Devolvem "" quando nao ha preferencia (sem filtro) e
 // "none" quando a pessoa pediu explicitamente NENHUMA legenda.
 const char *ling_legenda(void);
+// "Todas" local e diferente de nao haver idioma principal configurado.
+int ling_legenda_todas_local(void);
 const char *ling_legenda2(void);
 const char *ling_audio(void);
 // Segundo idioma de audio (audioescolha.h): ling_legenda2, a mesma regra.

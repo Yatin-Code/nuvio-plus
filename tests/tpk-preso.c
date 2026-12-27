@@ -158,5 +158,14 @@ int main(void) {
   assert(aberturas==antes && paradas==stops);
   video_buscar(3500);assert(!video_terminou() && busca==3500000);
   video_parar();
+  // T037: a new pause after host readiness must cancel deferred recovery play.
+  video_definir_reconexao(1);video_tocar("http://test/movie");prontoHost();
+  posicao=700;passo(1);nv_tpk_video_evento(9,-1,0);passo(1);
+  assert(recon.pendente && reconPausa==0);
+  passo(3000);prontoHost();
+  assert(reconBuscarMs<0);
+  video_pausar(1);assert(pausa==1);
+  passo(1);assert(pausa==1 && reconPausa==-1);
+  video_parar();
   puts("ok: pause/buffer/seek, bounded recovery, EOS cancels reconnect");
 }
