@@ -167,5 +167,14 @@ int main(void) {
   video_pausar(1);assert(pausa==1);
   passo(1);assert(pausa==1 && reconPausa==-1);
   video_parar();
+  // Pause before ready. A late PLAY event must not consume the stall budget.
+  video_definir_reconexao(1);video_tocar("http://test/movie");
+  posicao=0;stops=paradas;video_pausar(1);passo(20000);
+  prontoHost();passo(1);passo(20000);
+  assert(pausaPedida && !falhou && !recon.pendente && paradas==stops);
+  video_pausar(0);nv_tpk_video_evento(2,0,0);passo(1);
+  passo(TPK_PRESO_MS-1);assert(paradas==stops && !recon.pendente);
+  passo(1);assert(paradas==stops+1 && recon.pendente);
+  video_parar();
   puts("ok: pause/buffer/seek, bounded recovery, EOS cancels reconnect");
 }

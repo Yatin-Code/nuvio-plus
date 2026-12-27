@@ -1115,7 +1115,7 @@ static void legendasDoArquivo(void) {
   fflush(stdout);
 }
 
-// Original tocando: as faixas DTS/TrueHD do arquivo entram no FIM da lista do
+// Original tocando: as faixas DTS/TrueHD do arquivo entram na lista do
 // player, para a pessoa poder escolher uma (converte na hora).
 static void acrescentarRecusadas(void) {
   static VideoFaixa a[MAX_FAIXAS], l[MAX_FAIXAS];
@@ -1124,6 +1124,20 @@ static void acrescentarRecusadas(void) {
   cv.recusadas = 1;            // uma vez por lista do player (e nao a cada quadro)
   if (!convPossivel()) return;
   listaDoArquivo(a, &na, l, &nl);
+  // One playable track, one hidden track. Keep the file order without
+  // guessing the identity of tracks in ambiguous TV lists.
+  if (na == 2 && nAudio == 1) {
+    const MkvFaixa *first = mkvTrack(a[0].stream_id);
+    const MkvFaixa *second = mkvTrack(a[1].stream_id);
+    if (first && second && faixaRecusada(first) && !faixaRecusada(second)) {
+      faixaAudio[1] = faixaAudio[0];
+      faixaAudio[0] = a[0];
+      if (audioAtual == 0) audioAtual = 1;
+      if (audioPend == 0) audioPend = 1;
+      nAudio = 2;
+      return;
+    }
+  }
   for (i = 0; i < na && nAudio < MAX_FAIXAS; i++) {
     const MkvFaixa *m = mkvTrack(a[i].stream_id);
     if (!m || !faixaRecusada(m)) continue;
