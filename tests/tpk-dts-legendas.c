@@ -18,6 +18,14 @@
 #include "rede.h"
 #include "dts/dts_hls_tpk.h"
 
+// These fixtures never resolve a TorBox file link. Fail closed if requested.
+int debrid_tb_link(int usenet, int item, int file, char *dst, unsigned n) {
+  (void)usenet; (void)item; (void)file;
+  if (n) dst[0] = 0;
+  return 0;
+}
+int ajustes_audio_offset_ms(void) { return 0; }
+void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 const char *i18n(const char *s) { return s; }
 const char *ling_nome(const char *c) { return c; }
 int ling_casa(const char *c, const char *p) { return c && p && !strcmp(c, p); }
@@ -159,6 +167,7 @@ int main(void) {
 
   // A: header known before opening -> converted from the start.
   cabPronto = 1;
+  video_definir_reconexao(1);
   video_tocar("http://h/a.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "A: opens the converted stream directly");
   ok(video_n_legenda() == 3 && nTexto() == 2, "A: menu has the file's 3 subtitles (PGS is drawn by the app)");
@@ -181,6 +190,7 @@ int main(void) {
   // B: original first (TV lists the 2 text subtitles, no audio), then the
   // header arrives and the conversion starts mid-film.
   cabPronto = 0; abriuConversor = 0;
+  video_definir_reconexao(1);
   video_tocar("http://h/b.mkv");
   ok(!abriuConversor && !dts_tpk_e_url(ultUrl), "B: opens the original");
   playerPronto(0, 2);

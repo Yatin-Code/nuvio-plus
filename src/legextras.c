@@ -121,6 +121,11 @@ int legextras_url_remota(const char *url) {
   if (!strncasecmp(url, "https://", 8)) h = url + 8;
   else if (!strncasecmp(url, "http://", 7)) h = url + 7;
   else return 0;
+  // O host comeca depois do ultimo @ da autoridade, nunca na query.
+  const char *fim = h + strcspn(h, "/?#");
+  for (const char *p = h; p < fim; ++p)
+    if (*p == '@') h = p + 1;
+  if (h == fim || *h == ':') return 0;
   n = strcspn(h, ":/?#");
   if ((n == 9 && !strncasecmp(h, "localhost", 9)) ||
       (n >= 4 && !strncmp(h, "127.", 4)) || (n == 7 && !strncmp(h, "0.0.0.0", 7)) ||

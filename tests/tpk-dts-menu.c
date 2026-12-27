@@ -1,8 +1,6 @@
 #define main reopen_suite
 #include "tpk-dts-reabrir.c"
 #undef main
-int ajustes_audio_offset_ms(void) { return 0; }
-void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 
 int main(void) {
   SDL_Init(0);

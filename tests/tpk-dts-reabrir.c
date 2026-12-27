@@ -27,6 +27,8 @@ int debrid_tb_link(int usenet, int item, int file, char *dst, unsigned n) {
   if (n) dst[0] = 0;
   return 0;
 }
+int ajustes_audio_offset_ms(void) { return 0; }
+void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 const char *i18n(const char *s) { return s; }
 const char *ling_nome(const char *c) { return c; }
 int ling_casa(const char *c, const char *p) { return c && p && !strcmp(c, p); }
@@ -174,6 +176,20 @@ static void hEscolher(int tipo, int idx) { (void)tipo; (void)idx; }
 static int falhas;
 static void ok(int c, const char *o) { printf("%s %s\n", c ? "ok  " : "FAIL", o); if (!c) falhas++; }
 static void bombear(int vezes) { while (vezes--) { video_bombear(); SDL_Delay(5); } }
+// Reconnect and MKV inspection are per-open opt-ins, as in player.c.
+static void abrirVod(const char *url) {
+  ultUrl[0] = 0;
+  video_definir_reconexao(1);
+  video_tocar(url);
+}
+// ASS/SSA inspection defers the host open to mfBombear. The offline
+// probe answers on the first tick. Require the exact URL and a NEW open.
+static int abrirOriginal(const char *url) {
+  int antes = nAbriu;
+  abrirVod(url);
+  if (nAbriu == antes) bombear(1);
+  return nAbriu == antes + 1 && !abriuConversor && !strcmp(ultUrl, url);
+}
 static const char *tvLang = "eng";   // the language the TV gives its one playable track
 static void playerPronto(void) {
   nv_tpk_video_evento(1, 0, 0);
@@ -189,8 +205,7 @@ int main(void) {
   cabPronto = 1;
   nv_tpk_video_registrar(hAbrir, hSem, hPausar, hBuscar, hInt, hJanela, hPos);
   nv_tpk_video_registrar_faixas(hEscolher);
-  video_definir_reconexao(1);
-  video_tocar("http://h/a.mkv");
+  abrirVod("http://h/a.mkv");
   ok(abriuConversor == 1 && strstr(ultUrl, "v.ts?t=0"), "opens the converted TS from the start");
   ok(!video_pronto(), "first open is an open (the app's opening card shows)");
   ok(!video_tpk_capa(), "first open: no cover (the opening card is the screen)");
@@ -243,7 +258,7 @@ int main(void) {
   // SEEK BEFORE THE PLAYER IS READY (pending seek) on the TS: it reopens the
   // stream at the target by URL, never a raw seek, and the fresh open is not
   // taken for a stuck player (no stale "preso" warning, no extra reopen).
-  video_tocar("http://h/g.mkv");
+  abrirVod("http://h/g.mkv");
   bombear(3);
   nAbriu = 0; nBuscas = 0; urlEmN = 0;
   bombear(3);
@@ -257,25 +272,25 @@ int main(void) {
 
   // NO START BUFFER (removed, Round 2): the converted stream never pauses itself.
   misto = 0; montarCabecalho(); cabPronto = 1; pausas = retomadas = 0;
-  video_tocar("http://h/f.mkv");
+  abrirVod("http://h/f.mkv");
   inicioStream = 0; posMs = 1000;
   playerPronto(); bombear(3);
   ok(pausas == 0, "no start buffer on the TS");
   video_parar();
   modoFake = DTSTPK_HLS;
-  video_tocar("http://h/f2.mkv");
+  abrirVod("http://h/f2.mkv");
   posMs = 1000;
   playerPronto(); bombear(3);
   ok(pausas == 0, "no start buffer on HLS");
   video_parar();
   // The prebuffer reaches the host as a pseudo header with the converted URL.
-  video_tocar("http://h/f4.mkv");
+  abrirVod("http://h/f4.mkv");
   ok(dts_tpk_e_url(ultUrl) && !strcmp(ultCab, "X-Nuvio-Prebuffer: 1000"), "prebuffer: 1000 ms goes to the host with the converted URL");
   video_parar();
   // STOP IS FINAL: after Back (or the error card) nothing reopens the file.
   // The player's track list of the stopped file used to restart the
   // conversion on the next tick, playing on behind the menus (TV, Oct 2026).
-  video_tocar("http://h/f3.mkv");
+  abrirVod("http://h/f3.mkv");
   posMs = 30000;
   playerPronto(); bombear(3);
   ok(video_tpk_convertendo(), "stop: converting before the stop");
@@ -288,17 +303,16 @@ int main(void) {
   // PREFERRED LANGUAGE ONLY ON DTS: English DTS + Japanese AAC, English wanted.
   misto = 1; montarCabecalho(); abriuConversor = 0;
   pref = "jpn";
-  video_tocar("http://h/b.mkv");
-  ok(!abriuConversor && !dts_tpk_e_url(ultUrl), "mixed file, preferred language playable (jpn): the original plays");
+  ok(abrirOriginal("http://h/b.mkv"), "mixed file, preferred language playable (jpn): the original plays");
   video_parar();
   pref = "eng";
-  video_tocar("http://h/c.mkv");
+  abrirVod("http://h/c.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "mixed file, preferred language only on DTS (eng): converts it");
   video_parar();
   // Header only after the original is playing: same rule, mid-film. The TV
   // lists the one track it plays (the Japanese AAC).
   cabPronto = 0; abriuConversor = 0; tvLang = "jpn";
-  video_tocar("http://h/e.mkv");
+  abrirVod("http://h/e.mkv");
   inicioStream = -1; posMs = 2000;
   playerPronto(); bombear(3);
   cabPronto = 1;
@@ -309,58 +323,55 @@ int main(void) {
   // THE AUDIO ORDER (audioescolha.h): picked by hand > preferred > second > original.
   // Second language only on DTS: converts it before opening.
   abriuConversor = 0; pref = "swe"; pref2 = "eng";
-  video_tocar("http://h/o1.mkv");
+  abrirVod("http://h/o1.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "order: preferred (Swedish) missing, second (English) only on DTS: converts");
   video_parar();
   // No preference, original language only on DTS: converts.
   abriuConversor = 0; pref = ""; pref2 = ""; orig = "eng";
-  video_tocar("http://h/o2.mkv");
+  abrirVod("http://h/o2.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "order: original language (English) only on DTS: converts");
   video_parar();
   // Preferred Japanese plays on the TV: the original, even with English as the original language.
   abriuConversor = 0; pref = "jpn"; orig = "eng";
-  video_tocar("http://h/o3.mkv");
-  ok(!abriuConversor && !dts_tpk_e_url(ultUrl), "order: preferred language playable beats the original language on DTS");
+  ok(abrirOriginal("http://h/o3.mkv"), "order: preferred language playable beats the original language on DTS");
   video_parar();
   // Picked the Japanese AAC by hand in this playback: it wins over the preferred English DTS.
   abriuConversor = 0; pref = "eng"; orig = "";
   audioesc_titulo("tt9:0:0");
   audioesc_lembrar("jpn", "A_AAC", "Japanese", 2);
-  video_tocar("http://h/o4.mkv");
-  ok(!abriuConversor && !dts_tpk_e_url(ultUrl), "order: the track picked by hand earlier (Japanese AAC) beats the preferred English DTS");
+  ok(abrirOriginal("http://h/o4.mkv"), "order: the track picked by hand earlier (Japanese AAC) beats the preferred English DTS");
   video_parar();
   // And the other way: English DTS picked by hand, preferred Japanese: converts the English.
   pref = "jpn";
   audioesc_lembrar("eng", "A_DTS", "English", 6);
-  video_tocar("http://h/o5.mkv");
+  abrirVod("http://h/o5.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "order: English DTS picked by hand earlier beats the preferred Japanese: converts");
   audioesc_titulo("tt10:0:0");
   pref = "eng"; tvLang = "eng";
   video_parar();
   pref = ""; abriuConversor = 0;
-  video_tocar("http://h/d.mkv");
-  ok(!abriuConversor && !dts_tpk_e_url(ultUrl), "mixed file, no preference: the original plays");
+  ok(abrirOriginal("http://h/d.mkv"), "mixed file, no preference: the original plays");
   video_parar();
   // VC-1 / MPEG-2 video: the converted TS/HLS does not play on the TV, so a
   // DTS-only file with that video stays on the original, as on master.
   misto = 0; pref = "";
   for (int k = 0; k < 2; k++) {
     videoCodec = k ? "V_MPEG2" : "V_MS/VFW/FOURCC"; montarCabecalho(); abriuConversor = 0;
-    video_tocar("http://h/f.mkv");
+    abrirVod("http://h/f.mkv");
     inicioStream = -1; posMs = 2000;
     playerPronto(); bombear(20);
     ok(!abriuConversor && !dts_tpk_e_url(ultUrl), k ? "MPEG-2 video, only DTS: the original plays" : "VC-1 video, only DTS: the original plays");
     video_parar();
   }
   videoCodec = "V_MPEG4/ISO/AVC"; montarCabecalho(); abriuConversor = 0;
-  video_tocar("http://h/g.mkv");
+  abrirVod("http://h/g.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "H.264 video, only DTS: converts");
   video_parar();
   // Identical Japanese DTS tracks: remember the second through the menu's
   // identity, then restore it before the next episode opens its converter.
   duplicateDts = 1; montarCabecalho(); pref = "jpn";
   audioesc_titulo("tt550"); audioesc_fonte_binge("release550");
-  video_tocar("http://h/episode1.mkv");
+  abrirVod("http://h/episode1.mkv");
   playerPronto(); bombear(3);
   ok(video_n_audio() == 2, "two identical Japanese DTS tracks in the converted menu");
   {
@@ -372,13 +383,13 @@ int main(void) {
     }
   }
   video_parar();
-  video_tocar("http://h/episode2.mkv");
+  abrirVod("http://h/episode2.mkv");
   playerPronto(); bombear(3);
   ok(video_audio_atual() == 1 && video_audio(1)->stream_id == 7,
      "same bingeGroup restores the second identical Japanese DTS track");
   video_parar();
   audioesc_fonte_binge("another-release");
-  video_tocar("http://h/episode3.mkv");
+  abrirVod("http://h/episode3.mkv");
   playerPronto(); bombear(3);
   ok(video_audio_atual() == 0, "another bingeGroup falls back to the first Japanese DTS track");
   video_parar();
@@ -397,8 +408,7 @@ int main(void) {
     { unsigned char z[64] = {0}; cabN += el(cab + cabN, 0xEC, 1, z, sizeof z); } }
   audioesc_titulo("tt-bdt3");   // not the tt550 memory above
   cabPronto = 1; abriuConversor = 0; pref = "eng"; pref2 = ""; orig = ""; tvLang = "eng";
-  video_tocar("http://h/t3.mkv");
-  ok(!abriuConversor && !dts_tpk_e_url(ultUrl), "BD T3 shape, English preferred: the original opens (English FLAC playable)");
+  ok(abrirOriginal("http://h/t3.mkv"), "BD T3 shape, English preferred: the original opens (English FLAC playable)");
   inicioStream = -1; posMs = 2000;
   playerPronto(); bombear(20);
   ok(!abriuConversor && video_audio_atual() >= 0 && video_audio(video_audio_atual()) &&
@@ -406,7 +416,7 @@ int main(void) {
      "BD T3 shape, English preferred: plays the TV's English track (the FLAC), no conversion");
   video_parar();
   abriuConversor = 0; pref = "jpn"; tvLang = "eng";
-  video_tocar("http://h/t3b.mkv");
+  abrirVod("http://h/t3b.mkv");
   ok(abriuConversor == 1 && dts_tpk_e_url(ultUrl), "BD T3 shape, Japanese preferred: converts the Japanese DTS");
   video_parar();
   pref = "";
@@ -417,7 +427,7 @@ int main(void) {
   // and the converter takes over as soon as the header is read.
   misto = 0; pref = ""; videoCodec = "V_MPEG4/ISO/AVC"; montarCabecalho();
   cabPronto = 0; abriuConversor = 0;
-  video_tocar("http://h/r.mkv");
+  abrirVod("http://h/r.mkv");
   ok(!abriuConversor, "rescue: the original opens (header not known yet)");
   cabPronto = 1;   // the header probe finds the tracks
   video_tpk_log_host("erro AudioCodecNotSupported");
@@ -441,7 +451,7 @@ int main(void) {
   // converter reads the file itself and takes over; the original never even
   // prepared (S95C 16/10: the TTGA file failed ~2 s after open, "no error code").
   cabPronto = 0; abriuConversor = 0;
-  video_tocar("http://h/r2.mkv");
+  abrirVod("http://h/r2.mkv");
   nv_tpk_video_evento(5, (int)0xFE6C002Eu, 0);
   { Uint32 t0 = SDL_GetTicks(); while (!abriuConversor && !video_falhou() && SDL_GetTicks() - t0 < 4000) bombear(1); }
   bombear(10);
@@ -458,7 +468,7 @@ int main(void) {
     cabN += el(cab + cabN, 0x1654AE6B, 4, t, n);
     { unsigned char z[64] = {0}; cabN += el(cab + cabN, 0xEC, 1, z, sizeof z); } }
   abriuConversor = 0;
-  video_tocar("http://h/s.mkv");
+  abrirVod("http://h/s.mkv");
   nv_tpk_video_evento(5, (int)0xFE6C002Eu, 0);
   { Uint32 t0 = SDL_GetTicks(); while (!video_falhou() && SDL_GetTicks() - t0 < 3000) bombear(1); }
   ok(video_falhou() && !abriuConversor, "rescue: nothing to convert -> failed right away");

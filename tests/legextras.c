@@ -54,6 +54,14 @@ int main(int argc, char **argv) {
      !strcmp(nome, "My Movie.2024.mkv"), "nome pela URL, decodificado, sem query", nome);
   ok(!legextras_nome_da_url("https://cdn.example/play/12345", nome, sizeof nome) && !nome[0],
      "URL sem cara de video: nada", NULL);
+  ok(!legextras_url_remota("http://viewer@localhost:8080/x") &&
+     !legextras_url_remota("https://viewer@[::1]/x") &&
+     !legextras_url_remota("http://viewer@127.0.0.1/x"),
+     "ignore local subtitle proxies with user info", NULL);
+  ok(legextras_url_remota("https://localhost@cdn.example/x") &&
+     legextras_url_remota("https://cdn.example/x?name=@localhost") &&
+     !legextras_url_remota("http://:80/x") && !legextras_url_remota("https://"),
+     "check only the host inside the authority", NULL);
   ok(legextras_url_remota("https://cdn.example/x") && !legextras_url_remota("http://127.0.0.1:11470/x") &&
      !legextras_url_remota("http://localhost:8080/x") && !legextras_url_remota("http://[::1]/x") &&
      !legextras_url_remota("file:///x") && !legextras_url_remota(""), "remota x local/P2P", NULL);
