@@ -18,6 +18,7 @@
 // O irmao e novidades.c: mesmo cartao central, mesma regra de fechamento.
 #include "horafmt.h"
 #include "app_id.h"
+#include "js.h"
 #include "atualizacao.h"
 #include "ilha.h"
 #include "dados.h"
@@ -376,27 +377,56 @@ static int terminaEm(const char *s, size_t n, const char *sufixo) {
   return n >= k && !strncmp(s + n - k, AT_SUFIXO2, k);
 }
 
-// O sha256 hex do anexo cuja browser_download_url comeca em `ini`. O campo
-// `digest` vem ANTES do browser_download_url dentro do mesmo anexo (ordem do
-// JSON do GitHub: ... size, digest, download_count, ..., browser_download_url),
-// entao a busca e PARA TRAS a partir da url — ir para frente pegaria o digest do
-// anexo SEGUINTE. Escreve "" quando o anexo nao tem digest.
+static int hashHex64(const char *h) {
+  int i;
+  if (!h) return 0;
+  for (i = 0; i < 64; i++) {
+    unsigned char c = (unsigned char)h[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+      return 0;
+  }
+  return h[64] == 0;
+}
+
+static int urlSeguraIpk(const char *u) {
+  const char *p;
+  if (!u || strncmp(u, "https://github.com/", 19) != 0) return 0;
+  for (p = u; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+    if (c <= ' ' || c == '\'' || c == '"' || c == '\\' || c == ';' ||
+        c == '`' || c == '$' || c == '|' || c == '&' || c == '<' ||
+        c == '>' || c == '(' || c == ')')
+      return 0;
+  }
+  return 1;
+}
+
+// Localiza o objeto que contem a URL, ignorando aspas escapadas e objetos
+// filhos (por exemplo uploader). Nunca aproveitar o digest de outro anexo.
 static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t tamHash) {
-  const char *d = NULL, *q = corpo;
+  const char *pilha[32], *obj, *valor;
+  size_t n = 0;
+  char digest[96];
   if (!hash || !tamHash) return;
   hash[0] = 0;
-  while (q < ini) {
-    const char *r = strstr(q, "\"digest\":");
-    if (!r || r > ini) break;
-    d = r; q = r + 8;
+  for (const char *p = corpo; p < ini - 1; p++) {
+    if (*p == '"') {
+      for (++p; p < ini - 1 && *p != '"'; p++)
+        if (*p == '\\') p++;
+      if (p >= ini - 1) return;
+    } else if (*p == '{') {
+      if (n == sizeof pilha / sizeof *pilha) return;
+      pilha[n++] = p;
+    } else if (*p == '}') {
+      if (!n) return;
+      n--;
+    }
   }
-  if (!d) return;
-  d = strchr(d + 8, '"');
-  if (!d) return;
-  d++;
-  if (!strncmp(d, "sha256:", 7)) d += 7;   // so o hex interessa
-  { const char *e = strchr(d, '"');
-    if (e && (size_t)(e - d) < tamHash) { memcpy(hash, d, (size_t)(e - d)); hash[e - d] = 0; } }
+  if (!n) return;
+  obj = pilha[n-1];
+  if (!js_texto_raiz_em(obj, js_fim(obj), "digest", digest, sizeof digest)) return;
+  valor = !strncmp(digest, "sha256:", 7) ? digest + 7 : digest;
+  if (strlen(valor) < tamHash) strcpy(hash, valor);
 }
 
 // `sufixo` obrigatorio. NAO ha reserva para "qualquer .ipk": uma release sem o
@@ -451,10 +481,10 @@ static int acharAnexo(const char *corpo, char *dst, size_t tam, char *hash, size
     ini = ++p;
     while (*p && *p != '"') p++;
     n = (size_t)(p - ini);
-    if (n > k && n < tam && !strncmp(ini + n - k, sufixo, k)) {
+    if (*p == '"' && n > k && n < tam && !strncmp(ini + n - k, sufixo, k)) {
       char h[80] = "";
       hashAntesDe(corpo, ini, h, sizeof h);
-      if (!h[0]) continue;                 // sem digest: nao confiar
+      if (!hashHex64(h)) continue;         // sem sha256 valido: nao confiar
       memcpy(dst, ini, n); dst[n] = 0;
       snprintf(hash, tamHash, "%s", h);
       return 1;
@@ -652,12 +682,19 @@ static int fioInstalar(void *arg) {
   SDL_UnlockMutex(mtx);
   return 0;  // hosted app e sempre current
 #endif
-  { char extra[110] = "";
-    if (ipkHash[0]) snprintf(extra, sizeof extra, ",\"ipkHash\":\"%s\"", ipkHash);
-    snprintf(cmd, sizeof cmd,
+  if (!urlSeguraIpk(ipkUrl) || !hashHex64(ipkHash)) {
+    SDL_LockMutex(mtx); estado = AT_FALHOU; SDL_UnlockMutex(mtx);
+    printf("[atualizacao] URL ou sha256 do pacote invalidos\n"); fflush(stdout);
+    return 0;
+  }
+  { int nc = snprintf(cmd, sizeof cmd,
       "nohup %s -i -f luna://org.webosbrew.hbchannel.service/install "
-      "'{\"ipkUrl\":\"%s\"%s,\"subscribe\":true}' "
-      "> %s 2>&1 &", AT_LUNA_PUB, ipkUrl, extra, AT_LOG_INST); }
+      "'{\"id\":\"%s\",\"ipkUrl\":\"%s\",\"ipkHash\":\"%s\",\"subscribe\":true}' "
+      "> %s 2>&1 &", AT_LUNA_PUB, AT_APPID, ipkUrl, ipkHash, AT_LOG_INST);
+    if (nc < 0 || (size_t)nc >= sizeof cmd) {
+      SDL_LockMutex(mtx); estado = AT_FALHOU; SDL_UnlockMutex(mtx);
+      return 0;
+    } }
   printf("[atualizacao] instalando %s\n", ipkUrl);
   fflush(stdout);
   if (system(cmd) != 0) {

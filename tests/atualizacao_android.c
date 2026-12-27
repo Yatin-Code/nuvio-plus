@@ -30,7 +30,8 @@ int android_preparar_apk(const char *c) { (void)c; return 0; }
 static int falhas = 0;
 #define CONFERE(c, ...) do { if (!(c)) { falhas++; printf("FALHA: " __VA_ARGS__); printf("\n"); } } while (0)
 
-#define ASSET(nome, dig) "{\"name\":\"" nome "\",\"size\":1,\"digest\":\"sha256:" dig "\",\"download_count\":0," \
+#define HEX64(x) x x x x x x x x x x x x x x x x
+#define ASSET(nome, dig) "{\"name\":\"" nome "\",\"size\":1,\"digest\":\"sha256:" HEX64(dig) "\",\"download_count\":0," \
   "\"browser_download_url\":\"https://x/" nome "\"}"
 
 int main(void) {
@@ -48,7 +49,7 @@ int main(void) {
     ASSET("Nuvio-1.7.0-tpk-arm.so", "eeee") "]}";
   CONFERE(acharApk(rel, url, sizeof url, hash, sizeof hash), "matching release asset found");
   CONFERE(!strcmp(url, "https://x/" EXPECTED_APK), "url certa: [%s]", url);
-  CONFERE(!strcmp(hash, EXPECTED_HASH), "digest do MESMO anexo: [%s]", hash);
+  CONFERE(!strcmp(hash, HEX64(EXPECTED_HASH)), "digest do MESMO anexo: [%s]", hash);
   CONFERE(!acharApk("{\"assets\":[" ASSET("Nuvio-1-android-debug.apk", "aa") "," ASSET("Nuvio-1-android-preview.1.apk", "bb") "]}",
                     url, sizeof url, hash, sizeof hash), "debug e preview nao casam");
   CONFERE(url[0] == 0 && hash[0] == 0, "e saem vazios");

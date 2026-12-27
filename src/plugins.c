@@ -15,6 +15,7 @@
 #include "perfisessao.h"
 #include "debrid.h"
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,7 +44,7 @@
 
 typedef struct {
   char id[64], nome[96], arquivo[256], url[700];
-  int filme, serie, ativo, repo, anime, usaSeries;
+  int filme, serie, ativo, repo, anime, usaSeries, manifestEnabled;
   time_t ultimoHit;        // Round-local ordering score; not configuration.
 } Scraper;
 
@@ -114,10 +115,10 @@ static void urlManifesto(const char *u, char *dst, size_t tam) {
 
 // Endereco do codigo: relativo a pasta do manifesto (resolvePluginUrl).
 static void urlCodigo(const char *manifesto, const char *arquivo, char *dst, size_t tam) {
-  const char *barra;
+  const char *h, *barra;
   if (!strncmp(arquivo, "http://", 7) || !strncmp(arquivo, "https://", 8)) { snprintf(dst, tam, "%s", arquivo); return; }
+  h = strstr(manifesto, "://");
   if (arquivo[0] == '/') {
-    const char *h = strstr(manifesto, "://");
     const char *fimHost = h ? strchr(h + 3, '/') : NULL;
     int nh = fimHost ? (int)(fimHost - manifesto) : (int)strlen(manifesto);
     snprintf(dst, tam, "%.*s%s", nh, manifesto, arquivo);
@@ -125,7 +126,43 @@ static void urlCodigo(const char *manifesto, const char *arquivo, char *dst, siz
   }
   barra = strrchr(manifesto, '/');
   while (!strncmp(arquivo, "./", 2)) arquivo += 2;
-  snprintf(dst, tam, "%.*s/%s", barra ? (int)(barra - manifesto) : (int)strlen(manifesto), manifesto, arquivo);
+  if (barra && (!h || barra > h + 2))
+    snprintf(dst, tam, "%.*s/%s", (int)(barra - manifesto), manifesto, arquivo);
+  else
+    snprintf(dst, tam, "%s/%s", manifesto, arquivo);
+}
+
+static int contemSemCaixaPlug(const char *s, const char *busca) {
+  size_t n = strlen(busca), i;
+  if (!s || !*s || !n) return 0;
+  for (; *s; s++) {
+    for (i = 0; i < n && s[i]; i++) {
+      unsigned char a = (unsigned char)s[i], b = (unsigned char)busca[i];
+      if (a >= 'a' && a <= 'z') a = (unsigned char)(a - 'a' + 'A');
+      if (b >= 'a' && b <= 'z') b = (unsigned char)(b - 'a' + 'A');
+      if (a != b) break;
+    }
+    if (i == n) return 1;
+  }
+  return 0;
+}
+
+static int ehVideoEasy(const char *id, const char *nome, const char *arquivo) {
+  return contemSemCaixaPlug(id, "videasy") ||
+         contemSemCaixaPlug(nome, "videasy") ||
+         contemSemCaixaPlug(arquivo, "videasy");
+}
+
+static void fmtAnexar(char *buf, size_t cap, size_t *u, const char *fmt, ...) {
+  va_list ap;
+  int w;
+  if (!buf || !u || !cap || *u >= cap - 1) return;
+  va_start(ap, fmt);
+  w = vsnprintf(buf + *u, cap - *u, fmt, ap);
+  va_end(ap);
+  if (w < 0) return;
+  if ((size_t)w >= cap - *u) *u = cap - 1;
+  else *u += (size_t)w;
 }
 
 static int ehHttp(const char *u) { return u && (!strncmp(u, "http://", 7) || !strncmp(u, "https://", 8)); }
@@ -181,19 +218,20 @@ static char *serializar(char *nome, size_t tamNome, unsigned *seq) {
   char *buf = malloc(cap);
   int i;
   if (!buf) return NULL;
-  u += (size_t)snprintf(buf + u, cap - u, "ligado\t%d\nagrupar\t%d\nrev\t%u\t%d\n", E.ligado, E.agrupar, E.rev, E.pendente);
+  buf[0] = 0;
+  fmtAnexar(buf, cap, &u, "ligado\t%d\nagrupar\t%d\nrev\t%u\t%d\n", E.ligado, E.agrupar, E.rev, E.pendente);
   for (i = 0; i < E.nRepos; i++) {
     char nomeR[96], *q;
     snprintf(nomeR, sizeof nomeR, "%s", E.repos[i].r.nome);
     for (q = nomeR; *q; q++) if (*q == '\t' || *q == '\n' || *q == '\r') *q = ' ';
-    u += (size_t)snprintf(buf + u, cap - u, "repo\t%d\t%s\t%s\t%s\n", E.repos[i].r.ativo,
-                          E.repos[i].r.tipo[0] ? E.repos[i].r.tipo : "NUVIO_JS", nomeR, E.repos[i].r.url);
+    fmtAnexar(buf, cap, &u, "repo\t%d\t%s\t%s\t%s\n", E.repos[i].r.ativo,
+              E.repos[i].r.tipo[0] ? E.repos[i].r.tipo : "NUVIO_JS", nomeR, E.repos[i].r.url);
   }
   for (i = 0; i < E.nEsc; i++) {
-    u += (size_t)snprintf(buf + u, cap - u, "scraper\t%d\t%s\t%s\n", E.esc[i].ativo, E.esc[i].id, E.esc[i].man);
+    fmtAnexar(buf, cap, &u, "scraper\t%d\t%s\t%s\n", E.esc[i].ativo, E.esc[i].id, E.esc[i].man);
     if (E.esc[i].ultimoHit)
-      u += (size_t)snprintf(buf + u, cap - u, "hit\t%lld\t%s\t%s\n",
-                            (long long)E.esc[i].ultimoHit, E.esc[i].id, E.esc[i].man);
+      fmtAnexar(buf, cap, &u, "hit\t%lld\t%s\t%s\n",
+                (long long)E.esc[i].ultimoHit, E.esc[i].id, E.esc[i].man);
   }
   nomeEstado(ctxUsuario, ctxPerfil, nome, tamNome);
   *seq = ++gravaSeq;
@@ -241,13 +279,27 @@ static const char *semCarimbo(const char *t) {
   return t;
 }
 
+// T049: revalidate plugin manifests and scraper scripts with no-cache.
+static const char *const CAB_MANIFESTO[] = {
+  "Accept: application/json",
+  "Cache-Control: no-cache",
+  NULL
+};
+static const char *const CAB_CODIGO[] = {
+  "Accept: application/javascript, text/javascript, */*",
+  "Cache-Control: no-cache",
+  NULL
+};
+
 // GET com teto e geracao. NULL em qualquer falha; texto terminado em NUL.
-static char *baixar(const char *url, size_t teto, unsigned prazoMs, RedeJob *job) {
+static char *baixarCab(const char *url, size_t teto, unsigned prazoMs, RedeJob *job,
+                       const char *const *cabecalhos) {
   RedePedido q;
   RedeResposta r;
   char *corpo = NULL;
   memset(&q, 0, sizeof q);
   q.url = url; q.max_bytes = teto; q.prazo_ms = prazoMs; q.seguir = 1; q.job = job;
+  q.cabecalhos = cabecalhos;
   if (plugrede_pedir(&q, &r) && r.status >= 200 && r.status < 300 && r.corpo &&
       memchr(r.corpo, 0, r.n_corpo) == NULL) {
     corpo = r.corpo; r.corpo = NULL;           // ja terminado em NUL pelo N01
@@ -255,22 +307,72 @@ static char *baixar(const char *url, size_t teto, unsigned prazoMs, RedeJob *job
   rede_resposta_limpar(&r);
   return corpo;
 }
+static char *baixar(const char *url, size_t teto, unsigned prazoMs, RedeJob *job) {
+  return baixarCab(url, teto, prazoMs, job, NULL);
+}
 
 // ------------------------------------------------------------ manifesto
 
-// Le scrapers[] de um manifesto para o repositorio i. Com a trava.
+// isPluginRepositoryTurnedOff (T049): providers added to a repository whose
+// decisive previous scrapers were all turned off by the user stay off.
+typedef struct {
+  char id[64], nome[96], arquivo[256];
+  int ativo, manifestEnabled, retido;
+} PrevScr;
+
 static int aplicarManifesto(Estado *s, int i, const char *json, const char *urlMan) {
   const char *p, *f;
-  int k = 0;
+  int k = 0, nPrev = 0, repoDesligado = 0, temRetido = 0;
+  int temDecisivo = 0, todosDesligados = 1;
   char nomeRepo[96];
+  PrevScr *prev = NULL;
+  if (i < 0 || i >= s->nRepos) return 0;
+  prev = calloc(PLUG_SCRAPERS_MAX, sizeof *prev);
+  if (!prev) return 0;
   { int a, b = 0;
-    for (a = 0; a < s->nScr; a++) if (s->scr[a].repo != i) s->scr[b++] = s->scr[a];
+    for (a = 0; a < s->nScr; a++) {
+      if (s->scr[a].repo != i) s->scr[b++] = s->scr[a];
+      else if (prev && nPrev < PLUG_SCRAPERS_MAX) {
+        PrevScr *pv = &prev[nPrev++];
+        snprintf(pv->id, sizeof pv->id, "%s", s->scr[a].id);
+        snprintf(pv->nome, sizeof pv->nome, "%s", s->scr[a].nome);
+        snprintf(pv->arquivo, sizeof pv->arquivo, "%s", s->scr[a].arquivo);
+        pv->ativo = s->scr[a].ativo;
+        pv->manifestEnabled = s->scr[a].manifestEnabled;
+      }
+    }
     s->nScr = b; }
+  if (prev && nPrev > 0) {
+    for (p = js_array(json, NULL, "scrapers"); p && *p == '{'; p = js_prox(f)) {
+      char id[64] = "", arq[256] = "";
+      int m;
+      f = js_fim(p);
+      if (!f) break;
+      js_texto_raiz_em(p, f, "id", id, sizeof id);
+      js_texto_raiz_em(p, f, "filename", arq, sizeof arq);
+      if (!id[0] || !arq[0]) continue;
+      for (m = 0; m < nPrev; m++) {
+        if (!strcmp(prev[m].id, id) || !strcmp(prev[m].arquivo, arq)) {
+          prev[m].retido = 1;
+          temRetido = 1;
+        }
+      }
+    }
+    for (int m = 0; m < nPrev; m++) {
+      if (temRetido && !prev[m].retido) continue;
+      if (prev[m].manifestEnabled && !ehVideoEasy(prev[m].id, prev[m].nome, prev[m].arquivo))
+        temDecisivo = 1;
+      if (prev[m].ativo) todosDesligados = 0;
+    }
+    repoDesligado = temDecisivo && todosDesligados;
+  }
+  free(prev);
   if (js_texto_raiz(json, "name", nomeRepo, sizeof nomeRepo) && !s->repos[i].r.nome[0])
     snprintf(s->repos[i].r.nome, sizeof s->repos[i].r.nome, "%s", nomeRepo);
   for (p = js_array(json, NULL, "scrapers"); p && *p == '{' && s->nScr < PLUG_SCRAPERS_MAX; p = js_prox(f)) {
     Scraper *sc = &s->scr[s->nScr];
     char tipos[200] = "", en[16] = "";
+
     f = js_fim(p);
     if (!f) break;
     memset(sc, 0, sizeof *sc);
@@ -289,7 +391,8 @@ static int aplicarManifesto(Estado *s, int i, const char *json, const char *urlM
       sc->anime = !sc->filme && !sc->serie;
       sc->serie = 1;
     }
-    sc->ativo = !(js_bruto(p, f, "enabled", en, sizeof en) && !strcmp(en, "false"));
+    sc->manifestEnabled = !(js_bruto(p, f, "enabled", en, sizeof en) && !strcmp(en, "false"));
+    sc->ativo = repoDesligado ? 0 : sc->manifestEnabled;
     { const Escolha *e = escolhaDe(s, urlMan, sc->id); if (e) sc->ativo = e->ativo; }
     sc->repo = i;
     urlCodigo(urlMan, sc->arquivo, sc->url, sizeof sc->url);
@@ -413,13 +516,22 @@ void plugins_definir_agrupar(int a) {
 static void atualizarRepo(const char *url, unsigned ger, int forcar) {
   char man[700], *t, *corpo = NULL, nomeR[96] = "";
   long idade;
-  int i, k = 0;
+  int i, k = 0, completo = 0;
   RedeJob *job;
   urlManifesto(url, man, sizeof man);
   t = cacheLer(man, &idade);
-  if (t && !forcar && idade >= 0 && idade < PLUG_CACHE_S) { free(t); return; }
+  if (t && !forcar && idade >= 0 && idade < PLUG_CACHE_S) {
+    // T049: skip a recent cache only when its manifest produced scrapers.
+    pthread_mutex_lock(&trava);
+    if (gerAtual() == ger && (i = achaRepo(&E, url)) >= 0 && E.repos[i].estado == 1) {
+      int m;
+      for (m = 0; m < E.nScr; m++) if (E.scr[m].repo == i) { completo = 1; break; }
+    }
+    pthread_mutex_unlock(&trava);
+    if (completo) { free(t); return; }
+  }
   job = rede_job_criar(grupoDe());
-  if (gerAtual() == ger) corpo = baixar(man, PLUG_MANIFESTO_MAX, 15000, job);
+  if (gerAtual() == ger) corpo = baixarCab(man, PLUG_MANIFESTO_MAX, 15000, job, CAB_MANIFESTO);
   rede_job_soltar(job);
   pthread_mutex_lock(&trava);
   if (gerAtual() == ger && (i = achaRepo(&E, url)) >= 0) {
@@ -560,6 +672,7 @@ int plugins_adicionar_repo(const char *url) {
   int i;
   if (!ehHttp(url) || strlen(url) >= 590 || strpbrk(url, " \t\r\n")) return 0;
   urlManifesto(url, man, sizeof man);
+  if (strlen(man) >= sizeof E.repos[0].r.url) return 0;
   pthread_mutex_lock(&trava);
   for (i = 0; i < E.nRepos; i++) {
     char m2[700]; urlManifesto(E.repos[i].r.url, m2, sizeof m2);
@@ -904,7 +1017,7 @@ static char *codigoDe(const Scraper *s, RedeJob *job) {
   long idade;
   char *t = cacheLer(s->url, &idade), *corpo;
   if (t && idade >= 0 && idade < PLUG_CACHE_S) return t;
-  corpo = baixar(s->url, PLUG_CODIGO_MAX, 15000, job);
+  corpo = baixarCab(s->url, PLUG_CODIGO_MAX, 15000, job, CAB_CODIGO);
   if (corpo && strlen(corpo) > 20) {
     if (rede_job_estado(job) == REDE_OK) cacheGravar(s->url, corpo);
     free(t);
@@ -917,7 +1030,7 @@ static char *codigoDeCapturado(const Scraper *s, RedeJob *job) {
   long idade;
   char *t = cacheLer(s->url, &idade);
   if (t && idade >= 0 && idade < PLUG_CACHE_S) return t;
-  char *corpo = baixar(s->url, PLUG_CODIGO_MAX, 15000, job);
+  char *corpo = baixarCab(s->url, PLUG_CODIGO_MAX, 15000, job, CAB_CODIGO);
   if (corpo && strlen(corpo) > 20) { free(t); return corpo; }
   free(corpo); return t;
 }
@@ -1019,7 +1132,7 @@ int plugins_consultar(const char *id, const char *tipo, int (*cancelado)(void *)
   r.lista = malloc(sizeof(Scraper) * (size_t)(E.nScr ? E.nScr : 1));
   for (k = 0; r.lista && k < E.nScr; k++) {
     Scraper *s = &E.scr[k];
-    if (!s->ativo || s->repo >= E.nRepos || !E.repos[s->repo].r.ativo) continue;
+    if (!s->ativo || s->repo < 0 || s->repo >= E.nRepos || !E.repos[s->repo].r.ativo) continue;
     if (serie ? !s->serie : !s->filme) continue;
     { const char *so = getenv("NUVIO_PLUGINS_SO");     // depuracao: so esses ids
       if (so && *so) { char alvo[80], lista[400];
@@ -1038,8 +1151,8 @@ int plugins_consultar(const char *id, const char *tipo, int (*cancelado)(void *)
     resumoGeracao = ger;
   }
   pthread_mutex_unlock(&trava);
-  ordenarScrapers(r.lista, r.n, tituloAnime(id, tipo));
   if (!r.n) { free(r.lista); rede_job_soltar(r.job); return 0; }
+  ordenarScrapers(r.lista, r.n, tituloAnime(id, tipo));
   r.res = calloc((size_t)r.n, sizeof(Stream *));
   r.nRes = calloc((size_t)r.n, sizeof(int));
   if (!r.res || !r.nRes) { free(r.lista); free(r.res); free(r.nRes); rede_job_soltar(r.job); return 0; }
