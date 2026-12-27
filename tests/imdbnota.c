@@ -23,5 +23,18 @@ int main(void) {
   for(int i=0;i<300;i++){char id[32];snprintf(id,sizeof id,"tt%d",100+i);imdbnota_publicar(id,75);}
   assert(imdbnota_obter("tt399",0,0)==75);
   assert(imdbnota_obter("tt1",72,0)==72); // bounded cache eviction retains honest fallback
+  // After 300 inserts the oldest entries are tt144, tt145 and tt146.
+  assert(imdbnota_obter("tt144:2:1",0,1)==75);
+  imdbnota_publicar("tt145",88);
+  imdbnota_publicar("tt400",82);
+  assert(imdbnota_obter("tt144",0,1)==75);
+  assert(imdbnota_obter("tt145",0,1)==88);
+  assert(imdbnota_obter("tt146",61,1)==61);
+  assert(imdbnota_obter("tt147",0,1)==75);
+  imdbnota_alias_tmdb("tt148",148,1);
+  assert(imdbnota_obter("tmdb:148",0,1)==75);
+  assert(imdbnota_obter("tmdb:148",0,0)==0);
+  assert(imdbnota_obter("tt148",0,1)==75);
+  assert(imdbnota_obter("tt149",0,1)==0);
   puts("IMDb rating: verified update, identity, aliases, TMDB exclusion and bounded eviction passed");
 }
