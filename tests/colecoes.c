@@ -485,6 +485,12 @@ int main(void) {
     assert(n == 2 && !strcmp(col_folder(idx[0])->id, "f2") && !strcmp(col_folder(idx[1])->id, "f1"));
     assert(!col_local_mover_pasta("c1", "f2", -1) &&   // ja esta primeiro
            !col_local_mover_pasta("c1", "f2", 0) && !col_local_mover_pasta("c1", "zz", 1));
+    // T213: a ordem local sobrevive ao novo snapshot, com as fontes originais.
+    col_esquecer_perfil();
+    assert(col_definir_json(conta2) == 3);
+    assert(col_grupo_chave(chave, idx, 8) == 2);
+    assert(!strcmp(col_folder(idx[0])->id, "f2") && !strcmp(col_folder(idx[1])->id, "f1"));
+    assert(!strcmp(col_folder(idx[0])->title, "Prime") && col_folder(idx[0])->nSources == 1);
     // Pasta da conta sai por lapide e nao volta no proximo pull.
     assert(col_local_pasta_remover("c1", "f1") && !acharCol("c1", "f1"));
     assert(!col_local_pasta_remover("c1", "f1"));

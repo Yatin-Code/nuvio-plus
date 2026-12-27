@@ -102,18 +102,6 @@ static float vtCardAltura(void);
 #define VT_PAN_ART_W (220.0f / gfx_escala_txt())
 static int   aberta, foco, pedAbrir = -1;
 static int catalogoSeeAll;
-#ifdef NV_TPK_NUVIO_HOME
-static short seeAllColunaPorLinha[VT_MAX];
-static void seeAllLinhasReiniciar(void) {
-  for (int i = 0; i < VT_MAX; i++) seeAllColunaPorLinha[i] = -1;
-}
-static void seeAllLembrarLinha(int indice, int colunas) {
-  int linha;
-  if (colunas < 1 || indice < 0 || indice >= VT_MAX) return;
-  linha = indice / colunas;
-  if (linha < VT_MAX) seeAllColunaPorLinha[linha] = (short)(indice % colunas);
-}
-#endif
 static int pedRelogio;
 static float anim, scrollY, velY;
 #ifdef NV_TOUCH_UI
@@ -748,7 +736,6 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
                    const char *tit) {
   catalogoSeeAll = 1;
 #ifdef NV_TPK_NUVIO_HOME
-  seeAllLinhasReiniciar();
   semFonte = 0;
 #endif
   vitTudo = 0; vitTudoTecla = 0;
@@ -2322,15 +2309,8 @@ void vertudo_evento(const SDL_Event *e) {
     int delta = k == SDLK_LEFT ? -1 : k == SDLK_RIGHT ? 1 :
                 k == SDLK_UP ? -2 : k == SDLK_DOWN ? 2 : 0;
     if (delta) {
-      int linha = foco / VT_COLS, preferida = -1;
-      seeAllLembrarLinha(foco, VT_COLS);
-      if (delta == -2 || delta == 2) {
-        int destino = linha + (delta < 0 ? -1 : 1);
-        if (destino >= 0 && destino < VT_MAX)
-          preferida = seeAllColunaPorLinha[destino];
-      }
-      foco = vertudo_seeall_movimento(n, foco, VT_COLS, delta, preferida);
-      seeAllLembrarLinha(foco, VT_COLS);
+      int linha = foco / VT_COLS;
+      foco = vertudo_seeall_movimento(n, foco, VT_COLS, delta);
       if (k == SDLK_UP && linha == 0) { scrollY = 0.0f; velY = 0.0f; }
       lembrarFoco();
       if (vertudo_quer_mais(ordenaPorAno(), n, foco, 600,

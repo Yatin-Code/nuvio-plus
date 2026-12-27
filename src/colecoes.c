@@ -1777,7 +1777,10 @@ static void aplicarOrdemLocal(void) {
     tmp = malloc(sizeof(ColFolder) * (size_t)m);
     if (!tmp) { free(idx); continue; }
     for (a = 0; a < m; a++) tmp[a] = PASTA(idx[a]);
-    for (a = 0; a < m; a++) PASTA(idx[a]) = tmp[a];
+    // idx ja esta ordenado. Grave nas posicoes originais do grupo.
+    a = 0;
+    for (int i = 0; i < count && a < m; i++)
+      if (!strcmp(PASTA(i).groupId, gid)) PASTA(i) = tmp[a++];
     free(tmp); free(idx);
   }
 }

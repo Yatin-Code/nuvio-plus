@@ -13,7 +13,7 @@ static inline int vertudo_seeall_colunas(float largura, float cartaz,
 // Match the official See All grid: horizontal edges and missing rows keep
 // focus in place; vertical moves retain the column, clamped to a short row.
 static inline int vertudo_seeall_movimento(int total, int foco, int colunas,
-                                           int delta, int coluna_preferida) {
+                                           int delta) {
   int linha, coluna, destino, ultima_coluna;
   if (total <= 0 || colunas <= 0 || foco < 0 || foco >= total) return foco;
   linha = foco / colunas;
@@ -22,8 +22,7 @@ static inline int vertudo_seeall_movimento(int total, int foco, int colunas,
   if (delta == 1) return coluna + 1 < colunas && foco + 1 < total ? foco + 1 : foco;
   if (delta != -2 && delta != 2) return foco;
   destino = linha + (delta < 0 ? -1 : 1);
-  if (destino < 0 || destino * colunas >= total) return foco;
-  coluna = coluna_preferida < 0 ? 0 : coluna_preferida;
+  if (destino < 0 || destino > (total - 1) / colunas) return foco;
   ultima_coluna = total - destino * colunas - 1;
   if (ultima_coluna >= colunas) ultima_coluna = colunas - 1;
   if (coluna > ultima_coluna) coluna = ultima_coluna;

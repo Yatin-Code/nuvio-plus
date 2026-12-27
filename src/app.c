@@ -4394,6 +4394,13 @@ static int playerPainelAtalho(const SDL_Event *e) {
 void app_evento(const SDL_Event *e) {
   static int backRetido;
   static Uint32 backUltimo;
+  // The remote may never deliver keyup after the app loses focus.
+  if (e->type == SDL_APP_WILLENTERBACKGROUND || e->type == SDL_APP_DIDENTERBACKGROUND ||
+      (e->type == SDL_WINDOWEVENT && (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||
+                                      e->window.event == SDL_WINDOWEVENT_HIDDEN))) {
+    backRetido = 0;
+    backUltimo = 0;
+  }
 #ifdef NV_TPK_NUVIO_HOME
   // MODO AMBIENTE (descanso.h): a volta do segundo plano nao pode herdar um
   // descanso vencido nem deixar a primeira tecla agir na tela que reapareceu.

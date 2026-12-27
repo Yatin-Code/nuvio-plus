@@ -18,13 +18,14 @@ int main(void) {
   assert(vertudo_seeall_colunas(200.0f, 248.0f, 16.0f, 8) == 1);
   // Six-column See All navigation: hard edges stay put and vertical focus
   // keeps its column, clamping it only when the last row is incomplete.
-  assert(vertudo_seeall_movimento(20, 0, 6, -1, -1) == 0);
-  assert(vertudo_seeall_movimento(20, 5, 6, 1, -1) == 5);
-  assert(vertudo_seeall_movimento(20, 2, 6, 2, -1) == 6); // unseen row -> column 0
-  assert(vertudo_seeall_movimento(20, 8, 6, -2, 2) == 2);
-  assert(vertudo_seeall_movimento(20, 16, 6, 2, 4) == 19); // clamp to short row
-  assert(vertudo_seeall_movimento(20, 19, 6, -2, 4) == 16); // restored row column
-  assert(vertudo_seeall_movimento(0, 0, 6, 2, -1) == 0);
+  assert(vertudo_seeall_movimento(20, 0, 6, -1) == 0);
+  assert(vertudo_seeall_movimento(20, 5, 6, 1) == 5);
+  assert(vertudo_seeall_movimento(20, 2, 6, 2) == 8); // unseen row keeps its column
+  assert(vertudo_seeall_movimento(20, 5, 6, 2) == 11);
+  assert(vertudo_seeall_movimento(20, 8, 6, -2) == 2);
+  assert(vertudo_seeall_movimento(20, 16, 6, 2) == 19); // clamp to short row
+  assert(vertudo_seeall_movimento(20, 19, 6, -2) == 13); // up from the short row keeps column 1
+  assert(vertudo_seeall_movimento(0, 0, 6, 2) == 0);
 #endif
   int n = PAGINA, fim = 0, foco = 0;
   for (int quadro = 0; quadro < 50; quadro++) {
