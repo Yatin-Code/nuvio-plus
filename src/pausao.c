@@ -22,6 +22,8 @@
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
+#include <ctype.h>
 #ifdef NV_SHOT_HOOKS
 #include <stdlib.h>
 #endif
@@ -81,9 +83,40 @@
 #define NV_NUVIO_PAUSA_CHIP_RAIO   24.0f   // raio do chip, em px de layout
 #define NV_NUVIO_PAUSA_CHIP_PAD_X  36.0f   // padding horizontal do chip
 #define NV_NUVIO_PAUSA_CHIP_OLHO   28.0f   // chip a chip (gap 14dp)
-// MAX_PAUSE_OVERLAY_CAST = 8 no web; o dado daqui guarda seis nomes
-// (CatItem.elenco[6], ver o historico no topo do arquivo).
+// O painel oficial mostra ate oito nomes de direcao, roteiro e elenco.
 #define NV_NUVIO_PAUSA_CAST_MAX    8
+
+static void pausaoNome(char nomes[][128], int *n, const char *inicio, size_t tam) {
+  while (tam && isspace((unsigned char)*inicio)) { ++inicio; --tam; }
+  while (tam && isspace((unsigned char)inicio[tam - 1])) --tam;
+  if (!tam || tam >= sizeof nomes[0] || *n >= NV_NUVIO_PAUSA_CAST_MAX) return;
+  for (int i = 0; i < *n; ++i) {
+    if (strlen(nomes[i]) == tam && !strncasecmp(nomes[i], inicio, tam)) return;
+  }
+  memcpy(nomes[*n], inicio, tam);
+  nomes[*n][tam] = 0;
+  ++*n;
+}
+
+// CatItem guarda os nomes da equipe em linhas separadas por ", ".
+// Os chips mostram so o nome, mesmo quando a pessoa tem mais de um credito.
+static void pausaoEquipe(char nomes[][128], int *n, const char *inicio) {
+  while (*inicio && *n < NV_NUVIO_PAUSA_CAST_MAX) {
+    const char *fim = strstr(inicio, ", ");
+    pausaoNome(nomes, n, inicio, fim ? (size_t)(fim - inicio) : strlen(inicio));
+    if (!fim) break;
+    inicio = fim + 2;
+  }
+}
+
+static int pausaoElenco(const CatItem *c, char nomes[][128]) {
+  int n = 0;
+  pausaoEquipe(nomes, &n, c->direcao);
+  pausaoEquipe(nomes, &n, c->escrita);
+  for (int i = 0; i < c->nElenco && i < CAT_ELENCO_MAX && n < NV_NUVIO_PAUSA_CAST_MAX; ++i)
+    pausaoNome(nomes, &n, c->elenco[i].nome, strlen(c->elenco[i].nome));
+  return n;
+}
 
 // Os quatro stops CSS (0.6/0.4/0.2/0 em 0/30/60/100%). Cada trecho usa o
 // shader suave de GFX_VEU_CSS. O chapado no fim de cada trecho e a rampa
@@ -264,7 +297,8 @@ static void pausao_desenharNuvio_(Uint32 agora, const PausaoCena *cena, const Ca
   GLuint logo = 0;
   char codigo[64], nomeEp[160], ano[32], metaLinha[224];
   TxtLinha lKick, lTit = { 0 }, lMeta, lEp = { 0 };
-  int temLogo, temCast, i;
+  char nomes[NV_NUVIO_PAUSA_CAST_MAX][128];
+  int temLogo, nNomes = pausaoElenco(c, nomes);
   (void)cena; (void)agora;
 
   // --- VEU: as tres camadas do official (components-32.css:2-19), de baixo
@@ -337,8 +371,7 @@ static void pausao_desenharNuvio_(Uint32 agora, const PausaoCena *cena, const Ca
     alt += NV_NUVIO_PAUSA_SIN_VAO +
            sinopse_bloco_corta(TXT_PLR_CORPO, c->sinopse, 0, 0, 0, -1.0f, 0.0f,
                                larg, NV_NUVIO_PAUSA_SIN_LD, 0.0f, 3);
-  temCast = c->nElenco > 0;
-  if (temCast) {
+  if (nNomes > 0) {
     TxtLinha lr = txt_linha(TXT_CALLOUT, i18n("Elenco"), 128, 128, 128, 255);
     hCast = nuvioPausaAlturaLinha(lr, NV_NUVIO_PAUSA_CAST_ROT_LD);
     alt += NV_NUVIO_PAUSA_CAST_VAO + hCast + NV_NUVIO_PAUSA_CHIP_VAO + NV_NUVIO_PAUSA_CHIP_H;
@@ -378,7 +411,7 @@ static void pausao_desenharNuvio_(Uint32 agora, const PausaoCena *cena, const Ca
     y += sinopse_bloco_corta(TXT_PLR_CORPO, c->sinopse, 179, 179, 179, NV_NUVIO_PAUSA_MARGEM, y,
                              larg, NV_NUVIO_PAUSA_SIN_LD, a, 3);
   }
-  if (temCast) {
+  if (nNomes > 0) {
     float x = NV_NUVIO_PAUSA_MARGEM;
     TxtLinha lr = txt_linha(TXT_CALLOUT, i18n("Elenco"), 128, 128, 128, 255);
     y += NV_NUVIO_PAUSA_CAST_VAO;
@@ -388,8 +421,8 @@ static void pausao_desenharNuvio_(Uint32 agora, const PausaoCena *cena, const Ca
     // 20x36, 28px/40px, um chip por vez ate a margem (nowrap, overflow
     // hidden; components-32.css:148-166 e :381-399). A foto de rosto e do
     // vidro, que continua no Legacy.
-    for (i = 0; i < c->nElenco && i < NV_NUVIO_PAUSA_CAST_MAX; i++) {
-      TxtLinha ln = txt_linha_corta_familia(TXT_LEG_70, c->elenco[i].nome,
+    for (int i = 0; i < nNomes; ++i) {
+      TxtLinha ln = txt_linha_corta_familia(TXT_LEG_70, nomes[i],
                                             255, 255, 255, 255,
                                             larg - NV_NUVIO_PAUSA_CHIP_PAD_X,
                                             TXT_FAMILIA_INTER);
