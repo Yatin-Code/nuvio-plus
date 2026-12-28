@@ -53,6 +53,24 @@ int main(void) {
   CHECA(vistocont_contar(eps, 2, &n) == 1 && n == 1);
   CHECA(vistocont_contar(eps, 3, &n) == 2 && n == 2);
 
+  VcEntrada aliases[] = {
+    { "TT9:1:2", 0, "series", 1 },
+    { "imdb:tt9", 0, "series", 0 },
+    { "tt9", 0, "movie", 0 },
+    { "TMDB:1399", 0, "series", 0 },
+    { "tmdb:1399:1:2", 0, "series", 1 },
+    { "tmdb:1400", 0, "series", 1 },
+    { "TVDB:1399", 0, "series", 0 }
+  };
+  CHECA(vistocont_contar(aliases, 7, &n) == 5 && n == 3);
+  VcEntrada opaque[] = {
+    { "addon:ABC", 0, "series", 1 },
+    { "addon:abc", 0, "series", 0 },
+    { "imdb:abc", 0, "series", 0 },
+    { "abc", 0, "series", 1 }
+  };
+  CHECA(vistocont_contar(opaque, 4, &n) == 4 && n == 2);
+
   // Percentual para o anel.
   CHECA(vistocont_pct(1, 3) == 33 && vistocont_pct(0, 0) == 0 && vistocont_pct(5, 5) == 100);
 
