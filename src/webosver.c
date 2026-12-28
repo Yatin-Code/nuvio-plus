@@ -192,7 +192,7 @@ static int resolver(void) {
   if (v) { major = v; fonte = "nyx"; }
   n = ler(caminhoStarfish, buf, sizeof buf);
   if (n < 0) erro = 1;
-  else if (n) {
+  else if (n && n < (long)sizeof buf - 1) {  // nao inferir versao de arquivo cortado
     v = nv_webos_parse_starfish(buf, linhaStarfish, sizeof linhaStarfish);
     if (!major && v) { major = v; fonte = "starfish"; }
   }

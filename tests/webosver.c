@@ -62,6 +62,21 @@ int main(int argc, char **argv) {
     snprintf(grande + n, sizeof grande - n, "\",\"webos_release\":\"3.9.3\"}");
     CHECK(com(d, grande, NULL) == 0);   // o valor cai alem de 4095 bytes
   }
+  {
+    // O limite de leitura corta "release 5invalid" depois do digito 5.
+    static char star[NV_WEBOS_LEITURA + 32];
+    size_t inicio = NV_WEBOS_LEITURA - 1 - strlen("release 5");
+    memset(star, '\n', inicio);
+    strcpy(star + inicio, "release 5invalid\n");
+    CHECK(com(d, NULL, star) == 0);
+    CHECK(!strcmp(nv_webos_fonte(), "-"));
+    CHECK(com(d, "{\"webos_release\":\"6.0.0\"}", star) == 6);
+    CHECK(!strcmp(nv_webos_fonte(), "nyx"));
+
+    // Uma linha completa imediatamente abaixo do limite continua valida.
+    strcpy(star + inicio - 2, "release 5\n");
+    CHECK(com(d, NULL, star) == 5);
+  }
   // starfish malformado
   CHECK(com(d, NULL, "release abc\n") == 0);
   CHECK(com(d, NULL, "no release here\nRockhopper release 4.10.2-31\n") == 4);
