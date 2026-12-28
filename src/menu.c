@@ -147,11 +147,10 @@ static const char *ROTULOS[MENU_N] = { "Início", "Explorar", "Guia TV", "Busca"
 static int mostra(int i) {
 #ifdef NV_TPK_NUVIO_HOME
   if (menu_nuvio_sidebar()) {
-    // ROOT_SIDEBAR_ITEMS from sidebarNavigationHelpers-01: Home, Search,
-    // Library, Settings. Discover is in Search by default (in_search), and
-    // Legacy-only entries are hidden on this surface without deleting routes.
+    // A barra oficial respeita as preferencias de Agenda e Descobrir.
     return i == MENU_INICIO || i == MENU_BUSCAR || i == MENU_BIBLIOTECA ||
-           i == MENU_AJUSTES || (i == MENU_EXPLORAR && ajustes_local_descobrir() == 1);
+           i == MENU_AJUSTES || (i == MENU_AGENDA && ajustes_menu_agenda()) ||
+           (i == MENU_EXPLORAR && ajustes_local_descobrir() == 1);
   }
 #endif
   switch (i) {
@@ -249,14 +248,22 @@ static int menuNuvioCompacto(void) {
 }
 int menu_nuvio_sidebar(void) { return menu_nuvio_home() || menuNuvioCompacto(); }
 
-// The profile header precedes the route list. Discover is placed after
-// Search when discoverLocation is in_sidebar (sidebarNavigationHelpers-01).
+// ROOT_SIDEBAR_ITEMS de sidebarNavigationHelpers-01, com Descobrir opcional.
 static const int nuvioRotas[] = {
-  MENU_INICIO, MENU_BUSCAR, MENU_EXPLORAR, MENU_BIBLIOTECA, MENU_AJUSTES
+  MENU_INICIO, MENU_EXPLORAR, MENU_BUSCAR, MENU_BIBLIOTECA, MENU_AGENDA, MENU_AJUSTES
 };
 static const char *const nuvioIcones[] = {
-  "nuvio_home", "menu_search", "mt_explorar", "menu_library", "menu_settings"
+  "nuvio_home", "mt_explorar", "menu_search", "menu_library", "mt_agenda", "menu_settings"
 };
+static int nuvioRotaVizinha(int rota, int passo) {
+  int n = (int)(sizeof nuvioRotas / sizeof *nuvioRotas);
+  int pos = 0;
+  while (pos < n && nuvioRotas[pos] != rota) ++pos;
+  for (int i = pos + passo; i >= 0 && i < n; i += passo)
+    if (mostra(nuvioRotas[i])) return nuvioRotas[i];
+  return -1;
+}
+
 static const char *nuvioRotulo(int rota) {
   return rota == MENU_EXPLORAR ? "Descobrir" : ROTULOS[rota];
 }
@@ -525,7 +532,8 @@ static void desenhaMenuNuvioCompacto(void) {
     if (aberto) ponteiro_alvo(perfil.x, perfil.y, perfil.w, perfil.h,
                                ponteiroLinha, NULL, MENU_RODAPE, 0);
   }
-  int y0 = visiveis() == 5 ? 296 : 359;
+  // Centraliza de quatro a seis linhas sem cortar a ultima.
+  int y0 = 359 - 63 * (visiveis() - 4);
   for (int k = 0, pos = 0; k < (int)(sizeof nuvioRotas / sizeof *nuvioRotas); k++) {
     const int rota = nuvioRotas[k];
     if (!mostra(rota)) continue;
@@ -544,7 +552,7 @@ static void desenhaMenuNuvioCompacto(void) {
     if (aberto) ponteiro_alvo(item.x, item.y, item.w, item.h, ponteiroLinha, NULL, rota, 0);
   }
 }
-// Official fixed rail: always visible, 144px wide, with the four root items
+// Official fixed rail: always visible, 144px wide, with the root items
 // centred vertically. Opening grows it to 392px over 350ms and fades the
 // rgba(0,0,0,0.5) scrim under it; the focused row becomes #303030 and expanded
 // labels and colours follow components-07.css.
@@ -758,16 +766,12 @@ void menu_evento(const SDL_Event *e) {
       escolher();
     } else if (k == SDLK_DOWN || k == SDLK_UP) {
       int passo = k == SDLK_DOWN ? 1 : -1;
-      int n = (int)(sizeof nuvioRotas / sizeof *nuvioRotas);
-      int pos = 0;
       if (linha == MENU_RODAPE) {
         if (passo > 0) linha = MENU_INICIO;
         return;
       }
-      while (pos < n && nuvioRotas[pos] != linha) pos++;
-      for (int i = pos + passo; i >= 0 && i < n; i += passo) {
-        if (mostra(nuvioRotas[i])) { linha = nuvioRotas[i]; return; }
-      }
+      int vizinha = nuvioRotaVizinha(linha, passo);
+      if (vizinha >= 0) { linha = vizinha; return; }
       if (passo < 0 && menuNuvioCompacto() && perfis_item_ativo()) linha = MENU_RODAPE;
     }
     return;

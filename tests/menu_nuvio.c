@@ -15,7 +15,7 @@
 #define app_na_home nuvio_test_home
 #define ajustes_menu_explorar nuvio_test_sim
 #define ajustes_menu_guia nuvio_test_sim
-#define ajustes_menu_agenda nuvio_test_sim
+#define ajustes_menu_agenda nuvio_test_agenda
 #define ajustes_menu_perfil nuvio_test_sim
 #include "../src/menu.c"
 #include <assert.h>
@@ -30,7 +30,8 @@ const ColFolder *stub_folder(int i) {
 static int layoutTeste = HOME_LAYOUT_MODERNA, topoTeste, recolhidaTeste, naHomeTeste = 1;
 int nuvio_test_layout(void) { return layoutTeste; }
 int nuvio_test_topo(void) { return topoTeste; }
-static int compactaTeste, classicoTeste, gridTeste, discoverTeste;
+static int compactaTeste, classicoTeste, gridTeste, discoverTeste, agendaTeste;
+int nuvio_test_agenda(void) { return agendaTeste; }
 int nuvio_test_discover(void) { return discoverTeste; }
 int nuvio_test_recolhida(void) { return recolhidaTeste; }
 int nuvio_test_modern_sidebar(void) { return compactaTeste; }
@@ -59,18 +60,10 @@ int main(void) {
          !mostra(MENU_AGENDA) && !mostra(MENU_PERFIL));
   assert(mostra(MENU_INICIO) && mostra(MENU_BUSCAR) &&
          mostra(MENU_BIBLIOTECA) && mostra(MENU_AJUSTES));
-  // CLONE-01 (official photo 08): the expanded rail is exactly four entries
-  // in Home / Search / Library / Settings order. The focused double ring is
-  // drawn in src/menu.c under the flag.
+  // With Calendar hidden, the rail has the four core entries.
   { int ordem[4] = { MENU_INICIO, MENU_BUSCAR, MENU_BIBLIOTECA, MENU_AJUSTES };
     for (int k = 0; k < 4; k++) assert(mostra(ordem[k])); }
 
-  // 01.2 evidence: build/home-comparison/official-nuvio.png is the official
-  // 1.4.9 Home capture (1920x1080). Its rail shows exactly four icons — Home,
-  // Search, Library, Settings — and no avatar/profile in the rail or a top
-  // bar; build/detail-comparison/r4/official-play.png and the official source
-  // picker show no rail at all. No capture shows an official profile entry,
-  // so no placement is invented: our Moderna rail already matches.
   { int visiveisNuvio = 0;
     for (int d = 0; d < MENU_N; d++) if (mostra(d)) visiveisNuvio++;
     assert(visiveisNuvio == 4);
@@ -162,11 +155,21 @@ int main(void) {
   assert(menu_pediu_trocar() && menu_destino() == MENU_INICIO);
   discoverTeste = 1;
   menu_abrir();
-  tecla(SDLK_DOWN); assert(linha == MENU_BUSCAR);
   tecla(SDLK_DOWN); assert(linha == MENU_EXPLORAR);
+  tecla(SDLK_DOWN); assert(linha == MENU_BUSCAR);
   tecla(SDLK_DOWN); assert(linha == MENU_BIBLIOTECA);
   tecla(SDLK_AC_BACK);
   discoverTeste = 0;
+  agendaTeste = 1;
+  menu_abrir();
+  tecla(SDLK_DOWN); assert(linha == MENU_BUSCAR);
+  tecla(SDLK_DOWN); assert(linha == MENU_BIBLIOTECA);
+  tecla(SDLK_DOWN); assert(linha == MENU_AGENDA);
+  tecla(SDLK_RETURN);
+  assert(!menu_aberto() && menu_escolheu() && menu_mudou_destino());
+  assert(menu_destino() == MENU_AGENDA);
+  menu_definir_destino(MENU_INICIO);
+  agendaTeste = 0;
   layoutTeste = HOME_LAYOUT_PADRAO; classicoTeste = 1;
   assert(menu_nuvio_sidebar() && !mostra(MENU_GUIA));
   compactaTeste = 0;
@@ -212,6 +215,7 @@ int main(void) {
   layoutTeste = HOME_LAYOUT_MODERNA; topoTeste = 1;
   assert(!menu_nuvio_home()); topoTeste = 0;
   naHomeTeste = 0;
+  agendaTeste = 1;
   assert(!menu_nuvio_home() && mostra(MENU_AGENDA));
 
   puts("PASS nuvio sidebar: stock order, 144/392px rail, Right and Back return, OK selects");
