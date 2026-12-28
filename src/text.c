@@ -33,7 +33,7 @@
 
 typedef struct {
   char chave[288];
-  unsigned long hash;   // FNV-1a da chave, para pular o strcmp
+  unsigned long long hash;  // FNV-1a da chave e do restante do texto
   TxtLinha linha;
   float larg;           // txt_tracking: a largura com o espacamento
   unsigned long uso;
@@ -1679,22 +1679,26 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   } else snprintf(pre, sizeof pre, "T%d|", (int)(*trk * 100.0f + (*trk < 0 ? -0.5f : 0.5f)));
 
   char chave[288];
+  int limiteTexto = camada ? 226 : 232;
   // A VARIANTE CJK entra na chave: o mesmo hanzi tem forma de japones, de chines
   // simplificado e de tradicional (ver Escrita), e trocar o idioma da interface
   // nao pode devolver a textura da lingua anterior.
   if (camada)
-    snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%.226s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
-             (int)familia, (int)estilo, enfase & 3, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+    snprintf(chave, sizeof chave, "%sE%dF%d:%d:%d:%d:%d|%02x%02x%02x|%.*s", pre, (int)(escCam * 100.0f + 0.5f), pisoCam[camada],
+             (int)familia, (int)estilo, enfase & 3, (int)variacaoCjk(), r & 255, g & 255, b & 255, limiteTexto, s);
   else
-    snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%.232s", pre, (int)familia,
-             (int)estilo, enfase & 3, (int)variacaoCjk(), r & 255, g & 255, b & 255, s);
+    snprintf(chave, sizeof chave, "%s%d:%d:%d:%d|%02x%02x%02x|%.*s", pre, (int)familia,
+             (int)estilo, enfase & 3, (int)variacaoCjk(), r & 255, g & 255, b & 255, limiteTexto, s);
 
-  // Hash da chave para evitar o strcmp em quase todas as entradas: a busca
-  // roda para CADA linha de CADA quadro, e comparar 288 bytes centenas de
-  // vezes por quadro custa mais que o desenho.
-  unsigned long h = 2166136261UL;
-  { const char *p = chave;
-    for (; *p; p++) { h ^= (unsigned char)*p; h *= 16777619UL; } }
+  // A chave guarda um prefixo, mas a textura contem a linha inteira. Inclua
+  // no hash a parte que nao cabe na chave, para distinguir finais diferentes.
+  unsigned long long h = 14695981039346656037ull;
+  const char *p = chave;
+  for (; *p; p++) { h ^= (unsigned char)*p; h *= 1099511628211ull; }
+  for (p = s + strnlen(s, (size_t)limiteTexto); *p; p++) {
+    h ^= (unsigned char)*p;
+    h *= 1099511628211ull;
+  }
 
   // Sondagem a partir de h % MAX_LINHAS, e nao varredura das 256 entradas.
   // Esta busca roda para CADA linha de CADA quadro; a varredura completa
@@ -1708,7 +1712,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   // strcmp de qualquer forma.
   int livre = -1;
   for (int k = 0; k < MAX_LINHAS; k++) {
-    int i = (int)((h + (unsigned long)k) % MAX_LINHAS);
+    int i = (int)((h + (unsigned)k) % MAX_LINHAS);
     if (!cache[i].ocupado) { livre = i; break; }
     if (cache[i].hash == h && strcmp(cache[i].chave, chave) == 0) {
       cache[i].uso = ++relogio;
