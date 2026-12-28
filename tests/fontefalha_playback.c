@@ -276,6 +276,21 @@ static void ultimoQuadroSobreviveAoBackendZerado(void) {
   tentarProximaFonteVOD(); assert(retomadas == 1 && retomada == 234.25);
   concluirWorker(); processarFonteJob();
 }
+static void zeroInicialPreservaRetomadaAnterior(void) {
+  resetar();
+  guardarPosicaoFonteFalha();
+  falhou = 1; tentarProximaFonteVOD();
+  assert(paradas == 1 && retomadas == 0 && worker);
+  concluirWorker(); processarFonteJob();
+}
+static void retryRecuperaUltimaPosicaoValida(void) {
+  resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+  fonteVODTentativas = 1; tocou = 1;
+  posicao = 123.5; guardarPosicaoFonteFalha();
+  posicao = 0.0; falhou = 1; tentarProximaFonteVOD();
+  assert(aberturas == 1 && paradas == 1 && retomadas == 1 && retomada == 123.5);
+  assert(eventoRetomada < eventoParada);
+}
 static void seekParaInicioRetomaZero(void) {
   resetar(); posicao = 100.0; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == 100.0);
   posicao = 0.0; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == 0.0);
@@ -400,6 +415,7 @@ static void autoplayPostOpenRetry(void) {
 int main(int argc, char **argv) {
   assert(argc == 2); fontefalha_dir(argv[1]); assert(!fontefalha_ativa());
   autoplayPostOpenRetry();
+  zeroInicialPreservaRetomadaAnterior(); retryRecuperaUltimaPosicaoValida();
   erroRetomaAntesDeParar(); ultimoQuadroSobreviveAoBackendZerado(); seekParaInicioRetomaZero();
   amostrasInvalidasNaoSubstituemQuadro(); prazoDeAbertura();
   sinaisQueNaoTrocamFonte(); respostaObsoletaNaoGastaSessaoAtual();

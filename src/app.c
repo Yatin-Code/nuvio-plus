@@ -3279,7 +3279,10 @@ static void guardarPosicaoFonteFalha(void) {
       aguardandoFonte == 0 && video_pronto() && !video_reconectando() &&
       !video_falhou() && !player_fonte_falhou()) {
     double pos = video_pos();
-    if (pos >= 0.0 && isfinite(pos)) fonteFalhaPos = pos;
+    // Zero no primeiro quadro nao substitui a retomada gravada no player.
+    // Depois de uma posicao valida, zero pode ser um seek real para o inicio.
+    if (isfinite(pos) && (pos > 0.0 || (pos == 0.0 && fonteFalhaPos >= 0.0)))
+      fonteFalhaPos = pos;
   }
 }
 // One fresh addon query per interrupted VOD; silent workers have a deadline.
@@ -3427,8 +3430,10 @@ static void tentarProximaFonteVOD(void) {
     const Stream *s = stream_item(atual);
     if (s && s->url[0]) {
       double pos = video_pos();
+      // A falha pode zerar o backend antes da tentativa com a mesma URL.
+      if (!isfinite(pos) || pos <= 0.0) pos = fonteFalhaPos;
       fonteVODRetentou = 1;
-      if (pos >= 0.0 && isfinite(pos)) player_definir_retomada_fonte(pos);
+      if (pos >= 0.0) player_definir_retomada_fonte(pos);
       player_voltar_a_esperar();
       player_definir_fonte(s->url);
       fonteVODDesde = SDL_GetTicks();
