@@ -74,6 +74,8 @@ const CatEp *player_proximo_episodio(void);
 int player_regra_proximo(double posSeg, double durSeg, double cred);
 // Mesma janela do cartao, antecipada em segundos reais (0 = agora).
 int player_janela_proximo(double antecedencia);
+// Deslocamento vertical da lista de capitulos, em pixels do painel.
+float player_chapters_scroll(float scroll, int foco, float passo, float altura, float janela);
 // Base (y, tela de 1080) da legenda principal: sobe para 690 so com o cartao
 // do proximo episodio NA TELA (posplay_sobre_video), e volta no quadro em que
 // ele some — dispensado, aceito ou contagem encerrada (2.0.3).

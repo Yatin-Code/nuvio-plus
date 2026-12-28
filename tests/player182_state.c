@@ -10,7 +10,22 @@
 #include <math.h>
 #include <stdio.h>
 
+static void test_chapters_scroll(void) {
+  const float scales[] = {0.5f, 0.75f, 1.0f, 2.0f};
+  for (unsigned i = 0; i < sizeof scales / sizeof scales[0]; ++i) {
+    float s = scales[i], step = 112.0f * s, row = 96.0f * s, viewport = 948.0f * s;
+    float scroll = player_chapters_scroll(0, 9, step, row, viewport);
+    assert(scroll == 156.0f * s);
+    assert(9 * step + row - scroll == viewport);
+    assert(player_chapters_scroll(scroll, 8, step, row, viewport) == scroll);
+    assert(player_chapters_scroll(scroll, 1, step, row, viewport) == step);
+    assert(player_chapters_scroll(scroll, 0, step, row, viewport) == 0);
+  }
+}
+
 int main(void) {
+  test_chapters_scroll();
+
   // ---- RESUME (watchProgress.js resolveWatchProgressResumePositionMs) ----
   // Saved seconds resume only when the catalog percent agrees with them.
   assert(player_regra_retomada_inicial(612.345, 1800, 34, 90) == 612.345);

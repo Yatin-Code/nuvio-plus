@@ -3648,6 +3648,13 @@ static int transporteMoverLinha(int direcao) {
 static double credJanelaDe(double durSeg) { return intro_creditos_janela(durSeg); }
 static double credJanela(void) { return credJanelaDe(duracaoSeg); }
 
+// Todas as medidas usam a mesma escala do retangulo da lista.
+float player_chapters_scroll(float scroll, int foco, float passo, float altura, float janela) {
+  float topo = foco * passo;
+  float minimo = fminf(topo, topo + altura - janela);
+  return fmaxf(0.0f, fmaxf(minimo, fminf(topo, scroll)));
+}
+
 // A REGRA SOZINHA, sem o estado do player e sem log: e o que o teste consegue
 // chamar. player_janela_proximo(0) abaixo e ela mais a leitura das duas fontes de
 // marcador e as duas linhas de diagnostico.
@@ -6860,9 +6867,9 @@ static void nuvioChaptersDesenhar(void) {
   // Sem botao Fechar desenhado: o relogio do OSD mora no canto superior
   // direito e o cobriria; Voltar fecha (mesmo padrao do dialogo de velocidade).
   topo = pad + 44.0f * s + 32.0f * s; fim = h - 8.0f * s;
-  { float focoY = (float)chaptersFocusIndex * stride, janela = (fim - topo) / s;
-    chaptersScroll = fmaxf(focoY + rowH / s - janela, fminf(focoY, chaptersScroll)); }
-  float y = topo - chaptersScroll * s;
+  chaptersScroll = player_chapters_scroll(chaptersScroll, chaptersFocusIndex,
+                                          stride, rowH, fim - topo);
+  float y = topo - chaptersScroll;
   gfx_recorte(contentX, topo, contentW, fim - topo);
   for (i = 0; i < n; i++) {
     GfxRect r = { contentX, y, contentW, rowH };
