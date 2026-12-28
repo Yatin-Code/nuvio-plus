@@ -3646,7 +3646,13 @@ static int transporteMoverLinha(int direcao) {
 // aceito), 22 min -> 198 s (antes 300 s = 23% do episodio), 45 min+ -> 300 s.
 // O teto de 10 min para episodio longo saiu: dez minutos antes do fim e o #34.
 static double credJanelaDe(double durSeg) { return intro_creditos_janela(durSeg); }
-static double credJanela(void) { return credJanelaDe(duracaoSeg); }
+static int credAceitoProximo(double durSeg, double cred, double janela) {
+  if (cred <= 1.0 || !isfinite(cred)) return 0;
+  if (cred < durSeg) return durSeg - cred <= janela;
+  // Um marcador logo depois do fim pode vir de outro corte. Uma diferenca
+  // muito maior conserva a protecao para duracao informada errada.
+  return cred - durSeg > janela;
+}
 
 // Todas as medidas usam a mesma escala do retangulo da lista.
 float player_chapters_scroll(float scroll, int foco, float passo, float altura, float janela) {
@@ -3660,7 +3666,7 @@ float player_chapters_scroll(float scroll, int foco, float passo, float altura, 
 // marcador e as duas linhas de diagnostico.
 int player_regra_proximo(double posSeg, double durSeg, double cred) {
   if (durSeg <= 1.0) return 0;
-  if (cred > 1.0 && durSeg - cred <= credJanelaDe(durSeg))
+  if (credAceitoProximo(durSeg, cred, credJanelaDe(durSeg)))
     return posSeg >= cred;   // marcador aceito: ele manda, e so ele
   // SEM MARCADOR: TEMPO FIXO antes do fim, nunca porcentagem (2.0.3, dono).
   // Era "os 2 min finais"; agora sao os creditos tipicos (intro_fim_estimado:
@@ -3880,10 +3886,8 @@ int player_janela_proximo(double antecedencia) {
   // painel de filme — duas leituras diferentes do mesmo arquivo.
   double cred = credEfetivo();
   if (cred > 1.0) {
-    // SANIDADE: ver a nota de credJanela acima. Marcador que sobra mais que a
-    // janela nao e credito, e dado errado — cai na regra de baixo.
-    double resta = duracaoSeg - cred, janela = credJanela();
-    int aceito = resta <= janela;
+    double resta = duracaoSeg - cred, janela = credJanelaDe(duracaoSeg);
+    int aceito = credAceitoProximo(duracaoSeg, cred, janela);
     // UMA LINHA POR MARCADOR, e nao por quadro. Os dois lados sao registrados
     // de proposito: so o recusado aparecia no log, e por isso "ainda aparece
     // antes do final" nao tinha como ser medido — nao dava para saber se quem

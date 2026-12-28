@@ -97,6 +97,11 @@ int main(void) {
   // Rejected marker (starts too early for the duration): falls back to estimate.
   assert(!player_regra_proximo(500, 1500, 1100));   // 1000 s left, refused marker
   assert(player_regra_proximo(1450, 1500, 1100));   // estimate still fires at end
+  // Credits from a longer release should not hide the next-episode card.
+  assert(!player_regra_proximo(2377, 2428, 2506));
+  assert(player_regra_proximo(2378, 2428, 2506));
+  assert(player_regra_proximo(2405, 2428, 2506));
+  assert(player_regra_proximo(2378, 2428, 2428));
   // Marker past the reported duration still resolves by absolute position:
   // posSeg is real seconds and can pass a wrong (short) duration.
   assert(!player_regra_proximo(530, 536, 1335));
