@@ -468,11 +468,20 @@ void tmdb_browse_receber_pagina(const char *chave, const TmdbBrowseFileira *f) {
   if (!aberto || estado != TMB_PRONTO || !chave || !f) return;
   for (i = 0; i < nFs && strcmp(fs[i].chave, chave); i++);
   if (i >= nFs) return;
-  fs[i].carregando = 0;
-  for (t = 0; t < f->n && fs[i].n < NV_TMB_ITENS_MAX; t++)
-    fs[i].itens[fs[i].n++] = f->itens[t];
-  fs[i].pagina = f->pagina;
-  fs[i].temMais = f->temMais;
+  TmdbBrowseFileira *destino = &fs[i];
+  destino->carregando = 0;
+  // O TMDB pode repetir um titulo na mudanca de pagina. Nao ocupa outra
+  // vaga nem altera o indice dos cartazes que ja estao na fileira.
+  for (t = 0; t < f->n && t < NV_TMB_ITENS_MAX && destino->n < NV_TMB_ITENS_MAX; t++) {
+    const TmdbBrowseItem *item = &f->itens[t];
+    int existente;
+    if (!item->id[0]) continue;
+    for (existente = 0; existente < destino->n; existente++)
+      if (!strcmp(destino->itens[existente].id, item->id)) break;
+    if (existente == destino->n) destino->itens[destino->n++] = *item;
+  }
+  destino->pagina = f->pagina;
+  destino->temMais = f->temMais && destino->n < NV_TMB_ITENS_MAX;
 }
 
 void tmdb_browse_restaurar(void) {
