@@ -92,6 +92,7 @@ int perfis_ativo(void) { return perfilAtivo; }
 
 // CONTA Nuvio falsa: o nome do arquivo da copia muda com ela. "" = uso local.
 static char contaAtiva[32];
+static void mudarPerfil(void) { perfilAtivo = 2; }
 const char *sessao_usuario(void) { return contaAtiva; }
 
 static const char *LISTAS_DUAS =
@@ -622,6 +623,19 @@ int main(void) {
 
   // ---- 13. ESCRITA VENCIDA: logout no meio; escolhedor de outro dono. ----
   printf("== 13. escrita vencida\n");
+  {
+    LstMembro m[2] = { { 1049904, 1, 0 }, { 2200311, 0, 1 } };
+    redeIniciar();
+    CONFERE(lst_membro_aplicar("ttbad", "movie", m, 2) < 0 && !nPost,
+            "identificador invalido nao gera POST");
+    redeIniciar();
+    postGatilho = mudarPerfil;
+    int r = lst_membro_aplicar("tt0133093", "movie", m, 2);
+    CONFERE(r == -1 && nPost == 1, "troca de perfil invalida a escrita em voo");
+    CONFERE(dstoreAchar("listas-remotas-u626f62-p2.txt") < 0,
+            "escrita antiga nao cria copia para o novo perfil");
+    perfilAtivo = 1;
+  }
   redeIniciar();
   { // (a) logout DURANTE os POSTs: o primeiro sai, o segundo nao.
     LstMembro m[2] = { { 1049904, 1, 0 }, { 2200311, 0, 1 } };

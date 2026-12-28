@@ -1516,13 +1516,10 @@ static int lstListaAchar(long traktId) {
   return -1;
 }
 
-static void copiaMembroAjustar(long traktId, const char *imdb, int entrar, const char *dono, unsigned long long cred) {
-  pthread_mutex_lock(&trava);
+// Chamado com as travas da sessao e das listas.
+static void copiaMembroAjustar(long traktId, const char *imdb, int entrar) {
   int k = lstListaAchar(traktId);
-  // A ligacao confere DE NOVO: entre o POST e aqui a credencial pode ter
-  // mudado — escrita de uma conta nao deve sobrar no arquivo de outra.
-  if (k >= 0 && !remotas[k].pendente && !donoMudou(dono) && !strcmp(dono, arquivoLido) &&
-      cred == trakt_credencial_geracao() && remotaLigacao == trakt_cache_marca()) {
+  if (k >= 0 && !remotas[k].pendente && remotaLigacao == trakt_cache_marca()) {
     int pos = -1;
     for (int m = 0; m < remotas[k].nMembro; m++)
       if (!strcmp(remotas[k].membro[m], imdb)) { pos = m; break; }
@@ -1539,7 +1536,6 @@ static void copiaMembroAjustar(long traktId, const char *imdb, int entrar, const
     }
     gravarRemotas();
   }
-  pthread_mutex_unlock(&trava);
 }
 
 int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n) {
@@ -1581,10 +1577,18 @@ int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, i
     if (!perfis_sessao_atual(sessao) || trakt_credencial_geracao() != credCap || trakt_sessao_e_morta()) return -1;
     r = rede_postar_st(url, 20, cab, corpo, &st);
     free(r);
-    if (!perfis_sessao_atual(sessao) || trakt_credencial_geracao() != credCap) return -1;   // saiu no meio: para
-    if (st < 200 || st >= 300) continue;
-    pedidos++;
-    copiaMembroAjustar(v[i].traktId, id, v[i].desejada, dono, credCap);
+    // A sessao ou o dono podem ter mudado enquanto o servidor respondia.
+    if (!perfis_sessao_travar(sessao)) return -1;
+    pthread_mutex_lock(&trava);
+    int atual = !donoMudou(dono) && !strcmp(arquivoLido, dono) &&
+                trakt_credencial_geracao() == credCap && !trakt_sessao_e_morta();
+    if (atual && st >= 200 && st < 300) {
+      pedidos++;
+      copiaMembroAjustar(v[i].traktId, id, v[i].desejada);
+    }
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+    if (!atual) return -1;
   }
   if (diffs && !pedidos) return -1;   // havia diferenca e nada pôde sair
   return pedidos;
