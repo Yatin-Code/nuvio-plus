@@ -99,6 +99,8 @@
 #include "contapend.h"
 #include "vistonao.h"
 #include "contalib.h"
+#include "progresso.h"
+#include "libstatusauto.h"
 #include "fileiras.h"
 #include "nuvem.h"
 #include "recomenda.h"
@@ -3590,6 +3592,9 @@ static void trocarSalvosDePerfil(void) {
 // Cada "+"/tirar (salvos_definir, de qualquer tela) entra no jornal da conta e
 // sai num fio. Sem conta, contapend nao registra nada.
 static void salvoParaConta(const CatItem *ci, int salvo) {
+  // Entrada da automacao do estado (T021): a biblioteca mudou, e um titulo
+  // salvo agora com historico no disco nasce com o estado que ela implica.
+  libstatusauto_marcar();
   if (!ci || !sessao_logada()) return;
   if (contapend_lista(ci->imdb, ci->tipo, ci->titulo, ci->poster, salvo))
     contapend_chutar();
@@ -3603,6 +3608,31 @@ static int statusParaConta(const SalvoItem *item) {
   if (r >= 0) contapend_chutar();
   return r;
 }
+
+// ---- AUTOMACAO DO ESTADO LOCAL (T021, libstatusauto.h) ----------------------
+// As fontes da passada: os vistos com instante da conta e o dono do jornal.
+// Copia SIM, ponteiro nao: a passada pode rodar enquanto o ciclo de sync troca
+// o vetor de vistos (contalib_ler_vistos da free no antigo), entao a copia vem
+// travada por contalib_copiar_vistos e vira valor, nao referencia.
+static int fonteVistosAuto(LibStatusVistoLinha *saida, int max) {
+  ContaVisto *copa;
+  int n, i;
+  if (!saida || max <= 0) return 0;
+  copa = (ContaVisto *)malloc(sizeof(ContaVisto) * (size_t)max);
+  if (!copa) return 0;
+  n = contalib_copiar_vistos(copa, max);
+  for (i = 0; i < n; i++) {
+    snprintf(saida[i].id, sizeof saida[i].id, "%s", copa[i].id);
+    snprintf(saida[i].tipo, sizeof saida[i].tipo, "%s", copa[i].tipo);
+    saida[i].temporada = copa[i].temporada;
+    saida[i].episodio = copa[i].episodio;
+    saida[i].vistoMs = copa[i].vistoMs;
+  }
+  free(copa);
+  return n;
+}
+
+static const char *donoAuto(void) { return sessao_logada() ? sessao_usuario() : ""; }
 
 // Finish under the outgoing identity. Selection advances the session epoch
 // immediately afterwards; old jobs may finish but cannot update the new UI.
@@ -3872,6 +3902,13 @@ int app_iniciar(const char *dirArte) {
   // o pull da biblioteca e dos vistos respeita o que a pessoa mudou aqui.
   salvos_ao_definir(salvoParaConta);
   salvos_status_ao_registrar(statusParaConta);
+  // A automacao do estado (T021): os vistos com instante vêm da conta, o dono
+  // do jornal e a sessao ativa, e as tres lojas de entrada (progresso, vistos,
+  // mapa de episodios) avisam quando mudam. app_atualizar chama o tick.
+  libstatusauto_fontes(fonteVistosAuto, donoAuto);
+  prog_ao_mudar_entrada(libstatusauto_marcar);
+  contalib_ao_mudar_entrada(libstatusauto_marcar);
+  vistoep_ao_mudar_entrada(libstatusauto_marcar);
   contalib_filtros(contapend_lista_oculta, contapend_visto_oculto);
   // DESMARCAR GANHA (vistonao.h): o que a pessoa desmarcou nesta TV fica
   // guardado por perfil e barra o "visto" de qualquer fonte (Trakt, conta,
@@ -5134,6 +5171,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // Login e escolha de perfil retornam cedo; a atividade da conta anterior
   // precisa sair antes deles, junto de qualquer modal/pedido ja enfileirado.
   ilhacart_validar_identidade();
+  // A automacao do estado (T021) corre antes dos returns cedo tambem: as lojas
+  // que ela le sao do perfil ativo e a passada so sobe estado, entao e segura
+  // em qualquer tela e nao pode ficar presa atras de um modal de login.
+  libstatusauto_tocar();
   // Animacoes reduzidas valem para TODA mola e rampa do app (anim.h), nao so
   // para as telas que lembravam de perguntar. Uma leitura por quadro.
   anim_politica_reduzida = ajustes_animacoes_reduzidas();
