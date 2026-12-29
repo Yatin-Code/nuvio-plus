@@ -1,0 +1,200 @@
+// T136: decodeMdbHistoryReceipt (mdbListHistoryReceiptDisjointIds.test.mjs)
+// — recibos disjuntos casam, conflitantes/ambiguos rejeitam tudo.
+#include "../src/mdbrecibo.h"
+#include "../src/idirmaos.h"
+#include <stdio.h>
+#include <string.h>
+
+static int falhas;
+static void confere(const char *oQue, int ok) {
+  printf("%s %s\n", ok ? "ok   " : "FALHA", oQue);
+  if (!ok) falhas++;
+}
+static MdbAlvo episodio(const char *imdb, int ep) {
+  MdbAlvo a;
+  memset(&a, 0, sizeof a);
+  a.episodio = 1;
+  snprintf(a.ids.imdb, sizeof a.ids.imdb, "%s", imdb);
+  a.season = 1;
+  a.episode = ep;
+  a.watchedAtMs = 1765332060000LL;
+  return a;
+}
+static MdbAlvo filme(const char *imdb, long tmdb) {
+  MdbAlvo a;
+  memset(&a, 0, sizeof a);
+  snprintf(a.ids.imdb, sizeof a.ids.imdb, "%s", imdb);
+  a.ids.tmdb = tmdb;
+  a.season = a.episode = -1;
+  a.watchedAtMs = 1765332060000LL;
+  return a;
+}
+#define W "2026-12-10T03:01:00.838Z"
+
+int main(void) {
+  MdbAlvo mud[6], conf[8];
+  int nConf, completo, snapshot, rc, i;
+
+  // Serie ao vivo: show devolve mdblist+tmdb, sem imdb; 6 plays disjuntos.
+  for (i = 0; i < 6; i++) mud[i] = episodio("tt32245002", i + 1);
+  rc = mdbrecibo_decodificar(
+      "{\"updated\":{\"movies\":0,\"shows\":0,\"seasons\":0,\"episodes\":6},"
+      "\"not_found\":{\"movies\":[],\"shows\":[],\"seasons\":[],\"episodes\":[]},"
+      "\"plays\":["
+      "{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135297,\"tvdb\":10484569},\"season\":1,\"number\":1,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529},\"added\":true},"
+      "{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135298,\"tvdb\":10484570},\"season\":1,\"number\":2,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529},\"added\":true},"
+      "{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135299,\"tvdb\":10484571},\"season\":1,\"number\":3,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529},\"added\":true},"
+      "{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135300,\"tvdb\":10484572},\"season\":1,\"number\":4,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529},\"added\":true},"
+      "{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135301,\"tvdb\":10484573},\"season\":1,\"number\":5,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529},\"added\":true},"
+      "{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135302,\"tvdb\":10484574},\"season\":1,\"number\":6,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529},\"added\":true}]}",
+      mud, 6, 0, conf, 8, &nConf, &completo, &snapshot);
+  confere("serie disjunta: rc 0, completo, sem snapshot", rc == 0 && completo && !snapshot);
+  confere("serie disjunta: 6 confirmados", nConf == 6);
+  confere("serie disjunta: ids mesclados do 1o",
+          !strcmp(conf[0].ids.imdb, "tt32245002") && conf[0].ids.tmdb == 217529 &&
+              !strcmp(conf[0].ids.mdblist, "3fgeh"));
+  confere("serie disjunta: epTmdb/epTvdb do 1o",
+          conf[0].epTmdb == 4135297 && conf[0].epTvdb == 10484569);
+  confere("serie disjunta: watched_at lido", conf[0].watchedAtMs > 0);
+
+  // Os confirmados alimentam os grupos de irmaos mdblist (T135).
+  mdbrecibo_registrar_irmaos(conf, nConf);
+  {
+    char irmaos[8][IDIRMAOS_ALIAS_MAX];
+    int ni = idirmaos_irmaos("mdblist", "tt32245002", irmaos, 8);
+    confere("irmaos mdblist registrados", ni == 3);
+    idirmaos_limpar("mdblist");
+  }
+
+  // Filme disjunto: resposta omite o imdb.
+  {
+    MdbAlvo m1 = filme("tt1234567", 0);
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":[],\"shows\":[],\"seasons\":[],\"episodes\":[]},"
+        "\"plays\":[{\"type\":\"movie\",\"ids\":{\"mdblist\":\"abcde\",\"tmdb\":98765},\"watched_at\":\"" W "\",\"added\":true}]}",
+        &m1, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("filme disjunto casa", rc == 0 && nConf == 1 && completo);
+    confere("filme disjunto: ids mesclados",
+            !strcmp(conf[0].ids.imdb, "tt1234567") && conf[0].ids.tmdb == 98765 &&
+                !strcmp(conf[0].ids.mdblist, "abcde"));
+  }
+
+  // Conflito: imdb divergente; e tmdb divergente com imdb conhecido.
+  {
+    MdbAlvo m1 = filme("tt123", 0);
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt999\",\"tmdb\":999},\"watched_at\":\"" W "\"}]}",
+        &m1, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("conflito de imdb rejeita", rc == -1);
+    MdbAlvo m2 = filme("tt123", 123);
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"mdblist\":\"xyz\",\"tmdb\":999},\"watched_at\":\"" W "\"}]}",
+        &m2, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("conflito de tmdb rejeita", rc == -1);
+  }
+
+  // Ambiguos: dois titulos disjuntos, um candidato so nao decide.
+  {
+    MdbAlvo duas[2];
+    duas[0] = episodio("tt111", 1);
+    duas[1] = episodio("tt222", 1);
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"episodes\":1},\"plays\":[{\"type\":\"episode\",\"watched_at\":\"" W "\",\"season\":1,\"number\":1,\"show\":{\"mdblist\":\"x\",\"tmdb\":555}}]}",
+        duas, 2, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("ambiguo serie rejeita", rc == -1);
+    MdbAlvo doisFilmes[2];
+    doisFilmes[0] = filme("tt111", 0);
+    doisFilmes[1] = filme("tt222", 0);
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"mdblist\":\"x\",\"tmdb\":555},\"watched_at\":\"" W "\"}]}",
+        doisFilmes, 2, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("ambiguo filme rejeita", rc == -1);
+  }
+
+  // Desambiguacao: uma serie tem tmdb conflitante, a outra casa.
+  {
+    MdbAlvo duas[2];
+    duas[0] = episodio("tt111", 1);
+    duas[0].ids.tmdb = 100;
+    duas[1] = episodio("tt222", 1);
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"episodes\":1},\"plays\":[{\"type\":\"episode\",\"watched_at\":\"" W "\",\"season\":1,\"number\":1,\"show\":{\"mdblist\":\"b\",\"tmdb\":200}}]}",
+        duas, 2, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("misto desambiguado: tt222", rc == 0 && nConf == 1 &&
+            !strcmp(conf[0].ids.imdb, "tt222") && conf[0].ids.tmdb == 200);
+  }
+
+  // Fallback episodioTmdbId quando os ids da obra sao disjuntos.
+  {
+    MdbAlvo alvo = episodio("tt333", 1);
+    alvo.epTmdb = 4135297;
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"episodes\":1},\"plays\":[{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135297},\"season\":1,\"number\":1,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529}}]}",
+        &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("fallback epTmdb casa", rc == 0 && nConf == 1 &&
+            !strcmp(conf[0].ids.imdb, "tt333") && conf[0].ids.tmdb == 217529);
+    alvo.episode = 7;
+    rc = mdbrecibo_decodificar(
+        "{\"updated\":{\"episodes\":1},\"plays\":[{\"type\":\"episode\",\"watched_at\":\"" W "\",\"ids\":{\"tmdb\":4135297},\"season\":1,\"number\":1,\"show\":{\"mdblist\":\"3fgeh\",\"tmdb\":217529}}]}",
+        &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("fallback epTmdb usa id mesmo com coordenadas diferentes", rc == 0 && nConf == 1 && conf[0].episode == 7);
+  }
+
+  // Regras de compatibilidade do scrobble (recusa so em conflito real).
+  {
+    MdbAlvo alvo = filme("", 1);
+    const char *invalidos[] = {"1.5", "9007199254740992", "999999999999999999999999999", "\"01\""};
+    char json[512];
+    for (i = 0; i < (int)(sizeof invalidos / sizeof invalidos[0]); i++) {
+      snprintf(json, sizeof json, "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":%s},\"watched_at\":\"" W "\"}]}", invalidos[i]);
+      rc = mdbrecibo_decodificar(json, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+      confere("id numerico invalido rejeitado", rc == -1);
+    }
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1e0},\"watched_at\":\"" W "\"}]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("id numerico em notacao exponencial", rc == 0 && nConf == 1 && conf[0].ids.tmdb == 1);
+    nConf = 99;
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":1e300}}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("contagem fora do limite rejeitada sem saida", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"other\":1},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("categoria desconhecida nao confirma", rc == -1 && nConf == 0);
+    {
+      const char *invalidos_json[] = {
+        "{\"updated\":{\"movies\":1},\"not_found\":false}",
+        "{\"updated\":{\"movies\":1},\"errors\":false}",
+        "{\"updated\":{\"movies\":1},\"plays\":{}}",
+        "{\"updated\":{\"movies\":1},\"plays\":[42]}",
+        "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1},\"watched_at\":\"" W "\"},42]}"
+      };
+      for (i = 0; i < (int)(sizeof invalidos_json / sizeof invalidos_json[0]); i++) {
+        rc = mdbrecibo_decodificar(invalidos_json[i], &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+        confere("estrutura inesperada nao confirma", rc == -1 && nConf == 0);
+      }
+    }
+  }
+  {
+    MdbAlvo a = episodio("tt987", 1);
+    char irmaos[8][IDIRMAOS_ALIAS_MAX];
+    memset(a.ids.mdblist, 'x', sizeof a.ids.mdblist - 1);
+    a.ids.mdblist[sizeof a.ids.mdblist - 1] = 0;
+    idirmaos_limpar("mdblist");
+    mdbrecibo_registrar_irmaos(&a, 1);
+    i = idirmaos_irmaos("mdblist", "tt987", irmaos, 8);
+    confere("alias longo nao e truncado", i == 1 && !strcmp(irmaos[0], "imdb:tt987"));
+    idirmaos_limpar("mdblist");
+  }
+  {
+    MdbIds alvo = { "tt123", 0, 0, 0, "" };
+    MdbIds disjunto = { "", 217529, 0, 0, "3fgeh" };
+    MdbIds conflito = { "tt999", 0, 0, 0, "" };
+    MdbIds igual = { "tt123", 0, 0, 0, "" };
+    confere("scrobble: disjunto aceito", mdbrecibo_compativel(&alvo, &disjunto));
+    confere("scrobble: conflito recusado", !mdbrecibo_compativel(&alvo, &conflito));
+    confere("scrobble: igual casa", mdbrecibo_casa(&alvo, &igual));
+    confere("scrobble: regra do oficial (!casa && !compativel)",
+            (mdbrecibo_casa(&alvo, &disjunto) || mdbrecibo_compativel(&alvo, &disjunto)) &&
+                !(mdbrecibo_casa(&alvo, &conflito) || mdbrecibo_compativel(&alvo, &conflito)));
+  }
+
+  printf("%s\n", falhas ? "FALHAS" : "PASS");
+  return falhas ? 1 : 0;
+}
