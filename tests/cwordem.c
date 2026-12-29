@@ -125,6 +125,21 @@ int main(void) {
     assert(!cwo_virada_aceita(AGORA + 300 * DIA, AGORA)); }
   puts("ok  #199 virada de temporada: sem data fora, ate 7 dias dentro");
 
+  // T259: all-history, exact cutoff edges, and the recent aired-release alert.
+  { const long long semente = AGORA - 200 * DIA;
+    assert(cwo_trakt_semente_aceita(semente, CWO_SEM_DATA, 0, AGORA));
+    assert(cwo_trakt_semente_aceita(AGORA - 7 * DIA, CWO_SEM_DATA, 7, AGORA));
+    assert(!cwo_trakt_semente_aceita(AGORA - 7 * DIA - 1, CWO_SEM_DATA, 7, AGORA));
+    assert(cwo_trakt_semente_aceita(AGORA - 60 * DIA, CWO_SEM_DATA, 60, AGORA));
+    assert(!cwo_trakt_semente_aceita(AGORA - 60 * DIA - 1, CWO_SEM_DATA, 60, AGORA));
+    assert(cwo_trakt_semente_aceita(AGORA - 199 * DIA, CWO_SEM_DATA, 200, AGORA));
+    assert(!cwo_trakt_semente_aceita(AGORA - 201 * DIA, CWO_SEM_DATA, 200, AGORA));
+    assert(cwo_trakt_semente_aceita(semente, AGORA - 30 * DIA, 60, AGORA));
+    assert(!cwo_trakt_semente_aceita(semente, AGORA - 60 * DIA, 60, AGORA));
+    assert(!cwo_trakt_semente_aceita(semente, AGORA + DIA, 60, AGORA));
+    assert(!cwo_trakt_semente_aceita(semente, semente, 60, AGORA)); }
+  puts("ok  T259 janela Trakt: 0/7/60/200 dias e alerta de lancamento recente");
+
   // #199: ids do "a seguir" da conta, trocados inteiros e na virada.
   { const char *ids[] = { "tt1:4:10", "tt2:1:4" };
     cwo_conta_definir(ids, 2);

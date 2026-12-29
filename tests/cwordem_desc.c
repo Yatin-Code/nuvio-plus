@@ -70,6 +70,8 @@ int   dados_apagar(const char *nome)              { (void)nome; return 1; }
 void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }
 static int fonteTeste;          // 0 = AJ_CWF_AMBAS, 2 = so o Trakt
 int   ajustes_cw_fonte(void)               { return fonteTeste; }
+static int janelaTeste;
+int ajustes_cw_janela_dias(void) { return janelaTeste; }
 int   ajustes_tmdb_ligado(void)            { return 0; }
 int   ajustes_tmdb_basico(void)            { return 0; }
 int   ajustes_meta_externo(void)           { return 0; }
@@ -259,6 +261,7 @@ int   trakt_continuar_falhou(void)        { return traktFalhouTeste; }
 //   tt7000001:1:9  serie JA PAUSADA na conta              (fica fora)
 //   ttX:9:1   serie que acabou: o Cinemeta nao tem         (fica fora)
 static int traktAtivoTeste = 1, contaSementesTeste;
+static int muitasSementesTeste, maxPedidoSementesTeste;
 int trakt_ativo(void) { return traktAtivoTeste; }
 int ajustes_cw_do_episodio_mais_alto(void) { return 1; }
 typedef struct { const char *id; int t, e; long long visto, estreiaDias; int existe; } SemFalsa;
@@ -285,6 +288,17 @@ int vistoep_estado(const char *imdb, int t, int e) {
 int contalib_sementes_a_seguir(ContaSemente *s, int m, int a) {
   int i;
   (void)a;
+  maxPedidoSementesTeste = m;
+  if (muitasSementesTeste) {
+    int n = m < 40 ? m : 40;
+    for (i = 0; i < n; i++) {
+      snprintf(s[i].id, sizeof s[i].id, "ttS%02d", i);
+      s[i].temporada = 1;
+      s[i].episodio = i + 1;
+      s[i].vistoMs = agoraMs - (long long)i * 1000;
+    }
+    return n;
+  }
   if (contaSementesTeste < 0) return -1;
   if (!contaSementesTeste) return 0;
   for (i = 0; i < NCONTA && i < m; i++) {
@@ -298,11 +312,14 @@ int contalib_sementes_a_seguir(ContaSemente *s, int m, int a) {
   return i;
 }
 static int consultadas;
+static int lotesEnfeitados, maiorLoteEnfeitado;
 int trakt_enfeitar_lote(CatItem *s, int n) {
 #ifdef CWLOCAL_ENFEITAR
   return cwlocal_enfeitar_lote(s, n);
 #else
   int r, w = 0, k;
+  lotesEnfeitados++;
+  if (n > maiorLoteEnfeitado) maiorLoteEnfeitado = n;
   for (r = 0; r < n; r++) {
     int fica = 1;
     if (cwo_conta_a_seguir(s[r].imdb)) {
@@ -337,6 +354,32 @@ static void conferir(const char *rotulo, const char *const *esperado, int n) {
 int main(void) {
   prog_definir_relogio(relogioProg);
   agoraMs = (long long)time(NULL) * 1000LL;
+
+  // T256: an account may have more seeds than one bounded decorate request.
+  // Forty candidates must be returned through two batches (32 + 8), not cut
+  // off at the previous 24-item request limit.
+  { static CatItem lote[CONT_MAX];
+    int nc, k;
+    fonteTeste = 1;
+    traktAtivoTeste = 0;
+    contaSementesTeste = 1;
+    muitasSementesTeste = 1;
+    consultadas = lotesEnfeitados = maiorLoteEnfeitado = 0;
+    nc = montarContinuar(lote, CONT_MAX);
+    assert(maxPedidoSementesTeste == CONTALIB_MAX);
+    assert(nc == 40 && consultadas == 40);
+    assert(lotesEnfeitados == 2 && maiorLoteEnfeitado == 32);
+    assert(cwo_conta_a_seguir("ttS00:1:1") && cwo_conta_a_seguir("ttS39:1:40"));
+    for (k = 0; k < 40; k++) {
+      char id[32];
+      snprintf(id, sizeof id, "ttS%02d:1:%d", k, k + 1);
+      assert(!strcmp(lote[k].imdb, id));
+    }
+    puts("ok  T256 conta: 40 sementes em lotes de 32 + 8, sem truncar historico");
+    muitasSementesTeste = contaSementesTeste = 0;
+    fonteTeste = 0;
+    traktAtivoTeste = 1;
+  }
 
   { static const char *const e[] = { "ttA:1:3", "tt1", "ttB:2:1", "ttC:1:8", "tt2" };
     modoTeste = CWO_PADRAO;
@@ -481,7 +524,7 @@ int main(void) {
       { "ttP:1:3", 0, 40, 700000, 0 },
       { "ttQ:2:1", 0, 30, 690000, 0 },
     };
-    CatItem lote[CONT_MAX];
+    static CatItem lote[CONT_MAX];
     ProgRegistro r;
     int nc;
     memset(&r, 0, sizeof r);
@@ -600,6 +643,7 @@ int main(void) {
     puts("ok  conta + Trakt: episodio visto em outra fonte nao volta");
 
     // (c) T259: a fonte escolhida e Conta, sem o limite de dias do Trakt.
+    janelaTeste = 7;
     contaAntigaId = "ttM";
     nc = montarContinuar(lote, CONT_MAX);
     assert(cwo_conta_a_seguir("ttM:1:4") && cwo_conta_a_seguir("ttT:4:10"));
@@ -618,8 +662,39 @@ int main(void) {
     for (k = 2; k < 12; k++) assert(lote[k].progresso == 40);
     puts("ok conta: sugestoes preenchem somente os dois lugares livres");
     contaBaseMs = 0;
+    janelaTeste = 0;
     contaSementesTeste = 0;
     fonteTeste = 0; }
+
+  // T259: cap only Trakt next-up seeds; retain paused progress and recent
+  // release alerts, and do not apply the cap to the account source.
+  { static const Falso JANELA[] = {
+      { "ttOldAlert:1:1", 1, 0, 0, -30 },
+      { "ttOld:1:1",      1, 0, 0, -61 },
+      { "ttRecent:1:1",   1, 0, 0,   3 },
+      { "ttPaused",       0, 40, 0,   0 },
+    };
+    Falso ajustada[4];
+    static CatItem lote[CONT_MAX];
+    int nc, k, oldAlert = 0, old = 0, recent = 0, paused = 0;
+    memcpy(ajustada, JANELA, sizeof ajustada);
+    ajustada[0].quando = agoraMs - 200 * DIA;
+    ajustada[1].quando = agoraMs - 200 * DIA;
+    ajustada[2].quando = agoraMs - 20 * DIA;
+    ajustada[3].quando = agoraMs - 300 * DIA;
+    tabela = ajustada; nTabela = 4;
+    fonteTeste = 0; janelaTeste = 60; naoExibidosTeste = 1;
+    nc = montarContinuar(lote, CONT_MAX);
+    for (k = 0; k < nc; k++) {
+      oldAlert += !strcmp(lote[k].imdb, "ttOldAlert:1:1");
+      old += !strcmp(lote[k].imdb, "ttOld:1:1");
+      recent += !strcmp(lote[k].imdb, "ttRecent:1:1");
+      paused += !strcmp(lote[k].imdb, "ttPaused");
+    }
+    assert(oldAlert == 1 && old == 0 && recent == 1 && paused == 1);
+    puts("ok  T259 Trakt: seeds antigos filtrados; alerta recente e pausado sobrevivem");
+    tabela = FALSO; nTabela = 0; fonteTeste = 0; janelaTeste = 0;
+  }
 
   // #205: teto nativo 40 — lista de 30 itens de progresso entrega 30 cards.
   { static Falso CHEIA[30];

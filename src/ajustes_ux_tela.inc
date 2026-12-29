@@ -161,7 +161,7 @@ static const Item TELA[] = {
     MAIS(),
     ROT("Estilo"), OPC(AJ_HERO_TRANSICAO),
     ROT("Fileiras"), OPC(AJ_ROTULOS), OPC(AJ_ROTULOS_MODERNO), OPC(AJ_NOME_ADDON), OPC(AJ_SUFIXO_TIPO),
-    ROT("Continuar assistindo"), OPC(AJ_CW_FURTHEST),
+    ROT("Continuar assistindo"), OPC(AJ_CW_FURTHEST), OPC(AJ_CW_JANELA),
     ROT("Barra lateral"), OPC(AJ_RAIL_BLUR),
 #if (defined(NV_TPK) || defined(__EMSCRIPTEN__)) && !defined(NV_TPK40)
       OPC(AJ_MIC_BUSCA),

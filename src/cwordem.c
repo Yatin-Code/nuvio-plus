@@ -1,4 +1,5 @@
 #include "cwordem.h"
+#include "contalib.h"
 #include "idiomacod.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -147,8 +148,8 @@ int cwo_data_curta(long long estreiaMs, long long agoraMs, int idioma, int maius
 }
 
 // --- "A seguir" da conta -----------------------------------------------------
-// PROX_MAX_BUSCAS (24) e o teto de sementes por rodada; 32 da folga.
-#define CWO_CONTA_MAX 32
+// PROX_MAX_BUSCAS (32) limita cada lote; a conta pode ter ate CONTALIB_MAX.
+#define CWO_CONTA_MAX CONTALIB_MAX
 static char conta[CWO_CONTA_MAX][40];
 static int nConta;
 static pthread_mutex_t contaTrava = PTHREAD_MUTEX_INITIALIZER;
@@ -204,4 +205,17 @@ int cwo_virada_aceita(long long estreiaMs, long long agoraMs) {
   // Dia da estreia menos o dia de hoje, os dois no calendario UTC.
   hoje = agoraMs - (agoraMs % DIA);
   return (estreiaMs - hoje) / DIA <= 7;
+}
+
+int cwo_trakt_semente_aceita(long long sementeMs, long long estreiaMs,
+                             int dias, long long agoraMs) {
+  const long long DIA = 24LL * 60LL * 60LL * 1000LL;
+  const long long alertaMax = 60LL * DIA;
+  long long janela, limite;
+  if (dias <= 0) return 1;
+  janela = (long long)dias * DIA;
+  limite = agoraMs < LLONG_MIN + janela ? LLONG_MIN : agoraMs - janela;
+  if (sementeMs >= limite) return 1;
+  return estreiaMs != CWO_SEM_DATA && estreiaMs > sementeMs &&
+         estreiaMs <= agoraMs && agoraMs - estreiaMs < alertaMax;
 }

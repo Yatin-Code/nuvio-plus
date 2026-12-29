@@ -739,6 +739,8 @@ typedef enum {
   // no arranque quando o ultimo perfil salvo nao tem PIN. Local deste aparelho.
   // Append-only: valor[]/CHAVE[] posicionais.
   AJ_LEMBRAR_PERFIL,
+  // T259: Trakt Next Up history window, local to each profile on this TV.
+  AJ_CW_JANELA,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1065,6 +1067,7 @@ static const char *V_CW[]        = { "Card", "Largo", "P\xc3\xb4ster" };
 static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl" };
 // `continueWatchingSortMode`, normalizado em normalizeContinueWatchingSortMode.
 static const char *V_CW_ORDEM[]  = { "Padrão", "Estilo streaming", "Separar futuros" };
+static const char *V_CW_JANELA[] = { "14 dias", "30 dias", "60 dias", "90 dias", "180 dias", "365 dias", "Todo o histórico" };
 // Itens por fileira da Home (#163). O INDICE e o que fica gravado; o numero de
 // cada um esta em ajustes_itens_fileira. 24 e o teto de DESC_ITENS_POR_FILEIRA.
 static const char *V_ITENS_FIL[] = { "12", "18", "24" };
@@ -1917,6 +1920,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Rótulos nos pôsteres (Moderna)", V_LIGA, 2),   // modernPosterLabelsEnabled
   ESC("Confirmar ao sair", V_LIGA, 2),                // confirmExitEnabled (local)
   ESC("Lembrar último perfil", V_LIGA, 2),            // rememberLastProfileEnabled (local)
+  ESC("Janela do Trakt", V_CW_JANELA, 7),              // continueWatchingDaysCap (local, per profile)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2249,6 +2253,7 @@ static const char *CHAVE[] = {
   "modernPosterLabelsEnabled",
   "confirmExitEnabled",
   "rememberLastProfileEnabled",
+  "cwJanelaTraktLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3867,6 +3872,11 @@ int ajustes_cw_desfocar_proximo(void) { return lig(AJ_CW_BLUR_PROX); }
 int ajustes_cw_do_episodio_mais_alto(void) { return lig(AJ_CW_FURTHEST); }
 int ajustes_cw_mostrar_nao_exibidos(void)  { return lig(AJ_CW_NAO_EXIBIDOS); }
 int ajustes_cw_ordem(void)            { return valor[AJ_CW_ORDEM]; }
+int ajustes_cw_janela_dias(void) {
+  static const int dias[] = { 14, 30, 60, 90, 180, 365, 0 };
+  int v = valor[AJ_CW_JANELA];
+  return v >= 0 && v < (int)(sizeof dias / sizeof *dias) ? dias[v] : 60;
+}
 int ajustes_cw_retido_tambem(void)    { return lig(AJ_CW_RETIDO_TAMBEM); }
 int ajustes_ps_continuar(void)        { return lig(AJ_PS_CONTINUAR); }
 int ajustes_dts_ac3(void)             { return valor[AJ_DTS_AC3] == 1; }
@@ -6137,6 +6147,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_VIDRO_CONTORNO:
     case AJ_CW_CONCLUIDO:   /* o web nao tem esta escolha */
     case AJ_CW_MINIMO:      /* idem */
+    case AJ_CW_JANELA:      /* Trakt-specific local setting, per profile */
     case AJ_ADDONS_PRINCIPAL: /* escolha desta TV; a conta tem uses_primary_addons */
     case AJ_HERO_TRANSICAO: /* o web nao tem esta escolha */
     case AJ_ADDON_POSTER: case AJ_ADDON_FUNDO: case AJ_ADDON_LOGO:
@@ -6261,7 +6272,7 @@ static int somenteDesteAparelho(int op) {
 // onde o historico vai e se o social existe. Entram na copia por perfil
 // (ajustes-p<N>.txt) e continuam FORA do blob (somenteDesteAparelho).
 static int perfilLocal(int i) {
-  return i == AJ_GUIA_ORDEM || i == AJ_GUIA_FONTE || i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
+  return i == AJ_GUIA_ORDEM || i == AJ_GUIA_FONTE || i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_CW_JANELA || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
          i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS;
   return i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
          i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS || i == AJ_BIB_HOME;
@@ -7656,7 +7667,7 @@ static int inativa(int op) {
     case AJ_DESCANSO_FONTE:  return valor[AJ_ESMAECER] == 0 || ajustes_descanso_estilo() != 0;
     case AJ_CW_OK: case AJ_CW_FONTE: case AJ_CW_PROXIMO:
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_FURTHEST:
-    case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: case AJ_CW_RETIDO_TAMBEM:
+    case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: case AJ_CW_RETIDO_TAMBEM: case AJ_CW_JANELA:
       return !ajustes_cw_ligado();
     case AJ_CW_BLUR_PROX: return !ajustes_cw_ligado() || !ajustes_cw_thumb_episodio();
     case AJ_EXPANDIR_ATRASO: return !ajustes_expandir_poster();
@@ -7882,7 +7893,7 @@ static const char *ajudaOpcaoBase(int op) {
     if (op == AJ_DTS_AC3) return "Não disponível nesta TV. Só a LG converte o DTS dentro do app.";
     if (op == AJ_CACHE_SEEK) return "Não disponível nesta TV. O player da LG e da Samsung não deixa o app guardar o vídeo em disco.";
     if (op == AJ_DESCOBRIR) return "A tela Descobrir do app web ainda não existe nesta TV. A escolha fica guardada na conta.";
-    if ((op >= AJ_CW_OK && op <= AJ_CW_ORDEM) || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM)
+    if ((op >= AJ_CW_OK && op <= AJ_CW_ORDEM) || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM || op == AJ_CW_JANELA)
       return op == AJ_CW_BLUR_PROX && ajustes_cw_ligado()
         ? "Ative Miniatura do episódio para desfocar a imagem do próximo episódio."
         : "Ative Continuar assistindo para ajustar os cards de retomada.";
@@ -8104,6 +8115,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_CW_ORDEM: return "Como a retomada se ordena: pelo mais recente, no estilo dos streamings, ou com os episódios futuros num bloco separado.";
     case AJ_CW_CONCLUIDO: return "A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.";
     case AJ_CW_MINIMO: return "Quanto você precisa assistir para o título aparecer em Continuar assistindo. Abaixo disso ele não entra na fileira.";
+    case AJ_CW_JANELA: return "Limita os episódios sugeridos pelo Trakt a este período. Um episódio recém-lançado ainda pode aparecer; a conta Nuvio e os títulos pausados não usam este limite.";
 
     // --- Pagina de detalhe
     case AJ_DET_EPISODIO_ALEATORIO: return "Mostra o botão Shuffle na página do título da série: ele sorteia um episódio e toca. Desligado, o botão some; o botão de episódio aleatório da fileira de temporadas continua como sempre.";
@@ -8492,7 +8504,7 @@ static const char *efeitoOpcao(int op) {
       return "Vale só nesta TV: não altera a Home dos seus outros aparelhos.";
     case AJ_CW_OK:
       return "Vale só nesta TV: não altera a Home dos seus outros aparelhos.";
-    case AJ_CW_PROXIMO:
+    case AJ_CW_PROXIMO: case AJ_CW_JANELA:
       return "Vale para este perfil. Ao mudar, a fileira é remontada na hora.";
     case AJ_CW_FONTE:
       // SEM VINCULO, "Simkl" e uma fileira vazia. Dizer isso aqui, na linha
@@ -8594,6 +8606,7 @@ static const char *beneficioProprio(int op) {
     case AJ_DET_EPISODIO_ALEATORIO: return "Um episódio sorteado na página da série.";
     case AJ_SELO_VISTO: return "Um check no cartaz do que você já assistiu.";
     case AJ_CW_ORDEM: return "Em que ordem a retomada mostra os títulos.";
+    case AJ_CW_JANELA: return "Quantos dias de sementes do Trakt entram na retomada.";
     case AJ_FONTE_REGEX: return "Sobe ou exige fontes cujo nome casa com um padrão.";
     case AJ_DTS_AC3: return "Para TVs que não tocam DTS: o som é convertido na hora.";
     case AJ_CACHE_SEEK: return "Guarda o que já baixou para voltar no filme sem esperar.";
@@ -9908,7 +9921,7 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_CW_FONTE || op == AJ_SALVOS_DEST || op == AJ_SOCIAL) desc_repetir();
   // A fonte decide so esta fileira: refaz-la, alem do ciclo completo (#244).
   if (op == AJ_CW_FONTE || op == AJ_CW_PROXIMO) desc_refazer_continuar();
-  if (op == AJ_CW_ORDEM || op == AJ_CW_NAO_EXIBIDOS || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM)
+  if (op == AJ_CW_ORDEM || op == AJ_CW_NAO_EXIBIDOS || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM || op == AJ_CW_JANELA)
     desc_refazer_continuar();
   if (op == AJ_TEX_MB) tex_definir_orcamento_mb(ajustes_tex_mb());
   if (op == AJ_EPG_MEMORIA) ajEpgMemoriaAplicar();
@@ -11102,7 +11115,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_HOME;
     case AJ_CW_LIGADO: case AJ_CW_OK: case AJ_CW_FONTE:
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_BLUR_PROX:
-    case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM:
+    case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM: case AJ_CW_JANELA:
       return AJPV_CONTINUAR;
     case AJ_EP_TAMANHO:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:

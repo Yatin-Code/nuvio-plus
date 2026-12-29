@@ -373,3 +373,4 @@
   1, /* rotulos dos posters na Moderna (modernPosterLabelsEnabled): Desligado, padrao do oficial */
   1, /* confirmar ao sair (confirmExitEnabled): Desligado, padrao do oficial */
   1, /* lembrar ultimo perfil (rememberLastProfileEnabled): Desligado, padrao do oficial */
+  2, /* T259: Trakt Next Up window, 60 days by default */

@@ -137,4 +137,10 @@ void cwo_conta_trocar(const char *velho, const char *novo);
 // Dias contados pelo calendario UTC.
 int cwo_virada_aceita(long long estreiaMs, long long agoraMs);
 
+// T259: Trakt next-up seed age window. `dias <= 0` keeps all history; an old
+// seed still survives when its episode aired after the seed was updated and
+// that release is less than 60 days old, matching the web release alert.
+int cwo_trakt_semente_aceita(long long sementeMs, long long estreiaMs,
+                             int dias, long long agoraMs);
+
 #endif

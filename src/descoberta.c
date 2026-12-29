@@ -3382,15 +3382,57 @@ static void localizarContinuarPublicado(void);
 //
 // A janela de dias e da fonte Trakt. Ao escolher Conta, o vinculo
 // com outro provedor nao limita a idade dos vistos da conta.
+static int contaASeguirEnfeitar(CatItem *lista, int n, int max, CatItem *lote,
+                                int nLote, int *confirmadasTotal, int *entraram,
+                                const char **todosIds,
+                                char todosIdsTxt[][sizeof(((CatItem *)0)->imdb)],
+                                int *nTodos) {
+  int i, j, confirmados;
+  if (nLote < 1) return n;
+  // IDs publicados pelo chamador antes deste lote: e por eles que trakt.c
+  // sabe que tem de conferir os episodios semeados pela conta.
+  confirmados = descEnfeitar(lote, nLote);
+  descCwoDefinir(cwo_conta_definir, NULL, 0);
+  *confirmadasTotal += confirmados;
+  for (i = 0; i < confirmados; i++) {
+    int alvo;
+    CwoItem x;
+    if (*nTodos < CONTALIB_MAX) {
+      snprintf(todosIdsTxt[*nTodos], sizeof todosIdsTxt[0], "%s", lote[i].imdb);
+      todosIds[*nTodos] = todosIdsTxt[*nTodos];
+      (*nTodos)++;
+    }
+    x.aSeguir = 1;
+    x.estreiaMs = cwo_estreia(lote[i].imdb);
+    if (!ajustes_cw_mostrar_nao_exibidos() &&
+        cwo_futuro(&x, (long long)time(NULL) * 1000LL)) continue;
+    if (n < max) alvo = n++;
+    else {
+      int vel = -1;
+      for (j = 0; j < n; j++)
+        if (lista[j].progresso == 0 &&
+            (vel < 0 || lista[j].retomadoMs < lista[vel].retomadoMs)) vel = j;
+      if (vel < 0 || lista[vel].retomadoMs >= lote[i].retomadoMs) continue;
+      alvo = vel;
+    }
+    lista[alvo] = lote[i];
+    (*entraram)++;
+  }
+  return n;
+}
+
 static int contaASeguir(CatItem *lista, int n, int max) {
-  static ContaSemente sem[PROX_MAX_BUSCAS];
+  static ContaSemente sem[CONTALIB_MAX];
   static const char *ids[PROX_MAX_BUSCAS];
   static char idsTxt[PROX_MAX_BUSCAS][sizeof(((CatItem *)0)->imdb)];
+  static const char *todosIds[CONTALIB_MAX];
+  static char todosIdsTxt[CONTALIB_MAX][sizeof(((CatItem *)0)->imdb)];
   CatItem *lote;
-  int nSem, nLote = 0, i, j, confirmados, entraram = 0;
+  int nSem, nLote = 0, nTodos = 0, i, j, confirmados = 0, entraram = 0, consultadas = 0;
   int fVisto = 0, fPausado = 0;
+  descCwoDefinir(cwo_conta_definir, NULL, 0);
   if (!ajustes_cw_proximo()) { descCwoDefinir(cwo_conta_definir, NULL, 0); return n; }
-  nSem = contalib_sementes_a_seguir(sem, PROX_MAX_BUSCAS,
+  nSem = contalib_sementes_a_seguir(sem, CONTALIB_MAX,
                                     ajustes_cw_do_episodio_mais_alto());
   if (nSem < 0) {
     printf("[desc] continuar assistindo: a seguir da conta: vistos da conta nao puxados "
@@ -3424,32 +3466,21 @@ static int contaASeguir(CatItem *lista, int n, int max) {
     snprintf(idsTxt[nLote], sizeof idsTxt[0], "%s", d->imdb);
     ids[nLote] = idsTxt[nLote];
     nLote++;
-  }
-  // Publicado ANTES do enfeite: e por ele que trakt.c sabe que tem de conferir.
-  descCwoDefinir(cwo_conta_definir, ids, nLote);
-  confirmados = nLote ? descEnfeitar(lote, nLote) : 0;
-  // Sugestoes so disputam lugares entre si; pausados ficam. Com
-  // "Mostrar nao exibidos" desligado o futuro nem disputa lugar: o filtro mais
-  // abaixo o tiraria, e o pausado que ele empurrou para fora nao voltaria.
-  for (i = 0; i < confirmados; i++) {
-    int alvo;
-    CwoItem x;
-    x.aSeguir = 1;
-    x.estreiaMs = cwo_estreia(lote[i].imdb);
-    if (!ajustes_cw_mostrar_nao_exibidos() &&
-        cwo_futuro(&x, (long long)time(NULL) * 1000LL)) continue;
-    if (n < max) alvo = n++;
-    else {
-      int vel = -1;
-      for (j = 0; j < n; j++)
-        if (lista[j].progresso == 0 &&
-            (vel < 0 || lista[j].retomadoMs < lista[vel].retomadoMs)) vel = j;
-      if (vel < 0 || lista[vel].retomadoMs >= lote[i].retomadoMs) continue;
-      alvo = vel;
+    if (nLote == PROX_MAX_BUSCAS) {
+      descCwoDefinir(cwo_conta_definir, ids, nLote);
+      consultadas += nLote;
+      n = contaASeguirEnfeitar(lista, n, max, lote, nLote, &confirmados, &entraram,
+                               todosIds, todosIdsTxt, &nTodos);
+      nLote = 0;
     }
-    lista[alvo] = lote[i];
-    entraram++;
   }
+  if (nLote) {
+    descCwoDefinir(cwo_conta_definir, ids, nLote);
+    consultadas += nLote;
+    n = contaASeguirEnfeitar(lista, n, max, lote, nLote, &confirmados, &entraram,
+                             todosIds, todosIdsTxt, &nTodos);
+  } else descCwoDefinir(cwo_conta_definir, NULL, 0);
+  descCwoDefinir(cwo_conta_definir, todosIds, nTodos);
   { int a, b;
     for (a = 1; a < n; a++) {
       CatItem t = lista[a];
@@ -3458,7 +3489,7 @@ static int contaASeguir(CatItem *lista, int n, int max) {
     } }
   printf("[desc] continuar assistindo: a seguir da conta: %d da conta, %d ja pausada(s), "
          "%d vista(s) em outra fonte, %d consultada(s), "
-         "%d confirmada(s), %d na lista\n", nSem, fPausado, fVisto, nLote,
+         "%d confirmada(s), %d na lista\n", nSem, fPausado, fVisto, consultadas,
          confirmados, entraram);
   free(lote);
   return n;
@@ -3502,6 +3533,7 @@ static int montarContinuar(CatItem *saida, int max) {
   int querConta = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_CONTA;
   int querTrakt = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_TRAKT;
   int querSimkl = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_SIMKL) && simkl_ativo();
+  int diasTrakt = querTrakt ? ajustes_cw_janela_dias() : 0;
 
   if (max > CONT_MAX) max = CONT_MAX;
   __atomic_add_fetch(&cwGer, 1u, __ATOMIC_RELAXED);
@@ -3509,6 +3541,23 @@ static int montarContinuar(CatItem *saida, int max) {
   // O sync de vistos alimenta os cartazes mesmo quando outra fonte de CW foi escolhida.
   nT = trakt_ativo() ? trakt_continuar(doTrakt, CONT_MAX) : 0;
   if (!querTrakt) nT = 0;
+  // The web cap applies only to Trakt next-up seeds. Account seeds and paused
+  // progress keep their existing lifetime; a recent release alert can rescue
+  // an older Trakt seed after its episode aired.
+  if (diasTrakt > 0 && nT > 0) {
+    long long agora = (long long)time(NULL) * 1000LL;
+    int w = 0;
+    for (i = 0; i < nT; i++) {
+      if (!trakt_e_a_seguir(doTrakt[i].imdb) ||
+          cwo_trakt_semente_aceita(doTrakt[i].retomadoMs,
+                                   cwo_estreia(doTrakt[i].imdb),
+                                   diasTrakt, agora))
+        doTrakt[w++] = doTrakt[i];
+      else
+        fora++;
+    }
+    nT = w;
+  }
   // Os limites AGORA valem para todas as fontes. Sem isto, o /sync/playback
   // devolve o que qualquer cliente pausou uma vez — inclusive titulos em 0% e
   // titulos praticamente terminados, que e o "nunca assisti isso" do relato.

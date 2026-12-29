@@ -63,11 +63,10 @@
 // nextUpWatchingPolicy.js:16 — 60 dias.
 #define PROX_JANELA_NOVIDADE_MS (60LL * 24LL * 60LL * 60LL * 1000LL)
 
-// Teto de consultas por rodada. resolveNextUpCandidates corta a lista de
-// candidatos em `maxLookups` ANTES de sair para a rede
-// (nextUpCandidateResolver.js:12). Aqui vale como teto de itens da fileira que
-// merecem o trabalho, pelo mesmo motivo: cada um custa uma lista de episodios.
-#define PROX_MAX_BUSCAS 24
+// Lote de decoracao da fileira. A conta pode ter ate CONTALIB_MAX series
+// semeadas; cada lote usa o mesmo teto de 32 consultas que o passe recente do
+// web, sem truncar o historico todo a uma unica rodada.
+#define PROX_MAX_BUSCAS 32
 
 // A partir de quantos por cento o episodio semeado conta como ACABADO. E o
 // mesmo limiar que a home ja usa para esconder um titulo terminado das outras
