@@ -5,7 +5,7 @@
 //
 // Casos: offline -> online; desmarcar propaga so a chave; ultima mudanca vence
 // no pull; pagina que falha nao vira push; lista remota vazia com copia nao
-// vira push; tirar o ultimo nao vira push vazio; perfis isolados; poda.
+// vira push; tirar o ultimo usa sync_delete_library_items; perfis isolados; poda.
 #include "contapend.h"
 #include "visto.h"
 #include "vistoep.h"
@@ -140,8 +140,11 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
     return r;
   }
   if (!strcmp(fn, "sync_push_library")) {
+    assert(!"sync_push_library must never be called");
+    return NULL;
+  }
+  if (!strcmp(fn, "sync_push_library_items")) {
     const char *a = js_array(corpo, NULL, "p_items"), *q;
-    int i, j;
     assert(strstr(corpo, "\"p_origin_client_id\":\"cliente-teste\""));
     nPushLib++;
     if (editDuringPush) {
@@ -152,14 +155,36 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
     if (ignorePush) return strdup("null");
     if (failReadback) falhaOffset = 0;
     snprintf(ultimoPushLib, sizeof ultimoPushLib, "%s", corpo);
-    // SUBSTITUI a lista do perfil (o pior caso).
-    for (i = j = 0; i < nLib; i++) if (lib[i].perfil != p) lib[j++] = lib[i];
-    nLib = j;
     for (q = a; q; q = js_prox(js_fim(q))) {
-      lib[nLib].perfil = p;
-      assert(js_texto(q, js_fim(q), "content_id", lib[nLib].id, 24));
-      lib[nLib].added = (long long)js_num(q, js_fim(q), "added_at", 0);
-      nLib++;
+      char id[24];
+      int i, k = -1;
+      assert(js_texto(q, js_fim(q), "content_id", id, 24));
+      for (i = 0; i < nLib; i++) if (lib[i].perfil == p && !strcmp(lib[i].id, id)) { k = i; break; }
+      if (k < 0) {
+        lib[nLib].perfil = p;
+        snprintf(lib[nLib].id, 24, "%s", id);
+        lib[nLib].added = (long long)js_num(q, js_fim(q), "added_at", 0);
+        nLib++;
+      } else {
+        lib[k].added = (long long)js_num(q, js_fim(q), "added_at", lib[k].added);
+      }
+    }
+    return strdup("null");
+  }
+  if (!strcmp(fn, "sync_delete_library_items")) {
+    const char *a = js_array(corpo, NULL, "p_keys"), *q;
+    assert(strstr(corpo, "\"p_origin_client_id\":\"cliente-teste\""));
+    nPushLib++;
+    if (ignorePush) return strdup("null");
+    if (failReadback) falhaOffset = 0;
+    snprintf(ultimoPushLib, sizeof ultimoPushLib, "%s", corpo);
+    for (q = a; q; q = js_prox(js_fim(q))) {
+      char id[24], type[16];
+      int i;
+      assert(js_texto(q, js_fim(q), "content_id", id, 24));
+      assert(js_texto(q, js_fim(q), "content_type", type, sizeof type));
+      for (i = 0; i < nLib; i++)
+        if (lib[i].perfil == p && !strcmp(lib[i].id, id)) { lib[i] = lib[--nLib]; break; }
     }
     return strdup("null");
   }
@@ -378,19 +403,20 @@ int main(int argc, char **argv) {
   falhaOffset = -1;
   assert(contapend_enviar() == 1);
   assert(nPushLib == 1 && libDe(1) == 601 && temLib(1, "tt9000001") && temLib(1, "tt0000600"));
-  // A linha remota volta com o que tinha (genres, nome) e added_at numerico.
-  assert(strstr(ultimoPushLib, "\"content_id\":\"tt0000001\",\"content_type\":\"movie\",\"name\":\"T tt0000001\""));
-  assert(strstr(ultimoPushLib, "\"genres\":[\"Drama\"]"));
+  // Only the new item is sent via sync_push_library_items; existing items stay untouched.
+  assert(!strstr(ultimoPushLib, "\"content_id\":\"tt0000001\""));
   assert(strstr(ultimoPushLib, "\"content_id\":\"tt9000001\",\"content_type\":\"series\",\"name\":\"Nova\",\"poster\":\"https://p/x.jpg\""));
-  OK("lista: pagina 2 falhou -> nada sobe; depois sobe remota inteira (600) + o salvo");
+  OK("lista: pagina 2 falhou -> nada sobe; depois sobe so o novo item (600 mantidos)");
 
-  // 5. TIRAR: so o item sai; o resto da conta fica.
+  // 5. TIRAR: so a chave do item vai em sync_delete_library_items; o resto fica.
   agora += 1000;
   assert(contapend_lista("tt0000002", "movie", "", "", 0) == 1);
   nPushLib = 0;
   assert(contapend_enviar() == 1);
   assert(nPushLib == 1 && libDe(1) == 600 && !temLib(1, "tt0000002") && temLib(1, "tt0000003"));
-  OK("lista: tirar manda a remota inteira menos aquele item");
+  assert(strstr(ultimoPushLib, "\"content_type\":\"movie\",\"content_id\":\"tt0000002\""));
+  assert(!strstr(ultimoPushLib, "tt0000003"));
+  OK("lista: tirar manda so a chave removida");
 
   // Tirado aqui, mas salvo de novo em OUTRA TV depois: a conta vence.
   agora += 1000;
@@ -412,14 +438,9 @@ int main(int argc, char **argv) {
   addLib(1, "tt5555555", 1);
   agora += 1000;
   assert(contapend_lista("tt5555555", "movie", "", "", 0) == 1);
-  assert(contapend_enviar() == 0 && nPushLib == 0 && temLib(1, "tt5555555"));
-  assert(contapend_pendentes() == 1);
-  assert(contapend_lista_oculta("tt5555555", 1) == 1);   // fica fora da tela
-  // Outro titulo entra (outra TV): o tirar pendente sai junto, sem push vazio.
-  addLib(1, "tt6666666", 2);
-  assert(contapend_enviar() == 1 && nPushLib == 1);
-  assert(!temLib(1, "tt5555555") && temLib(1, "tt6666666") && contapend_pendentes() == 0);
-  OK("tirar o ultimo: sem push vazio, pendente e oculto; sai quando a lista ganha outro");
+  assert(contapend_enviar() == 1 && nPushLib == 1 && !temLib(1, "tt5555555"));
+  assert(contapend_pendentes() == 0 && libDe(1) == 0);
+  OK("tirar o ultimo: sync_delete_library_items remove e confirma");
   // Sem gesto nenhum, nunca ha RPC de escrita.
   zerar();
   addLib(1, "tt1", 1);

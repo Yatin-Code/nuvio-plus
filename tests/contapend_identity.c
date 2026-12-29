@@ -29,7 +29,7 @@ char *nuvem_rpc_com(const char *fn, const char *body, const char *token, int *st
   if (failNextPull && !strcmp(fn, "sync_pull_library")) {
     failNextPull = 0; *st = 401; return strdup("{}");
   }
-  if (switchInsidePush && (!strcmp(fn, "sync_push_library") || !strcmp(fn, "sync_push_watched_items"))) {
+  if (switchInsidePush && (!strcmp(fn, "sync_push_library_items") || !strcmp(fn, "sync_delete_library_items") || !strcmp(fn, "sync_push_watched_items"))) {
     switchInsidePush = 0; currentOwner = "other-account"; generation++;
     if (strcmp(token, "u-123")) wrongOwner++;
   }

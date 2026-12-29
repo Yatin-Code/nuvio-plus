@@ -77,7 +77,7 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
   *st = 200;
   if (!strcmp(fn, "sync_pull_library"))
     return strdup(subiu[0] ? "[{\"content_id\":\"tt0111161\"}]" : "[]");
-  if (!strcmp(fn, "sync_push_library")) {
+  if (!strcmp(fn, "sync_push_library_items")) {
     const char *a = js_array(corpo, NULL, "p_items");
     subiu[0] = 0;
     if (a) js_texto(a, js_fim(a), "poster", subiu, sizeof subiu);

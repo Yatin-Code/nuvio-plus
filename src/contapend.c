@@ -634,46 +634,6 @@ static long long instanteMs(const char *ini, const char *fim, const char *chave)
   return (long long)(d < 1e12 ? d * 1000.0 : d);
 }
 
-// A linha REMOTA de volta, no formato toRemoteItem do web. Os valores que
-// existem vao CRUS (o que veio, volta igual); os que faltam ganham o padrao do
-// web. `buf` tem o tamanho da linha inteira, entao nenhum valor deixa de caber.
-static void emitirLinha(Jsw *w, const char *p, const char *f, char *buf, size_t tam,
-                        long long addedMs) {
-  static const struct { const char *chave, *padrao; } campos[] = {
-    { "content_id", NULL }, { "content_type", "\"movie\"" }, { "name", NULL },
-    { "poster", "null" }, { "poster_shape", "\"POSTER\"" }, { "background", "null" },
-    { "description", "\"\"" }, { "release_info", "\"\"" }, { "imdb_rating", "null" },
-    { "genres", "[]" }, { "addon_base_url", "null" },
-  };
-  unsigned i;
-  jsw_obj_ini(w);
-  for (i = 0; i < sizeof campos / sizeof *campos; i++) {
-    jsw_chave(w, campos[i].chave);
-    if (js_bruto(p, f, campos[i].chave, buf, tam)) { jsw_bruto(w, buf); continue; }
-    if (!strcmp(campos[i].chave, "name")) {
-      if (js_bruto(p, f, "title", buf, tam)) jsw_bruto(w, buf);
-      else jsw_str(w, "Untitled");
-      continue;
-    }
-    jsw_bruto(w, campos[i].padrao);
-  }
-  // `logo` e coluna da tabela e o web nao manda; se veio, volta.
-  if (js_bruto(p, f, "logo", buf, tam)) { jsw_chave(w, "logo"); jsw_bruto(w, buf); }
-  // status/status_updated_at: o web (toRemoteItem, savedLibrarySyncService.js)
-  // SEMPRE manda as duas chaves — nulo quando nao ha status valido. Sem elas,
-  // cada push do jornal regravava a linha remota SEM status e apagava na conta
-  // o "watching"/"completed" que outro aparelho (ou a automacao do web,
-  // libraryStatusRules) tinha posto. Os valores vao crus, como os demais.
-  jsw_chave(w, "status");
-  if (js_bruto(p, f, "status", buf, tam)) jsw_bruto(w, buf); else jsw_nulo(w);
-  jsw_chave(w, "status_updated_at");
-  if ((js_bruto(p, f, "status_updated_at", buf, tam) && strcmp(buf, "null")) ||
-      js_bruto(p, f, "statusUpdatedAt", buf, tam)) jsw_bruto(w, buf);
-  else jsw_nulo(w);
-  jsw_ci(w, "added_at", addedMs > 0 ? addedMs : contapend_agora_ms());
-  jsw_obj_fim(w);
-}
-
 static void emitirNovo(Jsw *w, const Ent *e) {
   jsw_obj_ini(w);
   jsw_cs(w, "content_id", e->id);
@@ -714,34 +674,62 @@ static int naLista(const Paginas *pg, const char *id) {
   return 0;
 }
 
-// LER-MESCLAR-ESCREVER. Ver o cabecalho: sync_push_library e a UNICA escrita
-// da biblioteca que o servidor tem (OpenAPI do PostgREST, 06/10/2026: nenhuma
-// sync_delete_library), e o web a usa como "a lista do perfil e esta". Entao o
-// que sobe e SEMPRE a lista remota inteira, menos o que a pessoa tirou, mais o
-// que ela salvou.
+static void iniciarLoteLista(Jsw *w, int perfil, const char *chave) {
+  jsw_iniciar(w);
+  jsw_obj_ini(w);
+  jsw_ci(w, "p_profile_id", perfil);
+  jsw_cs(w, "p_origin_client_id", dados_cliente_id());
+  jsw_chave(w, chave);
+  jsw_arr_ini(w);
+}
+
+static int enviarLoteLista(const CpPedido *pedido, int perfil, const char *fn,
+                           Jsw *w, int nLote, int *stOut) {
+  const char *corpo;
+  char *r;
+  int st = 0, ok;
+  jsw_arr_fim(w);
+  jsw_obj_fim(w);
+  corpo = jsw_texto_final(w);
+  if (!corpo) { jsw_livre(w); if (stOut) *stOut = 0; return 0; }
+  r = rpcDoPedido(pedido, fn, corpo, &st);
+  jsw_livre(w);
+  ok = ok2xx(r, st);
+  free(r);
+  if (stOut) *stOut = st;
+  printf("[sync] lista perfil %d: %s %d -> %s (HTTP %d)\n",
+         perfil, fn, nLote, ok ? "ok" : "falhou", st);
+  fflush(stdout);
+  return ok;
+}
+
+// Per-item library mutations matching SavedLibrarySyncService in the reference:
+// pull the remote snapshot to respect newer remote edits, then send only new
+// items via sync_push_library_items and deletions via sync_delete_library_items
+// (batches of CP_PAG). Never calls sync_push_library (full-list replace).
 static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent *ops, int n) {
   Paginas pg;
   Jsw w;
-  char *buf = NULL, *r;
-  size_t bufTam = 0;
-  int i, remoto, tirados = 0, novos = 0, st = 0, ok, saida;
+  int i, remoto, tirados = 0, novos = 0, st = 0, lote = 0;
+  int pushOk = 0, delOk = 0, pushErr = 0, delErr = 0;
   char *usado;
 
   remoto = puxarListaInteira(pedido, perfil, &pg);
   if (remoto < 0) return -1;
 
-  // LISTA REMOTA VAZIA (regra 1 da secao 1.6): pode ser perfil errado, 401 mal
-  // tratado ou servidor fora. Com a ultima copia boa nao vazia, nada sobe.
+  // Empty remote snapshot with a non-empty cached copy: refuse to push or
+  // confirm deletes so a bogus empty pull cannot overwrite existing remote
+  // data or drop pending removals.
   if (remoto == 0) {
     long q = 0;
     char *c = contacache_ler(CC_BIBLIOTECA, perfil, usu, &q);
-    int k = 0;
+    int cLen = 0;
     const char *p;
-    for (p = c ? js_raiz_array(c) : NULL; p; p = js_prox(js_fim(p))) k++;
+    for (p = c ? js_raiz_array(c) : NULL; p; p = js_prox(js_fim(p))) cLen++;
     free(c);
-    if (k > 0) {
+    if (cLen > 0) {
       printf("[sync] lista perfil %d: conta respondeu vazia e a copia tem %d; "
-             "nada sobe\n", perfil, k);
+             "nada sobe\n", perfil, cLen);
       fflush(stdout);
       paginasLivrar(&pg);
       return -1;
@@ -750,90 +738,123 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
 
   usado = (char *)calloc((size_t)n + 1, 1);
   if (!usado) { paginasLivrar(&pg); return -1; }
-  jsw_iniciar(&w);
-  jsw_obj_ini(&w);
-  jsw_ci(&w, "p_profile_id", perfil);
-  jsw_cs(&w, "p_origin_client_id", dados_cliente_id());
-  jsw_chave(&w, "p_items");
-  jsw_arr_ini(&w);
-  saida = 0;
+
+  // Pass 1: classify each local intent against all remote rows so duplicate
+  // rows with a newer re-add always win over an older local delete.
   for (i = 0; i < pg.nPag; i++) {
     const char *p;
     for (p = js_raiz_array(pg.pag[i]); p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
       char cid[64], id[24];
       long long added;
-      int k;
-      size_t lin = (size_t)(f - p) + 1;
-      // REGRA 3: linha que nao se sabe representar recusa o push inteiro.
-      // Omiti-la seria apaga-la da conta.
-      if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) {
-        printf("[sync] lista perfil %d: linha da conta sem content_id; nada sobe\n", perfil);
-        fflush(stdout);
-        jsw_livre(&w); free(buf); free(usado); paginasLivrar(&pg);
-        return -1;
-      }
-      if (lin > bufTam) {
-        char *nb = (char *)realloc(buf, lin);
-        if (!nb) { jsw_livre(&w); free(buf); free(usado); paginasLivrar(&pg); return -1; }
-        buf = nb; bufTam = lin;
-      }
+      int idx;
+      if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
       idLista(cid, id, sizeof id);
-      added = instanteMs(p, f, "added_at");
-      k = indiceOp(ops, n, id);
-      if (k >= 0 && ops[k].op == '-') {
-        if (added > ops[k].ms) {
-          // Salvo de novo em outro aparelho DEPOIS de a pessoa tirar aqui.
-          usado[k] = 2;
-        } else { usado[k] = 1; tirados++; continue; }
-      } else if (k >= 0) usado[k] = 1;   // '+' que a conta ja tem
-      emitirLinha(&w, p, f, buf, bufTam, added);
-      saida++;
+      idx = indiceOp(ops, n, id);
+      if (idx < 0) continue;
+      if (ops[idx].op == '-') {
+        added = instanteMs(p, f, "added_at");
+        if (added > ops[idx].ms) usado[idx] = 2; // re-added remotely later
+        else if (usado[idx] != 2) usado[idx] = 1;
+      } else if (usado[idx] != 2) {
+        usado[idx] = 1; // '+' already present remotely
+      }
+    }
+  }
+  for (i = 0; i < pg.nPag; i++) {
+    const char *p;
+    for (p = js_raiz_array(pg.pag[i]); p; p = js_prox(js_fim(p))) {
+      const char *f = js_fim(p);
+      char cid[64], id[24];
+      int idx;
+      if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
+      idLista(cid, id, sizeof id);
+      idx = indiceOp(ops, n, id);
+      if (idx >= 0 && ops[idx].op == '-' && usado[idx] == 1) tirados++;
     }
   }
   for (i = 0; i < n; i++)
-    if (ops[i].op == '+' && !usado[i]) { emitirNovo(&w, &ops[i]); usado[i] = 1; novos++; saida++; }
-  jsw_arr_fim(&w);
-  jsw_obj_fim(&w);
-  free(buf);
+    if (ops[i].op == '+' && !usado[i]) novos++;
 
-  for (i = 0; i < n; i++) if (usado[i] == 2) superar(usu, &ops[i]);
+  if (pedidoAtual(pedido)) {
+    for (i = 0; i < n; i++) if (usado[i] == 2) superar(usu, &ops[i]);
+  }
 
   if (!tirados && !novos) {
-    // A conta ja esta como a pessoa quer (ou um '-' de item que nem esta la).
-    jsw_livre(&w);
+    if (!pedidoAtual(pedido)) { free(usado); paginasLivrar(&pg); return -1; }
     for (i = 0; i < n; i++) if (usado[i] != 2) confirmar(usu, &ops[i], 1, VISTO_CONTA);
     printf("[sync] lista perfil %d: conta %d, nada a mudar\n", perfil, remoto);
     fflush(stdout);
     free(usado); paginasLivrar(&pg);
     return n;
   }
-  if (saida == 0) {
-    // Tirar o ULTIMO titulo exigiria subir lista vazia — e push vazio nunca
-    // sai (regra 2). O web tambem nao tem como (savedLibrarySyncService.js
-    // pula o push vazio; nao ha RPC nem delete de tabela para isso). Fica
-    // pendente e oculto aqui; sai sozinho quando a lista ganhar outro titulo.
-    // Nao e falha: o log diz UMA vez por sessao.
-    static int avisou;
-    jsw_livre(&w);
-    if (!avisou) {
-      avisou = 1;
-      printf("[sync] lista perfil %d: tirar o ultimo titulo pediria push vazio; "
-             "fica pendente ate a lista ganhar outro\n", perfil);
-      fflush(stdout);
+
+  // Pass 2: push only new items in CP_PAG batches.
+  if (novos) {
+    lote = 0;
+    for (i = 0; i < n && !pushErr; i++) {
+      if (ops[i].op != '+' || usado[i] != 0) continue;
+      if (!lote) iniciarLoteLista(&w, perfil, "p_items");
+      emitirNovo(&w, &ops[i]);
+      lote++;
+      if (lote == CP_PAG) {
+        if (!enviarLoteLista(pedido, perfil, "sync_push_library_items", &w, lote, &st)) pushErr = 1;
+        else pushOk += lote;
+        lote = 0;
+      }
     }
-    free(usado); paginasLivrar(&pg);
-    return 0;
+    if (!pushErr && lote) {
+      if (!enviarLoteLista(pedido, perfil, "sync_push_library_items", &w, lote, &st)) pushErr = 1;
+      else pushOk += lote;
+    }
+    if (pushErr) {
+      free(usado); paginasLivrar(&pg);
+      return -1;
+    }
   }
-  r = rpcDoPedido(pedido, "sync_push_library", jsw_texto_final(&w), &st);
-  jsw_livre(&w);
-  ok = ok2xx(r, st);
-  free(r);
-  printf("[sync] lista perfil %d: conta %d, +%d -%d -> %d -> %s (HTTP %d)\n",
-         perfil, remoto, novos, tirados, saida, ok ? "ok" : "falhou", st);
+
+  // Pass 3: delete only matched remote rows in CP_PAG batches. Last-item
+  // removal is now a single keyed delete, never an empty full-list replace.
+  if (tirados) {
+    lote = 0;
+    for (i = 0; i < pg.nPag && !delErr; i++) {
+      const char *p;
+      for (p = js_raiz_array(pg.pag[i]); p && !delErr; p = js_prox(js_fim(p))) {
+        const char *f = js_fim(p);
+        char cid[64], ctype[32], id[24];
+        int idx;
+        if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
+        idLista(cid, id, sizeof id);
+        idx = indiceOp(ops, n, id);
+        if (idx < 0 || ops[idx].op != '-' || usado[idx] != 1) continue;
+        if (!js_texto(p, f, "content_type", ctype, sizeof ctype) || !ctype[0])
+          snprintf(ctype, sizeof ctype, "%s", "movie");
+        if (!lote) iniciarLoteLista(&w, perfil, "p_keys");
+        jsw_obj_ini(&w);
+        jsw_cs(&w, "content_type", ctype);
+        jsw_cs(&w, "content_id", cid);
+        jsw_obj_fim(&w);
+        lote++;
+        if (lote == CP_PAG) {
+          if (!enviarLoteLista(pedido, perfil, "sync_delete_library_items", &w, lote, &st)) delErr = 1;
+          else delOk += lote;
+          lote = 0;
+        }
+      }
+    }
+    if (!delErr && lote) {
+      if (!enviarLoteLista(pedido, perfil, "sync_delete_library_items", &w, lote, &st)) delErr = 1;
+      else delOk += lote;
+    }
+    if (delErr) {
+      free(usado); paginasLivrar(&pg);
+      return -1;
+    }
+  }
+  printf("[sync] lista perfil %d: conta %d, push=%d del=%d ok\n",
+         perfil, remoto, pushOk, delOk);
   fflush(stdout);
   paginasLivrar(&pg);
-  if (!ok) { free(usado); return -1; }
 
   // A successful write response alone does not prove membership. On retry,
   // the initial pull resolves already-applied changes without another write.

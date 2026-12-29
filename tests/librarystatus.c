@@ -80,22 +80,30 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
     return strdup(resp);
   }
   if (!strcmp(fn, "sync_push_library")) {
+    assert(!"sync_push_library must never be called");
+    return NULL;
+  }
+  if (!strcmp(fn, "sync_push_library_items")) {
     const char *a = js_array(corpo, NULL, "p_items"), *q;
     int p = (int)js_num(corpo, NULL, "p_profile_id", 1) - 1;
-    int i;
     if (p < 0 || p > 1) p = 0;
     assert(strstr(corpo, "\"p_origin_client_id\":\"cliente-teste\""));
     nPushLib++;
     snprintf(ultimoPush, sizeof ultimoPush, "%s", corpo);
-    for (i = 0; i < nLinhas[p]; i++) free(linhas[p][i]);
-    nLinhas[p] = 0;
     for (q = a; q; q = js_prox(js_fim(q))) {
       const char *f = js_fim(q);
+      char id[64];
       size_t lin = (size_t)(f - q) + 1;
       char *cp = malloc(lin);
-      assert(cp && nLinhas[p] < SV_MAX);
+      int idx = -1, i;
+      assert(cp && js_texto(q, f, "content_id", id, sizeof id));
       memcpy(cp, q, lin - 1); cp[lin - 1] = 0;
-      linhas[p][nLinhas[p]++] = cp;
+      for (i = 0; i < nLinhas[p]; i++) {
+        char eid[64];
+        if (js_texto(linhas[p][i], NULL, "content_id", eid, sizeof eid) && !strcmp(eid, id)) { idx = i; break; }
+      }
+      if (idx >= 0) { free(linhas[p][idx]); linhas[p][idx] = cp; }
+      else { assert(nLinhas[p] < SV_MAX); linhas[p][nLinhas[p]++] = cp; }
     }
     return strdup("null");
   }
@@ -146,7 +154,7 @@ int main(void) {
   contapend_relogio(relogio);
   contapend_sem_fio(1);
 
-  // 1. Linha remota COM status: o push a regrava intacta (era apagada).
+  // 1. Adicionar item novo NAO toca nem regrava linhas remotas existentes.
   zerar();
   semeia(0, "{\"content_id\":\"tt0111161\",\"content_type\":\"movie\",\"name\":\"O Poderoso\","
             "\"status\":\"completed\",\"status_updated_at\":1720000000000,\"added_at\":1700000000000}");
@@ -154,35 +162,33 @@ int main(void) {
             "\"status\":\"watching\",\"status_updated_at\":1720000001000,\"added_at\":1700000001000}");
   assert(contapend_lista("tt0068646", "movie", "Novo", "", 1) == 1);
   assert(contapend_enviar() == 1 && nPushLib == 1);
-  conferir("tt0111161", "\"completed\"", "1720000000000");
-  conferir("tt0903747", "\"watching\"", "1720000001000");
+  assert(!linhaDoPush("tt0111161") && !linhaDoPush("tt0903747"));
   conferir("tt0068646", "null", "null");
-  // O que a "conta" guardou depois do push tambem tem o status.
   assert(strstr(linhas[0][0], "\"status\":\"completed\""));
-  OK("push preserva status/status_updated_at das linhas remotas (era apagado)");
+  assert(strstr(linhas[0][1], "\"status\":\"watching\""));
+  OK("push por item preserva linhas remotas sem regrava-las");
 
-  // 2. Linha remota SEM status (servidor/cliente antigo): as duas chaves saem
-  //    nulas, no formato do toRemoteItem do web — nunca a chave omitida.
+  // 2. Linha remota SEM status nao e regravada ao salvar outro item.
   zerar();
   semeia(0, "{\"content_id\":\"tt0137523\",\"content_type\":\"movie\",\"name\":\"Antigo\","
             "\"added_at\":1700000000000}");
   assert(contapend_lista("tt0089885", "movie", "Outro", "", 1) == 1);
   assert(contapend_enviar() == 1 && nPushLib == 1);
-  conferir("tt0137523", "null", "null");
-  OK("linha sem status ganha as chaves nulas, como o toRemoteItem do web");
+  assert(!linhaDoPush("tt0137523"));
+  conferir("tt0089885", "null", "null");
+  OK("item novo sai com chaves status nulas sem tocar item sem status");
 
-  // 3. status_updated_at em camelCase (linha vinda de outro cliente): o valor
-  //    sobrevive e sai na chave da tabela, status_updated_at — a mesma
-  //    normalizacao que mapRemoteItem faz ao ler (aceita as duas grafias).
+  // 3. Linhas com statusUpdatedAt camelCase ficam intactas ao adicionar outro item.
   zerar();
   semeia(0, "{\"content_id\":\"tt0245429\",\"content_type\":\"movie\",\"name\":\"Camel\","
-            "\"status\":\"hold\",\"statusUpdatedAt\":1720000002000,\"added_at\":1700000002000}");
+            "\"status\":\"hold\",\"statusUpdatedAt\":1720000002000,\"added_at\":1720000002000}");
   semeia(0, "{\"content_id\":\"ttALT\",\"status\":\"watching\",\"status_updated_at\":null,\"statusUpdatedAt\":123}");
   assert(contapend_lista("tt0109830", "movie", "Mais", "", 1) == 1);
   assert(contapend_enviar() == 1 && nPushLib == 1);
-  conferir("tt0245429", "\"hold\"", "1720000002000");
-  conferir("ttALT", "\"watching\"", "123");
-  OK("statusUpdatedAt camelCase vira status_updated_at com o valor intacto");
+  assert(!linhaDoPush("tt0245429") && !linhaDoPush("ttALT"));
+  assert(strstr(linhas[0][0], "\"status\":\"hold\""));
+  assert(strstr(linhas[0][1], "\"status\":\"watching\""));
+  OK("linhas com statusUpdatedAt camelCase ficam intactas no push por item");
 
   // 4. Sem gesto nao ha RPC nenhuma (a lista so e relida para o merge).
   zerar();

@@ -22,12 +22,11 @@
 //     sync_push_watched_items / sync_delete_watched_items com exatamente o que
 //     mudou. Entrada so sai do jornal depois de 2xx; falha fica para o proximo
 //     ciclo (o sync roda a cada poucos minutos) ou para o proximo gesto.
-//   - A biblioteca so tem sync_push_library (sem RPC de delete, ver
-//     contapend.c). O push la e feito como LER-MESCLAR-ESCREVER: puxa a lista
-//     INTEIRA da conta, aplica so as entradas do jornal, e sobe o resultado.
-//     Qualquer pagina falhando, lista remota vazia com copia guardada nao
-//     vazia, ou resultado vazio = NADA sobe. Nunca sai uma lista menor que a
-//     remota alem dos itens que a pessoa tirou.
+//   - A biblioteca usa RPCs por item (sync_push_library_items e
+//     sync_delete_library_items, em lotes de 500), nunca sync_push_library.
+//     Puxa a lista remota antes para respeitar edicoes mais novas; lista
+//     remota vazia com copia guardada nao vazia = NADA sobe. Remover o ultimo
+//     item funciona via sync_delete_library_items.
 //   - O pull respeita o jornal: linha remota de um item que a pessoa desmarcou/
 //     tirou (e que nao e mais nova que o gesto) nao re-marca nada; linha remota
 //     MAIS NOVA que o gesto ganha (ultima mudanca vence) e a entrada cai.
