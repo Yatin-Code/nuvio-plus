@@ -2588,8 +2588,12 @@ static int temRotulo(TipoFileira t) {
   // bloco de fora (.home-poster-card.is-landscape .home-poster-copy{display:none}).
   if (t == FILEIRA_HEROI_DIVIDIDO) return 1;   // ano e nota embaixo do poster
   if (t == FILEIRA_REDONDA) return 1;   // pessoa sem nome embaixo nao se reconhece
-  return ajustes_rotulos_poster() && (t == FILEIRA_POSTER ||
-         (t == FILEIRA_NORMAL && !ajustes_posteres_deitados()));
+  // posterLabelsEnabledForLayout: na Moderna manda o interruptor dela
+  // (modernPosterLabelsEnabled, desligado de fabrica); nos outros layouts
+  // segue o classico, como sempre.
+  return ajustes_rotulos_poster_layout(layoutHome() == HOME_LAYOUT_MODERNA) &&
+         (t == FILEIRA_POSTER ||
+          (t == FILEIRA_NORMAL && !ajustes_posteres_deitados()));
 }
 // O gap comum é 24px. Cards editoriais grandes precisam de 40px porque crescem
 // 6% quando focados e, com o gap menor, quase encostam no vizinho.
@@ -4204,6 +4208,9 @@ static int assinaturaPrefs(void) {
        | (ajustes_cw_estilo() << 1)
        | (ajustes_posteres_deitados() ? 8 : 0)
        | (ajustes_rotulos_poster() ? 16 : 0)
+       // O interruptor proprio da Moderna (AJ_ROTULOS_MODERNO): liga/desligi-la
+       // remonta as fileiras na hora, como o classico acima.
+       | (ajustes_rotulos_poster_moderno() ? 1 << 16 : 0)
        // A Ordenacao (issue #127): "Separar futuros" parte a fileira em duas
        // sem a descoberta publicar nada novo quando a lista ja e a mesma.
        | (ajustes_cw_ordem() << 5)
@@ -8691,7 +8698,8 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
 // laco da fileira saber o veu ANTES da arte (veusDoCard).
 static int veuRotulo(const CatItem *cItem, TipoFileira tipo, int deitado, float *fVeu) {
   if (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO || editorial(tipo) ||
-      !(ajustes_rotulos_poster() || tipo == FILEIRA_LARGA) || !cItem ||
+      !(ajustes_rotulos_poster_layout(layoutHome() == HOME_LAYOUT_MODERNA) ||
+        tipo == FILEIRA_LARGA) || !cItem ||
       !deitado || !cItem->titulo[0]) return 0;
   *fVeu = tipo == FILEIRA_LARGA ? NV_DIN_LARGA_VEU : NV_LAND_VEU;
   return 1;
@@ -8727,7 +8735,8 @@ static void desenhaRotuloCard(const CatItem *cItem, TipoFileira tipo, int deitad
                               int rotuloFora, float px, float py, float w, float h,
                               float raio) {
   if (tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO && !editorial(tipo) &&
-      (ajustes_rotulos_poster() || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI_DIVIDIDO) && cItem) {
+      (ajustes_rotulos_poster_layout(layoutHome() == HOME_LAYOUT_MODERNA) ||
+       tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI_DIVIDIDO) && cItem) {
     const char *nome = cItem->titulo[0] ? cItem->titulo : NULL;
     const char *sub  = cItem->genero[0] ? cItem->genero : NULL;
     if (deitado && nome) {

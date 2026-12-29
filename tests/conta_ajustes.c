@@ -38,6 +38,7 @@ int main(void) {
     "\"hero_section_enabled\":{\"type\":\"boolean\",\"value\":false},"
     "\"discover_location\":{\"type\":\"string\",\"value\":\"IN_SIDEBAR\"},"
     "\"poster_labels_enabled\":{\"type\":\"boolean\",\"value\":false},"
+    "\"modern_poster_labels_enabled\":{\"type\":\"boolean\",\"value\":true},"
     "\"hide_unreleased_content\":{\"type\":\"boolean\",\"value\":true},"
     "\"home_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"HIDE_ALL\"},"
     "\"continue_watching_enabled\":{\"type\":\"boolean\",\"value\":false},"
@@ -62,6 +63,9 @@ int main(void) {
   confere("modernSidebar:false -> desligado",             ajustes_rail_moderna(), 0);
   confere("heroSectionEnabled:false -> desligado",        ajustes_hero_ligado(), 0);
   confere("posterLabelsEnabled:false",                    ajustes_rotulos_poster(), 0);
+  confere("modernPosterLabelsEnabled:true",               ajustes_rotulos_poster_moderno(), 1);
+  confere("rotulos na Moderna pelo interruptor dela",     ajustes_rotulos_poster_layout(1), 1);
+  confere("rotulos fora da Moderna segue o classico",     ajustes_rotulos_poster_layout(0), 0);
   confere("hideUnreleasedContent:true",                   ajustes_ocultar_nao_lancados(), 1);
   confere("continueWatchingEnabled:false",                ajustes_cw_ligado(), 0);
   confere("blurUnwatchedEpisodes:true",                   ajustes_desfocar_nao_assistidos(), 1);

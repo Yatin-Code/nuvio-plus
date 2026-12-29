@@ -724,6 +724,12 @@ typedef enum {
   // Chave oficial sem "-", entao o blob da conta carrega (random_episode_enabled),
   // como blurUnwatchedEpisodes. Padrao 1 em V_LIGA (Desligado). Append-only.
   AJ_DET_EPISODIO_ALEATORIO,
+  // Rotulos dos posters so na Moderna (oficial: `modernPosterLabelsEnabled`,
+  // posterLabelsEnabledForLayout em layoutPreferences.js, padrao falso). A
+  // Moderna le ESTE interruptor; os demais layouts seguem AJ_ROTULOS. Chave
+  // oficial sem "-", entao o blob da conta carrega (modern_poster_labels_enabled).
+  // Padrao 1 em V_LIGA (Desligado). Append-only: valor[]/CHAVE[] posicionais.
+  AJ_ROTULOS_MODERNO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1899,6 +1905,7 @@ static const Opcao OPCOES[AJ_N] = {
 #endif
   LER("Resumo da sincronização"),
   ESC("Episódio aleatório", V_LIGA, 2),   // randomEpisodeEnabled
+  ESC("Rótulos nos pôsteres (Moderna)", V_LIGA, 2),   // modernPosterLabelsEnabled
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2228,6 +2235,7 @@ static const char *CHAVE[] = {
 #endif
   "-syncOverview",
   "randomEpisodeEnabled",
+  "modernPosterLabelsEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3657,6 +3665,13 @@ int ajustes_gradiente_foco_classico(void) { return lig(AJ_GRAD_CLASSICO); }
 
 
 int ajustes_rotulos_poster(void)      { return lig(AJ_ROTULOS); }
+int ajustes_rotulos_poster_moderno(void) { return lig(AJ_ROTULOS_MODERNO); }
+// posterLabelsEnabledForLayout (layoutPreferences.js do oficial): a Moderna
+// le o interruptor dela, com padrao desligado; qualquer outro layout segue
+// o interruptor classico. `moderna` vem de layoutHome() em home.c.
+int ajustes_rotulos_poster_layout(int moderna) {
+  return moderna ? ajustes_rotulos_poster_moderno() : ajustes_rotulos_poster();
+}
 int ajustes_nome_addon(void)          { return lig(AJ_NOME_ADDON); }
 int ajustes_sufixo_tipo(void)         { return lig(AJ_SUFIXO_TIPO); }
 int ajustes_ocultar_nao_lancados(void){ return lig(AJ_OCULTAR_NLANC); }
@@ -6046,6 +6061,10 @@ int ajustes_aplicar_blob(const char *json) {
 // que uma chave a menos.
 static int somenteDesteAparelho(int op) {
   if (ajLegendaPrincipal(op) || ajLegendaSecundaria(op)) return 1;
+  // Excecao append-only: o interruptor proprio da Moderna e do blob da conta
+  // como o classico (modern_poster_labels_enabled, profileSettingsSyncFeature-
+  // layout-settings.js), entao sobe e desce como AJ_ROTULOS, nao como local.
+  if (op == AJ_ROTULOS_MODERNO) return 0;
   if (op >= AJ_FALHA_PROVEDORES && op < AJ_N) return 1;
   if (op == AJ_ICONE_APP || op == AJ_LOGO_APP || op == AJ_ABERTURA) return 1;
   switch (op) {
@@ -7608,6 +7627,9 @@ static int inativa(int op) {
     // O fundo em tela cheia e da Moderna: no Padrao o destaque e um banner e na
     // Dinamica ele e sempre de ponta a ponta e rola junto com as fileiras.
     case AJ_HERO_CHEIO:   return ajustes_home_layout() != HOME_LAYOUT_MODERNA;
+    // Igual ao oficial: o interruptor proprio da Moderna so aparece nela; nos
+    // outros layouts quem manda e o Rotulos nos posters classico.
+    case AJ_ROTULOS_MODERNO: return ajustes_home_layout() != HOME_LAYOUT_MODERNA;
     case AJ_EP_TAMANHO:   return ajustes_home_layout() != HOME_LAYOUT_MODERNA;
     // #162: o Descobrir do app web (navegar catalogos por tipo e genero) ainda
     // nao existe nesta TV — o "Explorar" daqui e outra tela. A escolha vem e
@@ -7830,6 +7852,7 @@ static const char *ajudaOpcaoBase(int op) {
     if (op == AJ_RAIL_BLUR) return "Ative a barra lateral moderna para usar o desfoque.";
     if (op == AJ_HERO_CATALOGOS) return "Ative Mostrar destaque para exibir os catálogos no topo da Home.";
     if (op == AJ_HERO_CHEIO) return "Só vale no layout Moderna. No Padrão o destaque é um banner, e na Dinâmica ele ocupa a largura toda e sobe junto com a rolagem.";
+    if (op == AJ_ROTULOS_MODERNO) return "Só vale no layout Moderna. Nos outros layouts quem manda é Rótulos nos pôsteres.";
     // #205: uma frase por causa, na mesma ordem de inativa().
     if (op == AJ_P2P_LIMITE || op == AJ_P2P_DESTINO) {
       if (!p2pmotor_disponivel()) return "O motor P2P embutido não está disponível nesta TV.";
@@ -8043,6 +8066,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_SELO_VISTO: return "Marca no pôster dos títulos que você já assistiu: um ícone de check ou a palavra Assistido.";
     case AJ_OCULTAR_FILMES_VISTOS: return "Oculta filmes já assistidos nas fileiras de descoberta. Busca e Biblioteca continuam mostrando todos. Vale para este perfil neste aparelho.";
     case AJ_ROTULOS: return "Escreve o nome do título abaixo do cartaz. A maior parte da arte já traz o nome impresso.";
+    case AJ_ROTULOS_MODERNO: return "Escreve o nome do título abaixo do cartaz só no layout Moderna, que tem o seu próprio interruptor. Desligado de fábrica, como no app oficial: quem já usava a Moderna continua como estava.";
     case AJ_NOME_ADDON: return "Acrescenta o nome do addon ao título da fileira, para separar dois catálogos com o mesmo nome.";
     case AJ_SUFIXO_TIPO: return "Acrescenta \"Filme\" ou \"Série\" ao título da fileira, para separar as duas versões do mesmo catálogo.";
     case AJ_OCULTAR_NLANC: return "Esconde das fileiras o que ainda não estreou. Título sem fonte nenhuma ocupa lugar e não abre.";
@@ -8546,6 +8570,7 @@ static const char *beneficioProprio(int op) {
     case AJ_XTREAM_CONTA: return "Se a assinatura está ativa, quando vence e quantas telas usa.";
     case AJ_PERFIL_EDITAR: return "Apelido, bio e o que os amigos veem no seu perfil.";
     case AJ_BIB_HOME: return "Os títulos salvos numa fileira da Tela inicial.";
+    case AJ_ROTULOS_MODERNO: return "O nome do título sob o cartaz, só no layout Moderna.";
     case AJ_DET_EPISODIO_ALEATORIO: return "Um episódio sorteado na página da série.";
     case AJ_SELO_VISTO: return "Um check no cartaz do que você já assistiu.";
     case AJ_CW_ORDEM: return "Em que ordem a retomada mostra os títulos.";
@@ -11051,7 +11076,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_FIL_ORDEM: case AJ_RAIL: case AJ_RAIL_MODERNA: case AJ_MENU_TOPO: case AJ_ABAS_ESTILO:
     case AJ_RAIL_BLUR: case AJ_MIC_BUSCA: case AJ_HERO: case AJ_HERO_CATALOGOS: case AJ_HERO_GENERO:
     case AJ_HERO_SINOPSE: case AJ_HERO_NOTAS: case AJ_HERO_ANO: case AJ_HERO_DURACAO:
-    case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: case AJ_DESCOBRIR: case AJ_ROTULOS:
+    case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: case AJ_DESCOBRIR: case AJ_ROTULOS: case AJ_ROTULOS_MODERNO:
     case AJ_NOME_ADDON: case AJ_SUFIXO_TIPO: case AJ_OCULTAR_NLANC: case AJ_MURAL_TITULOS:
     case AJ_NOTAS_HOME: case AJ_GRAD_CLASSICO: case AJ_SELO_VISTO: case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_TITULO_FIL:
       return AJPV_HOME;

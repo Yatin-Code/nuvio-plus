@@ -123,6 +123,8 @@ int ajustes_cw_estilo(void) { return 0; }
 int ajustes_cw_ordem(void) { return 0; }
 int ajustes_cw_ok_toca(void) { return 0; }
 int ajustes_rotulos_poster(void) { return 0; }
+int ajustes_rotulos_poster_moderno(void) { return 0; }
+int ajustes_rotulos_poster_layout(int moderna) { return moderna ? 0 : 0; }
 int ajustes_hero_ligado(void) { return 0; }
 int ajustes_ocultar_filmes_vistos(void) { return 0; }
 int ajustes_bib_home(void) { return 0; }

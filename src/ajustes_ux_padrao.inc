@@ -370,3 +370,4 @@
 #endif
   0, /* sync overview: leitura, sem valor proprio */
   1, /* episodio aleatorio (randomEpisodeEnabled): Desligado, padrao do oficial */
+  1, /* rotulos dos posters na Moderna (modernPosterLabelsEnabled): Desligado, padrao do oficial */

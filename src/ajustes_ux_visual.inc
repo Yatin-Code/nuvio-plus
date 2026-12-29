@@ -22,7 +22,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_ESPACO_TITULOS: return "aj_rows-3";
     case AJ_OCULTAR_NLANC: return "aj_rows-3";
     case AJ_NOTAS_HOME: return "aj_rows-3";
-    case AJ_ROTULOS: return "aj_rows-3";
+    case AJ_ROTULOS: case AJ_ROTULOS_MODERNO: return "aj_rows-3";
     case AJ_NOME_ADDON: return "aj_rows-3";
     case AJ_SUFIXO_TIPO: return "aj_rows-3";
     case AJ_SELO_VISTO: return "aj_rows-3";

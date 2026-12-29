@@ -112,6 +112,20 @@ int main(void) {
   assert(valor[AJ_RAIL_MODERNA] == 1);        // desligada
   assert(valor[AJ_RAIL_BLUR] == 0);
   assert(valor[AJ_ROTULOS] == 1);             // rotulos desligados
+  // T115: a Moderna tem o interruptor proprio, desligado de fabrica como no
+  // oficial (modernPosterLabelsEnabled); a chave e a oficial, sem "-".
+  assert(valor[AJ_ROTULOS_MODERNO] == 1);     // rotulos da Moderna desligados
+  assert(!strcmp(CHAVE[AJ_ROTULOS_MODERNO], "modernPosterLabelsEnabled"));
+  assert(!somenteDesteAparelho(AJ_ROTULOS_MODERNO));  // vai e vem no blob da conta, como o classico
+  assert(!ajustes_rotulos_poster_layout(1));  // Moderna: desligado por padrao
+  assert(!ajustes_rotulos_poster_layout(0));  // classico segue AJ_ROTULOS (desligado)
+  valor[AJ_ROTULOS_MODERNO] = 0;
+  assert(ajustes_rotulos_poster_moderno());
+  assert(ajustes_rotulos_poster_layout(1));   // Moderna ligada pelo seu interruptor
+  assert(!ajustes_rotulos_poster_layout(0));  // ...sem ligar o classico junto
+  valor[AJ_ROTULOS] = 0;
+  assert(ajustes_rotulos_poster_layout(0));   // classico segue o seu interruptor
+  valor[AJ_ROTULOS_MODERNO] = 1; valor[AJ_ROTULOS] = 1;  // volta aos padroes
   assert(valor[AJ_CW_LIGADO] == 0);
   assert(valor[AJ_DET_VEU] == 100);
   // Fonte do trailer (trailerfonte.h): nasce Automatica, e deste aparelho,
