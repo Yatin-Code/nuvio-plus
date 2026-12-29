@@ -3595,6 +3595,15 @@ static void salvoParaConta(const CatItem *ci, int salvo) {
     contapend_chutar();
 }
 
+static int statusParaConta(const SalvoItem *item) {
+  int r;
+  if (!item || !sessao_logada() || strcmp(item->statusDono, sessao_usuario())) return -1;
+  r = contapend_lista_status_escopo(item->id, item->tipo, item->titulo, item->poster,
+                             item->status, item->statusMs, item->statusDono, salvos_perfil_atual());
+  if (r >= 0) contapend_chutar();
+  return r;
+}
+
 // Finish under the outgoing identity. Selection advances the session epoch
 // immediately afterwards; old jobs may finish but cannot update the new UI.
 static void perfilEncerrarSessao(void) {
@@ -3862,6 +3871,7 @@ int app_iniciar(const char *dirArte) {
   // O JORNAL DA CONTA (contapend.h): todo "+"/tirar vira entrada por perfil, e
   // o pull da biblioteca e dos vistos respeita o que a pessoa mudou aqui.
   salvos_ao_definir(salvoParaConta);
+  salvos_status_ao_registrar(statusParaConta);
   contalib_filtros(contapend_lista_oculta, contapend_visto_oculto);
   // DESMARCAR GANHA (vistonao.h): o que a pessoa desmarcou nesta TV fica
   // guardado por perfil e barra o "visto" de qualquer fonte (Trakt, conta,

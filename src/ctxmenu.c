@@ -33,9 +33,14 @@
 #include "fileiras.h"
 #include "colecoes.h"
 #include "listas.h"
+#include "listpicker.h"
+#include "sessao.h"
+#include "perfis.h"
+#include "contapend.h"
 #include "home.h"
 #include "ctxinfo.h"
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -242,13 +247,13 @@ static int observarHold(void *u, SDL_Event *e) {
 // juntava contava UMA linha para o contrato e escrevia sete — e o teto de sete
 // era exatamente o que deixava o Destaque 4:3 e a faixa com titulo de fora do
 // menu. Agora elas moram em estLin[FIL_TIPO_N], do tamanho do enum.
-#define CTX_MAX 9
+#define CTX_MAX 11
 static struct { const char *rot; int acao; } ops[CTX_MAX];
 static int nOps;
 static float focoAnim[CTX_MAX];
 static int holdObservador;
 enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENSAR,
-       OP_ESTILO, OP_CATEGORIA, OP_DETALHES, OP_L_ABRIR, OP_L_FIXAR, OP_L_HOME,
+       OP_ESTILO, OP_CATEGORIA, OP_DETALHES, OP_GERENCIAR_LISTAS, OP_L_ABRIR, OP_L_FIXAR, OP_L_HOME,
        OP_EXTRA = 100 };   // OP_EXTRA + k = extras[k] (modo social)
 // "Mover para categoria" pedido no modo painel: o IMDb do titulo, consumido
 // uma vez pelo painel (ctx_pediu_categoria), que abre a escolha dele.
@@ -457,9 +462,11 @@ static void montar(void) {
   if (cartazNuvio) {
     juntar(ajustes_idioma() == IDIOMA_EN ? "Go to details" : i18n("Ver detalhes"),
            OP_DETALHES);
-    if (ci->imdb[0])
+    if (ci->imdb[0]) {
       juntar(i18n(tituloSalvo(ci) ? "Remover da biblioteca" : "Adicionar à biblioteca"),
              OP_LISTA);
+      juntar(i18n("Gerenciar listas"), OP_GERENCIAR_LISTAS);
+    }
     if (assistidoPossivel(ci, i))
       juntar(i18n(historicoDe(ci) == 1 ? "Desmarcar como assistido"
                                        : "Marcar como assistido"),
@@ -492,6 +499,7 @@ static void montar(void) {
              ? (intencao ? "Salvando..." : "Removendo dos Salvos...")
              : (tituloSalvo(ci) ? "Remover dos Salvos" : "Salvar"),
            OP_LISTA);
+    if (!doSocial) juntar("Gerenciar listas", OP_GERENCIAR_LISTAS);
   }
   // AS CATEGORIAS DA PESSOA (salvosorg.h) so existem no painel de Salvos: e
   // la que o titulo esta salvo e e la que a escolha abre.
@@ -940,6 +948,231 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
       }
 }
 
+// --- SELETOR DE LISTAS (T184, pagina 3) -------------------------------------
+// Snapshot de fontes (Trakt conectado primeiro, biblioteca local depois) com
+// estado de navegacao em listpicker.c. Escrita local e duravel no disco antes
+// de ir para o jornal da conta; diferencas do Trakt vao em fio proprio preso
+// a sessao e credencial capturadas na abertura.
+#define LP_VISIBLE_ROWS 6
+enum { LP_SRC_LOCAL = 0, LP_SRC_TRAKT = 1 };
+
+static ListPicker lp;
+static int lpAtivo, lpSalvando, lpErro, lpPaginaAntes;
+static char lpMsg[160];
+static uint64_t lpSessao, lpGen;
+static unsigned long long lpTraktCred;
+static int lpPerfil;
+static char lpDono[80];
+static CatItem lpItem;
+static pthread_mutex_t lpTrava = PTHREAD_MUTEX_INITIALIZER;
+static int lpWorkerPronto, lpWorkerOk;
+static uint64_t lpWorkerGen;
+
+typedef struct {
+  char imdb[24];
+  char tipo[8];
+  LstMembro diffs[LST_MAX];
+  int ndiffs;
+  uint64_t sessao, gen;
+  unsigned long long traktCred;
+} LpSaveJob;
+
+static int lpImdbValido(const char *s) {
+  return s && !strncmp(s, "tt", 2) && s[2] && !s[2 + strspn(s + 2, "0123456789")] &&
+         strlen(s) < 24;
+}
+
+static const char *lpStatusRotulo(int st) {
+  switch (st) {
+    case SALVOS_PLANEJADO:  return i18n("Quero assistir");
+    case SALVOS_ASSISTINDO: return i18n("Assistindo");
+    case SALVOS_PAUSADO:    return i18n("Em pausa");
+    case SALVOS_CONCLUIDO:  return i18n("Concluído");
+    case SALVOS_ABANDONADO: return i18n("Abandonado");
+    default:                return "";
+  }
+}
+
+static const char *lpFonteNome(int source) {
+  return source == LP_SRC_TRAKT ? "Trakt" : i18n("Biblioteca");
+}
+
+static void lpAtualizarTraktIniciais(void) {
+  LstMembroRetrato retratos[LST_MAX];
+  int n, i, j;
+  if (!lpImdbValido(lpItem.imdb) || !trakt_ativo() ||
+      trakt_credencial_geracao() != lpTraktCred) return;
+  n = lst_membros_copiar(lpItem.imdb, retratos, LST_MAX);
+  if (n < 0) return;
+  for (i = 0; i < lp.n; i++) {
+    if (lp.entries[i].source != LP_SRC_TRAKT) continue;
+    for (j = 0; j < n; j++) {
+      if (retratos[j].lista.traktId == lp.entries[i].id) {
+        lp.entries[i].initial = retratos[j].membro;
+        break;
+      }
+    }
+  }
+}
+
+static int abrirSeletorListas(const CatItem *ci) {
+  LPEntry entries[LP_MAX];
+  LstMembroRetrato retratos[LST_MAX];
+  int n = 0, curStatus, rtl, st, i, nTrakt;
+  if (!ci || !ci->imdb[0]) return 0;
+  curStatus = salvos_status(ci->imdb);
+  for (st = SALVOS_PLANEJADO; st <= SALVOS_ABANDONADO && n < LP_MAX; st++) {
+    memset(&entries[n], 0, sizeof entries[n]);
+    entries[n].source = LP_SRC_LOCAL;
+    entries[n].group = 1;
+    entries[n].id = st;
+    entries[n].initial = (curStatus == st) ? 1 : 0;
+    entries[n].selected = entries[n].initial;
+    snprintf(entries[n].label, sizeof entries[n].label, "%s", lpStatusRotulo(st));
+    n++;
+  }
+  if (trakt_ativo() && lpImdbValido(ci->imdb)) {
+    nTrakt = lst_membros_copiar(ci->imdb, retratos, LST_MAX);
+    if (nTrakt > 0) {
+      for (i = 0; i < nTrakt && n < LP_MAX; i++) {
+        if (retratos[i].lista.traktId <= 0) continue;
+        memset(&entries[n], 0, sizeof entries[n]);
+        entries[n].source = LP_SRC_TRAKT;
+        entries[n].group = 0;
+        entries[n].id = retratos[i].lista.traktId;
+        entries[n].initial = retratos[i].membro;
+        entries[n].selected = (retratos[i].membro == 1) ? 1 : 0;
+        snprintf(entries[n].label, sizeof entries[n].label, "%s",
+                 retratos[i].lista.titulo[0] ? retratos[i].lista.titulo : "List");
+        n++;
+      }
+    }
+  }
+  rtl = (ajustes_idioma() == IDIOMA_AR);
+  if (!lp_init(&lp, entries, n, rtl, LP_VISIBLE_ROWS)) return 0;
+  lpItem = *ci;
+  lpSessao = perfis_sessao_geracao();
+  lpPerfil = salvos_perfil_atual();
+  snprintf(lpDono, sizeof lpDono, "%s", sessao_logada() ? sessao_usuario() : "");
+  lpTraktCred = trakt_credencial_geracao();
+  lpAtivo = 1;
+  lpSalvando = 0;
+  lpErro = 0;
+  lpMsg[0] = 0;
+  lpPaginaAntes = pagina;
+  pagina = 3;
+  return 1;
+}
+
+static void *lpSaveWorker(void *arg) {
+  LpSaveJob *job = (LpSaveJob *)arg;
+  int r = lst_membro_aplicar_escopo(job->imdb, job->tipo, job->diffs, job->ndiffs,
+                                    job->sessao, job->traktCred);
+  pthread_mutex_lock(&lpTrava);
+  if (lpWorkerGen == job->gen) {
+    lpWorkerOk = (r >= 0) ? 1 : 0;
+    lpWorkerPronto = 1;
+  }
+  pthread_mutex_unlock(&lpTrava);
+  free(job);
+  return NULL;
+}
+
+static void salvarSeletorListas(void) {
+  int localAntes = 0, localDepois = 0, i, ndiffs = 0, incompleto = 0;
+  LstMembro diffs[LST_MAX];
+  const char *donoAtual;
+  if (!lpAtivo || lpSalvando) return;
+  donoAtual = sessao_logada() ? sessao_usuario() : "";
+  if (!perfis_sessao_atual(lpSessao) || salvos_perfil_atual() != lpPerfil ||
+      strcmp(donoAtual, lpDono)) {
+    lpErro = 1;
+    snprintf(lpMsg, sizeof lpMsg, "%s", i18n("A conta mudou. Reabra as listas."));
+    return;
+  }
+  for (i = 0; i < lp.n; i++) {
+    if (lp.entries[i].source == LP_SRC_LOCAL) {
+      if (lp.entries[i].initial) localAntes = (int)lp.entries[i].id;
+      if (lp.entries[i].selected) localDepois = (int)lp.entries[i].id;
+    } else if (lp.entries[i].source == LP_SRC_TRAKT) {
+      if (lp.entries[i].initial < 0) {
+        if (lp.entries[i].selected) incompleto = 1;
+      } else if (lp.entries[i].initial != lp.entries[i].selected && ndiffs < LST_MAX) {
+        diffs[ndiffs].traktId = lp.entries[i].id;
+        diffs[ndiffs].inicial = lp.entries[i].initial;
+        diffs[ndiffs].desejada = lp.entries[i].selected;
+        ndiffs++;
+      }
+    }
+  }
+  if (incompleto) {
+    lpErro = 1;
+    snprintf(lpMsg, sizeof lpMsg, "%s", i18n("Aguarde as listas do Trakt terminarem de carregar."));
+    return;
+  }
+  if (ndiffs > 0 && (!trakt_ativo() || trakt_credencial_geracao() != lpTraktCred)) {
+    lpErro = 1;
+    snprintf(lpMsg, sizeof lpMsg, "%s", i18n("A conta do Trakt mudou. Reabra as listas."));
+    return;
+  }
+  if (localAntes != localDepois) {
+    long long ms = contapend_agora_ms();
+    if (ms <= 0) ms = 1;
+    if (salvos_status_salvar_conta(&lpItem, localDepois, ms, lpDono) < 0) {
+      lpErro = 1;
+      snprintf(lpMsg, sizeof lpMsg, "%s", i18n("Não foi possível salvar as listas."));
+      return;
+    }
+    for (i = 0; i < lp.n; i++)
+      if (lp.entries[i].source == LP_SRC_LOCAL) lp.entries[i].initial = lp.entries[i].selected;
+    if (ajustes_fonte_traz_locais(ajustes_fonte_biblioteca()))
+      cat_definir_na_lista_imdb(lpItem.imdb, localDepois != 0);
+  }
+  if (ndiffs == 0) {
+    desc_remontar_fileiras();
+    lpAtivo = 0;
+    pagina = 0;
+    aberto = 0;
+    return;
+  }
+  {
+    LpSaveJob *job = (LpSaveJob *)calloc(1, sizeof *job);
+    pthread_t th;
+    if (!job) {
+      lpErro = 1;
+      snprintf(lpMsg, sizeof lpMsg, "%s", i18n("Não foi possível salvar as listas."));
+      return;
+    }
+    snprintf(job->imdb, sizeof job->imdb, "%s", lpItem.imdb);
+    snprintf(job->tipo, sizeof job->tipo, "%s",
+             !strcmp(lpItem.tipo, "series") ? "series" : "movie");
+    memcpy(job->diffs, diffs, sizeof(LstMembro) * (size_t)ndiffs);
+    job->ndiffs = ndiffs;
+    job->sessao = lpSessao;
+    job->traktCred = lpTraktCred;
+    pthread_mutex_lock(&lpTrava);
+    job->gen = ++lpGen;
+    lpWorkerGen = job->gen;
+    lpWorkerPronto = 0;
+    lpWorkerOk = 0;
+    pthread_mutex_unlock(&lpTrava);
+    lpSalvando = 1;
+    lpErro = 0;
+    snprintf(lpMsg, sizeof lpMsg, "%s", i18n("Salvando..."));
+    if (pthread_create(&th, NULL, lpSaveWorker, job) != 0) {
+      pthread_mutex_lock(&lpTrava);
+      if (lpWorkerGen == job->gen) lpWorkerGen = 0;
+      pthread_mutex_unlock(&lpTrava);
+      free(job);
+      lpSalvando = 0;
+      lpErro = 1;
+      snprintf(lpMsg, sizeof lpMsg, "%s", i18n("Não foi possível salvar as listas."));
+      return;
+    }
+    pthread_detach(th);
+  }
+}
+
 static void aplicar(void) {
   int atual = indiceAtual();
   const CatItem *ci = itemAtual();
@@ -1090,6 +1323,12 @@ static void aplicar(void) {
       snprintf(pedCategoriaImdb, sizeof pedCategoriaImdb, "%s", ci->imdb);
       aberto = 0;
       break;
+    case OP_GERENCIAR_LISTAS:
+      if (!abrirSeletorListas(ci)) {
+        estadoOperacao = CTX_FALHA;
+        montar();
+      }
+      break;
     case OP_RECOMENDAR:
       // FECHA ESTE MODAL E ABRE O COMPARTILHADO. O menu do cartaz falou de um
       // INDICE da home; dali em diante quem manda e uma copia do CatItem, pela
@@ -1186,6 +1425,20 @@ void ctx_evento(const SDL_Event *e) {
     // Da pagina de estilos, Voltar volta ao menu do titulo — com o foco na
     // entrada de onde a pessoa veio. Sem titulo por tras (colecao), fecha.
     // Voltar CANCELA: devolve a forma e a ordem de quando abriu.
+    if (pagina == 3) {
+      pthread_mutex_lock(&lpTrava);
+      lpGen++;
+      lpWorkerGen = 0;
+      lpWorkerPronto = 0;
+      pthread_mutex_unlock(&lpTrava);
+      lpSalvando = 0;
+      lpAtivo = 0;
+      lpErro = 0;
+      lpMsg[0] = 0;
+      pagina = lpPaginaAntes;
+      montar();
+      return;
+    }
     if (pagina == 1) estRestaurar();
     if (pagina == 2) { pagina = 0; confExtra = -1; return; }   // Voltar = Cancelar
     if (pagina == 1 && !soFileira) {
@@ -1198,6 +1451,17 @@ void ctx_evento(const SDL_Event *e) {
   }
   // CONFIRMACAO: os dois botoes lado a lado; OK no primeiro tira, no
   // segundo cancela. Cima/baixo nao fazem nada (nao ha para onde ir).
+  if (pagina == 3) {
+    int lpk = -1;
+    if (lpSalvando) return;
+    if (k == SDLK_UP) lpk = LP_UP;
+    else if (k == SDLK_DOWN) lpk = LP_DOWN;
+    else if (k == SDLK_LEFT) lpk = LP_LEFT;
+    else if (k == SDLK_RIGHT) lpk = LP_RIGHT;
+    else if (teclaOk(k)) lpk = LP_ENTER;
+    if (lpk >= 0 && lp_key(&lp, lpk) == LP_SUBMIT) salvarSeletorListas();
+    return;
+  }
   if (pagina == 2) {
     if (k == SDLK_LEFT)  { confFoco = 0; return; }
     if (k == SDLK_RIGHT) { confFoco = 1; return; }
@@ -1292,6 +1556,35 @@ void ctx_atualizar(float dt, Uint32 agora) {
 
   atual = indiceAtual();
   if (aberto && !soFileira && !doLista && !itemAtual()) { aberto = 0; return; }
+
+  if (lpSalvando) {
+    int pronto = 0, okWorker = 0;
+    pthread_mutex_lock(&lpTrava);
+    if (lpWorkerPronto && lpWorkerGen == lpGen) {
+      pronto = 1;
+      okWorker = lpWorkerOk;
+      lpWorkerPronto = 0;
+    }
+    pthread_mutex_unlock(&lpTrava);
+    if (pronto) {
+      lpSalvando = 0;
+      if (!perfis_sessao_atual(lpSessao)) {
+        lpAtivo = 0;
+        pagina = 0;
+        aberto = 0;
+      } else if (okWorker) {
+        desc_remontar_fileiras();
+        lpAtivo = 0;
+        pagina = 0;
+        aberto = 0;
+      } else {
+        lpAtualizarTraktIniciais();
+        lpErro = 1;
+        snprintf(lpMsg, sizeof lpMsg, "%s",
+                 i18n("Não foi possível salvar as listas. Tente novamente."));
+      }
+    }
+  }
 
   if (operacao != CTX_OP_NENHUMA && estadoOperacao == CTX_PENDENTE) {
     int novo = opSimkl ? simkl_lista_estado() : trakt_operacao_estado(operacao);
@@ -1689,6 +1982,153 @@ static float botaoConf(int i, float x, float y, const char *rot, float f, float 
   return r.w;
 }
 
+#define LP_MODAL_SPLIT_W 1120.0f
+#define LP_MODAL_SINGLE_W 620.0f
+#define LP_MODAL_PAD       36.0f
+#define LP_SRC_W          340.0f
+#define LP_COL_GAP         24.0f
+#define LP_ROW_H           64.0f
+#define LP_ROW_GAP          6.0f
+#define LP_SAVE_H          58.0f
+
+static void desenhaSeletorListas(float a) {
+  int isSplit = lp.nsources > 1;
+  int visIdx[LP_MAX], nVis = 0, i, r;
+  int activeSrc = (lp.active >= 0 && lp.active < lp.nsources) ? lp.sources[lp.active] : 0;
+  float w = isSplit ? LP_MODAL_SPLIT_W : LP_MODAL_SINGLE_W;
+  float listH = (float)lp.visible_rows * (LP_ROW_H + LP_ROW_GAP) - LP_ROW_GAP;
+  float headerH = 18.0f + 8.0f + 44.0f + 28.0f + (lpMsg[0] ? 32.0f : 0.0f);
+  float alt = LP_MODAL_PAD + headerH + 18.0f + listH + 22.0f + 1.0f + 20.0f + LP_SAVE_H + LP_MODAL_PAD;
+  float x = (NV_TELA_W - w) * 0.5f;
+  float y = (NV_TELA_H - alt) * 0.5f;
+  float bodyY, bodyW, srcX = 0.0f, listX, listW, saveY;
+  float ar, ag, ab;
+  int tinta = ajustes_tinta_foco();
+  if (y < CTX_BORDA) y = CTX_BORDA;
+  ajustes_acento(&ar, &ag, &ab);
+  for (i = 0; i < lp.n; i++)
+    if (!isSplit || lp.entries[i].source == activeSrc) visIdx[nVis++] = i;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.55f * a);
+  if (aberto && a > 0.5f && ponteiro_ativo()) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
+    ponteiro_alvo(x, y, w, alt, NULL, NULL, 0, 0);
+  }
+  ilhaCtx((GfxRect){ x, y, w, alt }, 36.0f, a);
+  bodyW = w - 2.0f * LP_MODAL_PAD;
+  {
+    float hy = y + LP_MODAL_PAD;
+    TxtLinha tit = txt_linha_corta(TXT_ILHA_NOME, lpItem.titulo[0] ? lpItem.titulo : lpItem.imdb,
+                                   243, 242, 239, 255, bodyW);
+    TxtLinha sub = txt_linha_corta(TXT_ILHA_APOIO,
+                                   i18n("Escolha em quais listas este título deve aparecer"),
+                                   243, 242, 239, 255, bodyW);
+    kickerCtx(i18n("Listas"), x + LP_MODAL_PAD, hy, a);
+    hy += 26.0f;
+    txt_desenhar_alpha(tit, x + LP_MODAL_PAD, hy, a);
+    hy += 44.0f;
+    txt_desenhar_alpha(sub, x + LP_MODAL_PAD, hy, .62f * a);
+    hy += 28.0f;
+    if (lpMsg[0]) {
+      TxtLinha msg = txt_linha_corta(TXT_ILHA_APOIO, lpMsg,
+                                     lpErro ? 240 : 243, lpErro ? 175 : 242, lpErro ? 120 : 239,
+                                     255, bodyW);
+      txt_desenhar_alpha(msg, x + LP_MODAL_PAD, hy, .92f * a);
+    }
+  }
+  bodyY = y + LP_MODAL_PAD + headerH + 18.0f;
+  if (isSplit) {
+    if (lp.rtl) {
+      srcX = x + w - LP_MODAL_PAD - LP_SRC_W;
+      listX = x + LP_MODAL_PAD;
+    } else {
+      srcX = x + LP_MODAL_PAD;
+      listX = srcX + LP_SRC_W + LP_COL_GAP;
+    }
+    listW = bodyW - LP_SRC_W - LP_COL_GAP;
+    for (i = 0; i < lp.nsources; i++) {
+      GfxRect sr = { srcX, bodyY + (float)i * (84.0f + 8.0f), LP_SRC_W, 84.0f };
+      int ativo = (i == lp.active);
+      int focado = (lp.column == LP_SOURCE && lp.focus == i);
+      char sum[192];
+      TxtLinha nom, sline;
+      lp_summary(&lp, lp.sources[i], sum, sizeof sum);
+      if (focado) {
+        if (ajustes_vidro()) gfx_vidro_pilula_cheia(sr, 16.0f / sr.h, 1.0f, a);
+        else gfx_cor(sr, 16.0f / sr.h, ar, ag, ab, a);
+      } else {
+        gfx_cor(sr, 16.0f / sr.h, 1, 1, 1, (ativo ? .11f : .05f) * a);
+      }
+      nom = txt_linha_corta(TXT_PG_ROTULO, lpFonteNome(lp.sources[i]),
+                            focado ? tinta : 243, focado ? tinta : 242, focado ? tinta : 239,
+                            255, sr.w - 32.0f);
+      txt_desenhar_alpha(nom, sr.x + 16.0f, sr.y + 14.0f, a);
+      if (sum[0]) {
+        sline = txt_linha_corta(TXT_CAPTION2, sum,
+                                focado ? tinta : 243, focado ? tinta : 242, focado ? tinta : 239,
+                                255, sr.w - 32.0f);
+        txt_desenhar_alpha(sline, sr.x + 16.0f, sr.y + 46.0f, (focado ? .85f : .62f) * a);
+      }
+    }
+  } else {
+    listX = x + LP_MODAL_PAD;
+    listW = bodyW;
+  }
+  for (r = 0; r < lp.visible_rows && (lp.first_visible + r) < nVis; r++) {
+    int idxE = visIdx[lp.first_visible + r];
+    const LPEntry *en = &lp.entries[idxE];
+    GfxRect lr = { listX, bodyY + (float)r * (LP_ROW_H + LP_ROW_GAP), listW - (nVis > lp.visible_rows ? 14.0f : 0.0f), LP_ROW_H };
+    int focado = (lp.column == LP_LIST && lp.focus == idxE);
+    int unknown = (en->initial < 0);
+    float chkX = lp.rtl ? lr.x + 20.0f : lr.x + lr.w - 42.0f;
+    float tx = lp.rtl ? lr.x + 56.0f : lr.x + 20.0f;
+    float tw = lr.w - 76.0f;
+    TxtLinha lt;
+    if (focado) {
+      if (ajustes_vidro()) gfx_vidro_pilula_cheia(lr, 14.0f / lr.h, 1.0f, a);
+      else gfx_cor(lr, 14.0f / lr.h, ar, ag, ab, a);
+    } else {
+      gfx_cor(lr, 14.0f / lr.h, 1, 1, 1, (en->selected ? .10f : .05f) * a);
+    }
+    lt = txt_linha_corta(TXT_PG_ROTULO, en->label,
+                         focado ? tinta : 243, focado ? tinta : 242, focado ? tinta : 239,
+                         255, tw);
+    txt_desenhar_alpha(lt, tx, lr.y + (lr.h - lt.h) * 0.5f, (unknown ? .45f : 1.0f) * a);
+    if (en->selected) {
+      gfx_icone((GfxRect){ chkX, lr.y + (lr.h - 22.0f) * 0.5f, 22.0f, 22.0f },
+                "aj_check", focado ? tinta / 255.0f : ar, focado ? tinta / 255.0f : ag,
+                focado ? tinta / 255.0f : ab, a);
+    } else if (unknown) {
+      gfx_cor((GfxRect){ chkX + 4.0f, lr.y + (lr.h - 4.0f) * 0.5f, 14.0f, 4.0f }, 0.5f, 1, 1, 1, .35f * a);
+    }
+  }
+  if (nVis > lp.visible_rows) {
+    float frac = (float)lp.visible_rows / (float)nVis;
+    float thumbH = listH * frac;
+    float maxOff = (float)(nVis - lp.visible_rows);
+    float thumbY = bodyY + (maxOff > 0.0f ? (listH - thumbH) * ((float)lp.first_visible / maxOff) : 0.0f);
+    if (thumbH < 24.0f) thumbH = 24.0f;
+    gfx_cor((GfxRect){ listX + listW - 6.0f, bodyY, 4.0f, listH }, 0.5f, 1, 1, 1, .10f * a);
+    gfx_cor((GfxRect){ listX + listW - 6.0f, thumbY, 4.0f, thumbH }, 0.5f, 1, 1, 1, .45f * a);
+  }
+  gfx_cor((GfxRect){ x + LP_MODAL_PAD, bodyY + listH + 22.0f, bodyW, 1.0f }, 0.0f, 1, 1, 1, .12f * a);
+  saveY = bodyY + listH + 22.0f + 1.0f + 20.0f;
+  {
+    const char *saveRot = lpSalvando ? i18n("Salvando...") : i18n("Salvar");
+    int focado = (lp.column == LP_SAVE);
+    TxtLinha st = txt_linha(TXT_HERO_META, saveRot,
+                            focado ? tinta : 243, focado ? tinta : 242, focado ? tinta : 239, 255);
+    float bw = st.w + 64.0f;
+    GfxRect br = { x + (w - bw) * 0.5f, saveY, bw, LP_SAVE_H };
+    if (focado) {
+      if (ajustes_vidro()) gfx_vidro_pilula_cheia(br, .5f, 1.0f, a);
+      else gfx_cor(br, .5f, ar, ag, ab, a);
+    } else {
+      gfx_cor(br, .5f, 1, 1, 1, .10f * a);
+    }
+    txt_desenhar_alpha(st, br.x + 32.0f, br.y + (br.h - st.h) * 0.5f, a);
+  }
+}
+
 static void desenhaConfirmar(const CatItem *ci, float a) {
   char pergunta[240];
   const char *texto = itemASeguir(ci)
@@ -2069,6 +2509,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   if (doLista) { desenhaLista(a); return; }
   ci = itemAtual();
   if (!ci) return;
+  if (pagina == 3) { desenhaSeletorListas(a); return; }
   if (pagina == 2) { desenhaConfirmar(ci, a); return; }
   if (estadoOperacao == CTX_PENDENTE)
     mensagem = operacao == CTX_OP_LISTA ? "Atualizando biblioteca..."
@@ -2284,6 +2725,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       case OP_DETALHES:   icone = "aj_info"; break;
       case OP_ESTILO:     icone = "aj_rows-3"; break;
       case OP_CATEGORIA:  icone = "aj_folders"; break;
+      case OP_GERENCIAR_LISTAS: icone = "aj_folders"; break;
       default:
         if (ops[i].acao >= OP_EXTRA && ops[i].acao < OP_EXTRA + nExtras &&
             extras[ops[i].acao - OP_EXTRA].icone)
@@ -2338,6 +2780,19 @@ void ctx_abrir_sessao(void) {
   memset(&infoCaixa, 0, sizeof infoCaixa);
   memset(&menuCaixa, 0, sizeof menuCaixa);
   dicaCx = -1.0f;
+  pthread_mutex_lock(&lpTrava);
+  lpGen++;
+  lpWorkerGen = 0;
+  lpWorkerPronto = 0;
+  pthread_mutex_unlock(&lpTrava);
+  lpAtivo = lpSalvando = lpErro = lpPaginaAntes = 0;
+  lpMsg[0] = 0;
+  lpSessao = 0;
+  lpTraktCred = 0;
+  lpPerfil = 0;
+  lpDono[0] = 0;
+  memset(&lp, 0, sizeof lp);
+  memset(&lpItem, 0, sizeof lpItem);
 #ifdef NV_TOUCH_UI
   memset(&inlineRecorte, 0, sizeof inlineRecorte);
   inlineRecorteValido = 0;
