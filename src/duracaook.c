@@ -23,12 +23,18 @@ static void chave(const char *conta, int perfil, const char *titulo, char *b, si
 }
 
 static void carregarSemTrava(void) {
-  char *t, *l, *ctx = NULL;
+  char *t, *prox, *l;
   carregado = 1; n = 0;
   t = dados_ler(DURACAOOK_ARQUIVO);
   if (!t) return;
-  for (l = strtok_r(t, "\n", &ctx); l && n < DURACAOOK_MAX; l = strtok_r(NULL, "\n", &ctx))
+  for (prox = t; *prox && n < DURACAOOK_MAX; ) {
+    char *fim;
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
     if (strchr(l, '\t') && strlen(l) < LINHA) snprintf(linhas[n++], LINHA, "%s", l);
+  }
   free(t);
 }
 

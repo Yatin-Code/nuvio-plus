@@ -43,13 +43,18 @@ static Parede *achar(int perfil) {
 }
 
 static void carregar(void) {
-  char *buf, *ctx = NULL, *linha;
+  char *buf, *prox, *linha;
   if (carregado) return;
   carregado = 1;
   nParedes = 0;
   buf = dados_ler(ARQ);
   if (!buf) return;
-  for (linha = strtok_r(buf, "\n", &ctx); linha; linha = strtok_r(NULL, "\n", &ctx)) {
+  for (prox = buf; *prox; ) {
+    char *fim;
+    linha = prox;
+    fim = strchr(linha, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = linha + strlen(linha);
     char *tab = strchr(linha, '\t');
     int perfil;
     Parede *p;

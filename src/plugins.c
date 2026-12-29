@@ -411,7 +411,7 @@ static int achaRepo(const Estado *s, const char *url) {
 
 // Le o arquivo de estado + caches FORA da trava e troca de uma vez.
 static void carregar(void) {
-  char nome[96], usuario[80], *t, *l, *salva = NULL;
+  char nome[96], usuario[80], *t, *prox, *l;
   int perfil, i;
   Estado *n = calloc(1, sizeof *n);
   char *mans[PLUG_REPOS_MAX] = {0};
@@ -421,7 +421,13 @@ static void carregar(void) {
   perfil = perfis_ativo_addons();
   nomeEstado(usuario, perfil, nome, sizeof nome);
   t = dados_ler(nome);
-  for (l = t ? strtok_r(t, "\n", &salva) : NULL; l; l = strtok_r(NULL, "\n", &salva)) {
+  for (prox = t; prox && *prox; ) {
+    char *fim;
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
+    if (!l[0]) continue;
     if (!strncmp(l, "ligado\t", 7)) n->ligado = atoi(l + 7) != 0;
     else if (!strncmp(l, "agrupar\t", 8)) n->agrupar = atoi(l + 8) != 0;
     else if (!strncmp(l, "rev\t", 4)) {

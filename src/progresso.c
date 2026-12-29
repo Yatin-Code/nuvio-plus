@@ -124,15 +124,19 @@ static int lerLinhaNova(const char *linha, ProgRegistro *r) {
 }
 
 static void carregar(void) {
-  char *buf, *linha, *ctx;
+  char *buf, *prox, *linha;
   int novo = 0;
   if (carregado) return;
   carregado = 1;
   nRegs = 0;
   buf = dados_ler(ARQ);
   if (!buf) return;
-  for (linha = strtok_r(buf, "\n", &ctx); linha && nRegs < PROG_MAX;
-       linha = strtok_r(NULL, "\n", &ctx)) {
+  for (prox = buf; *prox && nRegs < PROG_MAX; ) {
+    char *fim;
+    linha = prox;
+    fim = strchr(linha, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = linha + strlen(linha);
     ProgRegistro r;
     if (!linha[0] || linha[0] == '\r') continue;
     if (!strncmp(linha, CABECALHO, strlen(CABECALHO))) { novo = 1; continue; }
@@ -509,14 +513,18 @@ static void ocultoChave(char *dst, size_t tam, const char *id) {
 static int ocultoIndice(int perfil, const char *obra);
 
 static void ocultosCarregar(void) {
-  char *buf, *linha, *ctx;
+  char *buf, *prox, *linha;
   if (ocultosCarregado) return;
   ocultosCarregado = 1;
   nOcultos = 0;
   buf = dados_ler(ARQ_OCULTO);
   if (!buf) return;
-  for (linha = strtok_r(buf, "\n", &ctx); linha && nOcultos < OCULTOS_MAX;
-       linha = strtok_r(NULL, "\n", &ctx)) {
+  for (prox = buf; *prox && nOcultos < OCULTOS_MAX; ) {
+    char *fim;
+    linha = prox;
+    fim = strchr(linha, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = linha + strlen(linha);
     int perfil = 0, i; long long ms = 0; char obra[24], chave[128];
     if (sscanf(linha, "%d\t%127[^\t]\t%lld", &perfil, chave, &ms) < 3) continue;
     ocultoChave(obra, sizeof obra, chave);

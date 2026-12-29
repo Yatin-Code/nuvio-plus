@@ -27,14 +27,19 @@ static void limpar(char *s) {
 }
 
 static void carregarSnaps(void) {
-  char *buf, *ctx = NULL, *linha;
+  char *buf, *prox, *linha;
   if (snapsCarregado) return;
   snapsCarregado = 1;
   nSnaps = 0;
   buf = dados_ler(ARQ);
   if (!buf) return;
-  for (linha = strtok_r(buf, "\n", &ctx); linha && nSnaps < SNAP_MAX;
-       linha = strtok_r(NULL, "\n", &ctx)) {
+  for (prox = buf; *prox && nSnaps < SNAP_MAX; ) {
+    char *fim;
+    linha = prox;
+    fim = strchr(linha, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = linha + strlen(linha);
+    if (!linha[0]) continue;
     Snap s;
     char *c[7], *q = linha;
     int k;
