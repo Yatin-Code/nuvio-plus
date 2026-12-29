@@ -54,9 +54,13 @@ static int forcarTruncamento;
 static const char *donoTeste = "u-1";
 static const char *serieProjId;
 static int serieProjRes = -1;
+static const char *mdbProjId;
 
 static int fonteSerieProjTeste(const char *imdb) {
   return (serieProjId && imdb && !strcmp(imdb, serieProjId)) ? serieProjRes : -1;
+}
+static int fonteMdbProjTeste(const char *base) {
+  return (mdbProjId && base && !strcmp(base, mdbProjId)) ? 1 : 0;
 }
 
 static int fonteVistoTeste(LibStatusVistoLinha *saida, int max) {
@@ -115,8 +119,10 @@ static void reiniciar(void) {
   donoTeste = "u-1";
   serieProjId = NULL;
   serieProjRes = -1;
+  mdbProjId = NULL;
   libstatusauto_fontes(fonteVistoTeste, donoTesteFonte);
   libstatusauto_fonte_serie_completa(NULL);
+  libstatusauto_fonte_mdblist(NULL);
   prog_definir_relogio(relogioTeste);
   // A mesma ligacao do app.c: o progresso gravado (local ou remoto) marca a
   // entrada da automacao por conta propria.
@@ -310,10 +316,39 @@ int main(void) {
     libstatusauto_fonte_serie_completa(NULL);
   }
 
+  // 12. S256: limiar MDBList 80% quando fonte_mdblist marca o item.
+  {
+    CatItem m82 = make_item("tt256a", "movie", "Mdb82");
+    CatItem m78 = make_item("tt256b", "movie", "Mdb78");
+    assert(salvos_status_salvar_conta(&m82, SALVOS_PLANEJADO, 5, "u-1") == 1);
+    assert(salvos_status_salvar_conta(&m78, SALVOS_PLANEJADO, 5, "u-1") == 1);
+    horaTeste = 32000;
+    assert(prog_gravar_local("tt256a", 0, 0, 82.0, 100.0, 1) == 1);
+    assert(prog_gravar_local("tt256b", 0, 0, 78.0, 100.0, 1) == 1);
+    // Sem fonte MDBList: limiar padrao 90% -> ambos permanecem planejados.
+    entradaMudou(32000);
+    horaTeste = 33600; libstatusauto_teste_relogio(horaTeste); libstatusauto_tocar();
+    assert(salvos_status("tt256a") == SALVOS_PLANEJADO);
+    assert(salvos_status("tt256b") == SALVOS_PLANEJADO);
+    // Com fonte MDBList em 82% -> concluido; 78% -> continua planejado.
+    libstatusauto_fonte_mdblist(fonteMdbProjTeste);
+    mdbProjId = "tt256a";
+    entradaMudou(34000);
+    horaTeste = 35600; libstatusauto_teste_relogio(horaTeste); libstatusauto_tocar();
+    assert(salvos_status("tt256a") == SALVOS_CONCLUIDO);
+    mdbProjId = "tt256b";
+    entradaMudou(36000);
+    horaTeste = 37600; libstatusauto_teste_relogio(horaTeste); libstatusauto_tocar();
+    assert(salvos_status("tt256b") == SALVOS_PLANEJADO);
+    libstatusauto_fonte_mdblist(NULL);
+    mdbProjId = NULL;
+  }
+
   salvos_status_ao_registrar(NULL);
   prog_ao_mudar_entrada(NULL);
   libstatusauto_fontes(NULL, NULL);
   libstatusauto_fonte_serie_completa(NULL);
+  libstatusauto_fonte_mdblist(NULL);
   libstatusauto_teste_relogio(-1);
   puts("libstatusauto: PASS");
   return 0;

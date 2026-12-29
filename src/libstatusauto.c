@@ -16,6 +16,7 @@ static long long pediuMs;
 static LibStatusVistoFonte fonteVistos;
 static LibStatusDonoFonte fonteDono;
 static LibStatusSerieCompletaFonte fonteSerieCompleta;
+static LibStatusMdbListFonte fonteMdbList;
 static long long testeMs;
 static int testeLigado;
 
@@ -43,6 +44,12 @@ void libstatusauto_fontes(LibStatusVistoFonte vistos, LibStatusDonoFonte dono) {
 void libstatusauto_fonte_serie_completa(LibStatusSerieCompletaFonte f) {
   pthread_mutex_lock(&trava);
   fonteSerieCompleta = f;
+  pthread_mutex_unlock(&trava);
+}
+
+void libstatusauto_fonte_mdblist(LibStatusMdbListFonte f) {
+  pthread_mutex_lock(&trava);
+  fonteMdbList = f;
   pthread_mutex_unlock(&trava);
 }
 
@@ -97,16 +104,18 @@ static void passada(void) {
     char base[64];
     long long ultimoConcluido = 0, ultimoJogado = 0;
     int serieTotalmenteVista = 0;
+    int ehMdb = 0;
     LibStatusAtividade at;
 
     if (!it) break;
     idbase_copiar(it->id, base, sizeof base);
     if (!base[0]) continue;
+    ehMdb = (fonteMdbList && fonteMdbList(base)) ? 1 : 0;
 
     for (j = 0; j < nprog; j++) {
       int concluido = 0, andamento = 0;
       if (strcmp(prog[j].contentId, base)) continue;
-      libstatus_prog_classificar(prog[j].posSeg, prog[j].durSeg, 0, 0, 0,
+      libstatus_prog_classificar(prog[j].posSeg, prog[j].durSeg, 0, 0, ehMdb,
                                  &concluido, &andamento);
       if (concluido) {
         if (prog[j].lastWatchedMs > ultimoConcluido) ultimoConcluido = prog[j].lastWatchedMs;

@@ -45,6 +45,11 @@ typedef const char *(*LibStatusDonoFonte)(void);
 // -1 = desconhecido (mantem fallback para marcador 0/0 da conta)
 typedef int (*LibStatusSerieCompletaFonte)(const char *imdb);
 
+// Fonte do limiar de conclusao do MDBList (S256):
+//  1 = item vindo de tracking MDBList (limiar 80%)
+//  0 = demais fontes (limiar padrao 90%)
+typedef int (*LibStatusMdbListFonte)(const char *base);
+
 // Entrada mudou (biblioteca, progresso ou vistos). Qualquer fio; custa uma
 // trava e um carimbo de tempo.
 void libstatusauto_marcar(void);
@@ -62,6 +67,10 @@ void libstatusauto_fontes(LibStatusVistoFonte vistos, LibStatusDonoFonte dono);
 // Liga a projecao de episodios completos (vistoep_serie_completa ou teste).
 // NULL desliga e mantem apenas o marcador 0/0 da conta.
 void libstatusauto_fonte_serie_completa(LibStatusSerieCompletaFonte f);
+
+// Liga a identificacao de itens rastreados pelo MDBList (S256, limiar 80%).
+// NULL desliga e mantem o limiar padrao de 90%.
+void libstatusauto_fonte_mdblist(LibStatusMdbListFonte f);
 
 // Testes: congela o relogio do modulo (ms monotonicos) para o debounce ser
 // deterministico. ms < 0 volta ao relogio real.
