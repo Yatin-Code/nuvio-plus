@@ -11,7 +11,7 @@
 #include <stdlib.h>
 
 static const int OPCOES[] = { 1, 2, 5, 10, 15, 30 };
-static int carregado, habilitado = 1, timeoutMin = 5;
+static int carregado, carregadoPerfil = -1, habilitado = 1, timeoutMin = 5;
 static char catalogos[AMBIENTCFG_KEYS_MAX][AMBIENTCFG_KEY_MAX];
 static int nCatalogos;
 
@@ -41,24 +41,34 @@ static void aplicarAoDescanso(void) {
 
 static void gravar(void) {
   char nome[64], corpo[1024];
-  int u = 0, i;
+  size_t u = 0;
+  int i, r;
   nomeArquivo(nome, sizeof nome);
-  u += snprintf(corpo + u, sizeof corpo - u, "enabled\t%d\ntimeout\t%d\n",
-                habilitado, timeoutMin);
-  for (i = 0; i < nCatalogos; i++)
-    u += snprintf(corpo + u, sizeof corpo - u, "catalog\t%s\n", catalogos[i]);
+  r = snprintf(corpo + u, sizeof corpo - u, "enabled\t%d\ntimeout\t%d\n",
+               habilitado, timeoutMin);
+  if (r > 0) u = (size_t)r < sizeof corpo - u ? u + (size_t)r : sizeof corpo - 1;
+  for (i = 0; i < nCatalogos && u + 1 < sizeof corpo; i++) {
+    r = snprintf(corpo + u, sizeof corpo - u, "catalog\t%s\n", catalogos[i]);
+    if (r > 0) u = (size_t)r < sizeof corpo - u ? u + (size_t)r : sizeof corpo - 1;
+  }
   dados_gravar(nome, corpo);
 }
 
 void ambientcfg_carregar(void) {
-  char nome[64], *t, *salva = NULL, *l;
-  if (carregado) return;
+  char nome[64], *t, *p, *fim;
+  int perfil = perfis_ativo();
+  if (carregado && carregadoPerfil == perfil) return;
   carregado = 1;
+  carregadoPerfil = perfil;
   habilitado = 1; timeoutMin = 5; nCatalogos = 0;
   nomeArquivo(nome, sizeof nome);
   t = dados_ler(nome);
   if (!t) { aplicarAoDescanso(); return; }
-  for (l = strtok_r(t, "\n", &salva); l; l = strtok_r(NULL, "\n", &salva)) {
+  for (p = t; *p; p = fim ? fim + 1 : p + strlen(p)) {
+    char *l = p;
+    fim = strchr(p, '\n');
+    if (fim) *fim = '\0';
+    if (!*l) continue;
     if (!strncmp(l, "enabled\t", 8)) habilitado = atoi(l + 8) != 0;
     else if (!strncmp(l, "timeout\t", 8)) timeoutMin = ambientcfg_normaliza_timeout(atoi(l + 8));
     else if (!strncmp(l, "catalog\t", 8) && nCatalogos < AMBIENTCFG_KEYS_MAX) {
@@ -68,11 +78,15 @@ void ambientcfg_carregar(void) {
       for (i = 0; i < nCatalogos; i++) if (!strcmp(catalogos[i], k)) dup = 1;
       if (!dup) snprintf(catalogos[nCatalogos++], AMBIENTCFG_KEY_MAX, "%s", k);
     }
+    if (!fim) break;
   }
+  free(t);
   aplicarAoDescanso();
 }
 
-static void garantir(void) { if (!carregado) ambientcfg_carregar(); }
+static void garantir(void) {
+  if (!carregado || carregadoPerfil != perfis_ativo()) ambientcfg_carregar();
+}
 
 int ambientcfg_habilitado(void) { garantir(); return habilitado; }
 void ambientcfg_definir_habilitado(int ligado) {

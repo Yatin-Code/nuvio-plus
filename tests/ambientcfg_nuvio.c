@@ -8,19 +8,35 @@
 #include <stdio.h>
 #include <string.h>
 
-// dados em memoria: um arquivo nomeado por vez basta para o round-trip.
-static char arqNome[64], arqCorpo[2048];
+// dados em memoria: ate 4 perfis para testar isolamento de troca de perfil.
+static char arqNomes[4][64], arqCorpos[4][2048];
 static const char *origensAplicadas[3];
 static int nOrigensAplicadas;
-int perfis_ativo(void) { return 2; }
+static int perfilSimulado = 2;
+int perfis_ativo(void) { return perfilSimulado; }
+static int slotDe(const char *nome) {
+  int i;
+  for (i = 0; i < 4; i++) if (arqNomes[i][0] && !strcmp(nome, arqNomes[i])) return i;
+  return -1;
+}
 int dados_gravar(const char *nome, const char *conteudo) {
-  snprintf(arqNome, sizeof arqNome, "%s", nome);
-  snprintf(arqCorpo, sizeof arqCorpo, "%s", conteudo);
+  int s = slotDe(nome);
+  if (s < 0) for (s = 0; s < 4; s++) if (!arqNomes[s][0]) break;
+  if (s >= 4) return 0;
+  snprintf(arqNomes[s], sizeof arqNomes[s], "%s", nome);
+  snprintf(arqCorpos[s], sizeof arqCorpos[s], "%s", conteudo);
   return 1;
 }
 char *dados_ler(const char *nome) {
-  if (strcmp(nome, arqNome)) return NULL;
-  return arqCorpo;
+  int s = slotDe(nome);
+  size_t len;
+  char *buf;
+  if (s < 0) return NULL;
+  len = strlen(arqCorpos[s]);
+  buf = (char *)malloc(len + 1);
+  assert(buf != NULL);
+  memcpy(buf, arqCorpos[s], len + 1);
+  return buf;
 }
 void descanso_ambiente_selecionar_origens(const char *const *lista, int n) {
   int i;
@@ -44,9 +60,9 @@ int main(void) {
 
   // Timeout e ligado persistem e recarregam (arquivo re-lido do zero).
   ambientcfg_definir_timeout_min(15);
-  assert(!strcmp(arqNome, "ambient-p2.txt"));   // arquivo por perfil ativo
+  assert(slotDe("ambient-p2.txt") >= 0);         // arquivo por perfil ativo
   assert(ambientcfg_timeout_min() == 15);
-  assert(strstr(arqCorpo, "timeout\t15\n") != NULL);
+  assert(strstr(arqCorpos[slotDe("ambient-p2.txt")], "timeout\t15\n") != NULL);
   ambientcfg_definir_habilitado(0);
   assert(ambientcfg_escolha_esmaecer() == 0);       // desligado = nunca
   ambientcfg_definir_habilitado(1);
@@ -67,8 +83,8 @@ int main(void) {
   assert(ambientcfg_catalogos_n() == 3);
   assert(ambientcfg_catalogo_tem("addon-b") && !ambientcfg_catalogo_tem("addon-d"));
   assert(nOrigensAplicadas == 3 && !strcmp(origensAplicadas[0], "addon-a"));
-  assert(strstr(arqCorpo, "catalog\taddon-c\n") != NULL);
-  assert(strstr(arqCorpo, "catalog\taddon-d") == NULL);
+  assert(strstr(arqCorpos[slotDe("ambient-p2.txt")], "catalog\taddon-c\n") != NULL);
+  assert(strstr(arqCorpos[slotDe("ambient-p2.txt")], "catalog\taddon-d") == NULL);
 
   // definir_catalogos trunca/deduplica na normalizacao.
   {
@@ -79,12 +95,26 @@ int main(void) {
     assert(ambientcfg_catalogo(3) == NULL);
   }
 
+  // Troca de perfil: perfil 1 sem arquivo nasce nos padroes oficiais sem
+  // vazar nem sobrescrever os ajustes do perfil 2.
+  perfilSimulado = 1;
+  assert(ambientcfg_habilitado() == 1);
+  assert(ambientcfg_timeout_min() == 5);
+  assert(ambientcfg_catalogos_n() == 0);
+  ambientcfg_definir_timeout_min(10);
+  ambientcfg_definir_habilitado(0);
+  assert(slotDe("ambient-p1.txt") >= 0);
+  assert(strstr(arqCorpos[slotDe("ambient-p1.txt")], "timeout\t10\n") != NULL);
+  assert(strstr(arqCorpos[slotDe("ambient-p1.txt")], "enabled\t0\n") != NULL);
+  // Volta ao perfil 2: recupera timeout 1, enabled 1 e catalogos x/y/z intactos.
+  perfilSimulado = 2;
+  assert(ambientcfg_habilitado() == 1);
+  assert(ambientcfg_timeout_min() == 1);
+  assert(ambientcfg_catalogos_n() == 3 && ambientcfg_catalogo_tem("y"));
+
   // Recarga do arquivo gravado (outra sessao): estado volta igual.
   {
-    char salvo[2048];
-    snprintf(salvo, sizeof salvo, "%s", arqCorpo);
-    carregado = 0; nCatalogos = 0; habilitado = 1; timeoutMin = 5;
-    snprintf(arqCorpo, sizeof arqCorpo, "%s", salvo);
+    carregado = 0; carregadoPerfil = -1; nCatalogos = 0; habilitado = 1; timeoutMin = 5;
     ambientcfg_carregar();
     assert(ambientcfg_timeout_min() == 1);
     assert(ambientcfg_catalogos_n() == 3 && ambientcfg_catalogo_tem("y"));
