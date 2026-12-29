@@ -51,6 +51,7 @@ int naovideo_nome(const char *a, const char *b, int h, long t) {
 }
 
 static int sondas, sondaTroca, sondaFalha, falhasAte;
+void debrid_dica_arquivo(const char *nome) { (void)nome; }
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; (void)fora; assert(!"sem torrent nesta sonda"); return 0;
 }

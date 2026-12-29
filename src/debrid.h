@@ -88,6 +88,10 @@ void debrid_definir_episodio(int temporada, int episodio);
 // O mesmo par, de volta: o P2P (p2p.c) escolhe o arquivo do episodio com ele.
 void debrid_episodio(int *temporada, int *episodio);
 
+// Dica opcional de nome de arquivo para a resolucao neste fio (NULL limpa).
+// O ponteiro deve viver ate a proxima chamada ou o fim de debrid_resolver*.
+void debrid_dica_arquivo(const char *nome);
+
 // BLOQUEIA. Devolve 1 e grava em `url` um link direto que toca; 0 se nao deu.
 // So conteudo EM CACHE: e o caminho da escolha AUTOMATICA.
 int  debrid_resolver(const char *infoHash, int fileIdx, char *url, unsigned n);

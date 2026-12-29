@@ -39,6 +39,7 @@ time_t debrid_test_time(time_t *dst) {
 // ---------------------------------------------------------------- rede falsa
 
 static const char *tbResposta;
+static const char *tbListaCustom;
 static int   pmEmCache = 1, tbEmCache = 1;     // o que a consulta de cache diz
 static char  corpoSelectRD[100];               // files=<id> do Real-Debrid
 static char  ctCriarTB[120];                   // Content-Type do createtorrent
@@ -292,6 +293,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
           "\"download_state\":\"downloading\",\"download_finished\":false,"
           "\"download_present\":false,\"progress\":0.37,\"files\":["
           "{\"id\":1,\"name\":\"Show S02/Show.S02E05.1080p.mkv\",\"size\":1900000000}]}}");
+      if (tbListaCustom) return dup2s(tbListaCustom);
       return dup2s("{\"success\":true,\"data\":{\"id\":77,\"name\":\"Show S02\","
         "\"download_finished\":true,\"files\":["
         "{\"id\":0,\"name\":\"Show S02/Show.S02E04.1080p.mkv\",\"size\":2000000000,"
@@ -1093,6 +1095,63 @@ static void contas(void) {
   OK("contas RD/TB/PM: fixtures active/expired/badkey, cache, offline, play e troca de chave");
 }
 
+static void dicaArquivo(void) {
+  char url[4096] = "";
+  debrid_esquecer();
+  debrid_definir_chave("torbox", K_TB);
+  debrid_definir_episodio(0, 0);
+  tbEmCache = 1; tbBaixando = 0; tbCriar403 = 0; tbResposta = NULL;
+
+  // 1) Exact filename hint wins, including " & " normalized to " and ".
+  tbListaCustom = "{\"success\":true,\"data\":{\"id\":77,\"name\":\"Pack\","
+    "\"download_finished\":true,\"files\":["
+    "{\"id\":0,\"name\":\"Pack/Tom and Jerry 1080p.mkv\",\"size\":100},"
+    "{\"id\":1,\"name\":\"Pack/Sample.mkv\",\"size\":200}]}}";
+  debrid_dica_arquivo("Tom & Jerry 1080p.mkv");
+  assert(debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  assert(strstr(urlRequestdl, "file_id=0"));
+
+  // 2) Extensionless hint matches the main file after strict hints fail.
+  tbListaCustom = "{\"success\":true,\"data\":{\"id\":77,\"name\":\"Movie\","
+    "\"download_finished\":true,\"files\":["
+    "{\"id\":0,\"name\":\"Movie.2020.1080p/Movie.2020.1080p.mkv\",\"size\":100},"
+    "{\"id\":1,\"name\":\"Movie.2020.1080p/Sample.mkv\",\"size\":200}]}}";
+  debrid_dica_arquivo("Movie.2020.1080p");
+  assert(debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  assert(strstr(urlRequestdl, "file_id=0"));
+
+  // 3) Missed hint fails when >1 playable video exists, falls back on lone video.
+  tbListaCustom = "{\"success\":true,\"data\":{\"id\":77,\"name\":\"Show\","
+    "\"download_finished\":true,\"files\":["
+    "{\"id\":0,\"name\":\"Show S01E01.mkv\",\"size\":100},"
+    "{\"id\":1,\"name\":\"Show S01E02.mkv\",\"size\":200}]}}";
+  debrid_dica_arquivo("Other.mkv");
+  assert(!debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  tbListaCustom = "{\"success\":true,\"data\":{\"id\":77,\"name\":\"Movie\","
+    "\"download_finished\":true,\"files\":["
+    "{\"id\":0,\"name\":\"Movie.renamed.mkv\",\"size\":100}]}}";
+  debrid_dica_arquivo("Movie.original.mkv");
+  assert(debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  assert(strstr(urlRequestdl, "file_id=0"));
+
+  // 4) Without hint, fileIdx wins over largest playable file.
+  debrid_dica_arquivo(NULL);
+  tbListaCustom = "{\"success\":true,\"data\":{\"id\":77,\"name\":\"Files\","
+    "\"download_finished\":true,\"files\":["
+    "{\"id\":0,\"name\":\"a.mkv\",\"size\":100},"
+    "{\"id\":1,\"name\":\"b.mkv\",\"size\":200},"
+    "{\"id\":2,\"name\":\"notes.txt\",\"size\":300}]}}";
+  assert(debrid_resolver("DEADBEEF", 0, url, sizeof url));
+  assert(strstr(urlRequestdl, "file_id=0"));
+  assert(debrid_resolver("DEADBEEF", -1, url, sizeof url));
+  assert(strstr(urlRequestdl, "file_id=1"));
+
+  tbListaCustom = NULL;
+  debrid_dica_arquivo(NULL);
+  debrid_esquecer();
+  OK("T015: dica de nome (&->and, sem extensao, video unico, fileIdx)");
+}
+
 int main(void) {
   unsigned scope = debrid_tb_geracao();
   debrid_abrir_sessao(100);
@@ -1128,6 +1187,7 @@ int main(void) {
 
   semChaves();
   especiais();
+  dicaArquivo();
   realDebrid();
   torbox();
   torbox403();

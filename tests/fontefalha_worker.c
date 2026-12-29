@@ -32,6 +32,7 @@ int debrid_servico_por_nome(const char *nome) {
   for (int s = 0; s < 4; s++) if (nome && !strcasecmp(nome, debrid_servico_nome(s))) return s;
   return -1;
 }
+void debrid_dica_arquivo(const char *nome) { (void)nome; }
 int debrid_resolver_escolhido(const char *hash, int arq, char *url, unsigned tam,
                               char *servico, unsigned ns, int *pct) {
   nManual++;

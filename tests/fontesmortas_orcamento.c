@@ -107,6 +107,7 @@ int perfis_ativo(void) { return 1; }
 void debrid_contexto_capturar(DebridContexto *c) { if (c) memset(c, 0, sizeof *c); }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
+void debrid_dica_arquivo(const char *nome) { (void)nome; }
 int debrid_servico_disponivel(int s) { (void)s; return 0; }
 int debrid_resolver_servico_cache(int s, const char *h, int f, char *u,
                                   unsigned n, int *fora) {

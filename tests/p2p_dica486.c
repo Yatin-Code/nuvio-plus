@@ -17,6 +17,7 @@ int fontefalha_addon_ao_vivo(const char *key) { (void)key; return 0; }
 static int p2pLig, motor = 1, debrid, cargaMotor;
 static pthread_t fioUi;
 static const char *p2pUrl = "";
+void debrid_dica_arquivo(const char *nome) { (void)nome; }
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; (void)fora; return 0;
 }

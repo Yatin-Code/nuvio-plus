@@ -1277,7 +1277,8 @@ static size_t faixaIdiomaEtiqueta(const char *raw, char *codigo, size_t tam);
 // lista, com *nivel = FN_IDIOMA_EXPLICITO quando a preferencia esta nela.
 static int idiomaDeclaradoNota(const Stream *s, const char *pref, int *nivel) {
   const char *p = s->audioIdiomas;
-  const char *fim = p + strnlen(p, sizeof s->audioIdiomas);
+  const char *nul = memchr(p, 0, sizeof s->audioIdiomas);
+  const char *fim = nul ? nul : p + sizeof s->audioIdiomas;
   int lista = 0;
   *nivel = FN_IDIOMA_NADA;
   while (p < fim) {
@@ -1822,6 +1823,7 @@ void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabe
 
 static int verificarUma(int i, Conferencia *c) {
   char fim[4096], url[4096], cab[512], mime[96], addon[sizeof lista->provedor];
+  char arquivo[sizeof lista->arquivo];
   int fileIdx, ok = 0;
   long corpo = -1;
   char infoHash[48];
@@ -1842,6 +1844,7 @@ static int verificarUma(int i, Conferencia *c) {
   snprintf(cab, sizeof cab, "%s", lista[i].cabecalhos);
   snprintf(infoHash, sizeof infoHash, "%s", lista[i].infoHash);
   snprintf(addon, sizeof addon, "%s", lista[i].provedor);
+  snprintf(arquivo, sizeof arquivo, "%s", lista[i].arquivo);
   fileIdx = lista[i].fileIdx;
   pthread_mutex_unlock(&verTrava);
 
@@ -1850,8 +1853,11 @@ static int verificarUma(int i, Conferencia *c) {
   if (xtream_url_limitada(url)) return 1;
   if (!url[0] && infoHash[0]) {
     // Link recem-saido do unrestrict: nao precisa da segunda viagem abaixo.
-    int fora = 0;
-    if (debrid_resolver_cache(infoHash, fileIdx, url, sizeof url, &fora)) {
+    int fora = 0, r;
+    debrid_dica_arquivo(arquivo);
+    r = debrid_resolver_cache(infoHash, fileIdx, url, sizeof url, &fora);
+    debrid_dica_arquivo(NULL);
+    if (r) {
       pthread_mutex_lock(&verTrava);
       if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
         snprintf(lista[i].url, sizeof lista[i].url, "%s", url);
@@ -2068,7 +2074,7 @@ unsigned stream_lista_geracao(void) {
 
 int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
                               char *servico, unsigned ns, int *pct) {
-  char infoHash[48], fontes[sizeof lista->fontes];
+  char infoHash[48], fontes[sizeof lista->fontes], arquivo[sizeof lista->arquivo];
   int fileIdx, r, viaP2P = 0;
   if (servico && ns) servico[0] = 0;
   if (url && nu) url[0] = 0;
@@ -2094,11 +2100,14 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
   }
   snprintf(infoHash, sizeof infoHash, "%s", lista[i].infoHash);
   snprintf(fontes, sizeof fontes, "%s", lista[i].fontes);
+  snprintf(arquivo, sizeof arquivo, "%s", lista[i].arquivo);
   fileIdx = lista[i].fileIdx;
   pthread_mutex_unlock(&verTrava);
   if (!infoHash[0]) return 0;
 
+  debrid_dica_arquivo(arquivo);
   r = debrid_resolver_escolhido(infoHash, fileIdx, url, nu, servico, ns, pct);
+  debrid_dica_arquivo(NULL);
   // SEM DEBRID QUE RESOLVA (sem chave, ou a conta recusou): o servidor P2P
   // experimental, se a pessoa ligou. "Baixando" (2) NAO cai aqui: o debrid ja
   // tem o torrent na conta e o certo e esperar por ele, nao abrir um segundo
@@ -2355,11 +2364,15 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
     if (!fontefalha_tentar(sessao, &c[r.candidata], r.servico)) { resultado = FONTEFALHA_FIM; break; }
     if (falhaCancelada(geracao, cancelado, ctx)) { resultado = FONTEFALHA_FIM; break; }
     if (r.servico >= 0) {
+      debrid_dica_arquivo(s->arquivo);
       ok = debrid_resolver_servico_cache(r.servico, s->infoHash, s->fileIdx,
                                          resolvida, sizeof resolvida, &fora);
+      debrid_dica_arquivo(NULL);
       if (!debrid_servico_disponivel(r.servico)) fontefalha_provedor_recusado(sessao, r.servico);
     } else if (s->infoHash[0]) {
+      debrid_dica_arquivo(s->arquivo);
       ok = debrid_resolver_cache(s->infoHash, s->fileIdx, resolvida, sizeof resolvida, &fora);
+      debrid_dica_arquivo(NULL);
     } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, 10, fim, sizeof fim,
                                       mime, sizeof mime, &corpo) &&
                !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) &&
@@ -2412,10 +2425,12 @@ int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const cha
     *saida = fontes[achou];
     if (saida->infoHash[0]) {
       int fora = 0, servico = antiga.debridServico - 1;
+      debrid_dica_arquivo(saida->arquivo);
       ok = servico >= 0 ? debrid_resolver_servico_cache(servico, saida->infoHash, saida->fileIdx,
                                                      saida->url, sizeof saida->url, &fora)
                         : debrid_resolver_cache(saida->infoHash, saida->fileIdx,
                                                saida->url, sizeof saida->url, &fora);
+      debrid_dica_arquivo(NULL);
       saida->debridServico = antiga.debridServico;
     }
     ok = ok && saida->url[0] && !falhaCancelada(geracao, cancelado, ctx);
@@ -2445,10 +2460,12 @@ int stream_falha_renovar(int indice, unsigned geracao, int servico,
   if (ok) s = lista[indice];
   pthread_mutex_unlock(&verTrava);
   if (!ok || falhaCancelada(geracao, cancelado, ctx)) return 0;
+  debrid_dica_arquivo(s.arquivo);
   ok = servico >= 0
        ? debrid_resolver_servico_cache(servico, s.infoHash, s.fileIdx,
                                        resolvida, sizeof resolvida, &fora)
        : debrid_resolver_cache(s.infoHash, s.fileIdx, resolvida, sizeof resolvida, &fora);
+  debrid_dica_arquivo(NULL);
   if (!ok || !resolvida[0] || strlen(resolvida) >= tam ||
       falhaCancelada(geracao, cancelado, ctx)) return 0;
   snprintf(url, tam, "%s", resolvida);
@@ -2624,8 +2641,11 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
     char identidade[sizeof s->url + sizeof s->cabecalhos + 2];
     stream_falha_identidade(s, identidade, sizeof identidade);
     FonteFalhaCandidata *c = &p->candidatas[p->nc];
-    c->identidade = strdup(identidade);
-    if (!c->identidade) goto erro;
+    size_t idLen = strlen(identidade) + 1;
+    char *idCop = malloc(idLen);
+    if (!idCop) goto erro;
+    memcpy(idCop, identidade, idLen);
+    c->identidade = idCop;
     c->indice = i; c->nativa = s->infoHash[0] != 0; c->ordemAddon = s->addonOrdem;
     c->filtro = s->filtro;
     snprintf(c->addon, sizeof c->addon, "%s", s->addonChave); p->nc++;
@@ -2657,9 +2677,15 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
     if (!fontefalha_tentar(p->politica, &p->candidatas[r.candidata], r.servico)) break;
     if (!nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
     if (r.servico >= 0) {
+      debrid_dica_arquivo(s->arquivo);
       ok = debrid_resolver_servico_cache(r.servico, s->infoHash, s->fileIdx, url, sizeof url, &fora);
+      debrid_dica_arquivo(NULL);
       if (!debrid_servico_disponivel(r.servico)) fontefalha_provedor_recusado(p->politica, r.servico);
-    } else if (s->infoHash[0]) ok = debrid_resolver_cache(s->infoHash, s->fileIdx, url, sizeof url, &fora);
+    } else if (s->infoHash[0]) {
+      debrid_dica_arquivo(s->arquivo);
+      ok = debrid_resolver_cache(s->infoHash, s->fileIdx, url, sizeof url, &fora);
+      debrid_dica_arquivo(NULL);
+    }
     else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, 10, fim, sizeof fim, mime, sizeof mime, &corpo) &&
              !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) && !playlistVazia(fim, s->cabecalhos)) {
       snprintf(url, sizeof url, "%s", fim); ok = 1;
@@ -2691,9 +2717,11 @@ int stream_preparo_renovar(StreamPreparo *p, int indice, int (*cancelado)(void *
   debrid_contexto_entrar(&p->debrid);
   if (s->infoHash[0]) {
     int servico = s->debridServico - 1;
+    debrid_dica_arquivo(s->arquivo);
     ok = servico >= 0
        ? debrid_resolver_servico_cache(servico, s->infoHash, s->fileIdx, url, sizeof url, &fora)
        : debrid_resolver_cache(s->infoHash, s->fileIdx, url, sizeof url, &fora);
+    debrid_dica_arquivo(NULL);
   } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, 10, fim, sizeof fim, mime, sizeof mime, &corpo) &&
              !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) && !playlistVazia(fim, s->cabecalhos)) {
     snprintf(url, sizeof url, "%s", fim); ok = 1;
@@ -4038,7 +4066,8 @@ int stream_faixas_texto(const Stream *s, int legendas, char *saida, unsigned tam
   saida[0] = 0;
   if (!s) return 0;
   p = legendas ? s->legendaIdiomas : s->audioIdiomas;
-  fim = p + strnlen(p, sizeof s->audioIdiomas);
+  { const char *nul = memchr(p, 0, sizeof s->audioIdiomas);
+    fim = nul ? nul : p + sizeof s->audioIdiomas; }
   while (p < fim) {
     const char *f = memchr(p, ',', (size_t)(fim - p)), *ate = f ? f : fim;
     char raw[sizeof s->audioIdiomas], nome[sizeof s->audioIdiomas + 64];
@@ -4061,7 +4090,8 @@ static int linhasFaixas(const Stream *s) {
   if (!s) return 0;
   for (int legendas = 0; legendas < 2; legendas++) {
     const char *p = legendas ? s->legendaIdiomas : s->audioIdiomas;
-    const char *fim = p + strnlen(p, sizeof s->audioIdiomas);
+    const char *nul = memchr(p, 0, sizeof s->audioIdiomas);
+    const char *fim = nul ? nul : p + sizeof s->audioIdiomas;
     // O parser entrega CSV limpo. Esta verificacao barata tambem tolera
     // fontes sinteticas vazias/desconhecidas, sem traduzir a lista por quadro.
     while (p < fim) {
@@ -4088,7 +4118,8 @@ static float desenharFaixas(const Stream *s, float x, float y, float w, int sel,
 }
 static int audioDeclaradoEm(const Stream *s, const char *pref) {
   const char *p = s->audioIdiomas;
-  const char *fim = p + strnlen(p, sizeof s->audioIdiomas);
+  const char *nul = memchr(p, 0, sizeof s->audioIdiomas);
+  const char *fim = nul ? nul : p + sizeof s->audioIdiomas;
   // A mesma lista que aparece em "Audio:" governa o chip. Legendas nunca
   // entram nesta leitura, e audio declarado prevalece sobre o nome do arquivo.
   while (p < fim) {

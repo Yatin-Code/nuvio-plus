@@ -8,6 +8,7 @@ int fontefalha_addon_ao_vivo(const char *key) { (void)key; return 0; }
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
 static int modo;
 static int negativa, consultas;
+void debrid_dica_arquivo(const char *nome) { (void)nome; }
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; consultas++; *fora = negativa; return 0;
 }

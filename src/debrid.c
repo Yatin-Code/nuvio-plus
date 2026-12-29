@@ -111,9 +111,22 @@ static _Atomic int foraCache;
 // pthread_key, e nao TLS do compilador: o carregador das Samsung Tizen 4/5
 // nao aceita _Thread_local (mesma restricao documentada em rede.c).
 static pthread_key_t contextoChave;
+static pthread_key_t dicaChave;
 static pthread_once_t contextoUmaVez = PTHREAD_ONCE_INIT;
 static int contextoCriado;
-static void contextoIniciar(void) { contextoCriado = pthread_key_create(&contextoChave, NULL) == 0; }
+static int dicaCriada;
+static void contextoIniciar(void) {
+  contextoCriado = pthread_key_create(&contextoChave, NULL) == 0;
+  dicaCriada = pthread_key_create(&dicaChave, NULL) == 0;
+}
+void debrid_dica_arquivo(const char *nome) {
+  pthread_once(&contextoUmaVez, contextoIniciar);
+  if (dicaCriada) pthread_setspecific(dicaChave, nome && *nome ? nome : NULL);
+}
+static const char *dicaDoFio(void) {
+  pthread_once(&contextoUmaVez, contextoIniciar);
+  return dicaCriada ? (const char *)pthread_getspecific(dicaChave) : NULL;
+}
 static const DebridContexto *contextoDoFio(void) {
   pthread_once(&contextoUmaVez, contextoIniciar);
   return contextoCriado ? pthread_getspecific(contextoChave) : NULL;
@@ -658,10 +671,12 @@ static int arquivoEpisodio(const char *nome, int t, int e) {
     if (*p == '/' || *p == '\\') base = p + 1;
   for (const char *p = base; *p; ++p) {
     if (p > base && isalnum((unsigned char)p[-1])) continue;
-    const char *n = p + (*p == 's');
+    int ch = tolower((unsigned char)*p);
+    const char *n = p + (ch == 's');
     char *fim;
-    if (!isdigit((unsigned char)*n) || strtol(n, &fim, 10) != t ||
-        *fim != (*p == 's' ? 'e' : 'x')) continue;
+    if (!isdigit((unsigned char)*n) || strtol(n, &fim, 10) != t) continue;
+    int sep = tolower((unsigned char)*fim);
+    if (sep != (ch == 's' ? 'e' : 'x')) continue;
     n = fim + 1;
     if (isdigit((unsigned char)*n) && strtol(n, &fim, 10) == e &&
         !isdigit((unsigned char)*fim)) return 1;
@@ -669,9 +684,127 @@ static int arquivoEpisodio(const char *nome, int t, int e) {
   return 0;
 }
 
-// Episodio unico > fileIdx > maior
-// video. Devolve o ELEMENTO escolhido (ponteiro para o '{' dele, dentro de
-// `files`) ou NULL.
+static void normalizarCaminho(const char *in, char *out, size_t n) {
+  size_t i = 0, s = 0, len;
+  if (!out || !n) return;
+  out[0] = 0;
+  if (!in) return;
+  while (isspace((unsigned char)in[s])) s++;
+  len = strlen(in + s);
+  while (len > 0 && isspace((unsigned char)in[s + len - 1])) len--;
+  while (len > 0 && (in[s] == '/' || in[s] == '\\')) { s++; len--; }
+  for (size_t k = 0; k < len && i + 1 < n; k++) {
+    char c = in[s + k];
+    out[i++] = (c == '\\') ? '/' : c;
+  }
+  out[i] = 0;
+}
+
+static const char *baseNome(const char *p) {
+  const char *slash = strrchr(p, '/');
+  return slash ? slash + 1 : p;
+}
+
+static void normalizarAmp(const char *in, char *out, size_t n) {
+  size_t i = 0, j = 0;
+  if (!out || !n) return;
+  out[0] = 0;
+  if (!in) return;
+  while (in[i] && j + 1 < n) {
+    if (in[i] == ' ' && in[i + 1] == '&' && in[i + 2] == ' ' && j + 5 < n) {
+      memcpy(out + j, " and ", 5);
+      j += 5;
+      i += 3;
+    } else {
+      out[j++] = in[i++];
+    }
+  }
+  out[j] = 0;
+}
+
+static void semExtVideo(const char *in, char *out, size_t n) {
+  static const char *ext[] = { ".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".ts", ".m2ts", ".wmv", ".flv", NULL };
+  size_t L;
+  if (!out || !n) return;
+  snprintf(out, n, "%s", in ? in : "");
+  L = strlen(out);
+  for (int i = 0; ext[i]; i++) {
+    size_t e = strlen(ext[i]);
+    if (L > e && !strcasecmp(out + L - e, ext[i])) {
+      out[L - e] = 0;
+      return;
+    }
+  }
+}
+
+static int txtIgual(const char *a, const char *b, int ignoreCase) {
+  return ignoreCase ? strcasecmp(a, b) == 0 : strcmp(a, b) == 0;
+}
+
+static int terminaComCaminho(const char *path, const char *target, int ignoreCase) {
+  size_t lp = strlen(path), lt = strlen(target);
+  if (lp <= lt || path[lp - lt - 1] != '/') return 0;
+  return ignoreCase ? strcasecmp(path + lp - lt, target) == 0
+                    : strcmp(path + lp - lt, target) == 0;
+}
+
+static const char *casarDica(const char *files, const char *kNome,
+                             const char *target, int releaseMode, int *nMatch) {
+  *nMatch = 0;
+  for (int amp = 0; amp < 2; amp++) {
+    char tgtBuf[600];
+    if (amp) normalizarAmp(target, tgtBuf, sizeof tgtBuf);
+    else snprintf(tgtBuf, sizeof tgtBuf, "%s", target);
+    int temBarra = strchr(tgtBuf, '/') != NULL;
+    const char *tgtBase = baseNome(tgtBuf);
+    int passMax = releaseMode ? 1 : 2;
+    for (int baseOnly = 0; baseOnly < passMax; baseOnly++) {
+      for (int ic = 0; ic < 2; ic++) {
+        const char *unico = NULL;
+        int cnt = 0;
+        for (const char *p = files; p && *p == '{'; p = js_prox(js_fim(p))) {
+          const char *f = js_fim(p);
+          char raw[600], norm[600], cand[600];
+          if (!js_texto(p, f, kNome, raw, sizeof raw)) continue;
+          normalizarCaminho(raw, norm, sizeof norm);
+          if (!ehVideo(norm)) continue;
+          if (releaseMode) {
+            char sem[600];
+            semExtVideo(norm, sem, sizeof sem);
+            if (amp) normalizarAmp(sem, cand, sizeof cand);
+            else snprintf(cand, sizeof cand, "%s", sem);
+          } else {
+            if (amp) normalizarAmp(norm, cand, sizeof cand);
+            else snprintf(cand, sizeof cand, "%s", norm);
+          }
+          int ok;
+          if (!releaseMode && baseOnly) {
+            ok = txtIgual(baseNome(cand), tgtBase, ic);
+          } else if (temBarra) {
+            ok = txtIgual(cand, tgtBuf, ic) || terminaComCaminho(cand, tgtBuf, ic);
+          } else if (releaseMode) {
+            ok = txtIgual(baseNome(cand), tgtBuf, ic);
+          } else {
+            ok = txtIgual(cand, tgtBuf, ic);
+          }
+          if (ok) {
+            cnt++;
+            unico = (cnt == 1) ? p : NULL;
+          }
+        }
+        if (cnt > 0) {
+          *nMatch = cnt;
+          return cnt == 1 ? unico : NULL;
+        }
+      }
+    }
+  }
+  return NULL;
+}
+
+// Dica de nome (exato -> "&"->"and" -> sem extensao) > episodio unico >
+// fileIdx > maior video. Devolve o ELEMENTO escolhido (ponteiro para o '{'
+// dele, dentro de `files`) ou NULL.
 //
 // POR QUE DEVOLVE O ELEMENTO E NAO UM id. Os tres servicos nomeiam os campos a
 // sua maneira — o RD manda "path"/"bytes" e o arquivo tem "id"; o TorBox manda
@@ -682,8 +815,19 @@ static int arquivoEpisodio(const char *nome, int t, int e) {
 // so. Os nomes dos campos entram por parametro pelo mesmo motivo.
 static const char *escolherArquivo(const char *files, int fileIdx,
                                    const char *kNome, const char *kTam) {
-  const char *unico = NULL, *p, *melhor = NULL;
-  int idx = 0, porIndice = 0, temporada = 0, episodio = 0;
+  const char *dicaRaw = dicaDoFio();
+  char dica[600];
+  normalizarCaminho(dicaRaw, dica, sizeof dica);
+  if (dica[0]) {
+    int nMatch = 0;
+    const char *el = casarDica(files, kNome, dica, 0, &nMatch);
+    if (nMatch > 0) return el;
+    el = casarDica(files, kNome, dica, 1, &nMatch);
+    if (nMatch > 0) return el;
+  }
+
+  const char *unico = NULL, *p, *melhor = NULL, *unicoVideo = NULL;
+  int idx = 0, porIndice = 0, temporada = 0, episodio = 0, nVideos = 0, nEp = 0;
   double melhorTam = -1;
   debrid_episodio(&temporada, &episodio);
   int alvo = temporada >= 0 && episodio > 0;
@@ -692,20 +836,23 @@ static const char *escolherArquivo(const char *files, int fileIdx,
     char nome[600]; double tam;
     if (!js_texto(p, f, kNome, nome, sizeof nome)) continue;
     tam = js_num(p, f, kTam, 0);
-    minusc(nome);
     if (!ehVideo(nome)) continue;
+    nVideos++;
+    unicoVideo = (nVideos == 1) ? p : NULL;
     if (alvo && arquivoEpisodio(nome, temporada, episodio)) {
-      if (unico) return NULL;
-      unico = p;
+      nEp++;
+      unico = (nEp == 1) ? p : NULL;
     }
     if (idx == fileIdx && fileIdx >= 0) { melhor = p; melhorTam = 1e18; porIndice = 1; continue; }
     if (tam > melhorTam) { melhor = p; melhorTam = tam; }
   }
-  if (unico) return unico;
+  if (nEp > 0) return nEp == 1 ? unico : NULL;
   if (alvo && temporada > 0) return NULL;
   // Sem correspondencia ou indice publicado, nao trocar um especial pelo
   // maior episodio regular de um pacote. A falha permite outra fonte.
   if (temporada == 0 && episodio > 0 && !porIndice) return NULL;
+  // T015: dica sem correspondencia so cai para um unico video reproduzivel.
+  if (dica[0]) return nVideos == 1 ? unicoVideo : NULL;
   return melhor;
 }
 
