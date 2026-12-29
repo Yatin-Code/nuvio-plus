@@ -7,9 +7,16 @@ void visto_iniciar(void) {}
 int  contapend_reenviar(void) { return 0; }
 void contapend_esquecer(void) {}
 int  contapend_pendentes(void) { return 0; }
+__attribute__((weak)) int contapend_lista_pendente(const char *id) { (void)id; return 0; }
 void contapend_podar(long long desdeMs) { (void)desdeMs; }
 int  contapend_lista(const char *i, const char *t, const char *n, const char *p, int s) {
   (void)i; (void)t; (void)n; (void)p; (void)s; return 0;
+}
+int contapend_lista_status(const char *i, const char *t, const char *n, const char *p, int s, long long ms) {
+  (void)i; (void)t; (void)n; (void)p; (void)s; (void)ms; return 0;
+}
+int contapend_lista_status_escopo(const char *i, const char *t, const char *n, const char *p, int s, long long ms, const char *u, int perfil) {
+  (void)u; (void)perfil; return contapend_lista_status(i, t, n, p, s, ms);
 }
 void contapend_chutar(void) {}
 // Salvos sem migracao pendente (o modulo tem teste proprio: tests/salvos.sh).
@@ -20,7 +27,9 @@ int  salvos_n(void) { return 0; }
 const void *salvos_item(int i) { (void)i; return 0; }
 int  salvos_migracao_conta(int *p) { (void)p; return 0; }
 void salvos_migracao_conta_feita(void) {}
-int  salvos_perfil_atual(void) { return 1; }
+__attribute__((weak)) int  salvos_perfil_atual(void) { return 1; }
+__attribute__((weak)) int  salvos_status_reenviar(const char *dono) { (void)dono; return 0; }
+__attribute__((weak)) int  salvos_status_mesclar(const void *v, int n, const char *dono) { (void)v; (void)n; (void)dono; return 0; }
 #endif
 
 // #360: synchronization harnesses stub the addon list; counts are verified

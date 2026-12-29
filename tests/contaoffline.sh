@@ -28,6 +28,11 @@ precisa() { echo "$SAIDA" | grep -qF "$1" || { echo "FALHOU: faltou no log: $1";
 # 1. Primeira abertura com o servidor fora: nada salvo.
 sessao 504
 precisa '[sync] servidor da conta indisponivel (HTTP 504) e nenhuma copia de addons neste aparelho'
+# The real sync consumer delivers status to the saved-list module only for
+# the profile captured by this sync cycle.
+sessao status
+sessao status-perfil
+sessao status-pendente
 # 2. Servidor bom: a resposta vira copia.
 sessao 200
 # 3. Servidor fora (o log da TCL): os addons voltam da copia.

@@ -24,6 +24,8 @@
 #include "contacache.h"
 #include "traktauth.h"
 #include "perfis.h"
+#include "contalib.h"
+#include "salvos.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -175,8 +177,30 @@ int addons_definir_lista(const AddonRemoto *l, int n) {
   return 1;
 }
 static int colConta, bibConta, vistoConta;
+static int testeStatus, perfilSalvoTeste = 1, statusMesclado, statusReenviado, bibStatusPronta, journalPendente;
+static ContaLibItem bibStatus;
+int contapend_lista_pendente(const char *id) { return !strcmp(id, "tt0000123") && journalPendente; }
+int salvos_perfil_atual(void) { return perfilSalvoTeste; }
+int salvos_status_mesclar(const SalvoStatusRemoto *v, int n, const char *dono) {
+  if (n == 1 && v && v[0].id && !strcmp(v[0].id, "tt0000123") &&
+      v[0].status == SALVOS_CONCLUIDO && v[0].ms == 1234 &&
+      v[0].pendente == journalPendente && !strcmp(dono, usuario)) statusMesclado++;
+  return 0;
+}
+int salvos_status_reenviar(const char *dono) { if (!strcmp(dono, usuario)) statusReenviado++; return 0; }
+int contalib_n(void) { return bibStatusPronta; }
+const ContaLibItem *contalib_item(int i) { return i == 0 && bibStatusPronta ? &bibStatus : NULL; }
 int  col_definir_json(const char *j) { if (j && strstr(j, "colecao-conta")) colConta++; return 0; }
-int  contalib_ler_biblioteca(const char *j) { if (j && strstr(j, "bib-conta")) bibConta++; return 0; }
+int  contalib_ler_biblioteca(const char *j) {
+  if (j && strstr(j, "bib-conta")) bibConta++;
+  if (testeStatus && j && strstr(j, "bib-conta")) {
+    memset(&bibStatus, 0, sizeof bibStatus);
+    snprintf(bibStatus.id, sizeof bibStatus.id, "tt0000123");
+    bibStatus.status = SALVOS_CONCLUIDO; bibStatus.statusMs = 1234;
+    bibStatusPronta = 1; return 1;
+  }
+  return 0;
+}
 int  contalib_ler_vistos(const char *j) { if (j && strstr(j, "visto-conta")) vistoConta++; return 0; }
 void desc_remontar_fileiras(void) {}
 // 1.8 sync.c also talks to plugins.c, colfileiras.c and colecoes.c revision/validation;
@@ -289,6 +313,12 @@ int main(int argc, char **argv) {
   int copia;
   setvbuf(stdout, NULL, _IOLBF, 0);
   modo = argc > 1 ? atoi(argv[1]) : 200;
+  if (argc > 1 && (!strcmp(argv[1], "status") || !strcmp(argv[1], "status-perfil") ||
+                   !strcmp(argv[1], "status-pendente"))) {
+    modo = 200; testeStatus = 1;
+    if (!strcmp(argv[1], "status-perfil")) perfilSalvoTeste = 2;
+    if (!strcmp(argv[1], "status-pendente")) journalPendente = 1;
+  }
   if (argc > 1 && !strcmp(argv[1], "parcial")) { modo = 200; rpcModo = 429; }
   if (argc > 1 && !strcmp(argv[1], "longa")) { modo = 200; montarLonga(); ADDONS = contaLonga; }
   if (argc > 2 && strcmp(argv[2], "-")) usuario = argv[2];
@@ -296,6 +326,11 @@ int main(int argc, char **argv) {
   copia = existe("conta-addons-p1.json");
   sync_iniciar();
   ateTerminar();
+  if (testeStatus) {
+    confere("sync aplica status e reenfileira somente no perfil correto",
+            perfilSalvoTeste == 1 ? statusMesclado == 1 && statusReenviado == 1
+                                  : statusMesclado == 0 && statusReenviado == 0);
+  }
 
   if (rpcModo == 429) {
     confere("parcial: addons da conta (resposta nova)", nAplicados == 2);

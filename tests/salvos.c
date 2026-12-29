@@ -31,6 +31,14 @@ static void confere(const char *o_que, int obtido, int esperado) {
 // mais o legado salvos.txt e a marca de migracao.
 #define NARQ 64
 static struct { char nome[48]; char *c; } arqs[NARQ];
+static int gravaFalha;
+static int statusFilaFalha, statusFilaChamadas, falhaLimpeza;
+static int statusFila(const SalvoItem *item) {
+  statusFilaChamadas++;
+  if (statusFilaFalha || strcmp(item->statusDono, "conta-A")) return -1;
+  if (falhaLimpeza) gravaFalha = 1;
+  return 1;
+}
 static int achaArq(const char *nome) {
   int i;
   for (i = 0; i < NARQ; i++) if (arqs[i].c && !strcmp(arqs[i].nome, nome)) return i;
@@ -38,6 +46,7 @@ static int achaArq(const char *nome) {
 }
 static const char *arq(const char *nome) { int i = achaArq(nome); return i < 0 ? NULL : arqs[i].c; }
 int dados_gravar(const char *nome, const char *conteudo) {
+  if (gravaFalha) return 0;
   int i = achaArq(nome);
   if (i < 0) for (i = 0; i < NARQ && arqs[i].c; i++) {}
   if (i >= NARQ) return 0;
@@ -178,6 +187,9 @@ int main(void) {
   confere("o tamanho nao passou do teto", salvos_n(), SALVOS_MAX);
   confere("e o mais novo e o ultimo da lista",
           strcmp(salvos_item(salvos_n() - 1)->id, id) == 0, 1);
+  confere("status do ultimo item no teto gravado", salvos_status_definir(id, SALVOS_CONCLUIDO, 123), 1);
+  salvos_perfil(2); salvos_perfil(1);
+  confere("status do ultimo item no teto recarregado", salvos_status(id), SALVOS_CONCLUIDO);
 
   printf("\nremover continua valendo:\n");
   confere("tira o mais novo", salvos_definir(titulo(SALVOS_MAX), 0), 1);
@@ -389,6 +401,75 @@ int main(void) {
             !arq("salvos-p1.txt") && !arq("salvos-p2.txt") && !arq("salvos-migracao.txt"), 1);
     salvos_perfil(1); }
 
+  printf("\nstatus local persiste e respeita o perfil:\n");
+  {
+    salvos_esquecer(); salvos_perfil(1);
+    salvos_definir(comId("tt0000777", "Serie"), 1);
+    confere("status legado padrao", salvos_status("tt0000777"), SALVOS_PLANEJADO);
+    confere("muda status", salvos_status_definir("tt0000777", SALVOS_ASSISTINDO, 100), 1);
+    confere("status igual nao escreve", salvos_status_definir("tt0000777", SALVOS_ASSISTINDO, 101), 0);
+    confere("status anterior nao sobrescreve", salvos_status_definir("tt0000777", SALVOS_PAUSADO, 99), 0);
+    confere("status invalido e recusado", salvos_status_definir("tt0000777", 999, 102), 0);
+    gravaFalha = 1;
+    confere("erro de disco e informado", salvos_status_definir("tt0000777", SALVOS_PAUSADO, 102), -1);
+    confere("erro de disco reverte memoria", salvos_status("tt0000777"), SALVOS_ASSISTINDO);
+    gravaFalha = 0;
+    salvos_perfil(2);
+    confere("outro perfil nao ve status", salvos_status("tt0000777"), -1);
+    salvos_definir(comId("tt0000777", "Serie"), 1);
+    confere("status do segundo perfil e independente", salvos_status("tt0000777"), SALVOS_PLANEJADO);
+    salvos_perfil(1);
+    confere("status volta apos recarregar", salvos_status("tt0000777"), SALVOS_ASSISTINDO);
+    confere("instante volta apos recarregar", salvos_item(0)->statusMs == 100, 1);
+    salvos_definir(comId("tt0000777", "Serie"), 0);
+    confere("remover tambem remove status", salvos_status("tt0000777"), -1);
+    salvos_definir(comId("tt0000777", "Serie"), 1);
+    confere("nova adicao nao herda status antigo", salvos_status("tt0000777"), SALVOS_PLANEJADO);
+    salvos_status_ao_registrar(statusFila);
+    statusFilaFalha = 1; statusFilaChamadas = 0;
+    confere("falha do jornal e informada", salvos_status_definir_conta("tt0000777", SALVOS_CONCLUIDO, 200, "conta-A"), -1);
+    confere("intencao fica pendente no perfil", salvos_item(0)->statusPendente, 1);
+    { SalvoStatusRemoto remoto = { "tt0000777", SALVOS_PAUSADO, 250, 0 };
+      confere("outra conta nao altera pendencia", salvos_status_mesclar(&remoto, 1, "conta-B"), 0);
+      remoto.ms = 199;
+      confere("status remoto antigo nao altera pendencia", salvos_status_mesclar(&remoto, 1, "conta-A"), 0);
+    }
+    salvos_perfil(2); salvos_perfil(1);
+    confere("pendencia sobrevive reinicio", salvos_item(0)->statusPendente, 1);
+    statusFilaFalha = 0;
+    confere("outra conta nao recebe pendencia", salvos_status_reenviar("conta-B"), 0);
+    confere("dono diferente nao sobrescreve", salvos_status_definir_conta("tt0000777", SALVOS_ABANDONADO, 201, "conta-B"), -1);
+    falhaLimpeza = 1;
+    confere("falha na limpeza informa erro", salvos_status_reenviar("conta-A"), -1);
+    gravaFalha = 0; falhaLimpeza = 0;
+    confere("falha na limpeza conserva pendencia", salvos_item(0)->statusPendente, 1);
+    confere("dono correto pode reenviar", salvos_status_reenviar("conta-A"), 1);
+    salvos_perfil(2); salvos_perfil(1);
+    confere("pendencia limpa apos reiniciar", salvos_item(0)->statusPendente, 0);
+    { SalvoStatusRemoto remoto = { "tt0000777", SALVOS_ABANDONADO, 250, 0 };
+      gravaFalha = 1;
+      confere("erro de disco reverte merge", salvos_status_mesclar(&remoto, 1, "conta-A"), -1);
+      confere("merge falho nao altera memoria", salvos_status("tt0000777"), SALVOS_CONCLUIDO);
+      gravaFalha = 0;
+      confere("status remoto novo e aplicado", salvos_status_mesclar(&remoto, 1, "conta-A"), 1);
+      salvos_perfil(2); salvos_perfil(1);
+      confere("merge persiste", salvos_status("tt0000777"), SALVOS_ABANDONADO);
+      remoto.status = SALVOS_PAUSADO; remoto.ms = 100; remoto.pendente = 1;
+      confere("jornal pendente preserva status local mais novo", salvos_status_mesclar(&remoto, 1, "conta-A"), 0);
+      remoto.pendente = 0;
+      confere("status remoto reconhecido substitui local mesmo com hora mais antiga", salvos_status_mesclar(&remoto, 1, "conta-A"), 1);
+      confere("retrato remoto reconhecido venceu", salvos_status("tt0000777"), SALVOS_PAUSADO);
+    }
+    salvos_status_ao_registrar(NULL);
+    salvos_esquecer(); salvos_perfil(1);
+    salvos_definir(comId("tt0000888", "Legado"), 1);
+    { SalvoStatusRemoto remoto = { "tt0000888", SALVOS_ASSISTINDO, 0, 0 };
+      confere("linha remota sem hora preenche status legado", salvos_status_mesclar(&remoto, 1, "conta-A"), 1);
+      salvos_perfil(2); salvos_perfil(1);
+      confere("status sem hora tambem persiste", salvos_status("tt0000888"), SALVOS_ASSISTINDO);
+    }
+    salvos_esquecer(); salvos_perfil(1);
+  }
   printf("\na marca no catalogo segue a fonte efetiva:\n");
   { int k;
     salvos_esquecer(); salvos_iniciar();

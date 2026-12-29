@@ -181,13 +181,13 @@ static const char *BIB =
     "\"poster_shape\":\"POSTER\",\"background\":\"https://image.tmdb.org/t/p/w780/sr-bg.jpg\","
     "\"description\":\"Dois homens presos.\",\"release_info\":\"1994\","
     "\"imdb_rating\":9.3,\"genres\":[\"Drama\",\"Crime\"],"
-    "\"addon_base_url\":\"https://v3-cinemeta.strem.io\","
+    "\"addon_base_url\":\"https://v3-cinemeta.strem.io\",\"status\":\" completed \",\"status_updated_at\":200,"
     "\"added_at\":1756000000000},"
    "{\"content_id\":\"tt0903747\",\"content_type\":\"series\","
     "\"name\":\"Breaking Bad\",\"poster\":\"\",\"poster_shape\":\"POSTER\","
     "\"background\":null,\"description\":\"\",\"release_info\":\"2008-2013\","
     "\"imdb_rating\":\"9.5\",\"genres\":[\"Drama\",\"Thriller\"],"
-    "\"addon_base_url\":null,\"added_at\":1757000000000},"
+    "\"addon_base_url\":null,\"status\":\"WATCHING\",\"statusUpdatedAt\":\"300\",\"added_at\":1757000000000},"
    "{\"content_id\":\"tt1375666\",\"content_type\":\"movie\","
     "\"name\":\"Inception\",\"poster\":\"https://art/in.jpg\","
     "\"release_info\":\"2010\",\"imdb_rating\":8.8,\"genres\":[],"
@@ -256,6 +256,11 @@ int main(void) {
   printf("\ncampos da linha:\n");
   confereTexto("nome vira titulo", item(0)->titulo, "Inception");
   confereTexto("tipo normalizado", item(1)->tipo, "series");
+  confere("status de serie da conta", item(1)->status, SALVOS_ASSISTINDO);
+  confere("tempo de status da serie", item(1)->statusMs == 300, 1);
+  confere("status de filme da conta", item(2)->status, SALVOS_CONCLUIDO);
+  confere("tempo de status do filme em ms, sem escalar", item(2)->statusMs == 200, 1);
+  confere("status ausente permanece desconhecido", item(0)->status, 0);
   // Ordem por added_at DESCRESCENTE: Inception (ISO de setembro/2026) na
   // frente, depois Breaking Bad e Shawshank. Se `added_at` ISO fosse lido com
   // js_num, ele viraria o ano 2026 em ms (1970) e Inception cairia para o fim.

@@ -354,6 +354,19 @@ int main(void) {
           "lista e item desconhecidos: -1");
   CONFERE(lst_membro_pronto(1049904) == 1 && lst_membro_pronto(999) == -1,
           "retrato pronto; lista fora da copia: -1");
+  {
+    LstMembroRetrato retratos[2];
+    memset(retratos, 0, sizeof retratos);
+    CONFERE(lst_membros_copiar("tt0133093", retratos, 1) == 1 &&
+            retratos[0].lista.traktId == 1049904 && retratos[0].membro == 1 &&
+            retratos[1].lista.traktId == 0, "copia limitada do retrato pessoal");
+    CONFERE(lst_membros_copiar("tt0133093", retratos, 2) == 2 &&
+            retratos[1].lista.traktId == 2200311 && retratos[1].membro == 0,
+            "copia estados distintos no mesmo retrato");
+    CONFERE(lst_membros_copiar("ttbad", retratos, 2) == -1 &&
+            lst_membros_copiar("tt0133093", NULL, 2) == -1,
+            "copia rejeita entradas invalidas");
+  }
 
   // ---- 2. ATIVIDADE PARADA: copia guardada, NENHUM pedido de listas. ----
   printf("== 2. atividade parada serve a copia\n");
@@ -511,6 +524,13 @@ int main(void) {
     redeIniciar();
     int r = lst_membro_aplicar("tt0133093", "movie", m, 2);
     CONFERE(r == 0 && nPost == 0, "nao escreve se o estado atual ja e o desejado (r=%d posts=%d)", r, nPost);
+    redeIniciar();
+    r = lst_membro_aplicar_escopo("tt0133093", "movie", m, 2,
+        perfis_sessao_geracao(), trakt_credencial_geracao() ^ 1ULL);
+    CONFERE(r == -1 && nPost == 0, "worker antigo nao adota outra credencial");
+    r = lst_membro_aplicar_escopo("tt0133093", "movie", m, 2,
+        perfis_sessao_geracao() ^ 1ULL, trakt_credencial_geracao());
+    CONFERE(r == -1 && nPost == 0, "worker antigo nao adota outro perfil");
   }
   // ---- 9. MEMBRO: diferenca simples e guardas. ----
   printf("== 9. membro: diferenca e guardas\n");

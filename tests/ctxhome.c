@@ -101,18 +101,21 @@ int main(void) {
   ok(cat_n() == 2, "catalogo semeado com 2 titulos");
   iFilme = 0; iSerie = 1;
 
-  // 1. LINHAS E ORDEM (Methods-06): detalhes, biblioteca, assistido. O default
-  // da TV e ingles, entao os rotulos vem da tabela do i18n — prova de que a
-  // mensagem passa pelo idioma e nao fica colada em portugues.
+  // 1. LINHAS E ORDEM (Methods-06 / 1.8.2 T184): detalhes, biblioteca,
+  // gerenciar listas, assistido. O default da TV e ingles, entao os rotulos
+  // vem da tabela do i18n — prova de que a mensagem passa pelo idioma e nao
+  // fica colada em portugues.
   ctx_abrir_cartaz_home(iFilme);
   ok(ctx_aberto(), "menu abre no catalogo local da home");
-  ok(nOps == 3, "menu do filme tem 3 linhas");
+  ok(nOps == 4, "menu do filme tem 4 linhas (inclui Gerenciar listas)");
   ok(nOps > 0 && ops[0].acao == OP_DETALHES &&
      !strcmp(ops[0].rot, "Go to details"), "linha 1 = Go to details");
   ok(nOps > 1 && ops[1].acao == OP_LISTA &&
      !strcmp(ops[1].rot, "Add to library"), "linha 2 = Add to library");
-  ok(nOps > 2 && ops[2].acao == OP_ASSISTIDO &&
-     !strcmp(ops[2].rot, "Mark as watched"), "linha 3 = Mark as watched");
+  ok(nOps > 2 && ops[2].acao == OP_GERENCIAR_LISTAS,
+     "linha 3 = Gerenciar listas");
+  ok(nOps > 3 && ops[3].acao == OP_ASSISTIDO &&
+     !strcmp(ops[3].rot, "Mark as watched"), "linha 4 = Mark as watched");
 
   // 2. ADD = ALTERNANCIA DIRETA, sem a pergunta da ilha.
   foco = 1; aplicar();
@@ -131,19 +134,19 @@ int main(void) {
 
   // 3b. ASSISTIDO: local aplicado na hora, mesmo sem fio.
   ctx_abrir_cartaz_home(iFilme);
-  foco = 2; aplicar();
+  foco = 3; aplicar();
   ok(cat_historico_estado_id("tt0000001", "movie") == 1, "visto gravado no catalogo");
   ok(!ctx_aberto(), "menu fecha apos marcar (confirmado na hora)");
   ctx_abrir_cartaz_home(iFilme);
   ok(linha("Mark as unwatched", OP_ASSISTIDO), "rotulo virou Mark as unwatched");
-  foco = 2; aplicar();
+  foco = 3; aplicar();
   ok(cat_historico_estado_id("tt0000001", "movie") == 0, "desmarcar volta atras");
   ok(salvos_n() == 0, "desmarcar serie/filme nao mexe na biblioteca");
 
   // Serie tambem tem a linha de assistido (isPosterWatchedType).
   ctx_abrir_cartaz_home(iSerie);
   ok(linha("Mark as watched", OP_ASSISTIDO), "serie tem Mark as watched");
-  ok(!ctx_aberto() || nOps >= 3, "menu da serie abre com as acoes");
+  ok(!ctx_aberto() || nOps >= 4, "menu da serie abre com as acoes");
 
   // 4. DETALHES: o mesmo pedido do toque no cartaz.
   ctx_abrir_cartaz_home(iFilme);
