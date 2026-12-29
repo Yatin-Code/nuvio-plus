@@ -557,6 +557,15 @@ static char *fichaChave(char *k, size_t n, const char *tipo, const char *id) {
   snprintf(k, n, "%s/%s/%s", tipo, id, metaprov_idioma());
   return k;
 }
+static char *copiaTxt(const char *s) {
+  size_t n;
+  char *r;
+  if (!s) return NULL;
+  n = strlen(s) + 1;
+  r = malloc(n);
+  if (r) memcpy(r, s, n);
+  return r;
+}
 static char *fichaBuscar(const char *tipo, const char *id) {
   char k[64], *r = NULL;
   int i;
@@ -565,7 +574,7 @@ static char *fichaBuscar(const char *tipo, const char *id) {
   for (i = 0; i < TK_FICHA_MAX && !r; i++)
     if (fichas[i].corpo && !strcmp(fichas[i].chave, k) &&
         time(NULL) - fichas[i].quando < TK_FICHA_TTL_S)
-      r = strdup(fichas[i].corpo);
+      r = copiaTxt(fichas[i].corpo);
   pthread_mutex_unlock(&fichaTrava);
   return r;
 }
@@ -573,7 +582,7 @@ static void fichaGuardar(const char *tipo, const char *id, const char *corpo) {
   char k[64], *c;
   int i;
   if (!corpo || strlen(corpo) > TK_FICHA_BYTES) return;
-  c = strdup(corpo);
+  c = copiaTxt(corpo);
   if (!c) return;
   fichaChave(k, sizeof k, tipo, id);
   pthread_mutex_lock(&fichaTrava);

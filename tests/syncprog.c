@@ -92,10 +92,12 @@ static void pushNoFormatoDoWeb(void) {
   assert(prog_gravar_local("tt1234567", 4, 9, 1432, 2640, -1));      // serie de catalogo
   assert(prog_gravar_local("tt7654321", 0, 0, 5400, 7200, -1));      // filme
   assert(prog_gravar_local("tt5550000", 0, 0, 10, 30, -1));          // dur < 60s: nao vai
-  assert(prog_pendentes(r, 8) == 3);
+  assert(prog_gravar_local("tt1111111", 0, 0, 30, 30, -1));          // marcador concluido <60s: vai (T074)
+  assert(prog_pendentes(r, 8) == 4);
 
-  assert(syncprog_empurrar() == 2);
+  assert(syncprog_empurrar() == 3);
   assert(chamadas == 1 && !strcmp(ultimaFuncao, "sync_push_watch_progress"));
+  assert(tem("\"content_id\":\"tt1111111\"") && tem("\"position\":30000") && tem("\"duration\":30000"));
   assert(tem("\"p_profile_id\":1"));
   assert(tem("\"p_origin_client_id\":\"cliente-teste-0001\""));
   // Serie: chave do web, tipo certo, episodio separado, video_id sintetico, ms.

@@ -813,6 +813,16 @@ static unsigned long assCw, assPtw;
 static char *corpoPlay, *corpoAssist, *corpoAssistAnime,
             *corpoPtwFilmes, *corpoPtwSeries, *corpoPtwAnime;
 
+static char *copiaTxt(const char *s) {
+  size_t n;
+  char *r;
+  if (!s) return NULL;
+  n = strlen(s) + 1;
+  r = malloc(n);
+  if (r) memcpy(r, s, n);
+  return r;
+}
+
 static void trocar(char **dst, char *novo) { free(*dst); *dst = novo; }
 
 static void scrobbleZerar(void);
@@ -869,8 +879,8 @@ int simkl_continuar(CatItem *saida, int max) {
   h = atividades(pedido);
   if (!pedidoTravar(pedido)) return 0;
   if (h && h == assCw && corpoPlay && corpoAssist && corpoAssistAnime) {
-    cPlay = strdup(corpoPlay); cAssist = strdup(corpoAssist);
-    cAnime = strdup(corpoAssistAnime);
+    cPlay = copiaTxt(corpoPlay); cAssist = copiaTxt(corpoAssist);
+    cAnime = copiaTxt(corpoAssistAnime);
     printf("[simkl] resume: activities unchanged, cached playback/shows/anime bodies\n");
   }
   pedidoDestravar();
@@ -884,8 +894,8 @@ int simkl_continuar(CatItem *saida, int max) {
     printf("[simkl] anime watching fetch: status=%d body=%s\n", st, cAnime ? "received" : "missing");
     if (pedidoTravar(pedido)) {
       if (h && cPlay && cAssist && cAnime) {
-        trocar(&corpoPlay, strdup(cPlay)); trocar(&corpoAssist, strdup(cAssist));
-        trocar(&corpoAssistAnime, strdup(cAnime)); assCw = h;
+        trocar(&corpoPlay, copiaTxt(cPlay)); trocar(&corpoAssist, copiaTxt(cAssist));
+        trocar(&corpoAssistAnime, copiaTxt(cAnime)); assCw = h;
       } else assCw = 0;
       pedidoDestravar();
     }
@@ -968,8 +978,8 @@ int simkl_plantowatch(CatItem *saida, int max) {
   h = atividades(pedido);
   if (!pedidoTravar(pedido)) return 0;
   if (h && h == assPtw && corpoPtwFilmes && corpoPtwSeries && corpoPtwAnime) {
-    cF = strdup(corpoPtwFilmes); cS = strdup(corpoPtwSeries);
-    cA = strdup(corpoPtwAnime);
+    cF = copiaTxt(corpoPtwFilmes); cS = copiaTxt(corpoPtwSeries);
+    cA = copiaTxt(corpoPtwAnime);
   }
   pedidoDestravar();
   if (!cF || !cS || !cA) {
@@ -980,8 +990,8 @@ int simkl_plantowatch(CatItem *saida, int max) {
     cA = pegar(pedido, "/sync/all-items/anime/plantowatch", NULL, &st);
     if (pedidoTravar(pedido)) {
       if (h && cF && cS && cA) {
-        trocar(&corpoPtwFilmes, strdup(cF)); trocar(&corpoPtwSeries, strdup(cS));
-        trocar(&corpoPtwAnime, strdup(cA)); assPtw = h;
+        trocar(&corpoPtwFilmes, copiaTxt(cF)); trocar(&corpoPtwSeries, copiaTxt(cS));
+        trocar(&corpoPtwAnime, copiaTxt(cA)); assPtw = h;
       } else assPtw = 0;
       pedidoDestravar();
     }

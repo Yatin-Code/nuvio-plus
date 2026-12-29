@@ -176,7 +176,8 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
     const ProgRegistro *p = &pend[i];
     char video[64];
     if (p->perfil != dono.perfil) continue;
-    if (p->durSeg < DUR_MINIMA_SEG) continue;   // ruido: o web tambem nao manda
+    int marcadorConcluido = p->durSeg > 0.0 && p->posSeg >= p->durSeg;
+    if (p->durSeg < DUR_MINIMA_SEG && !marcadorConcluido) continue;   // ruido: o web tambem nao manda
     if (p->episodio > 0) snprintf(video, sizeof video, PREFIXO_EPISODIO "%d:%d", p->temporada, p->episodio);
     else                 snprintf(video, sizeof video, "%s", p->contentId);
     jsw_obj_ini(&w);
