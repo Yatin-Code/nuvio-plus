@@ -2,6 +2,7 @@
 #include "contapend.h"
 #include "contacache.h"
 #define NV_DUBLE_SESSAO
+#define NV_CONTAPEND_PRODUCER
 #include "perfisessao.h"
 #include "visto.h"
 #include "sessao.h"

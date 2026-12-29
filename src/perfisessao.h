@@ -18,7 +18,9 @@ extern uint64_t perfis_sessao_geracao(void) NV_PERFIL_OPCIONAL;
 extern int perfis_sessao_atual(uint64_t) NV_PERFIL_OPCIONAL;
 extern int perfis_sessao_travar(uint64_t) NV_PERFIL_OPCIONAL;
 extern void perfis_sessao_destravar(void) NV_PERFIL_OPCIONAL;
+#ifndef NV_CONTAPEND_PRODUCER
 extern int contapend_lista_pendente(const char *) NV_PERFIL_OPCIONAL;
+#endif
 static inline uint64_t nv_perfil_sessao_ler(void) {
   return perfis_sessao_geracao ? perfis_sessao_geracao() : 0;
 }
