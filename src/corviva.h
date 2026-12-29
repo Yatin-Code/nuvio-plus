@@ -141,6 +141,10 @@ int  corviva_logo_acento(float *r, float *g, float *b);
 // NV_COR_FUNDO_R/G/B leem (layout.h), e gfx.c o passa as rampas do destaque e
 // do detalhe — por isso o fundo tingido nao exige editar cada tela.
 extern float nv_cor_fundo_viva[3];
+// Superficie de cards/containers sem arte (NV_COR_ESQUELETO, layout.h).
+// Fica #2C2C2C (0.173) por padrao e vira preto puro quando AMOLED +
+// AMOLED Surfaces estao ligados (themeManager.js:204-207).
+extern float nv_cor_superficie_viva[3];
 // O MESMO destaque que corviva_acento devolve, e o degrade dele: gfx.c pinta em
 // degrade todo GFX_COR/GFX_ANEL cuja cor seja EXATAMENTE nv_acento_viva quando
 // nv_grad_ativo — e assim que as superficies de destaque de ~40 arquivos viram

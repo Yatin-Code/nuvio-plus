@@ -738,10 +738,12 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // Superficie de CARD SEM ARTE (#2C2C2C). MEDIDO na referencia, que a desenha
 // solida na caixa exata do card enquanto a imagem nao chega — luminancia ~22x
 // a do fundo, impossivel nao ver. E o que faz "carregando" ler como carregando
-// em vez de como quebrado.
-#define NV_COR_ESQUELETO_R 0.173f
-#define NV_COR_ESQUELETO_G 0.173f
-#define NV_COR_ESQUELETO_B 0.173f
+// em vez de como quebrado. Segue nv_cor_superficie_viva (corviva.c) para virar
+// preto puro quando AMOLED + AMOLED Surfaces estao ligados.
+extern float nv_cor_superficie_viva[3];
+#define NV_COR_ESQUELETO_R (nv_cor_superficie_viva[0])
+#define NV_COR_ESQUELETO_G (nv_cor_superficie_viva[1])
+#define NV_COR_ESQUELETO_B (nv_cor_superficie_viva[2])
 
 // Foco: escala 1.05-1.10x na HIG. Usamos 1.09 no card.
 // Escala do foco DERIVADA das tabelas oficiais de Top Shelf, que publicam

@@ -597,7 +597,9 @@ void corviva_definir_logo(const char *chave, int prioridade) {
 // e a mesma cor do acento fixo 0.
 static const float BRANCO[3] = { 0xf4 / 255.0f, 0xf2 / 255.0f, 0xee / 255.0f };
 static const float FUNDO[3]  = { 0.051f, 0.051f, 0.051f };   // NV_COR_FUNDO
+static const float SUPERFICIE[3] = { 0.173f, 0.173f, 0.173f }; // NV_COR_ESQUELETO
 float nv_cor_fundo_viva[3] = { 0.051f, 0.051f, 0.051f };
+float nv_cor_superficie_viva[3] = { 0.173f, 0.173f, 0.173f };
 float nv_acento_viva[3] = { 0xf4 / 255.0f, 0xf2 / 255.0f, 0xee / 255.0f };
 float nv_grad_viva[3][3] = { { 1, 1, 1 }, { 1, 1, 1 }, { 1, 1, 1 } };
 float nv_luz_viva[3] = { 0.30f, 0.30f, 0.29f };
@@ -713,6 +715,10 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
   memcpy(novo[1], FUNDO, sizeof novo[1]);   // o estilizado (base tingida) saiu
 #ifdef NV_TPK_NUVIO_HOME
   if (ajustes_amoled_mode()) novo[1][0] = novo[1][1] = novo[1][2] = 0.0f;
+  if (ajustes_amoled_mode() && ajustes_amoled_surfaces_mode())
+    nv_cor_superficie_viva[0] = nv_cor_superficie_viva[1] = nv_cor_superficie_viva[2] = 0.0f;
+  else
+    memcpy(nv_cor_superficie_viva, SUPERFICIE, sizeof nv_cor_superficie_viva);
 #endif
   for (k = 0; k < 3; k++) memcpy(novo[2 + k], fonteOk ? fonte->grad[k] : BRANCO, sizeof novo[0]);
   for (k = 0; k < 4; k++) memcpy(novo[5 + k], temCena ? cena.regiao[k] : FUNDO, sizeof novo[0]);
@@ -912,6 +918,7 @@ void corviva_zerar(void) {
   relogio = 0; pendDesde = 0; ultGravacao = -1e9;
   memcpy(nv_acento_viva, BRANCO, sizeof nv_acento_viva);
   memcpy(nv_cor_fundo_viva, FUNDO, sizeof nv_cor_fundo_viva);
+  memcpy(nv_cor_superficie_viva, SUPERFICIE, sizeof nv_cor_superficie_viva);
   for (k = 0; k < 3; k++) memcpy(nv_grad_viva[k], BRANCO, sizeof BRANCO);
   for (k = 0; k < 4; k++) memcpy(nv_ambiente_viva[k], FUNDO, sizeof FUNDO);
   memset(alvo, 0, sizeof alvo);
