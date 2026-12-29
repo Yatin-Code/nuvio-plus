@@ -235,6 +235,15 @@ int p2p_magnet(const char *hash, const char *fontes, char *out, unsigned n) {
     int ok = L > 8 && L < 300 && !strncmp(p, "tracker:", 8);
     for (size_t q = 0; ok && q < L; q++)
       if ((unsigned char)p[q] < 33 || p[q] == 127) ok = 0;
+    if (ok) {
+      // Cada tracker aparece uma unica vez (espelha vegaTorrentService.buildMagnet).
+      for (const char *a = fontes; a < p; ) {
+        const char *anl = strchr(a, '\n');
+        size_t aL = anl ? (size_t)(anl - a) : strlen(a);
+        if (aL == L && !memcmp(a, p, L)) { ok = 0; break; }
+        a = anl ? anl + 1 : a + aL;
+      }
+    }
     if (ok && u + 5 < n) {
       memcpy(out + u, "&tr=", 4);
       e = pctCodificar(p + 8, L - 8, out + u + 4, n - u - 4);

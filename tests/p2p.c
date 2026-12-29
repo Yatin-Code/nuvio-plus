@@ -292,6 +292,11 @@ int main(void) {
     assert(!p2p_magnet("xyz", NULL, m, sizeof m));
     // buffer curto: o hash cabe, o tracker que nao cabe fica de fora inteiro
     assert(p2p_magnet(HASH, "tracker:udp://muito-longo.example:1337/announce", m, 70) && strlen(m) < 70);
+    // tracker repetido aparece uma unica vez (T035)
+    assert(p2p_magnet(HASH, "tracker:udp://one:1\ntracker:udp://one:1\ntracker:udp://two:2", m, sizeof m));
+    { const char *hit = strstr(m, "&tr=udp%3A%2F%2Fone%3A1");
+      assert(hit && !strstr(hit + 1, "&tr=udp%3A%2F%2Fone%3A1"));
+      assert(strstr(m, "&tr=udp%3A%2F%2Ftwo%3A2")); }
   }
   {
     const char *nomes[] = { "Serie/S01E01.srt", "Serie/Serie.S01E01.mkv", "Serie/Serie.S01E02.mkv",
