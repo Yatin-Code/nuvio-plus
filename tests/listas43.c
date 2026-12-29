@@ -507,17 +507,22 @@ int main(void) {
     }
   }
 
+  { LstMembro m[2] = { { 1049904, 1, 0 }, { 2200311, 0, 1 } };
+    redeIniciar();
+    int r = lst_membro_aplicar("tt0133093", "movie", m, 2);
+    CONFERE(r == 0 && nPost == 0, "nao escreve se o estado atual ja e o desejado (r=%d posts=%d)", r, nPost);
+  }
   // ---- 9. MEMBRO: diferenca simples e guardas. ----
   printf("== 9. membro: diferenca e guardas\n");
   redeIniciar();
-  { LstMembro m[3] = { { 1049904, 1, 0 }, { 2200311, 0, 1 }, { 999000, 0, 0 } };
+  { LstMembro m[3] = { { 1049904, 0, 1 }, { 2200311, 1, 0 }, { 999000, 0, 0 } };
     int saidos = lst_membro_aplicar("tt0133093", "movie", m, 3);
     CONFERE(saidos == 2, "dois pedidos, nao tres (veio %d)", saidos);
     // PARIDADE DO WEB: add e POST /items (sem "/add"); remove e /items/remove.
-    CONFERE(strstr(postLog[1], "lists/2200311/items") &&
-            !strstr(postLog[1], "/remove"),
-            "add na lista 2 e POST /items: %.200s", postLog[1]);
-    CONFERE(strstr(postLog[0], "/remove"), "remove continua /items/remove");
+    CONFERE(strstr(postLog[0], "lists/1049904/items") &&
+            !strstr(postLog[0], "/remove"),
+            "add na lista 1 e POST /items: %.200s", postLog[0]);
+    CONFERE(strstr(postLog[1], "/remove"), "remove continua /items/remove");
   }
   { LstMembro m[2] = { { 1049904, 1, 0 }, { 2200311, 0, 1 } };
     redeIniciar(); postFalhaNumero = 1;
@@ -526,6 +531,10 @@ int main(void) {
     redeIniciar(); postFalhaNumero = 2;
     r = lst_membro_aplicar("tt0133093", "movie", m, 2);
     CONFERE(r == -1 && nPost == 2, "falha no segundo POST e comunicada (r=%d posts=%d)", r, nPost);
+    redeIniciar();
+    r = lst_membro_aplicar("tt0133093", "movie", m, 2);
+    CONFERE(r == 1 && nPost == 1 && strstr(postLog[0], "lists/2200311/items"),
+            "nova tentativa envia apenas a mudanca que falhou (r=%d posts=%d)", r, nPost);
     redeIniciar();
     { LstMembro vencida[2] = { { 999000, 0, 1 }, { 2200311, 0, 1 } };
       r = lst_membro_aplicar("tt0133093", "movie", vencida, 2);

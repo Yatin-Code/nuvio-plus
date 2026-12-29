@@ -1565,11 +1565,16 @@ int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, i
     char *r;
     if (v[i].traktId <= 0 || v[i].inicial == v[i].desejada) continue;
     if (v[i].inicial < 0) continue;          // retrato desconhecido: sem chute
-    diffs++;
     pthread_mutex_lock(&trava);
     int conhecida = !donoMudou(dono) && !strcmp(arquivoLido, dono) && lstListaAchar(v[i].traktId) >= 0;
     pthread_mutex_unlock(&trava);
     if (!conhecida) return -1;              // selecao vencida nao pode parecer salva
+    // Outra tela pode ter chegado ao estado desejado desde que o seletor abriu.
+    // Assim como o web, nao envie uma escrita redundante nesse caso.
+    int antes = lst_membro_inicial(v[i].traktId, id);
+    if (antes < 0) return -1;
+    if (antes == !!v[i].desejada) continue;
+    diffs++;
     // PARIDADE DO WEB (applyMembershipChangesInternal): ADD e POST /items,
     // REMOVE e POST /items/remove — nao existe "items/add" no Trakt.
     snprintf(url, sizeof url, "https://api.trakt.tv/users/me/lists/%ld/items%s",

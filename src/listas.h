@@ -177,8 +177,9 @@ long long lst_hora_ms(void);
 // MEMBRO DE LISTAS com escrita SO DA DIFERENCA (paridade do web:
 // applyMembershipChanges). `inicial` e o que a tela mostrou quando o usuario
 // comecou a mexer; `desejada`, o que ele decidiu. Listas iguais NAO saem em
-// pedido nenhum — nem se a copia guardada mudou no meio (outro aparelho mexeu):
-// a conta e contra o retrato inicial, e o que o upstream conserta. Entrada com
+// pedido nenhum — nem se a copia guardada mudou no meio (outro aparelho mexeu).
+// Tambem nao reenvia o que o retrato atual ja tem no estado desejado; um
+// retrato atual desconhecido recusa a operacao. Entrada com
 // `inicial < 0` (retrato desconhecido) e lista que a copia da credencial ATUAL
 // nao conhece nao saem em pedido; uma lista vencida ou qualquer falha HTTP
 // devolve -1 e interrompe os pedidos seguintes. Os anteriores confirmados
