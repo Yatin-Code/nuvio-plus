@@ -2764,6 +2764,7 @@ void sync_esquecer_usuario(void) {
   estado = SYNC_PARADO;
   ultimoOk = 0;
   sujoProgresso = 0; sujoAjustes = 0;
+  nuvem_ok();
   // Um pedido do botao de addons (#360) no ar e da conta que saiu.
   manualPedido = manualRodando = manualResultado = 0;
   addonsEsquecer();

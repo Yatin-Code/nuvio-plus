@@ -219,6 +219,7 @@ static int logada = 1;
 int  sessao_logada(void)          { return logada; }
 const char *sessao_usuario(void)  { return usuario; }
 int  nuvem_freio_ativo(void)      { return 0; }
+void nuvem_ok(void)               { }
 int  nuvem_erro_ausente(const char *c) { (void)c; return 0; }
 const char *nuvem_trakt_cliente(void) { return ""; }
 void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s", v); }

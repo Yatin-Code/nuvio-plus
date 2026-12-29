@@ -136,7 +136,9 @@ char *sessao_tabela(const char *t, const char *q, int *st) {
 }
 int  sessao_logada(void)          { return 1; }
 const char *sessao_usuario(void)  { return usuario; }
+static int freioResetado;
 int  nuvem_freio_ativo(void)      { return 0; }
+void nuvem_ok(void)               { freioResetado++; }
 int  nuvem_erro_ausente(const char *c) { (void)c; return 0; }
 const char *nuvem_trakt_cliente(void) { return ""; }
 void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s", v); }
@@ -387,11 +389,13 @@ int main(int argc, char **argv) {
     confere("e a lista da conta substitui a copia", nAplicados == 2);
   }
   if (!strcmp(extra, "sair")) {
+    freioResetado = 0;
     sync_esquecer_usuario();
     confere("logout apaga as copias da conta",
             !existe("conta-addons-p1.json") && !existe("conta-colecoes-p1.json") &&
             !existe("conta-biblioteca-p1.json") && !existe("conta-vistos-p1.json"));
     confere("logout zera o estado de servidor fora", sync_servidor_fora() == 0);
+    confere("logout zera o freio de sync (nuvem_ok)", freioResetado > 0);
   }
   printf("%s\n", falhas ? "FALHOU" : "PASSOU");
   return falhas ? 1 : 0;

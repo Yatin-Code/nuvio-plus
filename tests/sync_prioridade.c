@@ -97,6 +97,7 @@ int syncprog_empurrar_sessao(int p, uint64_t s) {
 void desc_refazer_continuar(void) { atomic_fetch_add(&refreshes, 1); }
 void colfileiras_sincronizar(void) { atomic_fetch_add(&structureApplied, 1); }
 int nuvem_freio_ativo(void) { return atomic_load(&blockSync); }
+void nuvem_ok(void) {}
 void debrid_conta_iniciar(DebridConta *d) { memset(d, 0, sizeof *d); }
 void debrid_conta_definir(DebridConta *d, const char *s, const char *k) { (void)d; (void)s; (void)k; }
 int debrid_aplicar_chaves_conta(const DebridConta *d, uint64_t s) { (void)d; return perfis_sessao_atual(s); }

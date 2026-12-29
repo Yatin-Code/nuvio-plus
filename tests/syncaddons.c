@@ -218,6 +218,7 @@ int debrid_aplicar_chaves_conta(const DebridConta *c, uint64_t s) { (void)c; (vo
 int syncprog_puxar_sessao(int p, uint64_t s) { (void)p; (void)s; return 0; }
 int syncprog_empurrar_sessao(int p, uint64_t s) { (void)p; (void)s; return 0; }
 int  nuvem_freio_ativo(void)      { return 0; }
+void nuvem_ok(void)               { }
 int  nuvem_erro_ausente(const char *c) { (void)c; return 0; }
 const char *nuvem_trakt_cliente(void) { return ""; }
 void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s", v); }
