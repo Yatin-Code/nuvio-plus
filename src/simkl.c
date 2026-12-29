@@ -2,6 +2,7 @@
 // rotas (todas conferidas na documentacao oficial), o que ficou de fora e o
 // modelo de fios.
 #include "simkl.h"
+#include "idirmaos.h"
 #include "perfisessao.h"
 #include "ajustes.h"
 #include "simklauth.h"
@@ -115,6 +116,43 @@ static int lerObra(const char *oi, const char *of, CatItem *d, char *imdb,
   { int ano = (int)js_num(oi, of, "year", 0.0);
     if (ano > 1800) snprintf(d->meta, sizeof d->meta, "%d", ano); }
   return 1;
+}
+
+// Aliases irmaos da entrada (T135/T141): o objeto "ids" nas formas do
+// aliasesForMedia do oficial — imdb puro, os demais "fonte:valor", simkl
+// aceitando simkl_id. Registra o grupo na fonte "simkl"; entrada em
+// hold/dropped entra tambem na lista de dispensa do calendario.
+static void simklAliasSome(char aliases[][IDIRMAOS_ALIAS_MAX], const char **ptrs,
+                           int *n, const char *s) {
+  if (*n >= 10 || !s || !s[0]) return;
+  snprintf(aliases[*n], IDIRMAOS_ALIAS_MAX, "%s", s);
+  ptrs[*n] = aliases[*n];
+  (*n)++;
+}
+static void simklRegistrarIrmaos(const char *oi, const char *of, int optout) {
+  static const char *const numericos[] = { "tmdb", "tvdb", "mal", "anidb", "anilist", "kitsu" };
+  const char *ii, *ifim;
+  char aliases[10][IDIRMAOS_ALIAS_MAX], valor[IDIRMAOS_ALIAS_MAX];
+  const char *ptrs[10];
+  int n = 0, i;
+  long id;
+  if (!objetoRaiz(oi, of, "ids", &ii, &ifim)) return;
+  if (js_texto(ii, ifim, "imdb", valor, sizeof valor)) simklAliasSome(aliases, ptrs, &n, valor);
+  for (i = 0; i < 6; i++) {
+    id = (long)js_num(ii, ifim, numericos[i], 0);
+    if (id > 0) {
+      snprintf(valor, sizeof valor, "%s:%ld", numericos[i], id);
+      simklAliasSome(aliases, ptrs, &n, valor);
+    }
+  }
+  id = (long)js_num(ii, ifim, "simkl", 0);
+  if (id <= 0) id = (long)js_num(ii, ifim, "simkl_id", 0);
+  if (id > 0) {
+    snprintf(valor, sizeof valor, "simkl:%ld", id);
+    simklAliasSome(aliases, ptrs, &n, valor);
+  }
+  idirmaos_adicionar("simkl", ptrs, n);
+  if (optout) idirmaos_optout_adicionar("simkl", ptrs, n);
 }
 
 // ------------------------------------------------------------ leitores puros
@@ -258,6 +296,7 @@ int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
       if (objetoRaiz(oi, of, "ids", &ii, &ifim))
         d->tmdb = (long)js_num(ii, ifim, "tmdb", 0);
     }
+    simklRegistrarIrmaos(oi, of, 0);
     if (absoluto) animeAbsoluto(imdb, absoluto, &t, &e);
     d->temporada = t;
     d->episodio = e;
@@ -298,11 +337,19 @@ int simkl_ler_plantowatch(const char *json, int serie, CatItem *dst, int max) {
     CatItem *d = &dst[n];
     char imdb[24];
     memset(d, 0, sizeof *d);
-    char status[32];
-    if (js_texto_raiz_em(p, f, "status", status, sizeof status) &&
-        !strcasecmp(status, "dropped")) continue;
+    char status[32] = "";
+    // hold/dropped sao opt-outs do calendario (isSimklDroppedForContent):
+    // a entrada continua registrada (grupo + dispensa), mas dropped nao
+    // entra na lista como antes, e hold entra como sempre entrou.
+    int dispensado = js_texto_raiz_em(p, f, "status", status, sizeof status) &&
+        (!strcasecmp(status, "dropped") || !strcasecmp(status, "hold"));
     if (!objetoRaiz(p, f, chaves[k], &oi, &of)) continue;
+    if (dispensado && !strcasecmp(status, "dropped")) {
+      simklRegistrarIrmaos(oi, of, 1);
+      continue;
+    }
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) continue;
+    simklRegistrarIrmaos(oi, of, dispensado);
     snprintf(d->imdb, sizeof d->imdb, "%s", imdb);
     snprintf(d->tipo, sizeof d->tipo, "%s", serie ? "series" : "movie");
     d->naLista = 1;

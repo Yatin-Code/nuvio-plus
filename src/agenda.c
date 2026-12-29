@@ -15,6 +15,7 @@
 #include "streams.h"
 #include "perfisessao.h"
 #include "idbase.h"
+#include "idirmaos.h"
 #include <stdatomic.h>
 #include <limits.h>
 #include <stdio.h>
@@ -629,6 +630,8 @@ void agenda_registrar_fundo(const char *imdb, const char *url) {
   pthread_mutex_unlock(&trava);
 }
 
+static AgReg *acharComIrmao(const char *id);  // definido com a montagem, abaixo
+
 const AgItem *agenda_registro(const char *imdb) {
   static AgItem it;
   char id[24];
@@ -636,6 +639,7 @@ const AgItem *agenda_registro(const char *imdb) {
   serieDe(id, sizeof id, imdb);
   pthread_mutex_lock(&trava);
   r = acharTrancado(id);
+  if (!r) r = acharComIrmao(id);
   if (!r) { pthread_mutex_unlock(&trava); return NULL; }
   memset(&it, 0, sizeof it);
   snprintf(it.imdb, sizeof it.imdb, "%s", r->imdb);
@@ -952,6 +956,65 @@ static int jaNaLista(const char *imdb) {
   return 0;
 }
 
+// Irmaos de calendario (T135/T141), nas duas fontes de progresso que o
+// oficial projeta: o registro pode morar sob outro alias da mesma serie
+// (o Simkl cai para tmdb:N/simkl:N onde o meta usa tt...), e a montagem
+// colapsa o grupo numa entrada so. As consultas tentam as duas formas do
+// imdb ("tt123" e "imdb:tt123"), como as duas emitem; o cache guarda a
+// forma pura ou "fonte:valor".
+static const char *const agendaFontesIrmaos[] = { "simkl", "mdblist" };
+
+static int agendaFormas(const char *id, char formas[][64]) {
+  int n = 0;
+  snprintf(formas[n++], 64, "%s", id);
+  if (id[0] == 't' && id[1] == 't') snprintf(formas[n++], 64, "imdb:%s", id);
+  return n;
+}
+
+static AgReg *acharComIrmao(const char *id) {
+  char formas[2][64], irmaos[16][IDIRMAOS_ALIAS_MAX];
+  int nf = agendaFormas(id, formas), fi, qi, si;
+  AgReg *r;
+  for (fi = 0; fi < 2; fi++)
+    for (qi = 0; qi < nf; qi++) {
+      int ni = idirmaos_irmaos(agendaFontesIrmaos[fi], formas[qi], irmaos, 16);
+      for (si = 0; si < ni; si++) {
+        r = acharTrancado(irmaos[si]);
+        if (!r && !strncmp(irmaos[si], "imdb:", 5)) r = acharTrancado(irmaos[si] + 5);
+        if (r) return r;
+      }
+    }
+  return NULL;
+}
+
+static int agendaDispensada(const char *id) {
+  char formas[2][64], irmaos[16][IDIRMAOS_ALIAS_MAX];
+  int nf = agendaFormas(id, formas), fi, qi, si;
+  for (fi = 0; fi < 2; fi++)
+    for (qi = 0; qi < nf; qi++) {
+      int ni;
+      if (idirmaos_optout(agendaFontesIrmaos[fi], formas[qi])) return 1;
+      ni = idirmaos_irmaos(agendaFontesIrmaos[fi], formas[qi], irmaos, 16);
+      for (si = 0; si < ni; si++)
+        if (idirmaos_optout(agendaFontesIrmaos[fi], irmaos[si])) return 1;
+    }
+  return 0;
+}
+
+static int agendaJaTemIrmao(const char *id) {
+  char formas[2][64], irmaos[16][IDIRMAOS_ALIAS_MAX];
+  int nf = agendaFormas(id, formas), fi, qi, si;
+  for (fi = 0; fi < 2; fi++)
+    for (qi = 0; qi < nf; qi++) {
+      int ni = idirmaos_irmaos(agendaFontesIrmaos[fi], formas[qi], irmaos, 16);
+      for (si = 0; si < ni; si++) {
+        if (jaNaLista(irmaos[si])) return 1;
+        if (!strncmp(irmaos[si], "imdb:", 5) && jaNaLista(irmaos[si] + 5)) return 1;
+      }
+    }
+  return 0;
+}
+
 // Ordem do calendario, e ela e a tela inteira:
 //   1. o que tem data, da mais proxima para a mais distante — inclusive as que
 //      ja passaram HOJE (d == 0), que sao a razao de existir do lembrete;
@@ -979,6 +1042,9 @@ static void poe(const char *imdb, const char *titulo, const char *poster) {
   char id[24];
   serieDe(id, sizeof id, imdb);
   if (!id[0] || nLista >= AG_MAX || jaNaLista(id)) return;
+  // T135/T141: dispensada pelo Simkl (hold/dropped) nao entra no
+  // calendario, e irmao de uma ja incluida nao entra duas vezes.
+  if (agendaDispensada(id) || agendaJaTemIrmao(id)) return;
   it = &lista[nLista++];
   memset(it, 0, sizeof *it);
   snprintf(it->imdb, sizeof it->imdb, "%s", id);
