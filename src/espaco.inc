@@ -181,6 +181,57 @@ void dados_espaco_iniciar(const char *arte) {
   pthread_t t;
   if(pthread_create(&t,NULL,espacoFio,NULL)==0) { pthread_detach(t); espacoIniciado=1; }
 }
+static void espacoColetar(const char *dir, const char *prefixo, const char *atual,
+                          EspArquivo **lista, size_t *n, const char *nome) {
+  struct stat pasta;
+  if (lstat(dir, &pasta) != 0 || !S_ISDIR(pasta.st_mode)) return;
+  DIR *d = opendir(dir); struct dirent *e;
+  if (!d) return;
+  while ((e = readdir(d))) {
+    char p[1200]; struct stat st; EspArquivo *nova;
+    if (e->d_name[0] == '.' || espacoSufixo(e->d_name, ".tmp")) continue;
+    if (prefixo && *prefixo && !espacoPrefixo(e->d_name, prefixo)) continue;
+    if (atual && espacoVersaoAtual(e->d_name, atual)) continue;
+    if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p ||
+        lstat(p, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+    if (nome && !strcmp(p, nome)) continue;
+    nova = realloc(*lista, (*n + 1) * sizeof **lista);
+    if (!nova) break;
+    *lista = nova;
+    snprintf((*lista)[*n].caminho, sizeof (*lista)[*n].caminho, "%s", p);
+    (*lista)[*n].bytes = (uint64_t)st.st_size;
+    (*lista)[*n].quando = st.st_mtime;
+    (*n)++;
+  }
+  closedir(d);
+}
+static int espacoMaiorPrimeiro(const void *a, const void *b) {
+  const EspArquivo *x = a, *y = b;
+  if (x->bytes != y->bytes) return x->bytes < y->bytes ? 1 : -1;
+  return strcmp(x->caminho, y->caminho);
+}
+/* Quota de origem: libera os payloads RECONSTRUIVEIS maiores primeiro ate
+ * cobrir `necessario`, sem tocar em dados do usuario nem na versao em uso. */
+static uint64_t espacoReclamar(uint64_t necessario, const char *nome) {
+  static const char *const prefixos[] = { "mkvass-", "noticias-", "noticias2-", "extras-" };
+  EspArquivo *lista = NULL;
+  size_t n = 0, i;
+  uint64_t liberado = 0;
+  char p[1200];
+  const char *base = dados_dir();
+  pthread_mutex_lock(&espacoTrava);
+  for (i = 0; i < 4; i++) espacoColetar(base, prefixos[i], NULL, &lista, &n, nome);
+  snprintf(p, sizeof p, "%s/trailer", base); espacoColetar(p, "", NULL, &lista, &n, nome);
+  snprintf(p, sizeof p, "%s/extras", base); espacoColetar(p, "", NULL, &lista, &n, nome);
+  snprintf(p, sizeof p, "%s/atualizacao", base); espacoColetar(p, "", NV_VERSAO, &lista, &n, nome);
+  if (n > 1) qsort(lista, n, sizeof *lista, espacoMaiorPrimeiro);
+  for (i = 0; i < n && liberado < necessario; i++) {
+    if (unlink(lista[i].caminho) == 0) liberado += lista[i].bytes;
+  }
+  free(lista);
+  pthread_mutex_unlock(&espacoTrava);
+  return liberado;
+}
 static void espacoGravado(const char *nome) {
   if(!espacoPrefixo(nome,"mkvass-") && !espacoPrefixo(nome,"noticias-") &&
       !espacoPrefixo(nome,"noticias2-") && !espacoPrefixo(nome,"extras-")) return;

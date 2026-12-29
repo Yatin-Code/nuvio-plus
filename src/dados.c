@@ -25,6 +25,7 @@
 
 #ifndef __EMSCRIPTEN__
 static void espacoGravado(const char *nome);
+static uint64_t espacoReclamar(uint64_t necessario, const char *nome);
 #endif
 
 #if defined(__EMSCRIPTEN__) || defined(NV_DADOS_TEST)
@@ -532,33 +533,47 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 // pelo caminho de 700 ms. Andar pela home virava uma descarga a cada movimento.
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
-static int gravarInterno(const char *nome, const char *conteudo, int leve) {
-  char caminho[600], tmp[600];
+static int gravarArquivo(const char *caminho, const char *tmp,
+                         const char *conteudo, const char *nome) {
   FILE *f;
   size_t n;
-  if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-  NV_FS_TRAVAR();
   f = fopen(tmp, "w");
-  if (!f) { NV_FS_LIBERAR(); return 0; }
+  if (!f) return 0;
   n = conteudo ? strlen(conteudo) : 0;
-  if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); NV_FS_LIBERAR(); return 0; }
+  if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); return 0; }
   // Progress must survive power loss, including the directory entry rename.
 #ifndef __EMSCRIPTEN__
   int durable = !strcmp(nome, "progresso.txt");
   if (durable && (fflush(f) != 0 || fsync(fileno(f)) != 0)) {
-    fclose(f); remove(tmp); NV_FS_LIBERAR(); return 0;
+    fclose(f); remove(tmp); return 0;
   }
 #endif
-  if (fclose(f) != 0) { remove(tmp); NV_FS_LIBERAR(); return 0; }
-  if (rename(tmp, caminho) != 0) { remove(tmp); NV_FS_LIBERAR(); return 0; }
+  if (fclose(f) != 0) { remove(tmp); return 0; }
+  if (rename(tmp, caminho) != 0) { remove(tmp); return 0; }
 #ifndef __EMSCRIPTEN__
   if (durable) {
     int fd = open(dir, O_RDONLY | O_DIRECTORY);
     int ok = fd >= 0 && fsync(fd) == 0;
     if (fd >= 0) close(fd);
-    if (!ok) { NV_FS_LIBERAR(); return 0; }
+    if (!ok) return 0;
   }
+#endif
+  return 1;
+}
+
+static int gravarInterno(const char *nome, const char *conteudo, int leve) {
+  char caminho[600], tmp[600];
+  int ok;
+  if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
+  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
+  NV_FS_TRAVAR();
+  ok = gravarArquivo(caminho, tmp, conteudo, nome);
+#ifndef __EMSCRIPTEN__
+  // Tizen origin quota: a durable write evicts the largest rebuildable cache
+  // payloads before failing (localStoreQuotaReclaim behaviour). User files and
+  // the running update package are never touched.
+  if (!ok && conteudo && *conteudo && espacoReclamar(strlen(conteudo), nome))
+    ok = gravarArquivo(caminho, tmp, conteudo, nome);
 #endif
   NV_FS_LIBERAR();
 #ifdef __EMSCRIPTEN__
@@ -566,7 +581,7 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
 #else
   (void)leve;
 #endif
-  return 1;
+  return ok;
 }
 
 int dados_gravar(const char *nome, const char *conteudo) {
