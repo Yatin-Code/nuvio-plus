@@ -39,6 +39,12 @@ typedef int (*LibStatusVistoFonte)(LibStatusVistoLinha *saida, int max);
 // Fonte do dono do jornal: o usuario da sessao ativa, ou "" deslogado.
 typedef const char *(*LibStatusDonoFonte)(void);
 
+// Fonte da projecao de episodios (T158, watchedTitleStateRepository):
+//  1 = serie completa pelos episodios principais (temporada >= 1)
+//  0 = serie sabidamente incompleta (descarta marcador de raiz obsoleto)
+// -1 = desconhecido (mantem fallback para marcador 0/0 da conta)
+typedef int (*LibStatusSerieCompletaFonte)(const char *imdb);
+
 // Entrada mudou (biblioteca, progresso ou vistos). Qualquer fio; custa uma
 // trava e um carimbo de tempo.
 void libstatusauto_marcar(void);
@@ -52,6 +58,10 @@ void libstatusauto_tocar(void);
 // Ligacao das fontes (app.c, no arranque). NULL desliga a fonte: a passada
 // segue so com o progresso e, sem fonte de dono, grava so local.
 void libstatusauto_fontes(LibStatusVistoFonte vistos, LibStatusDonoFonte dono);
+
+// Liga a projecao de episodios completos (vistoep_serie_completa ou teste).
+// NULL desliga e mantem apenas o marcador 0/0 da conta.
+void libstatusauto_fonte_serie_completa(LibStatusSerieCompletaFonte f);
 
 // Testes: congela o relogio do modulo (ms monotonicos) para o debounce ser
 // deterministico. ms < 0 volta ao relogio real.

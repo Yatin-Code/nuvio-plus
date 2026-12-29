@@ -3906,6 +3906,7 @@ int app_iniciar(const char *dirArte) {
   // do jornal e a sessao ativa, e as tres lojas de entrada (progresso, vistos,
   // mapa de episodios) avisam quando mudam. app_atualizar chama o tick.
   libstatusauto_fontes(fonteVistosAuto, donoAuto);
+  libstatusauto_fonte_serie_completa(vistoep_serie_completa);
   prog_ao_mudar_entrada(libstatusauto_marcar);
   contalib_ao_mudar_entrada(libstatusauto_marcar);
   vistoep_ao_mudar_entrada(libstatusauto_marcar);

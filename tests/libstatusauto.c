@@ -52,6 +52,12 @@ static LibStatusVistoLinha linhasVisto[280];
 static int nLinhasVisto;
 static int forcarTruncamento;
 static const char *donoTeste = "u-1";
+static const char *serieProjId;
+static int serieProjRes = -1;
+
+static int fonteSerieProjTeste(const char *imdb) {
+  return (serieProjId && imdb && !strcmp(imdb, serieProjId)) ? serieProjRes : -1;
+}
 
 static int fonteVistoTeste(LibStatusVistoLinha *saida, int max) {
   int n = nLinhasVisto < max ? nLinhasVisto : max, i;
@@ -107,7 +113,10 @@ static void reiniciar(void) {
   filaChamadas = 0;
   filaFalha = 0;
   donoTeste = "u-1";
+  serieProjId = NULL;
+  serieProjRes = -1;
   libstatusauto_fontes(fonteVistoTeste, donoTesteFonte);
+  libstatusauto_fonte_serie_completa(NULL);
   prog_definir_relogio(relogioTeste);
   // A mesma ligacao do app.c: o progresso gravado (local ou remoto) marca a
   // entrada da automacao por conta propria.
@@ -276,9 +285,35 @@ int main(void) {
     libstatusauto_tocar(); // passada livre de marcas: nada muda
   }
 
+  // 11. T158: projecao de episodios completos promove serie sem raiz 0/0,
+  //     incompleta descarta raiz obsoleta, desconhecida mantem fallback.
+  {
+    CatItem s1 = make_item("tt158a", "series", "Completa");
+    CatItem s2 = make_item("tt158b", "series", "Incompleta");
+    assert(salvos_status_salvar_conta(&s1, SALVOS_PLANEJADO, 5, "u-1") == 1);
+    assert(salvos_status_salvar_conta(&s2, SALVOS_PLANEJADO, 5, "u-1") == 1);
+    verLinha("tt158a:1:1", "series", 1, 1, 30000); // atividade de episodio
+    libstatusauto_fonte_serie_completa(fonteSerieProjTeste);
+    serieProjId = "tt158a"; serieProjRes = 1;
+    entradaMudou(26000);
+    horaTeste = 27600; libstatusauto_teste_relogio(horaTeste); libstatusauto_tocar();
+    assert(salvos_status("tt158a") == SALVOS_CONCLUIDO);
+    verLinha("tt158b", "series", 0, 0, 31000);     // raiz obsoleta
+    serieProjId = "tt158b"; serieProjRes = 0;      // incompleta derruba raiz obsoleta
+    entradaMudou(28000);
+    horaTeste = 29600; libstatusauto_teste_relogio(horaTeste); libstatusauto_tocar();
+    assert(salvos_status("tt158b") == SALVOS_PLANEJADO);
+    serieProjId = NULL; serieProjRes = -1;         // desconhecida mantem fallback da raiz
+    entradaMudou(30000);
+    horaTeste = 31600; libstatusauto_teste_relogio(horaTeste); libstatusauto_tocar();
+    assert(salvos_status("tt158b") == SALVOS_CONCLUIDO);
+    libstatusauto_fonte_serie_completa(NULL);
+  }
+
   salvos_status_ao_registrar(NULL);
   prog_ao_mudar_entrada(NULL);
   libstatusauto_fontes(NULL, NULL);
+  libstatusauto_fonte_serie_completa(NULL);
   libstatusauto_teste_relogio(-1);
   puts("libstatusauto: PASS");
   return 0;

@@ -15,6 +15,7 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static long long pediuMs;
 static LibStatusVistoFonte fonteVistos;
 static LibStatusDonoFonte fonteDono;
+static LibStatusSerieCompletaFonte fonteSerieCompleta;
 static long long testeMs;
 static int testeLigado;
 
@@ -36,6 +37,12 @@ void libstatusauto_fontes(LibStatusVistoFonte vistos, LibStatusDonoFonte dono) {
   pthread_mutex_lock(&trava);
   fonteVistos = vistos;
   fonteDono = dono;
+  pthread_mutex_unlock(&trava);
+}
+
+void libstatusauto_fonte_serie_completa(LibStatusSerieCompletaFonte f) {
+  pthread_mutex_lock(&trava);
+  fonteSerieCompleta = f;
   pthread_mutex_unlock(&trava);
 }
 
@@ -107,15 +114,21 @@ static void passada(void) {
         if (prog[j].lastWatchedMs > ultimoJogado) ultimoJogado = prog[j].lastWatchedMs;
       }
     }
+    int proj = (libstatus_eh_serie(it->tipo) && fonteSerieCompleta)
+                   ? fonteSerieCompleta(base) : -1;
     for (j = 0; j < nvistos; j++) {
       char vbase[24];
       idbase_copiar(vistos[j].id, vbase, sizeof vbase);
       if (strcmp(vbase, base)) continue;
       if (vistos[j].temporada <= 0 && vistos[j].episodio <= 0 &&
-          libstatus_eh_serie(vistos[j].tipo))
+          libstatus_eh_serie(vistos[j].tipo)) {
+        if (proj == 0) continue; // T158: descarta marcador de raiz obsoleto
         serieTotalmenteVista = 1;
+      }
       if (vistos[j].vistoMs > ultimoConcluido) ultimoConcluido = vistos[j].vistoMs;
     }
+
+    if (proj == 1) serieTotalmenteVista = 1;
 
     if (!serieTotalmenteVista && ultimoConcluido <= 0 && ultimoJogado <= 0) continue;
     at.ultimoConcluidoMs = ultimoConcluido;

@@ -228,6 +228,23 @@ int vistoep_total(const char *imdb) {
   return k;
 }
 
+int vistoep_serie_completa(const char *imdb) {
+  char id[16];
+  int i, principais = 0, naoVistos = 0;
+  base(imdb, id, sizeof id);
+  if (!id[0]) return -1;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < n; i++) {
+    if (strcmp(mapa[i].id, id)) continue;
+    if (mapa[i].temp < 1) continue; // especiais (temporada 0) nao contam
+    principais++;
+    if (!mapa[i].visto) naoVistos++;
+  }
+  pthread_mutex_unlock(&trava);
+  if (principais == 0) return -1;
+  return naoVistos == 0 ? 1 : 0;
+}
+
 int vistoep_conhecido(const char *imdb) {
   char id[16];
   int i;

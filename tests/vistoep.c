@@ -267,6 +267,23 @@ int main(void) {
   ateAquiSoEnviaMudancas();
   booleanosENumerosInvalidos();
   loteSoContaMudancasEfetivas();
+  // T158: watchedTitleStateRepository projection.
+  {
+    vistoep_esquecer();
+    assert(vistoep_serie_completa("tt100") == -1);
+    vistoep_definir("tt100", 0, 1, 1);
+    vistoep_definir("tt100", 0, 2, 1);
+    assert(vistoep_serie_completa("tt100") == -1); // specials alone never complete
+    vistoep_definir("tt100", 1, 1, 1);
+    vistoep_definir("tt100", 2, 1, 1);
+    vistoep_definir("tt100", 0, 3, 0);             // unwatched special ignored
+    assert(vistoep_serie_completa("tt100") == 1);
+    vistoep_definir("tt100", 2, 2, 0);
+    assert(vistoep_serie_completa("tt100") == 0);  // incomplete main episode
+    vistoep_definir("tt100", 2, 2, 1);
+    assert(vistoep_serie_completa("tt100") == 1);
+    puts("ok  T158 projecao serie completa ignora especiais");
+  }
   puts("vistoep: tudo ok");
   return 0;
 }

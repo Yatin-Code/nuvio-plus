@@ -122,6 +122,11 @@ int  vistoep_ajustar_vistos(int baseTrakt, int contarBase, int contarAgora, int 
 int  vistoep_primeiro_nao_visto(const char *imdb, int *temporada, int *episodio);
 // Entradas do mapa DESTA serie (vistoep_n e o total de todas as series).
 int  vistoep_total(const char *imdb);
+// Projecao T158 (watchedTitleStateRepository): 1 se a serie tem ao menos um
+// episodio principal (temporada >= 1) no mapa e todos estao vistos; 0 se ha
+// episodio principal nao visto; -1 se nao ha episodios principais conhecidos
+// (inclui mapa vazio ou apenas especiais de temporada 0).
+int  vistoep_serie_completa(const char *imdb);
 int  vistoep_aplicar(const char *imdb, const VistoPar *lote, int n, int visto,
                      VistoPar *envio, int *ja);
 
