@@ -30,5 +30,6 @@ cc "${sanFlags[@]}" "${objects[@]}" "$work/test.o" -o "$work/test" \
   -Wl,--wrap=ajustes_idioma \
   -Wl,--wrap=trakt_ativo -Wl,--wrap=trakt_credencial_geracao \
   -Wl,--wrap=lst_membros_copiar -Wl,--wrap=lst_membro_aplicar_escopo \
+  -Wl,--wrap=simkl_ativo -Wl,--wrap=simkl_na_plantowatch -Wl,--wrap=simkl_lista_tipo \
   -lm -lz -lGL -lpthread "${sdlLibs[@]}"
 NUVIO_DADOS="$work/dados" "$work/test"

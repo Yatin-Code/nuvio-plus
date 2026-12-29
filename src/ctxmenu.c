@@ -954,7 +954,7 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
 // de ir para o jornal da conta; diferencas do Trakt vao em fio proprio preso
 // a sessao e credencial capturadas na abertura.
 #define LP_VISIBLE_ROWS 6
-enum { LP_SRC_LOCAL = 0, LP_SRC_TRAKT = 1 };
+enum { LP_SRC_LOCAL = 0, LP_SRC_TRAKT = 1, LP_SRC_SIMKL = 2 };
 
 static ListPicker lp;
 static int lpAtivo, lpSalvando, lpErro, lpPaginaAntes;
@@ -994,7 +994,9 @@ static const char *lpStatusRotulo(int st) {
 }
 
 static const char *lpFonteNome(int source) {
-  return source == LP_SRC_TRAKT ? "Trakt" : i18n("Biblioteca");
+  if (source == LP_SRC_TRAKT) return "Trakt";
+  if (source == LP_SRC_SIMKL) return "Simkl";
+  return i18n("Biblioteca");
 }
 
 static void lpAtualizarTraktIniciais(void) {
@@ -1048,6 +1050,16 @@ static int abrirSeletorListas(const CatItem *ci) {
       }
     }
   }
+  if (simkl_ativo() && lpImdbValido(ci->imdb) && n < LP_MAX) {
+    memset(&entries[n], 0, sizeof entries[n]);
+    entries[n].source = LP_SRC_SIMKL;
+    entries[n].group = 0;
+    entries[n].id = 1;
+    entries[n].initial = simkl_na_plantowatch(ci->imdb) ? 1 : 0;
+    entries[n].selected = entries[n].initial;
+    snprintf(entries[n].label, sizeof entries[n].label, "%s", i18n("Quero assistir"));
+    n++;
+  }
   rtl = (ajustes_idioma() == IDIOMA_AR);
   if (!lp_init(&lp, entries, n, rtl, LP_VISIBLE_ROWS)) return 0;
   lpItem = *ci;
@@ -1080,6 +1092,7 @@ static void *lpSaveWorker(void *arg) {
 
 static void salvarSeletorListas(void) {
   int localAntes = 0, localDepois = 0, i, ndiffs = 0, incompleto = 0;
+  int simklMudou = 0, simklDepois = 0;
   LstMembro diffs[LST_MAX];
   const char *donoAtual;
   if (!lpAtivo || lpSalvando) return;
@@ -1103,6 +1116,11 @@ static void salvarSeletorListas(void) {
         diffs[ndiffs].desejada = lp.entries[i].selected;
         ndiffs++;
       }
+    } else if (lp.entries[i].source == LP_SRC_SIMKL) {
+      if (lp.entries[i].initial != lp.entries[i].selected) {
+        simklMudou = 1;
+        simklDepois = lp.entries[i].selected ? 1 : 0;
+      }
     }
   }
   if (incompleto) {
@@ -1113,6 +1131,11 @@ static void salvarSeletorListas(void) {
   if (ndiffs > 0 && (!trakt_ativo() || trakt_credencial_geracao() != lpTraktCred)) {
     lpErro = 1;
     snprintf(lpMsg, sizeof lpMsg, "%s", i18n("A conta do Trakt mudou. Reabra as listas."));
+    return;
+  }
+  if (simklMudou && !simkl_ativo()) {
+    lpErro = 1;
+    snprintf(lpMsg, sizeof lpMsg, "%s", i18n("A conta mudou. Reabra as listas."));
     return;
   }
   if (localAntes != localDepois) {
@@ -1127,6 +1150,15 @@ static void salvarSeletorListas(void) {
       if (lp.entries[i].source == LP_SRC_LOCAL) lp.entries[i].initial = lp.entries[i].selected;
     if (ajustes_fonte_traz_locais(ajustes_fonte_biblioteca()))
       cat_definir_na_lista_imdb(lpItem.imdb, localDepois != 0);
+  }
+  if (simklMudou) {
+    if (!simkl_lista_tipo(lpItem.imdb, lpItem.tipo, simklDepois)) {
+      lpErro = 1;
+      snprintf(lpMsg, sizeof lpMsg, "%s", i18n("Não foi possível salvar as listas."));
+      return;
+    }
+    for (i = 0; i < lp.n; i++)
+      if (lp.entries[i].source == LP_SRC_SIMKL) lp.entries[i].initial = lp.entries[i].selected;
   }
   if (ndiffs == 0) {
     desc_remontar_fileiras();

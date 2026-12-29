@@ -43,9 +43,25 @@ static LstMembro gLastDiffs[LST_MAX];
 static uint64_t gLastSessao;
 static unsigned long long gLastCred;
 
+static int gSimklAtivo;
+static int gSimklNaLista;
+static int gSimklRet = 1;
+static int gSimklCalls;
+static int gSimklLastAdd = -1;
+static char gSimklLastImdb[32];
+
 int __wrap_ajustes_idioma(void) { return gIdioma; }
 int __wrap_trakt_ativo(void) { return gTraktAtivo; }
 unsigned long long __wrap_trakt_credencial_geracao(void) { return gTraktCred; }
+int __wrap_simkl_ativo(void) { return gSimklAtivo; }
+int __wrap_simkl_na_plantowatch(const char *imdb) { (void)imdb; return gSimklNaLista; }
+int __wrap_simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
+  (void)tipo;
+  gSimklCalls++;
+  gSimklLastAdd = adicionar;
+  snprintf(gSimklLastImdb, sizeof gSimklLastImdb, "%s", imdb ? imdb : "");
+  return gSimklRet;
+}
 
 int __wrap_lst_membros_copiar(const char *imdb, LstMembroRetrato *out, int max) {
   int i, n;
@@ -277,6 +293,34 @@ int main(void) {
   ok(lp.column == LP_LIST, "RTL: seta esquerda entra na lista");
   press(SDLK_RIGHT); // back to source
   ok(lp.column == LP_SOURCE, "RTL: seta direita volta para fonte");
+
+  // 6. T184/T021: Simkl source appears, saves local status independently and
+  //    passes only the Simkl watchlist toggle to simkl_lista_tipo().
+  gIdioma = IDIOMA_EN;
+  gTraktAtivo = 0;
+  gSimklAtivo = 1;
+  gSimklNaLista = 0;
+  gSimklRet = 0;
+  gSimklCalls = 0;
+  gSimklLastAdd = -1;
+  gSimklLastImdb[0] = 0;
+  openPicker(1); // Series Two (tt0903747)
+  ok(lp.nsources == 2 && lp.column == LP_SOURCE && lp.sources[lp.active] == LP_SRC_SIMKL,
+     "Simkl conectado aparece destacado primeiro");
+  ok(!strcmp(lpFonteNome(LP_SRC_SIMKL), "Simkl"), "nome da fonte Simkl");
+  press(SDLK_RIGHT); press(SDLK_RETURN); // toggle Simkl Plan to Watch ON
+  press(SDLK_LEFT); press(SDLK_UP);      // switch to Local source
+  press(SDLK_RIGHT); press(SDLK_RETURN); // select Local Plan to Watch
+  press(SDLK_RIGHT); press(SDLK_RETURN); // Save (Simkl returns 0 -> error)
+  ok(lpAtivo && lpErro && gSimklCalls == 1 && gSimklLastAdd == 1 &&
+     !strcmp(gSimklLastImdb, "tt0903747"),
+     "falha no Simkl mantem seletor aberto e envia apenas a chave do provedor");
+  ok(salvos_status("tt0903747") == SALVOS_PLANEJADO,
+     "status local salvo de forma duravel mesmo quando Simkl recusa");
+  gSimklRet = 1;
+  press(SDLK_RETURN); // retry Save
+  ok(!ctx_aberto() && !lpAtivo && gSimklCalls == 2 && gSimklLastAdd == 1,
+     "retry confirmado no Simkl fecha seletor");
 
   printf(falhas ? "listpicker_ctx: %d falha(s)\n" : "listpicker_ctx: ok\n", falhas);
   return falhas ? 1 : 0;
