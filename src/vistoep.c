@@ -34,6 +34,13 @@ static unsigned revisao;
 // estaticas (achar, definir) supoem a trava tomada.
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
+// Observador de entrada da automacao do estado (T021, libstatusauto.h): um
+// visto que muda aqui pode mover um titulo salvo para Assistindo/Concluido.
+// app.c liga libstatusauto_marcar; NULL desliga, e os testes que nao linkam a
+// automacao ficam como estao.
+static void (*aoMudarEntrada)(void);
+void vistoep_ao_mudar_entrada(void (*f)(void)) { aoMudarEntrada = f; }
+
 // So o id do titulo. "tt123:2:8" e "tt123" tem de casar: o primeiro e o formato
 // que CatItem.imdb carrega num item de "Continuar assistindo", e quem chama
 // daqui nem sempre sabe qual dos dois tem na mao.
@@ -109,6 +116,8 @@ void vistoep_definir(const char *imdb, int temporada, int episodio, int visto) {
   pthread_mutex_lock(&trava);
   definir(imdb, temporada, episodio, visto);
   pthread_mutex_unlock(&trava);
+  // Entrada da automacao do estado (T021): o visto local mudou.
+  if (aoMudarEntrada) aoMudarEntrada();
   // MARCAR AQUI E A PESSOA (o player ao concluir o episodio): assistir de novo
   // desfaz a desmarcacao. O 0 daqui nao cria uma — quem desmarca e o gesto da
   // tela (vistoep_aplicar / vistoep_marcar_lote), e leitor de rede nao passa
@@ -151,6 +160,9 @@ int vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
   pthread_mutex_lock(&trava);
   ok = definir(imdb, temporada, episodio, visto);
   pthread_mutex_unlock(&trava);
+  // Entrada da automacao do estado (T021): uma fonte (Trakt, conta, jornal)
+  // mudou o mapa de vistos.
+  if (ok && aoMudarEntrada) aoMudarEntrada();
   if (!c) return ok;
   if (juiz > 0) {
     if (c->bloqueados < VE_FONTE_PARES) {

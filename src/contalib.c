@@ -37,6 +37,12 @@ void contalib_filtros(int (*lista)(const char *id, long long ms),
   vistoOculto = visto;
 }
 
+// Observador de entrada da automacao do estado (T021, libstatusauto.h): os
+// vistos da conta mudaram. app.c liga libstatusauto_marcar; NULL desliga, e os
+// testes que nao linkam a automacao ficam como estao.
+static void (*aoMudarEntrada)(void);
+void contalib_ao_mudar_entrada(void (*f)(void)) { aoMudarEntrada = f; }
+
 static ContaLibItem *itens;
 static int nItens;
 static ContaVisto *vistos;
@@ -344,6 +350,8 @@ int contalib_ler_vistos(const char *json) {
   vistosPuxadoEm = time(NULL);
   pthread_mutex_unlock(&vistosTrava);
   printf("[contalib] vistos da conta: %d linhas\n", k);
+  // Entrada da automacao do estado (T021): os vistos da conta mudaram.
+  if (aoMudarEntrada) aoMudarEntrada();
   return k;
 }
 
@@ -355,6 +363,18 @@ int contalib_n_vistos(void) { return nVistos; }
 unsigned contalib_vistos_revisao(void) { return vistosRev; }
 const ContaVisto *contalib_visto(int i) {
   return (i >= 0 && i < nVistos) ? &vistos[i] : NULL;
+}
+// Copia os vistos sob a trava, para quem le de outro fio enquanto o ciclo de
+// sync pode trocar o vetor (contalib_ler_vistos da free no antigo). O ponteiro
+// de contalib_visto vale so no fio principal, como os itens.
+int contalib_copiar_vistos(ContaVisto *saida, int max) {
+  int n;
+  if (!saida || max <= 0) return 0;
+  pthread_mutex_lock(&vistosTrava);
+  n = nVistos < max ? nVistos : max;
+  if (n > 0) memcpy(saida, vistos, sizeof *vistos * (size_t)n);
+  pthread_mutex_unlock(&vistosTrava);
+  return n;
 }
 int contalib_tem_conta(void) { return temConta && nItens > 0; }
 

@@ -33,6 +33,7 @@ static ProgRegistro regs[PROG_MAX];
 static int nRegs;
 static int carregado;
 static long long (*relogio)(void);
+static void (*aoMudarEntrada)(void);
 
 static long long relogioPadrao(void) {
   struct timeval tv;
@@ -42,6 +43,10 @@ static long long relogioPadrao(void) {
 
 long long prog_agora_ms(void) { return relogio ? relogio() : relogioPadrao(); }
 void prog_definir_relogio(long long (*r)(void)) { relogio = r; }
+// Observador de entrada da automacao do estado (T021, libstatusauto.h). app.c
+// liga libstatusauto_marcar; NULL desliga, e os testes que nao linkam a
+// automacao ficam como estao.
+void prog_ao_mudar_entrada(void (*f)(void)) { aoMudarEntrada = f; }
 void prog_invalidar(void) { TRANCAR(); carregado = 0; nRegs = 0; DESTRANCAR(); }
 
 // ------------------------------------------------------------ identidade (sem estado)
@@ -303,6 +308,9 @@ int prog_gravar_local(const char *imdb, int temporada, int episodio,
   regs[i] = r;
   ok = gravar();
   DESTRANCAR();
+  // O progresso e uma entrada da automacao do estado (T021): quem acabou de
+  // assistir/retomar pode ter mudado de Assistindo para Concluido.
+  if (ok && aoMudarEntrada) aoMudarEntrada();
   return ok;
 }
 
@@ -336,6 +344,9 @@ int prog_aplicar_remoto(const ProgRegistro *rem) {
   regs[i] = r;
   gravar();
   DESTRANCAR();
+  // Entrada da automacao tambem no sentido remoto: o pull pode trazer a cena
+  // que completa o filme (T021).
+  if (aoMudarEntrada) aoMudarEntrada();
   return 1;
 }
 

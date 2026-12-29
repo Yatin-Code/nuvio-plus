@@ -40,6 +40,12 @@ void vistoep_definir(const char *imdb, int temporada, int episodio, int visto);
 // da lista ("12 de 20") sem obrigar a tela a varrer o mapa.
 int  vistoep_contar(const char *imdb);
 
+// Entrada da automacao do estado local (libstatusauto.h): um visto que muda
+// aqui pode mover um titulo salvo para Assistindo/Concluido. app.c liga
+// libstatusauto_marcar; NULL desliga, e os testes que nao linkam a automacao
+// ficam como estao.
+void vistoep_ao_mudar_entrada(void (*f)(void));
+
 // O titulo TEM mapa? Distingue "serie sem episodio visto" de "nunca soubemos
 // nada desta serie", que e a diferenca entre desenhar zero e nao desenhar nada.
 int  vistoep_conhecido(const char *imdb);

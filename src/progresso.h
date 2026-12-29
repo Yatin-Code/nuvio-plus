@@ -147,5 +147,10 @@ void prog_invalidar(void);
 // Relogio, em ms desde a epoca. Substituivel para teste.
 long long prog_agora_ms(void);
 void prog_definir_relogio(long long (*relogio)(void));
+// Entrada da automacao do estado local (libstatusauto.h): progresso gravado
+// aqui (local ou puxado) pode mover um titulo salvo para Assistindo/Concluido.
+// app.c liga libstatusauto_marcar; NULL desliga, e os testes que nao linkam a
+// automacao ficam como estao.
+void prog_ao_mudar_entrada(void (*f)(void));
 
 #endif

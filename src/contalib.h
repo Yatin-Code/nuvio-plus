@@ -113,6 +113,10 @@ int contalib_n(void);
 const ContaLibItem *contalib_item(int i);   // NULL fora da faixa
 int contalib_n_vistos(void);
 const ContaVisto *contalib_visto(int i);
+// Copia dos vistos sob a trava, para leitores de OUTRO fio (o ponteiro de
+// contalib_visto vale so no fio principal: o ciclo de sync pode trocar o vetor).
+// Devolve quantas linhas copiou (o menor de nVistos e max).
+int contalib_copiar_vistos(ContaVisto *saida, int max);
 
 // 1 quando a CONTA ja respondeu com pelo menos um item de biblioteca. E o que
 // decide o selo de origem da tela de Biblioteca: sem isto o selo diria "CONTA"
@@ -157,6 +161,11 @@ int contalib_vistos_do_titulo(const char *id, int *desmarcados);
 // dela. NULL desliga (os testes deste modulo nao ligam).
 void contalib_filtros(int (*lista)(const char *id, long long ms),
                       int (*visto)(const char *id, int t, int e, long long ms));
+
+// Entrada da automacao do estado local (libstatusauto.h): os vistos da conta
+// mudaram. app.c liga libstatusauto_marcar; NULL desliga, e os testes que nao
+// linkam a automacao ficam como estao.
+void contalib_ao_mudar_entrada(void (*f)(void));
 
 void contalib_esquecer(void);
 
