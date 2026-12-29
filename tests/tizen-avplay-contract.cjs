@@ -345,5 +345,44 @@ const call = (op, text = '', a = 0, b = 0, c = 0, d = 0, dst = 0, size = 0) =>
   });
   player.play = originalPlay;
   call('parar');
+
+  // T168: Samsung AppCommon screensaver hold/restore contract.
+  const screenSaverCalls = [];
+  context.webapis.appcommon = {
+    AppCommonScreenSaverState: { SCREEN_SAVER_OFF: 0, SCREEN_SAVER_ON: 1 },
+    setScreenSaver(state) { screenSaverCalls.push(state); },
+  };
+  context.__nvav.telaPresa = 0;
+  context.__nvav.saindo = 0;
+  call('abrir', 'https://example.invalid/ss.mkv');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  check('T168 playback disables Tizen screensaver', () =>
+    assert.deepEqual(screenSaverCalls, [0]));
+  context.__avOuvinte().onbufferingprogress(42);
+  context.__avOuvinte().onbufferingcomplete();
+  check('T168 buffering keeps screensaver off', () =>
+    assert.deepEqual(screenSaverCalls, [0]));
+  call('pausar', '', 1);
+  call('pausar', '', 0);
+  check('T168 pause restores and resume disables screensaver', () =>
+    assert.deepEqual(screenSaverCalls, [0, 1, 0]));
+  context.__avOuvinte().onstreamcompleted();
+  check('T168 stream completion restores screensaver', () =>
+    assert.deepEqual(screenSaverCalls, [0, 1, 0, 1]));
+  call('parar');
+  check('T168 redundant stop does not repeat SCREEN_SAVER_ON', () =>
+    assert.deepEqual(screenSaverCalls, [0, 1, 0, 1]));
+  call('abrir', 'https://example.invalid/ss-err.mkv');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  context.__avOuvinte().onerror('PLAYER_ERROR_GENERIC');
+  check('T168 playback error restores screensaver', () =>
+    assert.deepEqual(screenSaverCalls, [0, 1, 0, 1, 0, 1]));
+  call('abrir', 'https://example.invalid/ss-exit.mkv');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  call('screensaver_sair');
+  call('parar');
+  check('T168 exit guard suppresses SCREEN_SAVER_ON during teardown', () =>
+    assert.deepEqual(screenSaverCalls, [0, 1, 0, 1, 0, 1, 0]));
+
   process.exitCode = failures ? 1 : 0;
 })();

@@ -156,6 +156,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       legTxt: "",        // ultimo texto do onsubtitlechange (issue #122)
       legAte: 0,         // posMs em que ele vence; 0 = ate o proximo evento
       legN: 0,           // eventos recebidos nesta sessao (diagnostico)
+      telaPresa: 0,      // T168: 1 enquanto a reproducao segura o protetor de tela
+      saindo: 0,         // T168: 1 apos saida do app (sem SCREEN_SAVER_ON no teardown)
       rect: [0, 0, 1920, 1080]
     };
   }
@@ -194,6 +196,25 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     return [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
   }
 
+  // T168: Samsung AppCommon screensaver hold/restore (tizenScreenSaver.js).
+  // Mantem a tela acesa durante reproducao e buffering; devolve em pausa,
+  // fim, erro, parar e encerrar. Suprime chamadas apos screensaver_sair.
+  function telaSegurar(ligado) {
+    var quer = ligado ? 1 : 0;
+    if (S.saindo) return;
+    if (!!S.telaPresa === !!quer) return;
+    S.telaPresa = quer;
+    try {
+      if (typeof webapis !== "undefined" && webapis && webapis.appcommon &&
+          typeof webapis.appcommon.setScreenSaver === "function") {
+        var st = webapis.appcommon.AppCommonScreenSaverState;
+        var off = st && typeof st.SCREEN_SAVER_OFF !== "undefined" ? st.SCREEN_SAVER_OFF : 0;
+        var on  = st && typeof st.SCREEN_SAVER_ON  !== "undefined" ? st.SCREEN_SAVER_ON  : 1;
+        webapis.appcommon.setScreenSaver(quer ? off : on);
+      }
+    } catch (e) {}
+  }
+
   function ouvir(p, geracao) {
     // Os quatro eventos que o video.h precisa espelhar. No webOS eles chegam
     // pela assinatura LS2 e caem no aoEvento; aqui chegam por callback e caem
@@ -213,6 +234,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
         onstreamcompleted:   function () {
           if (S.geracao !== geracao) return;
           S.tocando = 0; S.fim = 1;
+          telaSegurar(0);
         },
         oncurrentplaytime:   function (ms) {
           if (S.geracao !== geracao) return;
@@ -222,6 +244,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
         onerror:             function (e) {
           if (S.geracao !== geracao) return;
           S.erro = "" + e; S.tocando = 0;
+          telaSegurar(0);
         },
         onevent:             function () {},
         // A LEGENDA EMBUTIDA E DO APP (issue #122). O AVPlay entrega o texto
@@ -309,10 +332,11 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
         // READY permite getTotalTrackInfo apenas com prepare SINCRONO.
         // Aqui usamos prepareAsync: entrar em PLAYING antes de ler metadados.
         var tPlay = avAgora();
-        try { p.play(); S.tocando = 1; S.pronto = 1; }
+        try { p.play(); S.tocando = 1; S.pronto = 1; telaSegurar(1); }
         catch (e) {
           S.pronto = 0; S.tocando = 0; S.aberto = 0;
           S.trilhas = null; S.erro = "play: " + e;
+          telaSegurar(0);
           ++S.geracao;
           try { p.stop(); } catch (e2) {}
           try { p.close(); } catch (e3) {}
@@ -361,6 +385,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       }, function (e) {
         if (S.geracao !== geracao) return;
         S.erro = "prepare: " + e;
+        telaSegurar(0);
       });
     } catch (e) { S.erro = "prepareAsync: " + e; return 0; }
     finally { avMedir("prepareAsync.retorno", tPrepare); }
@@ -372,6 +397,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     ++S.geracao;
     S.tocando = 0; S.pronto = 0; S.fim = 0; S.posMs = 0; S.tPos = 0;
     S.trilhas = null; S.legTxt = ""; S.legAte = 0;
+    telaSegurar(0);
     if (!p2 || !S.aberto) { S.aberto = 0; return 0; }
     S.aberto = 0;
     try { p2.stop(); } catch (e) {}
@@ -383,8 +409,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     var p3 = pl();
     if (!p3 || !S.aberto) return 0;
     try {
-      if (a) { p3.pause(); S.tocando = 0; }
-      else   { p3.play();  S.tocando = 1; }
+      if (a) { p3.pause(); S.tocando = 0; telaSegurar(0); }
+      else   { p3.play();  S.tocando = 1; telaSegurar(1); }
     } catch (e) { return 0; }
     return 1;
   }
@@ -736,6 +762,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     return 1;
   }
 
+  if (op === "screensaver_sair") { S.saindo = 1; return 1; }
+
   if (op === "encerrar") return encerrar();
 
   return 0;
@@ -745,6 +773,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     ++S.geracao;
     var ok = 1;
     S.erro = "";
+    telaSegurar(0);
     if (S.aberto) {
       if (!pb) { S.erro = "close: AVPlay unavailable"; ok = 0; }
       else {
