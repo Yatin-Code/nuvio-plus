@@ -433,6 +433,7 @@ int main(int argc, char **argv) {
     // deteccao de "blob novo" pelo ponteiro pulava os idiomas dele.
     { sync_reaplicar_ajustes();
       confere("troca de perfil limpa os idiomas da conta", idiomasChamadas >= 2 && !idiomasConta[0]);
+      ciclo();                         // termina o restore antes da edicao local
       sync_proteger_ajustes_locais();
       legContaValor = "pt";
       ciclo();
@@ -474,13 +475,15 @@ int main(int argc, char **argv) {
     // biblioteca, Trakt e 103 linhas de progresso do 1 dentro do 2).
     printf("-- sessao: no perfil 1, troca para o 2 com o ciclo do 1 no ar\n");
     escolher(1);
+    ciclo();                           // termina o restore inicial antes da edicao local
+    colDoOutro = 0;                    // zera o contador da fase de preparo
+    // Uma mudanca de ajuste feita NESTA TV no perfil 1, ainda sem subir.
+    sync_proteger_ajustes_locais();
     segurarCol = 1;
     sync_iniciar();
     pthread_mutex_lock(&trava);
     while (!puxandoCol) pthread_cond_wait(&sinal, &trava);
     pthread_mutex_unlock(&trava);
-    // Uma mudanca de ajuste feita NESTA TV no perfil 1, ainda sem subir.
-    sync_proteger_ajustes_locais();
     escolher(2);
     sync_trocar_perfil(1);             // app.c, ramo da escolha
     { char *p1 = dados_ler("ajustes-locais-p1.txt"), *g = dados_ler("ajustes-locais.txt");
