@@ -46,6 +46,8 @@ RETIRADAS = {
     # in "Ordem dos provedores", size/groups in "Filtros de fontes".
     "AJ_FALHA_RD_LIMITE", "AJ_FALHA_TB_LIMITE", "AJ_FALHA_PM_LIMITE", "AJ_FALHA_AD_LIMITE",
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
+    # Toggled inside the clone02 Appearance screen (src/ajustes.c), not as rows in TELA[].
+    "AJ_AMOLED_MODE", "AJ_AMOLED_SURFACES",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
 
