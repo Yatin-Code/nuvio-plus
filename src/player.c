@@ -5799,16 +5799,25 @@ static void blocoLinha(LegBloco *bl, TxtEstilo est, const char *linha, int r, in
 // rasteriza, como em txt_bloco; o cache de linhas do text.c devolve as mesmas
 // no quadro seguinte.
 static void montarBloco(const LegendaCue *c, TxtEstilo est, int r, int g, int b, LegBloco *bl) {
-  char texto[768], *linha, *salva;
+  char texto[768], *linha, *proxL;
   TxtFamilia fam = (TxtFamilia)legEstilo.familia;
   int enf = (c->negrito || legEstilo.negrito ? TXT_ENF_NEGRITO : 0) | (c->italico ? TXT_ENF_ITALICO : 0);
   bl->n = 0; bl->w = 0; bl->h = 0;
   snprintf(texto, sizeof texto, "%s", c->texto);
-  linha = strtok_r(texto, "\n", &salva);
-  while (linha && bl->n < PLR_LEG_LINHAS) {
+  for (proxL = texto; *proxL && bl->n < PLR_LEG_LINHAS; ) {
+    char *fimL = strchr(proxL, '\n');
+    linha = proxL;
+    if (fimL) { *fimL = 0; proxL = fimL + 1; }
+    else proxL = linha + strlen(linha);
+    if (!*linha) continue;
     char atual[768] = "", tent[768];
-    char *palavra, *sp;
-    for (palavra = strtok_r(linha, " ", &sp); palavra; palavra = strtok_r(NULL, " ", &sp)) {
+    char *palavra, *proxP;
+    for (proxP = linha; *proxP; ) {
+      while (*proxP == ' ') proxP++;
+      if (!*proxP) break;
+      palavra = proxP;
+      while (*proxP && *proxP != ' ') proxP++;
+      if (*proxP) *proxP++ = 0;
       snprintf(tent, sizeof tent, "%s%s%s", atual, atual[0] ? " " : "", palavra);
       if (atual[0] &&
           txt_linha_corta_enfase(est, tent, r, g, b, 255, 1e9f, fam, enf).w > PLR_LEG_LARG) {
@@ -5819,7 +5828,6 @@ static void montarBloco(const LegendaCue *c, TxtEstilo est, int r, int g, int b,
       }
     }
     if (atual[0]) blocoLinha(bl, est, atual, r, g, b, fam, enf);
-    linha = strtok_r(NULL, "\n", &salva);
   }
 }
 

@@ -1163,14 +1163,24 @@ static void visualLinha(TxtFamilia fam, TxtEstilo est, char *linha) {
 
 static int quebrar(const LegendaCue *c, const VideoLegendaEstilo *e, TxtEstilo est, int r, int g, int b, int borda, unsigned corBorda,
                    float maxW, Leg2Linha *out, int max) {
-  char texto[768], *linha, *salva;
+  char texto[768], *linha, *proxL;
   TxtFamilia fam = (TxtFamilia)e->familia;
   int enf = (c->negrito || e->negrito ? TXT_ENF_NEGRITO : 0) | (c->italico ? TXT_ENF_ITALICO : 0);
   int n = 0;
   snprintf(texto, sizeof texto, "%s", c->texto);
-  for (linha = strtok_r(texto, "\n", &salva); linha && n < max; linha = strtok_r(NULL, "\n", &salva)) {
-    char atual[768] = "", tent[768], *pal, *sp;
-    for (pal = strtok_r(linha, " ", &sp); pal; pal = strtok_r(NULL, " ", &sp)) {
+  for (proxL = texto; *proxL && n < max; ) {
+    char *fimL = strchr(proxL, '\n');
+    linha = proxL;
+    if (fimL) { *fimL = 0; proxL = fimL + 1; }
+    else proxL = linha + strlen(linha);
+    if (!*linha) continue;
+    char atual[768] = "", tent[768], *pal, *proxP;
+    for (proxP = linha; *proxP; ) {
+      while (*proxP == ' ') proxP++;
+      if (!*proxP) break;
+      pal = proxP;
+      while (*proxP && *proxP != ' ') proxP++;
+      if (*proxP) *proxP++ = 0;
       snprintf(tent, sizeof tent, "%s%s%s", atual, atual[0] ? " " : "", pal);
       if (atual[0] && txt_linha_corta_enfase(est, tent, r, g, b, 255, 1e9f, fam, enf).w > maxW) {
         if (n >= max) break;

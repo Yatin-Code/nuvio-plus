@@ -13698,9 +13698,14 @@ int ajustes_teste_quadro(const char *id) {
     // "op:chave=N" grava o valor N antes de focar; "op:chave=N,outra=M" grava
     // tambem outras opcoes (a previa de uma depende das vizinhas).
     int op, k, primeira = -1;
-    char lista[256], *par, *ctx = NULL;
+    char lista[256], *par, *prox, *fim;
     snprintf(lista, sizeof lista, "%s", id + 3);
-    for (par = strtok_r(lista, ",", &ctx); par; par = strtok_r(NULL, ",", &ctx)) {
+    for (prox = lista; *prox; ) {
+      par = prox;
+      fim = strchr(par, ',');
+      if (fim) { *fim = 0; prox = fim + 1; }
+      else prox = par + strlen(par);
+      if (!*par) continue;
       char *ig = strchr(par, '=');
       if (ig) *ig = 0;
       for (op = -1, k = 0; k < AJ_N; k++) {

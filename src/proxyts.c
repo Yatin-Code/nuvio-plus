@@ -83,10 +83,15 @@ typedef struct {
 
 // "Nome: valor" por linha -> vetor terminado em NULL para rede.h (ate 7).
 static const char *const *pxVetor(char *copia, const char **v) {
-  char *l, *ctx = NULL;
+  char *l, *prox, *fim;
   int k = 0;
-  for (l = strtok_r(copia, "\n", &ctx); l && k < 7; l = strtok_r(NULL, "\n", &ctx))
+  for (prox = copia; *prox && k < 7; ) {
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
     if (*l) v[k++] = l;
+  }
   v[k] = NULL;
   return k ? v : NULL;
 }

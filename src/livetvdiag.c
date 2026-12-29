@@ -126,10 +126,16 @@ static struct {
 // --- rede -------------------------------------------------------------------
 static const char *const *vetorCabs(const char *cab, char *copia, size_t n, const char *v[8]) {
   int k = 0;
-  char *l, *ctx = NULL;
+  char *l, *prox, *fim;
   if (!cab || !cab[0]) return NULL;
   snprintf(copia, n, "%s", cab);
-  for (l = strtok_r(copia, "\n", &ctx); l && k < 7; l = strtok_r(NULL, "\n", &ctx)) v[k++] = l;
+  for (prox = copia; *prox && k < 7; ) {
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
+    if (*l) v[k++] = l;
+  }
   v[k] = NULL;
   return k ? v : NULL;
 }

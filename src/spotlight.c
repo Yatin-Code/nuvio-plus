@@ -718,11 +718,16 @@ static void montarAjustes(const char *consultaLocal) {
     // idioma), para cair na linha certa e nao num vizinho que contem a palavra.
     static const char *const termos[] = {"Idioma da legenda", "Idioma do áudio", "Trailer no destaque",
                                          "Qualidade máxima", "Addons"};
-    char q[128], *w, *ctx = NULL;
+    char q[128], *w, *prox;
     size_t len;
     int t, k;
     snprintf(q, sizeof q, "%s", consultaLocal);
-    for (w = strtok_r(q, " ", &ctx); w && n < 6; w = strtok_r(NULL, " ", &ctx)) {
+    for (prox = q; *prox && n < 6; ) {
+      while (*prox == ' ') prox++;
+      if (!*prox) break;
+      w = prox;
+      while (*prox && *prox != ' ') prox++;
+      if (*prox) *prox++ = 0;
       AjusteBuscaResultado r[3];
       int m, j, a2;
       if (strlen(w) < 3 || !strcmp(w, consultaLocal)) continue;

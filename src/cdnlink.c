@@ -159,10 +159,15 @@ int cdnlink_resolver(const char *orig, const char *cabecalhos, int segundos,
   if (ms) *ms = 0;
   if (!dst || !tam || !cdnlink_origem_ok(orig)) return 0;
   if (cabecalhos && *cabecalhos) {
-    char *l, *ctx = NULL;
+    char *l, *prox, *fim;
     snprintf(copia, sizeof copia, "%s", cabecalhos);
-    for (l = strtok_r(copia, "\n", &ctx); l && nc < 7; l = strtok_r(NULL, "\n", &ctx))
+    for (prox = copia; *prox && nc < 7; ) {
+      l = prox;
+      fim = strchr(l, '\n');
+      if (fim) { *fim = 0; prox = fim + 1; }
+      else prox = l + strlen(l);
       if (*l && strncasecmp(l, "X-Nuvio-", 8)) vetor[nc++] = l;
+    }
   }
   vetor[nc] = NULL;
   ok = rede_url_final_tipo(orig, segundos, nc ? vetor : NULL, fim, sizeof fim, &http, NULL, 0, NULL);

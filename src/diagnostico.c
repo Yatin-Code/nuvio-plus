@@ -1394,12 +1394,17 @@ static int envioWorker(void *arg) {
 // como playlistVazia em streams.c. `copia` guarda as linhas.
 static const char *const *vetorCabecalhos(const char *cab, char *copia, size_t n,
                                           const char **vet, int max) {
-  char *l, *ctx = NULL;
+  char *l, *prox, *fim;
   int k = 0;
   if (!cab || !*cab) return NULL;
   snprintf(copia, n, "%s", cab);
-  for (l = strtok_r(copia, "\n", &ctx); l && k < max - 1; l = strtok_r(NULL, "\n", &ctx))
-    vet[k++] = l;
+  for (prox = copia; *prox && k < max - 1; ) {
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
+    if (*l) vet[k++] = l;
+  }
   vet[k] = NULL;
   return k ? vet : NULL;
 }

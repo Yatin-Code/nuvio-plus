@@ -1687,10 +1687,15 @@ static int playlistVazia(const char *url, const char *cabecalhos) {
   // Os cabecalhos que o addon exigiu (behaviorHints.proxyHeaders). Sem eles um
   // CDN que confere Referer devolve 403 — medido: 403 sem, 200 com.
   if (cabecalhos && *cabecalhos) {
-    char *l, *ctx = NULL;
+    char *l, *prox, *fim;
     snprintf(copia, sizeof copia, "%s", cabecalhos);
-    for (l = strtok_r(copia, "\n", &ctx); l && nc < 7; l = strtok_r(NULL, "\n", &ctx))
-      vetor[nc++] = l;
+    for (prox = copia; *prox && nc < 7; ) {
+      l = prox;
+      fim = strchr(l, '\n');
+      if (fim) { *fim = 0; prox = fim + 1; }
+      else prox = l + strlen(l);
+      if (*l) vetor[nc++] = l;
+    }
   }
   vetor[nc] = NULL;
   corpo = rede_baixar_st(url, 8, nc ? vetor : NULL, &status);
@@ -1782,9 +1787,14 @@ static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
   int restrito = 0;
 #endif
   if (cabecalhos && *cabecalhos) {
-    char *l, *ctx = NULL;
+    char *l, *prox, *fim;
     snprintf(copia, sizeof copia, "%s", cabecalhos);
-    for (l = strtok_r(copia, "\n", &ctx); l && nc < 7; l = strtok_r(NULL, "\n", &ctx)) {
+    for (prox = copia; *prox && nc < 7; ) {
+      l = prox;
+      fim = strchr(l, '\n');
+      if (fim) { *fim = 0; prox = fim + 1; }
+      else prox = l + strlen(l);
+      if (!*l) continue;
       vetor[nc++] = l;
 #ifdef __EMSCRIPTEN__
       if (!strncasecmp(l, "Referer:", 8) || !strncasecmp(l, "Origin:", 7) ||
@@ -3090,9 +3100,15 @@ static void *fioCanal(void *u) {
     char copia[512];
     int nc = 0;
     if (a->cabecalhos[0]) {
-      char *l, *ctx = NULL;
+      char *l, *prox, *fim;
       snprintf(copia, sizeof copia, "%s", a->cabecalhos);
-      for (l = strtok_r(copia, "\n", &ctx); l && nc < 7; l = strtok_r(NULL, "\n", &ctx)) vetor[nc++] = l;
+      for (prox = copia; *prox && nc < 7; ) {
+        l = prox;
+        fim = strchr(l, '\n');
+        if (fim) { *fim = 0; prox = fim + 1; }
+        else prox = l + strlen(l);
+        if (*l) vetor[nc++] = l;
+      }
     }
     vetor[nc] = NULL;
     RedeMedida medida = {0};

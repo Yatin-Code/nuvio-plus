@@ -2640,18 +2640,24 @@ typedef struct { char url[4096]; char cab[512]; } SondaRecusa;
 static void *sondarRecusaFio(void *u) {
   SondaRecusa *p = u;
   const char *vetor[8];
-  char *l, *ctx = NULL, fim[4096], mime[96], linha[400];
+  char *l, *prox, *fim, fimUrl[4096], mime[96], linha[400];
   int nc = 0, http = 0, ok;
   long corpo = -1;
   Uint32 t0 = SDL_GetTicks();
-  fim[0] = 0; mime[0] = 0;
-  for (l = strtok_r(p->cab, "\n", &ctx); l && nc < 7; l = strtok_r(NULL, "\n", &ctx)) vetor[nc++] = l;
+  fimUrl[0] = 0; mime[0] = 0;
+  for (prox = p->cab; *prox && nc < 7; ) {
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
+    if (*l) vetor[nc++] = l;
+  }
   vetor[nc] = NULL;
-  ok = rede_url_final_tipo(p->url, 6, nc ? vetor : NULL, fim, sizeof fim, &http,
+  ok = rede_url_final_tipo(p->url, 6, nc ? vetor : NULL, fimUrl, sizeof fimUrl, &http,
                            mime, sizeof mime, &corpo);
   // O pedido nao conta os saltos: 1 = "houve ao menos um" quando o destino mudou.
-  fontesonda_linha(linha, sizeof linha, ok && fim[0] ? fim : p->url, http,
-                   ok && fim[0] && strcmp(fim, p->url) ? 1 : 0, mime,
+  fontesonda_linha(linha, sizeof linha, ok && fimUrl[0] ? fimUrl : p->url, http,
+                   ok && fimUrl[0] && strcmp(fimUrl, p->url) ? 1 : 0, mime,
                    (unsigned)(SDL_GetTicks() - t0));
   printf("%s\n", linha);
   fflush(stdout);

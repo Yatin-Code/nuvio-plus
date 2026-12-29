@@ -249,11 +249,16 @@ static float guiaNovoMarca(const char *s, float x, float yc, float a) {
 // O "Onde fica": cada alternativa numa linha ("ou" na frente da segunda), os
 // pedacos separados por "›", o ultimo em Bold claro.
 static float guiaTrilha(const char *onde, float x, float y, float w, float a) {
-  char buf[400], *alt, *ctx = NULL;
+  char buf[400], *alt, *prox, *fim;
   float y0 = y;
   int k = 0;
   snprintf(buf, sizeof buf, "%s", onde);
-  for (alt = strtok_r(buf, "|", &ctx); alt; alt = strtok_r(NULL, "|", &ctx), k++) {
+  for (prox = buf; *prox; k++) {
+    alt = prox;
+    fim = strchr(alt, '|');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = alt + strlen(alt);
+    if (!*alt) { k--; continue; }
     char seg[12][120];
     int n = 0, i;
     float xx = x;

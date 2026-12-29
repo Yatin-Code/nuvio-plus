@@ -3244,12 +3244,17 @@ static int dtsRangeProgress(void *user, long long dt, long long dn,
   return 0;
 }
 static void *dtsRangeHeaders(const char *raw, int public_only) {
-  char *copy, *line, *ctx = NULL;
+  char *copy, *line, *prox, *fim;
   void *list = NULL;
   if (!raw || !*raw || !slist_append) return NULL;
   copy = strdup(raw);
   if (!copy) return NULL;
-  for (line = strtok_r(copy, "\n", &ctx); line; line = strtok_r(NULL, "\n", &ctx)) {
+  for (prox = copy; *prox; ) {
+    line = prox;
+    fim = strchr(line, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = line + strlen(line);
+    if (!*line) continue;
     char *colon = strchr(line, ':');
     size_t n = strlen(line), key;
     if (n && line[n - 1] == '\r') line[--n] = 0;

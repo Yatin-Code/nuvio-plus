@@ -850,12 +850,17 @@ static void casaChave(const Stream *s, char *d, size_t n) {
   for (char *c = d; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
 }
 static void casasLer(void) {
-  char *t, *l, *ctx = NULL;
+  char *t, *l, *prox, *fim;
   casasLidas = 1; nCasas = 0;
   if (!casas) casas = calloc(PARTES_CASA_MAX, CASA_LINHA);
   if (!casas || !(t = dados_ler(PARTES_CASA_ARQUIVO))) return;
-  for (l = strtok_r(t, "\n", &ctx); l && nCasas < PARTES_CASA_MAX; l = strtok_r(NULL, "\n", &ctx))
+  for (prox = t; *prox && nCasas < PARTES_CASA_MAX; ) {
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
     if (strchr(l, '\t') && strlen(l) < CASA_LINHA) snprintf(casas[nCasas++], CASA_LINHA, "%s", l);
+  }
   free(t);
 }
 static void casasGravar(void) {
@@ -1561,12 +1566,17 @@ static void escopo(const char *conta, int perfil, const char *alvo, char *b, siz
   snprintf(b, t, "%016llx-p%d\t%s\t", h, perfil > 0 ? perfil : 0, alvo ? alvo : "");
 }
 static void pontosLer(void) {
-  char *t, *l, *ctx = NULL;
+  char *t, *l, *prox, *fim;
   pontosLidos = 1; nPontos = 0;
   t = dados_ler(PARTES_ARQUIVO);
   if (!t) return;
-  for (l = strtok_r(t, "\n", &ctx); l && nPontos < PARTES_GUARDADAS; l = strtok_r(NULL, "\n", &ctx))
+  for (prox = t; *prox && nPontos < PARTES_GUARDADAS; ) {
+    l = prox;
+    fim = strchr(l, '\n');
+    if (fim) { *fim = 0; prox = fim + 1; }
+    else prox = l + strlen(l);
     if (strchr(l, '\t') && strlen(l) < LINHA) snprintf(pontos[nPontos++], LINHA, "%s", l);
+  }
   free(t);
 }
 static void pontosGravar(void) {
