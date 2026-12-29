@@ -741,6 +741,10 @@ typedef enum {
   AJ_LEMBRAR_PERFIL,
   // T259: Trakt Next Up history window, local to each profile on this TV.
   AJ_CW_JANELA,
+#ifdef NV_TPK_NUVIO_HOME
+  // Nuvio experience mode is stored in experiencia-p<N>.txt, not ajustes.txt.
+  AJ_EXPERIENCIA,
+#endif
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1921,6 +1925,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Confirmar ao sair", V_LIGA, 2),                // confirmExitEnabled (local)
   ESC("Lembrar último perfil", V_LIGA, 2),            // rememberLastProfileEnabled (local)
   ESC("Janela do Trakt", V_CW_JANELA, 7),              // continueWatchingDaysCap (local, per profile)
+#ifdef NV_TPK_NUVIO_HOME
+  ACAO("Trocar experiência"),
+#endif
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2254,6 +2261,9 @@ static const char *CHAVE[] = {
   "confirmExitEnabled",
   "rememberLastProfileEnabled",
   "cwJanelaTraktLocal",
+#ifdef NV_TPK_NUVIO_HOME
+  "-experienciaModo",
+#endif
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2682,7 +2692,11 @@ int ajustes_foco_no_indice(void) { return focoIndice; }
 static int sairArmado;
 static int pedeConfirmacao(int op) {
   return op == AJ_SAIR || op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR || op == AJ_JF_SAIR ||
-         op == AJ_EM_SAIR || op == AJ_PX_SAIR;
+         op == AJ_EM_SAIR || op == AJ_PX_SAIR
+#ifdef NV_TPK_NUVIO_HOME
+         || op == AJ_EXPERIENCIA
+#endif
+         ;
 }
 
 // --- folha "Ordenar e ativar fileiras" --------------------------------------
@@ -7027,6 +7041,7 @@ static void ajMovReiniciar(void);
 static void clone02Reiniciar(void);
 static int clone02Native, clone02Zona, clone02Acao, clone02TemaFoco;
 static int clone02CustomConfirm, clone02CustomConfirmFoco;
+static int clone02ExperienceDialog, clone02ExperienceFoco;
 static char clone02CustomRascunho[8];
 #define CLONE02_CAMPO_CUSTOM 10000
 static const char *clone02Entrada(int i);
@@ -7136,6 +7151,12 @@ int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return
 // guia; nada no disco ou na conta depende do rotulo.
 static const char *rotuloNovo(int op) {
   switch (op) {
+#ifdef NV_TPK_NUVIO_HOME
+    case AJ_EXPERIENCIA:
+      return experiencia_modo() == EXP_MODO_ESSENCIAL ? "Trocar para Avançado"
+           : experiencia_modo() == EXP_MODO_AVANCADO ? "Trocar para Essencial"
+           : "Escolher experiência";
+#endif
     case AJ_FONTE_HDR: return "Dolby Vision e HDR";
     case AJ_ATMOS: return "Preferir som Dolby Atmos";
     case AJ_FONTE_MANUAL: return "Escolher a fonte você mesmo";
@@ -7371,6 +7392,15 @@ static const char *textoLeitura(int op) {
   }
   if(op==AJ_IPTV_NOME)return ajIptvNome(iptv_conta_indice());
   static char buf[64];
+#ifdef NV_TPK_NUVIO_HOME
+  if (op == AJ_EXPERIENCIA) {
+    if (sairArmado == op) return i18n("OK de novo para trocar o modo");
+    int modo = experiencia_modo();
+    return modo == EXP_MODO_ESSENCIAL ? i18n("Essencial")
+         : modo == EXP_MODO_AVANCADO ? i18n("Avançado")
+         : i18n("Não escolhida");
+  }
+#endif
   // MASCARADO, sempre. Esta tela e fotografada e colada em issue — foi assim
   // que chegou o relato do painel de Tracking. O portal sai sem esquema e o MAC
   // so com os dois ultimos octetos: o bastante para a pessoa reconhecer QUAL
@@ -7865,6 +7895,10 @@ static void focarOpcao(int op) {
 // separado de proposito: as duas perguntas sao diferentes e juntas viram um
 // paragrafo que ninguem le do sofa.
 static const char *ajudaOpcaoBase(int op) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (op == AJ_EXPERIENCIA)
+    return "Alterna entre Essencial e Avançado para este perfil. Mantém o layout e a configuração de addons; Ajustes fecha e volta à Home após a confirmação.";
+#endif
   if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR)
     return "Tamanho, fonte, cores, fundo e posição das legendas.";
   if (op >= AJ_LEG2_FONTE && op <= AJ_LEG2_RESTAURAR)
@@ -8498,6 +8532,10 @@ static const char *efeitoOpcao(int op) {
     return "O ícone na lista de apps da TV é o do pacote instalado e não muda: a troca vale dentro do app.";
 #endif
   switch (op) {
+#ifdef NV_TPK_NUVIO_HOME
+    case AJ_EXPERIENCIA:
+      return "Vale para este perfil. O layout escolhido não muda; após confirmar, Ajustes fecha e a Home abre no modo escolhido.";
+#endif
     case AJ_FIL_LIMITE:
       return "Vale só nesta TV. Cada fileira a mais é um pedido a mais pela rede quando a Home monta.";
     case AJ_FIL_ORDEM:
@@ -10176,6 +10214,22 @@ static void eventoTela(const SDL_Event *e) {
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
     if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
     sairArmado = 0;
+#ifdef NV_TPK_NUVIO_HOME
+    if (focoOp == AJ_EXPERIENCIA) {
+      int novo = experiencia_modo() == EXP_MODO_ESSENCIAL
+               ? EXP_MODO_AVANCADO : EXP_MODO_ESSENCIAL;
+      if (!experiencia_modo_definir_settings(novo)) {
+        uxNotificar("Não foi possível salvar. O modo anterior foi mantido.");
+        return;
+      }
+      sync_proteger_ajustes_locais();
+      uxNotificar(novo == EXP_MODO_ESSENCIAL
+                    ? "Modo Essencial salvo para este perfil."
+                    : "Modo Avançado salvo para este perfil.");
+      sair = 1;
+      return;
+    }
+#endif
     if(focoOp==AJ_IPTV_REMOVER) {
       IptvConta c;
       if(iptv_conta_remover(&c)) {
@@ -11112,6 +11166,9 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: case AJ_DESCOBRIR: case AJ_ROTULOS: case AJ_ROTULOS_MODERNO:
     case AJ_NOME_ADDON: case AJ_SUFIXO_TIPO: case AJ_OCULTAR_NLANC: case AJ_MURAL_TITULOS:
     case AJ_NOTAS_HOME: case AJ_GRAD_CLASSICO: case AJ_SELO_VISTO: case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_TITULO_FIL:
+#ifdef NV_TPK_NUVIO_HOME
+    case AJ_EXPERIENCIA:
+#endif
       return AJPV_HOME;
     case AJ_CW_LIGADO: case AJ_CW_OK: case AJ_CW_FONTE:
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_BLUR_PROX:
@@ -12085,6 +12142,9 @@ static int clone02ReleaseTela;
 static int clone02EhAbout(void) {
   return clone02SecaoFonte(clone02Indice) == CLONE02_N - 1;
 }
+static int clone02EhAdvanced(void) {
+  return clone02SecaoFonte(clone02Indice) == CLONE02_N - 2;
+}
 enum {
   TRACK_MDBLIST, TRACK_TRAKT, TRACK_SIMKL, TRACK_LIBRARY, TRACK_PROGRESS, TRACK_ROWS
 };
@@ -12197,6 +12257,7 @@ static void clone02Reiniciar(void) {
   clone02MediaLimparRascunho();
   clone02MediaNative = 0;
   clone02CustomConfirm = 0; clone02CustomConfirmFoco = 0;
+  clone02ExperienceDialog = 0; clone02ExperienceFoco = 1;
   focoIndice = 0;
   sair = 0;
   clone02Ok = 0;
@@ -12399,6 +12460,29 @@ static void clone02Evento(const SDL_Event *e) {
         }
         clone02CustomConfirm = 0; clone02Native = 0; clone02Zona = 1;
         clone02Acao = 0; clone02TemaFoco = 1;
+      }
+    }
+    return;
+  }
+  if (clone02ExperienceDialog) {
+    if (back) {
+      clone02ExperienceDialog = 0;
+    } else if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) {
+      clone02ExperienceFoco = !clone02ExperienceFoco;
+    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+      clone02ExperienceDialog = 0;
+      if (clone02ExperienceFoco) {
+        int novo = experiencia_modo() == EXP_MODO_ESSENCIAL
+                 ? EXP_MODO_AVANCADO : EXP_MODO_ESSENCIAL;
+        if (!experiencia_modo_definir_settings(novo)) {
+          uxNotificar("Could not save. The previous mode was kept.");
+        } else {
+          sync_proteger_ajustes_locais();
+          uxNotificar(novo == EXP_MODO_ESSENCIAL
+                        ? "Essential mode saved for this profile."
+                        : "Advanced mode saved for this profile.");
+          sair = 1;
+        }
       }
     }
     return;
@@ -12607,6 +12691,14 @@ static void clone02Evento(const SDL_Event *e) {
         clone02AmbientPick = 0;
         clone02AmbientDialog = 2;
       }
+    }
+    return;
+  }
+  if (clone02EhAdvanced()) {
+    if (k == SDLK_LEFT || k == SDLK_UP) clone02Zona = 0;
+    else if (ok && !e->key.repeat) {
+      clone02ExperienceFoco = 1; /* The reference dialog opens on Confirm. */
+      clone02ExperienceDialog = 1;
     }
     return;
   }
@@ -13380,6 +13472,25 @@ static void clone02Desenhar(void) {
       }
     }
   }
+  else if (clone02EhAdvanced()) {
+    GfxRect card = {572, 241, contentW, 180};
+    GfxRect row = {602, 269, contentW - 60, 124};
+    int essencial = experiencia_modo() == EXP_MODO_ESSENCIAL;
+    float fill = clone02Zona == 1 ? .12f : .025f;
+    gfx_cor(card, .056f, .13f, .13f, .13f, 1);
+    gfx_cor(row, .5f, fill, fill, fill, 1);
+    if (clone02Zona == 1) gfx_anel(row, .5f, 2, .96f, .96f, .96f, 1);
+    { TxtLinha title = txt_linha(TXT_V2_28,
+          essencial ? "Switch to Advanced" : "Switch to Essential", 255, 255, 255, 255);
+      TxtLinha hint = txt_linha(TXT_V2_24,
+          essencial ? "Current mode: Essential. Saved settings stay unchanged."
+                    : "Current mode: Advanced. Saved settings stay unchanged.",
+          178, 178, 178, 255);
+      txt_desenhar_alpha(title, row.x + 38, row.y + 24, 1);
+      txt_desenhar_alpha(hint, row.x + 38, row.y + 67, 1); }
+    gfx_icone((GfxRect){row.x + row.w - 46, row.y + 48, 26, 28},
+              "aj_chevron-right", 200, 200, 200, .95f);
+  }
   else if (clone02EhAbout()) clone02DesenharAbout(contentW);
   if (clone02CustomConfirm) {
     GfxRect dialog = {620, 306, NV_TELA_W - 1240.0f, 448};
@@ -13407,6 +13518,34 @@ static void clone02Desenhar(void) {
       gfx_anel(clone02CustomConfirmFoco ? cancel : save, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
       txt_desenhar_alpha(saveText, save.x + 24, save.y + 18, 1.0f);
       txt_desenhar_alpha(cancelText, cancel.x + 24, cancel.y + 18, 1.0f);
+    }
+  }
+  if (clone02ExperienceDialog) {
+    float dialogW = NV_TELA_W < 1120 ? NV_TELA_W - 96.0f : 1024.0f;
+    GfxRect dialog = {(NV_TELA_W - dialogW) * .5f,
+                      (NV_TELA_H - 440.0f) * .5f, dialogW, 440.0f};
+    int essencial = experiencia_modo() == EXP_MODO_ESSENCIAL, r;
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, .72f);
+    gfx_cor(dialog, .08f, .08f, .08f, .08f, .98f);
+    gfx_anel(dialog, .08f, 2.0f, .24f, .24f, .24f, 1.0f);
+    { TxtLinha title = txt_linha(TXT_V3_LN_B,
+          essencial ? "Switch to Advanced?" : "Switch to Essential?", 255, 255, 255, 255);
+      TxtLinha hint = txt_linha(TXT_V2_24,
+          "Your saved settings stay unchanged and you can switch back anytime.",
+          178, 178, 178, 255);
+      txt_desenhar_alpha(title, dialog.x + 48, dialog.y + 42, 1.0f);
+      txt_desenhar_alpha(hint, dialog.x + 48, dialog.y + 106, 1.0f); }
+    for (r = 0; r < 2; r++) {
+      GfxRect row = {dialog.x + 48, dialog.y + 202.0f + r * 82.0f,
+                     dialog.w - 96, 66};
+      int focused = clone02ExperienceFoco == r;
+      TxtLinha label = txt_linha(TXT_V2_28, r ? "Confirm" : "Cancel",
+                                 focused ? 17 : 255, focused ? 17 : 255,
+                                 focused ? 17 : 255, 255);
+      gfx_cor(row, .5f, focused ? .96f : .141f, focused ? .96f : .141f,
+              focused ? .96f : .141f, 1.0f);
+      if (focused) gfx_anel(row, .5f, 2.0f, .96f, .96f, .96f, 1.0f);
+      txt_desenhar_alpha(label, row.x + 28, row.y + 19, 1.0f);
     }
   }
   gfx_sem_recorte();

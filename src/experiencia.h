@@ -96,6 +96,9 @@ int  experiencia_conta_aplicar(int modo, int temModo, int desprezado, int temDes
                                int layout, int temLayout, int gravado, int temGravado);
 // Settings changes only homeLayout/hasChosenLayout; preserves mode and setup state.
 int  experiencia_layout_definir_settings(int layout);
+// Settings switch changes only the current profile's mode; preserves layout
+// and add-on setup state, and rolls back in memory if persistence fails.
+int  experiencia_modo_definir_settings(int modo);
 
 // chooseMode("ESSENTIAL") / chooseLayout(layout) OFICIAIS
 // (experienceModeSelectionScreen.js:65-96): gravam o estado do perfil. O push

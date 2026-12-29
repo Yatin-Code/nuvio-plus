@@ -374,3 +374,6 @@
   1, /* confirmar ao sair (confirmExitEnabled): Desligado, padrao do oficial */
   1, /* lembrar ultimo perfil (rememberLastProfileEnabled): Desligado, padrao do oficial */
   2, /* T259: Trakt Next Up window, 60 days by default */
+#ifdef NV_TPK_NUVIO_HOME
+  0, /* settings action: experience mode lives in experiencia-p<N>.txt */
+#endif

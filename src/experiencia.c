@@ -181,6 +181,20 @@ int experiencia_layout_definir_settings(int layout) {
   return ok;
 }
 
+int experiencia_modo_definir_settings(int modo) {
+  int antes, ok;
+  if (modo != EXP_MODO_ESSENCIAL && modo != EXP_MODO_AVANCADO) return 0;
+  pthread_mutex_lock(&travaPerfil);
+  if (perfilCarregado <= 0) { pthread_mutex_unlock(&travaPerfil); return 0; }
+  antes = modoPerfil;
+  if (antes == modo) { pthread_mutex_unlock(&travaPerfil); return 1; }
+  modoPerfil = modo;
+  ok = expGravarPerfil();
+  if (!ok) modoPerfil = antes;
+  pthread_mutex_unlock(&travaPerfil);
+  return ok;
+}
+
 int experiencia_modo(void) {
   int v;
   pthread_mutex_lock(&travaPerfil); v = modoPerfil; pthread_mutex_unlock(&travaPerfil);
