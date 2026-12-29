@@ -251,24 +251,31 @@ static void cfgGravar(void) {
 }
 
 void contaextra_carregar(void) {
-  char *t, *salva = NULL, *l;
+  char *t, *p, *fim;
   if (cfgCarregado) return;
   cfgCarregado = 1;
   cfgCustom = 0;
   memset(&cfgAtual, 0, sizeof cfgAtual);
   t = dados_ler(CONTA_ARQ);
   if (!t) return;
-  for (l = strtok_r(t, "\n", &salva); l; l = strtok_r(NULL, "\n", &salva)) {
+  for (p = t; *p; p = fim ? fim + 1 : p + strlen(p)) {
+    char *l = p;
+    fim = strchr(p, '\n');
+    if (fim) *fim = '\0';
+    if (!*l) continue;
     if (!strncmp(l, "custom\t", 7)) cfgCustom = atoi(l + 7) != 0;
     else if (!strncmp(l, "backend\t", 8)) snprintf(cfgAtual.backend, sizeof cfgAtual.backend, "%s", l + 8);
     else if (!strncmp(l, "chave\t", 6)) snprintf(cfgAtual.chave, sizeof cfgAtual.chave, "%s", l + 6);
     else if (!strncmp(l, "descoberta\t", 11)) snprintf(cfgAtual.descoberta, sizeof cfgAtual.descoberta, "%s", l + 11);
     else if (!strncmp(l, "caps\t", 5)) {
-      cfgAtual.capEmail = l[5] == '1';
-      cfgAtual.capTv = l[6] == '1';
-      cfgAtual.capParty = l[7] == '1';
+      size_t n = strlen(l + 5);
+      cfgAtual.capEmail = n >= 1 && l[5] == '1';
+      cfgAtual.capTv = n >= 2 && l[6] == '1';
+      cfgAtual.capParty = n >= 3 && l[7] == '1';
     }
+    if (!fim) break;
   }
+  free(t);
   if (!cfgCustom || !cfgAtual.backend[0] || !cfgAtual.chave[0]) {
     cfgCustom = 0;
     memset(&cfgAtual, 0, sizeof cfgAtual);
@@ -390,6 +397,7 @@ void syncode_carregar(void) {
   t = dados_ler(SYNCODE_ARQ);
   if (t) {
     snprintf(syncCodigo, sizeof syncCodigo, "%s", t);
+    free(t);
     aparar(syncCodigo);
   }
 }

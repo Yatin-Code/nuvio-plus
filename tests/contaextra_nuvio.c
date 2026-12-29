@@ -277,6 +277,17 @@ int main(void) {
   tecla(SDLK_AC_BACK);
   assert(!contaextra_aberto());
 
+  // ---- Truncated caps line must not over-read past NUL terminator ----------
+  dados_gravar(CONTA_ARQ, "custom\t1\nbackend\thttps://self.test\nchave\tabc\ncaps\t1\n");
+  cfgCarregado = 0;
+  contaextra_carregar();
+  assert(contaextra_personalizado());
+  assert(cfgAtual.capEmail == 1 && cfgAtual.capTv == 0 && cfgAtual.capParty == 0);
+  dados_gravar(SYNCODE_ARQ, "  SYNC123 \n");
+  syncCarregado = 0;
+  assert(!strcmp(syncode_codigo(), "SYNC123"));
+  contaextra_usar_oficial();
+
   printf("contaextra official: ok\n");
   return 0;
 }
