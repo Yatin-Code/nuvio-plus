@@ -426,6 +426,8 @@ void  ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w);
 int   ajustes_rotulos_poster(void);     // posterLabelsEnabled
 int   ajustes_rotulos_poster_moderno(void); // modernPosterLabelsEnabled
 int   ajustes_rotulos_poster_layout(int moderna); // posterLabelsEnabledForLayout
+int   ajustes_confirmar_sair(void);     // confirmExitEnabled (device-local)
+int   ajustes_lembrar_ultimo_perfil(void); // rememberLastProfileEnabled (device-local)
 int   ajustes_nome_addon(void);         // catalogAddonNameEnabled
 int   ajustes_sufixo_tipo(void);        // catalogTypeSuffixEnabled
 int   ajustes_ocultar_nao_lancados(void);   // hideUnreleasedContent

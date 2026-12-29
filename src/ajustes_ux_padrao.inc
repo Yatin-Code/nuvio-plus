@@ -371,3 +371,5 @@
   0, /* sync overview: leitura, sem valor proprio */
   1, /* episodio aleatorio (randomEpisodeEnabled): Desligado, padrao do oficial */
   1, /* rotulos dos posters na Moderna (modernPosterLabelsEnabled): Desligado, padrao do oficial */
+  1, /* confirmar ao sair (confirmExitEnabled): Desligado, padrao do oficial */
+  1, /* lembrar ultimo perfil (rememberLastProfileEnabled): Desligado, padrao do oficial */

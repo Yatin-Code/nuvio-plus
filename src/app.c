@@ -3987,12 +3987,13 @@ int app_iniciar(const char *dirArte) {
     // desta linha, e o laco de atualizacao continua alimentando a home por tras
     // da tela de escolha. A tela e uma CAMADA na frente de uma home pronta, nao
     // uma etapa antes dela.
-    if (perfis_precisa_escolher()) {
+    if (perfis_precisa_escolher() && !(ajustes_lembrar_ultimo_perfil() && perfis_pode_dispensar())) {
       tela = TELA_ESCOLHA_PERFIL;
       perfilAntes = perfis_ativo();
       arranque_etapa("app_iniciar/perfilsel_iniciar");
       perfilsel_iniciar();
     } else {
+      if (perfis_precisa_escolher()) perfis_manter_ativo();
       // NO CHOOSER = THE CHOICE IS ALREADY MADE (#228). A restored session
       // with one profile never passed through perfilsel, so its `concluido`
       // stayed 0 for the whole session, and home_trailer_passo (which requires
@@ -5482,11 +5483,15 @@ void app_atualizar(float dt, Uint32 agora) {
   // sempre nessa primeira sessao.
   if (tela == TELA_HOME && !player_aberto() && !detail_aberto() &&
       perfis_precisa_escolher()) {
-    player_descartar_retido();
-    tela = TELA_ESCOLHA_PERFIL;
-    perfilAntes = perfis_ativo();
-    perfilsel_iniciar();
-    return;
+    if (ajustes_lembrar_ultimo_perfil() && perfis_pode_dispensar()) {
+      perfis_manter_ativo();
+    } else {
+      player_descartar_retido();
+      tela = TELA_ESCOLHA_PERFIL;
+      perfilAntes = perfis_ativo();
+      perfilsel_iniciar();
+      return;
+    }
   }
   // AVISO DE PRIMEIRA EXECUCAO, e AQUI e nao antes.
   //
@@ -6091,7 +6096,14 @@ void app_atualizar(float dt, Uint32 agora) {
       saiuPorEsquerda = saiuPorCima = 0;
     }
   } else if (home_quer_sair()) {
-    sair = 1;
+    static Uint32 confirmarSairAte;
+    if (!ajustes_confirmar_sair() || (confirmarSairAte && (Sint32)(confirmarSairAte - agora) > 0)) {
+      confirmarSairAte = 0;
+      sair = 1;
+    } else {
+      confirmarSairAte = agora + 2000u;
+      ilha_avisar("sair-confirm", ILHA_INFO, NULL, i18n("Pressione Voltar novamente para sair"), 2000u, 0);
+    }
   }
 #ifdef NV_TPK_NUVIO_HOME
   if (menu_pediu_sair_home()) sair = 1;

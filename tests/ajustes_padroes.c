@@ -126,6 +126,22 @@ int main(void) {
   valor[AJ_ROTULOS] = 0;
   assert(ajustes_rotulos_poster_layout(0));   // classico segue o seu interruptor
   valor[AJ_ROTULOS_MODERNO] = 1; valor[AJ_ROTULOS] = 1;  // volta aos padroes
+  // S011/S015: confirmExitEnabled e rememberLastProfileEnabled nascem desligados
+  // e ficam apenas neste aparelho (nao sobem no blob da conta).
+  assert(valor[AJ_CONFIRMAR_SAIR] == 1);
+  assert(!strcmp(CHAVE[AJ_CONFIRMAR_SAIR], "confirmExitEnabled"));
+  assert(somenteDesteAparelho(AJ_CONFIRMAR_SAIR));
+  assert(!ajustes_confirmar_sair());
+  valor[AJ_CONFIRMAR_SAIR] = 0;
+  assert(ajustes_confirmar_sair());
+  valor[AJ_CONFIRMAR_SAIR] = 1;
+  assert(valor[AJ_LEMBRAR_PERFIL] == 1);
+  assert(!strcmp(CHAVE[AJ_LEMBRAR_PERFIL], "rememberLastProfileEnabled"));
+  assert(somenteDesteAparelho(AJ_LEMBRAR_PERFIL));
+  assert(!ajustes_lembrar_ultimo_perfil());
+  valor[AJ_LEMBRAR_PERFIL] = 0;
+  assert(ajustes_lembrar_ultimo_perfil());
+  valor[AJ_LEMBRAR_PERFIL] = 1;
   assert(valor[AJ_CW_LIGADO] == 0);
   assert(valor[AJ_DET_VEU] == 100);
   // Fonte do trailer (trailerfonte.h): nasce Automatica, e deste aparelho,

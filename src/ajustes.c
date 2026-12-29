@@ -730,6 +730,15 @@ typedef enum {
   // oficial sem "-", entao o blob da conta carrega (modern_poster_labels_enabled).
   // Padrao 1 em V_LIGA (Desligado). Append-only: valor[]/CHAVE[] posicionais.
   AJ_ROTULOS_MODERNO,
+  // Confirmar ao sair (oficial: `confirmExitEnabled`, profileManager.js:202,
+  // padrao falso): exige dois Voltar em 2 s na Home para fechar o app. Local
+  // deste aparelho. Append-only: valor[]/CHAVE[] posicionais.
+  AJ_CONFIRMAR_SAIR,
+  // Lembrar ultimo perfil (oficial: `rememberLastProfileEnabled`,
+  // profileManager.js:186, padrao falso): pula a tela de escolha de perfil
+  // no arranque quando o ultimo perfil salvo nao tem PIN. Local deste aparelho.
+  // Append-only: valor[]/CHAVE[] posicionais.
+  AJ_LEMBRAR_PERFIL,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1906,6 +1915,8 @@ static const Opcao OPCOES[AJ_N] = {
   LER("Resumo da sincronização"),
   ESC("Episódio aleatório", V_LIGA, 2),   // randomEpisodeEnabled
   ESC("Rótulos nos pôsteres (Moderna)", V_LIGA, 2),   // modernPosterLabelsEnabled
+  ESC("Confirmar ao sair", V_LIGA, 2),                // confirmExitEnabled (local)
+  ESC("Lembrar último perfil", V_LIGA, 2),            // rememberLastProfileEnabled (local)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2236,6 +2247,8 @@ static const char *CHAVE[] = {
   "-syncOverview",
   "randomEpisodeEnabled",
   "modernPosterLabelsEnabled",
+  "confirmExitEnabled",
+  "rememberLastProfileEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3666,6 +3679,8 @@ int ajustes_gradiente_foco_classico(void) { return lig(AJ_GRAD_CLASSICO); }
 
 int ajustes_rotulos_poster(void)      { return lig(AJ_ROTULOS); }
 int ajustes_rotulos_poster_moderno(void) { return lig(AJ_ROTULOS_MODERNO); }
+int ajustes_confirmar_sair(void) { return lig(AJ_CONFIRMAR_SAIR); }
+int ajustes_lembrar_ultimo_perfil(void) { return lig(AJ_LEMBRAR_PERFIL); }
 // posterLabelsEnabledForLayout (layoutPreferences.js do oficial): a Moderna
 // le o interruptor dela, com padrao desligado; qualquer outro layout segue
 // o interruptor classico. `moderna` vem de layoutHome() em home.c.
@@ -8067,6 +8082,8 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_OCULTAR_FILMES_VISTOS: return "Oculta filmes já assistidos nas fileiras de descoberta. Busca e Biblioteca continuam mostrando todos. Vale para este perfil neste aparelho.";
     case AJ_ROTULOS: return "Escreve o nome do título abaixo do cartaz. A maior parte da arte já traz o nome impresso.";
     case AJ_ROTULOS_MODERNO: return "Escreve o nome do título abaixo do cartaz só no layout Moderna, que tem o seu próprio interruptor. Desligado de fábrica, como no app oficial: quem já usava a Moderna continua como estava.";
+    case AJ_CONFIRMAR_SAIR: return "Com isto ligado, apertar Voltar na Tela inicial pede um segundo toque em até 2 segundos para fechar o app.";
+    case AJ_LEMBRAR_PERFIL: return "Abre direto no último perfil usado sem mostrar a tela de escolha. Perfis protegidos por PIN continuam pedindo a senha.";
     case AJ_NOME_ADDON: return "Acrescenta o nome do addon ao título da fileira, para separar dois catálogos com o mesmo nome.";
     case AJ_SUFIXO_TIPO: return "Acrescenta \"Filme\" ou \"Série\" ao título da fileira, para separar as duas versões do mesmo catálogo.";
     case AJ_OCULTAR_NLANC: return "Esconde das fileiras o que ainda não estreou. Título sem fonte nenhuma ocupa lugar e não abre.";
@@ -8571,6 +8588,8 @@ static const char *beneficioProprio(int op) {
     case AJ_PERFIL_EDITAR: return "Apelido, bio e o que os amigos veem no seu perfil.";
     case AJ_BIB_HOME: return "Os títulos salvos numa fileira da Tela inicial.";
     case AJ_ROTULOS_MODERNO: return "O nome do título sob o cartaz, só no layout Moderna.";
+    case AJ_CONFIRMAR_SAIR: return "Pede um segundo toque em Voltar para fechar o app.";
+    case AJ_LEMBRAR_PERFIL: return "Pula a escolha de perfil quando o último não tem PIN.";
     case AJ_DET_EPISODIO_ALEATORIO: return "Um episódio sorteado na página da série.";
     case AJ_SELO_VISTO: return "Um check no cartaz do que você já assistiu.";
     case AJ_CW_ORDEM: return "Em que ordem a retomada mostra os títulos.";
@@ -11107,6 +11126,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H:
     case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:
+    case AJ_CONFIRMAR_SAIR: case AJ_LEMBRAR_PERFIL:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
       return AJPV_INTERFACE;
