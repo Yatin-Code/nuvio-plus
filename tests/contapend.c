@@ -32,6 +32,7 @@ int perfis_ativo(void) {
   return p;
 }
 uint64_t perfis_sessao_geracao(void) { return generation; }
+int perfis_sessao_atual(uint64_t g) { return g == generation; }
 int sessao_logada(void) { return logada; }
 int perfis_sessao_travar(uint64_t g) {
   if (g != generation) return 0;

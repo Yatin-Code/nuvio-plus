@@ -11,7 +11,7 @@ for modo in off on; do
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME)
   if [ "${SANITIZE:-0}" = 1 ]; then opt+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
   cc -O1 -g -Wall -Wextra -Isrc -Wno-deprecated-declarations -Wno-macro-redefined \
-    "${opt[@]}" src/contapend.c src/vistoep.c src/js.c src/jsw.c tests/librarystatus.c \
+    "${opt[@]}" src/contapend.c tests/stub_account_identity.c src/vistoep.c src/js.c src/jsw.c tests/librarystatus.c \
     -o "$tmp/librarystatus-$modo" -lpthread
   echo "== librarystatus flag=$modo"
   "$tmp/librarystatus-$modo"

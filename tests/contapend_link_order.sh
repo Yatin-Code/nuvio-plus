@@ -10,8 +10,8 @@ for mode in off on; do
   [ "$mode" = off ] || flags+=(-DNV_TPK_NUVIO_HOME)
   [ "${SANITIZE:-0}" = 0 ] || flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
   for order in journal-first fallback-first; do
-    modules=(src/contapend.c src/vistoep.c)
-    [ "$order" = journal-first ] || modules=(src/vistoep.c src/contapend.c)
+    modules=(src/contapend.c tests/stub_account_identity.c src/vistoep.c)
+    [ "$order" = journal-first ] || modules=(src/vistoep.c src/contapend.c tests/stub_account_identity.c)
     cc -O1 -g -Isrc "${flags[@]}" "${modules[@]}" src/js.c src/jsw.c tests/contapend.c -o "$tmp/test" -lpthread
     "$tmp/test" missing
   done

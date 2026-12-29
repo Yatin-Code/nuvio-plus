@@ -75,7 +75,8 @@ static long long relogio(void) { return 1759000000000LL; }
 static char subiu[4096];
 char *sessao_rpc(const char *fn, const char *corpo, int *st) {
   *st = 200;
-  if (!strcmp(fn, "sync_pull_library")) return strdup("[]");
+  if (!strcmp(fn, "sync_pull_library"))
+    return strdup(subiu[0] ? "[{\"content_id\":\"tt0111161\"}]" : "[]");
   if (!strcmp(fn, "sync_push_library")) {
     const char *a = js_array(corpo, NULL, "p_items");
     subiu[0] = 0;
@@ -87,6 +88,7 @@ char *sessao_rpc(const char *fn, const char *corpo, int *st) {
 
 static int testar(size_t alvo) {
   char url[PUL_URL + 1];
+  free(disco); disco = NULL; subiu[0] = 0; contapend_esquecer();
   montaUrl(url, sizeof url, "poster", alvo);
   assert(strlen(url) == alvo);
   contapend_relogio(relogio);

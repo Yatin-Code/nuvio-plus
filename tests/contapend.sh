@@ -10,7 +10,7 @@ for modo in off on; do
   opt=()
   [ "$modo" = on ] && opt=(-DNV_TPK_NUVIO_HOME)
   cc -O1 -g -Wall -Wextra -Isrc -Wno-deprecated-declarations -Wno-macro-redefined \
-    "${opt[@]}" src/contapend.c src/vistoep.c src/js.c src/jsw.c tests/contapend.c \
+    "${opt[@]}" src/contapend.c tests/stub_account_identity.c src/vistoep.c src/js.c src/jsw.c tests/contapend.c \
     -o "$tmp/contapend-$modo" -lpthread
   echo "== contapend flag=$modo"
   if [ "$#" -gt 0 ]; then

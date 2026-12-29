@@ -19,7 +19,7 @@ cc "${sources[@]}" tests/poster_url_longa.c -Isrc -o "$tmp/teste" \
   -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
   -Wall -Wno-deprecated-declarations -Wno-macro-redefined -Wno-unused-function
-cc -DPUL_PEND src/contapend.c src/vistoep.c src/js.c src/jsw.c tests/poster_url_longa.c \
+cc -DPUL_PEND src/contapend.c tests/stub_account_identity.c src/vistoep.c src/js.c src/jsw.c tests/poster_url_longa.c \
   -Isrc -o "$tmp/pend" -O1 -g -Wall -Wno-deprecated-declarations -Wno-macro-redefined -lpthread
 rc=0
 "$tmp/teste" || rc=1

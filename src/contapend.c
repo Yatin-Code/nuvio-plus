@@ -6,6 +6,7 @@
 #include "perfisessao.h"
 #include "visto.h"
 #include "sessao.h"
+#include "nuvem.h"
 #include "perfis.h"
 #include "dados.h"
 #include "js.h"
@@ -503,7 +504,28 @@ static void superar(const char *usu, const Ent *env) {
 
 // ---------------------------------------------------------------- vistos
 
-static int enviarVistos(const char *usu, int perfil, const Ent *env, int n, char op) {
+typedef struct { char usuario[80], token[3000]; NvPerfilSessao sessao; } CpPedido;
+
+static int pedidoAtual(const CpPedido *p) {
+  return p && nv_perfil_sessao_atual(p->sessao) && sessao_logada() &&
+         !strcmp(p->usuario, sessao_usuario());
+}
+
+// A request always carries the identity captured with the journal snapshot.
+// Switching accounts while HTTP is in flight cannot send old work as the new
+// account; an expired credential is refreshed and left pending for retry.
+static char *rpcDoPedido(const CpPedido *p, const char *nome, const char *corpo, int *st) {
+  char *r; int status = 0;
+  if (st) *st = 0;
+  if (!pedidoAtual(p)) return NULL;
+  r = nuvem_rpc_com(nome, corpo, p->token, &status);
+  if (status == 401 && pedidoAtual(p)) sessao_token_recusado(p->token);
+  if (!pedidoAtual(p)) { free(r); return NULL; }
+  if (st) *st = status;
+  return r;
+}
+
+static int enviarVistos(const CpPedido *pedido, const char *usu, int perfil, const Ent *env, int n, char op) {
   Jsw w;
   char *r;
   int i, st = 0, ok;
@@ -539,7 +561,7 @@ static int enviarVistos(const char *usu, int perfil, const Ent *env, int n, char
     printf("[visto] marcado por conta-jornal-reenvio pos=0 dur=0 assistido=0s perfil=%d n=%d (gestos ja registrados)\n", perfil, n);
     fflush(stdout);
   }
-  r = sessao_rpc(op == '+' ? "sync_push_watched_items" : "sync_delete_watched_items",
+  r = rpcDoPedido(pedido, op == '+' ? "sync_push_watched_items" : "sync_delete_watched_items",
                  jsw_texto_final(&w), &st);
   jsw_livre(&w);
   ok = ok2xx(r, st);
@@ -569,7 +591,7 @@ static int arrayCru(const char *r) {
 
 // A lista INTEIRA da conta, ou -1. Pagina que falha, resposta que nao e array
 // ou o teto de paginas = -1: sem a lista inteira nao ha base para o push.
-static int puxarListaInteira(int perfil, Paginas *out) {
+static int puxarListaInteira(const CpPedido *pedido, int perfil, Paginas *out) {
   int pagina;
   memset(out, 0, sizeof *out);
   for (pagina = 0; pagina < CP_PAGS; pagina++) {
@@ -580,7 +602,7 @@ static int puxarListaInteira(int perfil, Paginas *out) {
     snprintf(corpo, sizeof corpo,
              "{\"p_profile_id\":%d,\"p_limit\":%d,\"p_offset\":%d}",
              perfil, CP_PAG, pagina * CP_PAG);
-    r = sessao_rpc("sync_pull_library", corpo, &st);
+    r = rpcDoPedido(pedido, "sync_pull_library", corpo, &st);
     if (!ok2xx(r, st) || !arrayCru(r)) {
       printf("[sync] lista perfil %d: pagina %d nao veio (HTTP %d); nada sobe\n",
              perfil, pagina + 1, st);
@@ -697,7 +719,7 @@ static int naLista(const Paginas *pg, const char *id) {
 // sync_delete_library), e o web a usa como "a lista do perfil e esta". Entao o
 // que sobe e SEMPRE a lista remota inteira, menos o que a pessoa tirou, mais o
 // que ela salvou.
-static int enviarLista(const char *usu, int perfil, Ent *ops, int n) {
+static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent *ops, int n) {
   Paginas pg;
   Jsw w;
   char *buf = NULL, *r;
@@ -705,7 +727,7 @@ static int enviarLista(const char *usu, int perfil, Ent *ops, int n) {
   int i, remoto, tirados = 0, novos = 0, st = 0, ok, saida;
   char *usado;
 
-  remoto = puxarListaInteira(perfil, &pg);
+  remoto = puxarListaInteira(pedido, perfil, &pg);
   if (remoto < 0) return -1;
 
   // LISTA REMOTA VAZIA (regra 1 da secao 1.6): pode ser perfil errado, 401 mal
@@ -803,7 +825,7 @@ static int enviarLista(const char *usu, int perfil, Ent *ops, int n) {
     free(usado); paginasLivrar(&pg);
     return 0;
   }
-  r = sessao_rpc("sync_push_library", jsw_texto_final(&w), &st);
+  r = rpcDoPedido(pedido, "sync_push_library", jsw_texto_final(&w), &st);
   jsw_livre(&w);
   ok = ok2xx(r, st);
   free(r);
@@ -817,7 +839,7 @@ static int enviarLista(const char *usu, int perfil, Ent *ops, int n) {
   // the initial pull resolves already-applied changes without another write.
   int incomplete = 0;
   { Paginas v;
-    if (puxarListaInteira(perfil, &v) < 0) { free(usado); return -1; }
+    if (puxarListaInteira(pedido, perfil, &v) < 0) { free(usado); return -1; }
     int presentes = 0, ausentes = 0;
     for (i = 0; i < n; i++) {
       if (usado[i] == 2) continue;
@@ -858,8 +880,10 @@ int contapend_enviar(void) {
 static int enviarJa(void) {
   Ent *snap;
   char usu[80];
+  CpPedido pedido = {0};
   int i, n = 0, falhou = 0, total = 0, perfis[16], nPerfis = 0;
 
+  pedido.sessao = nv_perfil_sessao_ler();
   pthread_mutex_lock(&trava);
   if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   for (i = 0; i < nEnt; i++) if (!ents[i].conf) n++;
@@ -870,6 +894,11 @@ static int enviarJa(void) {
   for (i = 0; i < nEnt; i++) if (!ents[i].conf) snap[n++] = ents[i];
   snprintf(usu, sizeof usu, "%s", usuario);
   pthread_mutex_unlock(&trava);
+  if (!sessao_identidade_local_copiar(pedido.usuario, sizeof pedido.usuario,
+                                     pedido.token, sizeof pedido.token) ||
+      strcmp(pedido.usuario, usu) || !pedidoAtual(&pedido)) {
+    memset(pedido.token, 0, sizeof pedido.token); free(snap); return -1;
+  }
 
   for (i = 0; i < n; i++) {
     int k, tem = 0;
@@ -879,7 +908,7 @@ static int enviarJa(void) {
 
   { Ent *grupo = (Ent *)malloc(sizeof *grupo * (size_t)n);
     int p;
-    if (!grupo) { free(snap); return -1; }
+    if (!grupo) { memset(pedido.token, 0, sizeof pedido.token); free(snap); return -1; }
     for (p = 0; p < nPerfis; p++) {
       static const char ops[2] = { '+', '-' };
       int o, g;
@@ -892,13 +921,13 @@ static int enviarJa(void) {
               snap[i].perfil == perfis[p] && snap[i].op == ops[o] && sessao_logada()) {
             grupo[g++] = snap[i];
             if (g == CP_LOTE) {
-              int r = enviarVistos(usu, perfis[p], grupo, g, ops[o]);
+              int r = enviarVistos(&pedido, usu, perfis[p], grupo, g, ops[o]);
               if (r < 0) falhou = 1; else total += r;
               g = 0;
             }
           }
         if (g) {
-          int r = enviarVistos(usu, perfis[p], grupo, g, ops[o]);
+          int r = enviarVistos(&pedido, usu, perfis[p], grupo, g, ops[o]);
           if (r < 0) falhou = 1; else total += r;
         }
       }
@@ -906,12 +935,13 @@ static int enviarJa(void) {
       for (i = 0; i < n; i++)
         if (snap[i].sup == 'L' && snap[i].perfil == perfis[p] && sessao_logada()) grupo[g++] = snap[i];
       if (g) {
-        int r = enviarLista(usu, perfis[p], grupo, g);
+        int r = enviarLista(&pedido, usu, perfis[p], grupo, g);
         if (r < 0) falhou = 1; else total += r;
       }
     }
     free(grupo); }
   free(snap);
+  memset(pedido.token, 0, sizeof pedido.token);
   return falhou ? -1 : total;
 }
 
