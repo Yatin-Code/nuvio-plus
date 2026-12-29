@@ -30,6 +30,7 @@
 // pagina por tipo so nas mudadas. Abrir uma lista custa um pedido de pagina.
 #ifndef NV_LISTAS_H
 #define NV_LISTAS_H
+#include <stdint.h>
 #include "catalogo.h"
 #include "colecoes.h"
 
@@ -189,6 +190,10 @@ long long lst_hora_ms(void);
 // ADD e POST /users/me/lists/<id>/items e REMOVE .../items/remove, como o web.
 typedef struct { long traktId; int inicial, desejada; } LstMembro;
 int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n);
+// As above, but bound to the profile session and Trakt credential captured
+// when the picker opened. A delayed worker must not adopt a newer account.
+int lst_membro_aplicar_escopo(const char *imdb, const char *tipo, const LstMembro *v, int n,
+                               uint64_t sessao, unsigned long long credencial);
 // O RETRATO INICIAL que a copia guardada conhece: 1 quando o item esta na
 // lista pessoal, 0 quando nao esta NUM RETRATO COMPLETO, -1 quando a copia nao
 // sabe (lista ausente, retrato em renovacao ou incompleto — o Trakt tinha mais
@@ -199,5 +204,11 @@ int lst_membro_inicial(long traktId, const char *imdb);
 // lista que a copia nao conhece. O escolhedor espera 1 antes de oferecer
 // escrita (upstream: getMembershipSnapshot espera a renovacao terminar).
 int lst_membro_pronto(long traktId);
+
+// Snapshot of personal lists and the item's known membership, copied under
+// the cache lock. -1 membership means the snapshot is incomplete/refreshing.
+// Returns the number copied (up to max), or -1 for invalid input.
+typedef struct { LstLista lista; int membro; } LstMembroRetrato;
+int lst_membros_copiar(const char *imdb, LstMembroRetrato *out, int max);
 
 #endif

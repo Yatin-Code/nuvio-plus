@@ -1831,7 +1831,33 @@ void sync_passo(unsigned agoraMs) {
       }
     }
     int accepted = contalib_ler_biblioteca(bibBlob);
-    if (accepted > 0) contalib_aplicar_catalogo();
+    if (accepted > 0) {
+      SalvoStatusRemoto *status = calloc((size_t)accepted, sizeof *status);
+      contalib_aplicar_catalogo();
+      if (status && nv_perfil_sessao_travar(sessaoDoCiclo)) {
+        if (perfilDoCicloAtual() && salvos_perfil_atual() == perfilDoCiclo) {
+          for (int i = 0; i < accepted; i++) {
+            const ContaLibItem *item = contalib_item(i);
+            if (item) {
+              status[i].id = item->id; status[i].status = item->status; status[i].ms = item->statusMs;
+              status[i].pendente = contapend_lista_pendente ? contapend_lista_pendente(item->id) : 1;
+              status[i].tipo = item->tipo;
+            }
+          }
+          if (salvos_status_mesclar(status, accepted, usuarioDoCiclo) < 0)
+            printf("[library-sync] local status merge failed; will retry\n");
+        }
+        nv_perfil_sessao_destravar();
+      }
+      free(status);
+    }
+    // Retry a status which reached local disk but could not enter the journal.
+    // The saved owner must still match; salvos checks it before queueing.
+    if (nv_perfil_sessao_travar(sessaoDoCiclo)) {
+      if (perfilDoCicloAtual() && salvos_perfil_atual() == perfilDoCiclo)
+        salvos_status_reenviar(usuarioDoCiclo);
+      nv_perfil_sessao_destravar();
+    }
     printf("[library-sync] source=account profile=%d effective=%d added=%d removed=%d kept=%d accepted=%d\n",
            perfilDoCiclo, ajustes_fonte_biblioteca(), accepted > 0 ? accepted - kept : 0,
            accepted > 0 ? before - kept : 0, accepted > 0 ? kept : before, accepted >= 0);

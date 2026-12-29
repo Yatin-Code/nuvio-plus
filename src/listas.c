@@ -1538,18 +1538,17 @@ static void copiaMembroAjustar(long traktId, const char *imdb, int entrar) {
   }
 }
 
-int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n) {
+int lst_membro_aplicar_escopo(const char *imdb, const char *tipo, const LstMembro *v, int n,
+                               uint64_t sessao, unsigned long long credCap) {
   const char *cab[4];
   char aut[200], chave[140], corpo[220], url[160], id[24];
   int i, pedidos = 0, diffs = 0;
-  unsigned long long credCap;
   if (!imdb || strncmp(imdb, "tt", 2) || !imdb[2] ||
       imdb[2 + strspn(imdb + 2, "0123456789")] || !v || n < 1 ||
       !tipo || (strcmp(tipo, "movie") && strcmp(tipo, "series")) ||
       strlen(imdb) >= sizeof id) return -1;
-  uint64_t sessao = perfis_sessao_geracao();
   char dono[208];
-  credCap = trakt_credencial_geracao();
+  if (!perfis_sessao_atual(sessao) || trakt_credencial_geracao() != credCap) return -1;
   snprintf(id, sizeof id, "%s", imdb);
   if (!trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) return -1;
   if (trakt_sessao_e_morta()) return -1;
@@ -1601,6 +1600,12 @@ int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, i
   return pedidos;
 }
 
+int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n) {
+  uint64_t sessao = perfis_sessao_geracao();
+  unsigned long long cred = trakt_credencial_geracao();
+  return lst_membro_aplicar_escopo(imdb, tipo, v, n, sessao, cred);
+}
+
 // O RETRATO INICIAL que a copia guardada conhece. 1 = na lista; 0 = fora DE
 // UM RETRATO COMPLETO; -1 = a copia nao sabe: lista ausente, retrato em
 // renovacao (pendente) ou incompleto (o teto guardou menos do que o Trakt
@@ -1633,5 +1638,26 @@ int lst_membro_pronto(long traktId) {
   if (k >= 0) r = remotas[k].pendente ? 0 : 1;
   pthread_mutex_unlock(&trava);
   return r;
+}
+
+int lst_membros_copiar(const char *imdb, LstMembroRetrato *out, int max) {
+  int n = 0;
+  if (!imdb || strncmp(imdb, "tt", 2) || !imdb[2] ||
+      imdb[2 + strspn(imdb + 2, "0123456789")] || !out || max < 0) return -1;
+  pthread_mutex_lock(&trava);
+  lerRemotas();
+  for (int i = 0; i < nRemotas && n < max; i++) {
+    int membro = -1;
+    if (!remotas[i].pendente) {
+      membro = 0;
+      for (int j = 0; j < remotas[i].nMembro; j++)
+        if (!strcmp(remotas[i].membro[j], imdb)) { membro = 1; break; }
+      if (membro == 0 && remotas[i].incompleto) membro = -1;
+    }
+    out[n].lista = remotas[i].lista;
+    out[n++].membro = membro;
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
 }
 #endif

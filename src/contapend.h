@@ -24,9 +24,9 @@
 //     ciclo (o sync roda a cada poucos minutos) ou para o proximo gesto.
 //   - A biblioteca usa RPCs por item (sync_push_library_items e
 //     sync_delete_library_items, em lotes de 500), nunca sync_push_library.
-//     Puxa a lista remota antes para respeitar edicoes mais novas; lista
-//     remota vazia com copia guardada nao vazia = NADA sobe. Remover o ultimo
-//     item funciona via sync_delete_library_items.
+//     Puxa a lista remota antes para preservar metadados de status e respeitar
+//     edicoes mais novas; lista remota vazia com copia guardada nao vazia =
+//     NADA sobe. Remover o ultimo item funciona via sync_delete_library_items.
 //   - O pull respeita o jornal: linha remota de um item que a pessoa desmarcou/
 //     tirou (e que nao e mais nova que o gesto) nao re-marca nada; linha remota
 //     MAIS NOVA que o gesto ganha (ultima mudanca vence) e a entrada cai.
@@ -37,6 +37,7 @@
 #define NV_CONTAPEND_H
 
 #include "vistoep.h"
+#include "libstatus.h"
 
 #define CONTAPEND_MAX 4000
 
@@ -50,6 +51,12 @@ int  contapend_titulo(const char *imdb, const char *tipo, int visto);
 // "+" / tirar da lista. `nome`/`poster` so servem ao item novo na conta.
 int  contapend_lista(const char *imdb, const char *tipo, const char *nome,
                      const char *poster, int salvo);
+// Queue a status update with its logical timestamp; returns -1 on failure.
+int contapend_lista_status(const char *imdb, const char *tipo, const char *nome,
+                           const char *poster, int status, long long statusMs);
+int contapend_lista_status_escopo(const char *imdb, const char *tipo, const char *nome,
+                           const char *poster, int status, long long statusMs,
+                           const char *dono, int perfil);
 
 // Persist local watched intent even without a Nuvio account. Destinations are
 // retried independently; seasons are retained for safe Simkl series removal.

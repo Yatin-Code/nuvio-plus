@@ -41,6 +41,7 @@
 // arquivo compila e e testado sem SDL, sem rede e sem descoberta.
 #ifndef NV_CONTALIB_H
 #define NV_CONTALIB_H
+#include "libstatus.h"
 
 // Teto de itens guardados. NAO e arbitrario: cada item abaixo custa ~1,5 KB, e
 // cada um que falta no catalogo vira um CatItem de ~15 KB (contalib_aplicar_
@@ -83,6 +84,8 @@ typedef struct {
   char meta[96];      // release_info ("1994", "2008–2013")
   char genero[160];   // "Filme · Drama · Crime", ja composto
   long long addedMs;  // added_at, para a ordem "Ordem da lista"
+  int status;         // 0 when no valid status was supplied
+  long long statusMs; // status_updated_at, milliseconds as supplied
   int  nota;          // imdb_rating em porcentagem; 0 = desconhecida
 } ContaLibItem;
 

@@ -4,6 +4,8 @@
 #include "salvos.h"
 #include "ajustes.h"
 #include "dados.h"
+#include <errno.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,7 @@ static int garantir(int n) {
   return 1;
 }
 static int carregado;
+static int (*registrarStatus)(const SalvoItem *item);
 // Sobe a cada mudanca da lista (leitura do arquivo, salvar, remover, esquecer).
 // O painel de Salvos reconstroi por ela, e nao por contagem: remover um e
 // salvar outro no mesmo quadro deixaria a contagem igual.
@@ -113,6 +116,10 @@ const SalvoItem *salvos_item(int i) {
   return (i >= 0 && i < nItens) ? &itens[i] : NULL;
 }
 int salvos_tem(const char *imdb) { return acharLocal(imdb) >= 0; }
+int salvos_status(const char *imdb) {
+  int i = acharLocal(imdb);
+  return i < 0 ? -1 : (itens[i].status ? itens[i].status : SALVOS_PLANEJADO);
+}
 
 // --- ARQUIVO ----------------------------------------------------------------
 //
@@ -125,26 +132,209 @@ int salvos_tem(const char *imdb) { return acharLocal(imdb) >= 0; }
 // futura que acrescente coluna nao pode invalidar o arquivo de quem ja usa o
 // app — foi assim que ajustes.c se protegeu (ver a nota de CHAVE la).
 
-static void gravar(void) {
+static int gravar(void) {
   // ~1330 bytes de campos por item + folga, do tamanho da lista DE AGORA. No
   // heap e nao na pilha: a pilha do fio principal no webOS nao tem centenas de
   // KB de sobra para um buffer temporario. Acompanha sizeof(SalvoItem): com o
   // poster de 1024 (#361) os 900 de antes cortariam o fim da lista.
-  size_t cap = (size_t)nItens * (sizeof(SalvoItem) + 64u) + 64u;
+  size_t cap = (size_t)nItens * (sizeof(SalvoItem) + 128u) + 64u;
   char *buf = (char *)malloc(cap);
   size_t k = 0;
   int i;
-  if (!buf) return;
+  int ok;
+  if (!buf) return 0;
   k += (size_t)snprintf(buf + k, cap - k, "# nuvio salvos v1\n");
-  for (i = 0; i < nItens && k + 1 < cap; i++)
+  for (i = 0; i < nItens && k + 1 < cap; i++) {
     k += (size_t)snprintf(buf + k, cap - k, "%s\t%s\t%lld\t%d\t%s\t%s\t%s\n",
                           itens[i].id, itens[i].tipo, itens[i].quandoS,
                           itens[i].nota, itens[i].meta, itens[i].poster,
                           itens[i].titulo);
+    if (itens[i].status)
+      k += (size_t)snprintf(buf + k, cap - k, "#status\t%s\t%d\t%lld\t%d\t%s\n",
+                            itens[i].id, itens[i].status, itens[i].statusMs,
+                            itens[i].statusPendente, itens[i].statusDono);
+  }
   { char nome[32];
     nomeArquivo(nome, sizeof nome, perfilSalvos);
-    dados_gravar(nome, buf); }
+    ok = dados_gravar(nome, buf); }
   free(buf);
+  return ok;
+}
+
+void salvos_status_ao_registrar(int (*registrar)(const SalvoItem *item)) { registrarStatus = registrar; }
+
+int salvos_status_reenviar(const char *dono) {
+  int n = 0, falhou = 0; unsigned char *limpos;
+  if (!dono || !dono[0] || !registrarStatus) return -1;
+  if (!carregado) salvos_iniciar();
+  limpos = calloc((size_t)nItens + 1, 1);
+  if (!limpos) return -1;
+  for (int i = 0; i < nItens; i++) {
+    if (!itens[i].statusPendente || strcmp(itens[i].statusDono, dono)) continue;
+    if (registrarStatus(&itens[i]) < 0) { falhou = 1; continue; }
+    itens[i].statusPendente = 0; limpos[i] = 1; n++;
+  }
+  if (n && !gravar()) {
+    for (int i = 0; i < nItens; i++) if (limpos[i]) itens[i].statusPendente = 1;
+    free(limpos); return -1;
+  }
+  free(limpos); return falhou ? -1 : n;
+}
+
+int salvos_status_definir_conta(const char *imdb, int status, long long ms, const char *dono) {
+  int i, anterior, pendente; long long anteriorMs; char donoAnterior[80];
+  if (!dono) dono = "";
+  if (strlen(dono) >= sizeof donoAnterior) return -1;
+  for (const unsigned char *p = (const unsigned char *)dono; *p; p++)
+    if (!isalnum(*p) && *p != '-' && *p != '_' && *p != '.') return -1;
+  if (!carregado) salvos_iniciar();
+  if (status < SALVOS_PLANEJADO || status > SALVOS_ABANDONADO || ms <= 0) return 0;
+  i = acharLocal(imdb);
+  if (i < 0) return 0;
+  if (itens[i].statusPendente && strcmp(itens[i].statusDono, dono)) return -1;
+  if (salvos_status(imdb) == status) {
+    if (itens[i].statusPendente) return salvos_status_reenviar(dono) < 0 || itens[i].statusPendente ? -1 : 0;
+    return 0;
+  }
+  if (ms <= itens[i].statusMs) return 0;
+  anterior = itens[i].status; anteriorMs = itens[i].statusMs;
+  pendente = itens[i].statusPendente;
+  memcpy(donoAnterior, itens[i].statusDono, sizeof donoAnterior);
+  itens[i].status = status; itens[i].statusMs = ms; itens[i].statusPendente = dono[0] != 0;
+  snprintf(itens[i].statusDono, sizeof itens[i].statusDono, "%s", dono);
+  if (!gravar()) {
+    itens[i].status = anterior; itens[i].statusMs = anteriorMs; itens[i].statusPendente = pendente;
+    memcpy(itens[i].statusDono, donoAnterior, sizeof donoAnterior); return -1;
+  }
+  revisao++;
+  if (itens[i].statusPendente && (salvos_status_reenviar(dono) < 0 || itens[i].statusPendente)) return -1;
+  return 1;
+}
+
+int salvos_status_definir(const char *imdb, int status, long long ms) {
+  return salvos_status_definir_conta(imdb, status, ms, "");
+}
+
+int salvos_status_aplicar_auto_conta(const char *imdb, const char *tipo,
+                                     const LibStatusAtividade *at,
+                                     const char *dono) {
+  int i, target;
+  long long novoMs = 0;
+  if (!imdb || !imdb[0] || !tipo || !tipo[0] || !at) return 0;
+  if (!carregado) salvos_iniciar();
+  i = acharLocal(imdb);
+  if (i < 0) return 0;
+  if (!libstatus_tipo_igual(itens[i].tipo, tipo)) return 0;
+  target = libstatus_auto_mudar(itens[i].tipo, itens[i].status,
+                                itens[i].statusMs, at, &novoMs);
+  if (!target) return 0;
+  return salvos_status_definir_conta(imdb, target, novoMs, dono);
+}
+
+static void (*aoDefinir)(const CatItem *ci, int salvo);
+
+int salvos_status_salvar_conta(const CatItem *ci, int status, long long ms, const char *dono) {
+  int i;
+  if (!dono) dono = "";
+  if (strlen(dono) >= sizeof itens[0].statusDono) return -1;
+  for (const unsigned char *p = (const unsigned char *)dono; *p; p++)
+    if (!isalnum(*p) && *p != '-' && *p != '_' && *p != '.') return -1;
+  if (!ci || !ci->imdb[0]) return -1;
+  if (!carregado) salvos_iniciar();
+  i = acharLocal(ci->imdb);
+  if (status == 0) {
+    SalvoItem backup;
+    if (i < 0) return 0;
+    if (itens[i].statusPendente && strcmp(itens[i].statusDono, dono)) return -1;
+    backup = itens[i];
+    memmove(&itens[i], &itens[i + 1], sizeof(SalvoItem) * (size_t)(nItens - i - 1));
+    nItens--;
+    if (!gravar()) {
+      memmove(&itens[i + 1], &itens[i], sizeof(SalvoItem) * (size_t)(nItens - i));
+      itens[i] = backup;
+      nItens++;
+      return -1;
+    }
+    revisao++;
+    if (aoDefinir) aoDefinir(ci, 0);
+    return 1;
+  }
+  if (status < SALVOS_PLANEJADO || status > SALVOS_ABANDONADO || ms <= 0) return 0;
+  if (i >= 0) return salvos_status_definir_conta(ci->imdb, status, ms, dono);
+  {
+    int hadEvicted = 0, pos;
+    SalvoItem evicted;
+    if (nItens >= SALVOS_MAX || !garantir(nItens + 1)) {
+      if (nItens < 1) return -1;
+      evicted = itens[0];
+      hadEvicted = 1;
+      memmove(&itens[0], &itens[1], sizeof(SalvoItem) * (size_t)(nItens - 1));
+      nItens--;
+    }
+    pos = nItens++;
+    memset(&itens[pos], 0, sizeof itens[pos]);
+    salvos_id_titulo(ci->imdb, itens[pos].id, sizeof itens[pos].id);
+    snprintf(itens[pos].tipo, sizeof itens[pos].tipo, "%s", ci->tipo[0] ? ci->tipo : "movie");
+    snprintf(itens[pos].titulo, sizeof itens[pos].titulo, "%s", ci->titulo);
+    snprintf(itens[pos].poster, sizeof itens[pos].poster, "%s", ci->poster);
+    snprintf(itens[pos].meta, sizeof itens[pos].meta, "%s", ci->meta);
+    itens[pos].nota = ci->nota;
+    itens[pos].quandoS = (long long)time(NULL);
+    itens[pos].status = status;
+    itens[pos].statusMs = ms;
+    itens[pos].statusPendente = dono[0] != 0;
+    snprintf(itens[pos].statusDono, sizeof itens[pos].statusDono, "%s", dono);
+    if (!gravar()) {
+      if (hadEvicted) {
+        memmove(&itens[1], &itens[0], sizeof(SalvoItem) * (size_t)pos);
+        itens[0] = evicted;
+      } else {
+        nItens--;
+      }
+      return -1;
+    }
+    revisao++;
+    if (itens[pos].statusPendente && (salvos_status_reenviar(dono) < 0 || itens[pos].statusPendente))
+      return -1;
+    return 1;
+  }
+}
+
+int salvos_status_mesclar(const SalvoStatusRemoto *v, int n, const char *dono) {
+  typedef struct { int i, status, pending; long long ms; char owner[80]; } Antes;
+  Antes *antes; int alterados = 0;
+  if ((!v && n) || n < 0 || n > SALVOS_MAX || !dono || !dono[0]) return -1;
+  if (!carregado) salvos_iniciar();
+  if (!n || !nItens) return 0;
+  if ((size_t)n > ((size_t)-1) / sizeof *antes) return -1;
+  antes = malloc((size_t)n * sizeof *antes);
+  if (!antes) return -1;
+  for (int j = 0; j < n; j++) {
+    int i = acharLocal(v[j].id);
+    if (i < 0 || !libstatus_tipo_igual(itens[i].tipo, v[j].tipo) ||
+        !libstatus_nome(v[j].status) || v[j].ms < 0 ||
+        (itens[i].statusPendente && strcmp(itens[i].statusDono, dono)) ||
+        ((itens[i].statusPendente || v[j].pendente) && v[j].ms <= itens[i].statusMs) ||
+        (itens[i].status == v[j].status && itens[i].statusMs == v[j].ms && !itens[i].statusPendente)) continue;
+    antes[alterados].i = i; antes[alterados].status = itens[i].status;
+    antes[alterados].pending = itens[i].statusPendente; antes[alterados].ms = itens[i].statusMs;
+    memcpy(antes[alterados].owner, itens[i].statusDono, sizeof antes[alterados].owner);
+    alterados++;
+    itens[i].status = v[j].status; itens[i].statusMs = v[j].ms;
+    itens[i].statusPendente = 0; itens[i].statusDono[0] = 0;
+  }
+  if (alterados && !gravar()) {
+    for (int j = alterados - 1; j >= 0; j--) {
+      int i = antes[j].i;
+      itens[i].status = antes[j].status; itens[i].statusMs = antes[j].ms;
+      itens[i].statusPendente = antes[j].pending;
+      memcpy(itens[i].statusDono, antes[j].owner, sizeof itens[i].statusDono);
+    }
+    free(antes); return -1;
+  }
+  free(antes);
+  if (alterados) revisao++;
+  return alterados;
 }
 
 // Recorta o proximo campo ate o TAB, avanca `p` e devolve o inicio. Escreve NUL
@@ -201,12 +391,36 @@ void salvos_iniciar(void) {
 
 static void lerBuffer(char *b) {
   char *linha, *prox;
-  for (linha = b; linha && *linha && nItens < SALVOS_MAX; linha = prox) {
+  for (linha = b; linha && *linha; linha = prox) {
     char *p, *id, *tipo, *quando, *nota, *meta, *poster, *titulo;
     char *fim = strchr(linha, '\n');
     prox = fim ? fim + 1 : NULL;
     if (fim) *fim = 0;
+    if (!strncmp(linha, "#status\t", 8)) {
+      char *q = linha + 8, *idStatus = campo(&q), *estado = campo(&q), *ms = campo(&q);
+      char *pending = campo(&q), *owner = campo(&q);
+      char *endStatus, *endMs;
+      int i = acharLocal(idStatus);
+      long s; long long quandoStatus;
+      errno = 0; s = strtol(estado, &endStatus, 10);
+      if (errno || endStatus == estado || *endStatus) continue;
+      errno = 0; quandoStatus = strtoll(ms, &endMs, 10);
+      if (errno || endMs == ms || *endMs) continue;
+      if (i >= 0 && s >= SALVOS_PLANEJADO && s <= SALVOS_ABANDONADO && quandoStatus >= 0 &&
+          (!itens[i].status || quandoStatus > itens[i].statusMs)) {
+        itens[i].status = (int)s;
+        itens[i].statusMs = quandoStatus;
+        if (!strcmp(pending, "1") && owner[0] && strlen(owner) < sizeof itens[i].statusDono) {
+          int valido = 1;
+          for (const unsigned char *p = (const unsigned char *)owner; *p; p++)
+            if (!isalnum(*p) && *p != '-' && *p != '_' && *p != '.') valido = 0;
+          if (valido) { itens[i].statusPendente = 1; snprintf(itens[i].statusDono, sizeof itens[i].statusDono, "%s", owner); }
+        }
+      }
+      continue;
+    }
     if (linha[0] == '#' || !linha[0]) continue;
+    if (nItens >= SALVOS_MAX) continue;
     p = linha;
     id     = campo(&p);
     tipo   = campo(&p);
@@ -272,7 +486,6 @@ void salvos_migracao_conta_feita(void) {
   dados_gravar(SALVOS_MIGRACAO, marca);
 }
 
-static void (*aoDefinir)(const CatItem *ci, int salvo);
 void salvos_ao_definir(void (*f)(const CatItem *ci, int salvo)) { aoDefinir = f; }
 
 static int definir(const CatItem *ci, int salvo, int gesto) {

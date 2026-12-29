@@ -11,6 +11,8 @@
 #include "dados.h"
 #include "js.h"
 #include "jsw.h"
+#include <errno.h>
+#include <math.h>
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -52,6 +54,8 @@ typedef struct {
   unsigned long long revision;  // Local library snapshot identity, independent of wall time.
   char nome[160];
   int destinos;       // Pending watched destinations; zero keeps local evidence.
+  int status;
+  long long statusMs;
   char poster[NV_ARTE_URL_MAX];   // o de CatItem.poster (#433); o arquivo e texto com TAB
 } Ent;
 
@@ -143,28 +147,31 @@ static void nomeArquivo(char *d, size_t tam) {
 }
 
 // So com a trava.
-static void gravar(void) {
+static int gravar(void) {
   char arq[128], *buf, *p;
   size_t tam = 64;
   int i;
   for (i = 0; i < nEnt; i++) tam += sizeof(Ent) + 64;   // linha <= campos + TABs
   buf = (char *)malloc(tam);
-  if (!buf) return;
+  int ok;
+  if (!buf) return 0;
   p = buf;
   *p = 0;
   for (i = 0; i < nEnt; i++) {
     const Ent *e = &ents[i];
     int k = snprintf(p, tam - (size_t)(p - buf),
-                     "%c\t%c\t%d\t%d\t%s\t%s\t%d\t%d\t%lld\t%lld\t%s\t%s\t%d\n",
+                     "%c\t%c\t%d\t%d\t%s\t%s\t%d\t%d\t%lld\t%lld\t%s\t%s\t%d\t%d\t%lld\n",
                      e->sup, e->op, e->conf, e->perfil, e->id, e->tipo,
-                     e->temp, e->ep, e->ms, e->confMs, e->nome, e->poster, e->destinos);
+                     e->temp, e->ep, e->ms, e->confMs, e->nome, e->poster, e->destinos,
+                     e->status, e->statusMs);
     if (k < 0 || (size_t)k >= tam - (size_t)(p - buf)) break;
     p += k;
   }
   nomeArquivo(arq, sizeof arq);
-  if (nEnt) dados_gravar(arq, buf);
-  else dados_apagar(arq);
+  if (nEnt) ok = dados_gravar(arq, buf);
+  else ok = dados_apagar(arq);
   free(buf);
+  return ok;
 }
 
 static int caber(int n) {
@@ -188,12 +195,12 @@ static void lerArquivo(void) {
   b = dados_ler(arq);
   if (!b) return;
   for (linha = b; linha && *linha;) {
-    char *fim = strchr(linha, '\n'), *c[13];
+    char *fim = strchr(linha, '\n'), *c[15];
     int k = 0;
     if (fim) *fim = 0;
     c[k++] = linha;
     { char *q;
-      for (q = linha; *q && k < 13; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
+      for (q = linha; *q && k < 15; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
     if (k >= 10 && (c[0][0] == 'V' || c[0][0] == 'L') &&
         (c[1][0] == '+' || c[1][0] == '-') && c[4][0] && caber(nEnt + 1)) {
       Ent *e = &ents[nEnt];
@@ -211,6 +218,16 @@ static void lerArquivo(void) {
       if (k > 10) snprintf(e->nome, sizeof e->nome, "%s", c[10]);
       if (k > 11) snprintf(e->poster, sizeof e->poster, "%s", c[11]);
       e->destinos = k > 12 ? atoi(c[12]) : (e->conf ? 0 : VISTO_CONTA);
+      if (k > 14) {
+        char *endStatus, *endMs;
+        long s; long long ms;
+        errno = 0; s = strtol(c[13], &endStatus, 10);
+        if (!errno && endStatus != c[13] && !*endStatus && s >= SALVOS_PLANEJADO && s <= SALVOS_ABANDONADO) {
+          errno = 0; ms = strtoll(c[14], &endMs, 10);
+          if (!errno && endMs != c[14] && !*endMs && ms > 0) { e->status = (int)s; e->statusMs = ms; }
+        }
+      }
+      if (!libstatus_nome(e->status) || e->statusMs <= 0) { e->status = 0; e->statusMs = 0; }
       if (e->sup == 'L') e->revision = ++libraryRevision;
       if (e->perfil > 0) nEnt++;
     }
@@ -287,6 +304,7 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
   }
   if (sup == 'L') x->revision = ++libraryRevision;
   x->op = op;
+  if (sup == 'L' && op == '-') { x->status = 0; x->statusMs = 0; }
   x->conf = 0;
   x->destinos = VISTO_CONTA;
   x->confMs = 0;
@@ -351,6 +369,62 @@ int contapend_lista(const char *imdb, const char *tipo, const char *nome,
   }
   pthread_mutex_unlock(&trava);
   return k;
+}
+
+static int listaStatusNoEscopo(const char *imdb, const char *tipo, const char *nome,
+                           const char *poster, int status, long long statusMs,
+                           const char *dono, int perfil) {
+  char id[24];
+  int i, existed, nAntes;
+  Ent anterior;
+  if (!libstatus_nome(status) || statusMs <= 0 || perfil < 1 || !dono || !dono[0]) return -1;
+  idLista(imdb, id, sizeof id);
+  if (!id[0]) return -1;
+  pthread_mutex_lock(&trava);
+  if (!sessao_logada() || perfis_ativo() != perfil || strcmp(sessao_usuario(), dono) ||
+      !garantir() || strcmp(usuario, dono)) { pthread_mutex_unlock(&trava); return -1; }
+  i = achar('L', perfil, id, 0, 0);
+  existed = i >= 0;
+  if (existed && ents[i].op == '+' && ents[i].status &&
+      (ents[i].status == status || ents[i].statusMs >= statusMs)) {
+    pthread_mutex_unlock(&trava); return 0;
+  }
+  nAntes = nEnt;
+  if (existed) anterior = ents[i];
+  else if (nEnt >= CONTAPEND_MAX) { pthread_mutex_unlock(&trava); return -1; }
+  registrar('L', perfil, id, tipo, 0, 0, '+', nome, poster, contapend_agora_ms());
+  i = achar('L', perfil, id, 0, 0);
+  if (i < 0) { pthread_mutex_unlock(&trava); return -1; }
+  ents[i].status = status; ents[i].statusMs = statusMs;
+  ents[i].revision = ++libraryRevision; ents[i].conf = 0; ents[i].destinos = VISTO_CONTA;
+  if (!gravar()) {
+    if (existed) ents[i] = anterior;
+    else nEnt = nAntes;
+    pthread_mutex_unlock(&trava); return -1;
+  }
+  pthread_mutex_unlock(&trava);
+  return 1;
+}
+
+int contapend_lista_status_escopo(const char *imdb, const char *tipo, const char *nome,
+                           const char *poster, int status, long long statusMs,
+                           const char *dono, int perfil) {
+  uint64_t sessao = nv_perfil_sessao_ler();
+  int r;
+  // Lock order matches the journal's other session-bound writes: session,
+  // then journal. Profile/logout cannot advance while the intent is written.
+  if (!nv_perfil_sessao_travar(sessao)) return -1;
+  r = listaStatusNoEscopo(imdb, tipo, nome, poster, status, statusMs, dono, perfil);
+  nv_perfil_sessao_destravar();
+  return r;
+}
+
+int contapend_lista_status(const char *imdb, const char *tipo, const char *nome,
+                           const char *poster, int status, long long statusMs) {
+  char dono[80];
+  snprintf(dono, sizeof dono, "%s", sessao_logada() ? sessao_usuario() : "");
+  return contapend_lista_status_escopo(imdb, tipo, nome, poster, status, statusMs,
+                                      dono, perfis_ativo());
 }
 
 long long contapend_gesto(const char *imdb, const char *tipo, const VistoPar *pares, int n,
@@ -634,6 +708,75 @@ static long long instanteMs(const char *ini, const char *fim, const char *chave)
   return (long long)(d < 1e12 ? d * 1000.0 : d);
 }
 
+static int statusRemoto(const char *p, const char *f, double *ms) {
+  char s[32], raw[96], decoded[96], *end;
+  const char *v;
+  int status = js_texto_raiz_em(p, f, "status", s, sizeof s) ? libstatus_ler(s) : 0;
+  *ms = 0;
+  if (!js_bruto_raiz_em(p, f, "status_updated_at", raw, sizeof raw) || !strcmp(raw, "null"))
+    if (!js_bruto_raiz_em(p, f, "statusUpdatedAt", raw, sizeof raw)) return status;
+  v = raw;
+  if (*v == '"') {
+    if (!js_cadeia(v, decoded, sizeof decoded)) return status;
+    v = decoded;
+  }
+  *ms = strtod(v, &end);
+  while (isspace((unsigned char)*end)) end++;
+  if (end == v || *end || !isfinite(*ms)) *ms = 0;
+  return status;
+}
+
+static int statusPrecisa(const char *p, const char *f, const Ent *e) {
+  double remotoMs;
+  int remoto;
+  if (!e || !e->status) return 0;
+  remoto = statusRemoto(p, f, &remotoMs);
+  return !remoto || (double)e->statusMs > remotoMs ||
+         ((double)e->statusMs == remotoMs && e->status != remoto);
+}
+
+// A linha REMOTA de volta, no formato toRemoteItem do web. Os valores que
+// existem vao CRUS (o que veio, volta igual); os que faltam ganham o padrao do
+// web. `buf` tem o tamanho da linha inteira, entao nenhum valor deixa de caber.
+static void emitirLinha(Jsw *w, const char *p, const char *f, char *buf, size_t tam,
+                        long long addedMs, const Ent *status) {
+  static const struct { const char *chave, *padrao; } campos[] = {
+    { "content_id", NULL }, { "content_type", "\"movie\"" }, { "name", NULL },
+    { "poster", "null" }, { "poster_shape", "\"POSTER\"" }, { "background", "null" },
+    { "description", "\"\"" }, { "release_info", "\"\"" }, { "imdb_rating", "null" },
+    { "genres", "[]" }, { "addon_base_url", "null" },
+  };
+  unsigned i;
+  jsw_obj_ini(w);
+  for (i = 0; i < sizeof campos / sizeof *campos; i++) {
+    jsw_chave(w, campos[i].chave);
+    if (js_bruto(p, f, campos[i].chave, buf, tam)) { jsw_bruto(w, buf); continue; }
+    if (!strcmp(campos[i].chave, "name")) {
+      if (js_bruto(p, f, "title", buf, tam)) jsw_bruto(w, buf);
+      else jsw_str(w, "Untitled");
+      continue;
+    }
+    jsw_bruto(w, campos[i].padrao);
+  }
+  // `logo` e coluna da tabela e o web nao manda; se veio, volta.
+  if (js_bruto(p, f, "logo", buf, tam)) { jsw_chave(w, "logo"); jsw_bruto(w, buf); }
+  // status/status_updated_at: o web (toRemoteItem, savedLibrarySyncService.js)
+  // SEMPRE manda as duas chaves — nulo quando nao ha status valido. Sem elas,
+  // cada push do jornal regravava a linha remota SEM status e apagava na conta
+  // o "watching"/"completed" que outro aparelho (ou a automacao do web,
+  // libraryStatusRules) tinha posto. Os valores vao crus, como os demais.
+  jsw_chave(w, "status");
+  if (statusPrecisa(p, f, status)) jsw_str(w, libstatus_nome(status->status));
+  else if (js_bruto_raiz_em(p, f, "status", buf, tam)) jsw_bruto(w, buf); else jsw_nulo(w);
+  jsw_chave(w, "status_updated_at");
+  if (statusPrecisa(p, f, status)) jsw_int(w, status->statusMs);
+  else if ((js_bruto_raiz_em(p, f, "status_updated_at", buf, tam) && strcmp(buf, "null")) ||
+      js_bruto_raiz_em(p, f, "statusUpdatedAt", buf, tam)) jsw_bruto(w, buf);
+  else jsw_nulo(w);
+  jsw_ci(w, "added_at", addedMs > 0 ? addedMs : contapend_agora_ms());
+  jsw_obj_fim(w);
+}
+
 static void emitirNovo(Jsw *w, const Ent *e) {
   jsw_obj_ini(w);
   jsw_cs(w, "content_id", e->id);
@@ -647,8 +790,8 @@ static void emitirNovo(Jsw *w, const Ent *e) {
   jsw_chave(w, "imdb_rating"); jsw_nulo(w);
   jsw_chave(w, "genres"); jsw_arr_ini(w); jsw_arr_fim(w);
   jsw_chave(w, "addon_base_url"); jsw_nulo(w);
-  jsw_chave(w, "status"); jsw_nulo(w);
-  jsw_chave(w, "status_updated_at"); jsw_nulo(w);
+  jsw_chave(w, "status"); if (e->status) jsw_str(w, libstatus_nome(e->status)); else jsw_nulo(w);
+  jsw_chave(w, "status_updated_at"); if (e->status) jsw_int(w, e->statusMs); else jsw_nulo(w);
   jsw_ci(w, "added_at", e->ms);
   jsw_obj_fim(w);
 }
@@ -673,6 +816,27 @@ static int naLista(const Paginas *pg, const char *id) {
   }
   return 0;
 }
+
+// 1: desired status verified; 2: a newer remote status wins; 0: unverified.
+static int statusConferido(const Paginas *pg, const Ent *e) {
+  for (int i = 0; i < pg->nPag; i++) {
+    for (const char *p = js_raiz_array(pg->pag[i]); p; p = js_prox(js_fim(p))) {
+      const char *f = js_fim(p);
+      char cid[64], id[24]; double ms;
+      if (!js_texto(p, f, "content_id", cid, sizeof cid)) continue;
+      idLista(cid, id, sizeof id);
+      if (!strcmp(id, e->id)) {
+        int status = statusRemoto(p, f, &ms);
+        if (!status || ms < (double)e->statusMs) return 0;
+        if (status == e->status) return 1;
+        return ms > (double)e->statusMs ? 2 : 0;
+      }
+    }
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- lista
 
 static void iniciarLoteLista(Jsw *w, int perfil, const char *chave) {
   jsw_iniciar(w);
@@ -704,13 +868,16 @@ static int enviarLoteLista(const CpPedido *pedido, int perfil, const char *fn,
 }
 
 // Per-item library mutations matching SavedLibrarySyncService in the reference:
-// pull the remote snapshot to respect newer remote edits, then send only new
-// items via sync_push_library_items and deletions via sync_delete_library_items
-// (batches of CP_PAG). Never calls sync_push_library (full-list replace).
+// pull the remote snapshot to preserve metadata and resolve newer remote edits,
+// then send only changed/new items via sync_push_library_items and deletions
+// via sync_delete_library_items (batches of CP_PAG). Never calls
+// sync_push_library (full-list replace).
 static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent *ops, int n) {
   Paginas pg;
   Jsw w;
-  int i, remoto, tirados = 0, novos = 0, st = 0, lote = 0;
+  char *buf = NULL;
+  size_t bufTam = 0;
+  int i, remoto, tirados = 0, novos = 0, statusMudados = 0, st = 0, lote = 0;
   int pushOk = 0, delOk = 0, pushErr = 0, delErr = 0;
   char *usado;
 
@@ -718,18 +885,18 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
   if (remoto < 0) return -1;
 
   // Empty remote snapshot with a non-empty cached copy: refuse to push or
-  // confirm deletes so a bogus empty pull cannot overwrite existing remote
-  // data or drop pending removals.
+  // confirm deletes so a bogus empty pull cannot overwrite metadata or drop
+  // pending removals.
   if (remoto == 0) {
     long q = 0;
     char *c = contacache_ler(CC_BIBLIOTECA, perfil, usu, &q);
-    int cLen = 0;
+    int k = 0;
     const char *p;
-    for (p = c ? js_raiz_array(c) : NULL; p; p = js_prox(js_fim(p))) cLen++;
+    for (p = c ? js_raiz_array(c) : NULL; p; p = js_prox(js_fim(p))) k++;
     free(c);
-    if (cLen > 0) {
+    if (k > 0) {
       printf("[sync] lista perfil %d: conta respondeu vazia e a copia tem %d; "
-             "nada sobe\n", perfil, cLen);
+             "nada sobe\n", perfil, k);
       fflush(stdout);
       paginasLivrar(&pg);
       return -1;
@@ -739,25 +906,30 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
   usado = (char *)calloc((size_t)n + 1, 1);
   if (!usado) { paginasLivrar(&pg); return -1; }
 
-  // Pass 1: classify each local intent against all remote rows so duplicate
-  // rows with a newer re-add always win over an older local delete.
+  // Pass 1: classify each local intent against the remote rows. Duplicate
+  // remote rows for one normalized id are all resolved before any write so a
+  // newer row always wins over an older local intent.
   for (i = 0; i < pg.nPag; i++) {
     const char *p;
     for (p = js_raiz_array(pg.pag[i]); p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
       char cid[64], id[24];
       long long added;
-      int idx;
+      int k;
       if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
       idLista(cid, id, sizeof id);
-      idx = indiceOp(ops, n, id);
-      if (idx < 0) continue;
-      if (ops[idx].op == '-') {
+      k = indiceOp(ops, n, id);
+      if (k < 0) continue;
+      if (ops[k].op == '-') {
         added = instanteMs(p, f, "added_at");
-        if (added > ops[idx].ms) usado[idx] = 2; // re-added remotely later
-        else if (usado[idx] != 2) usado[idx] = 1;
-      } else if (usado[idx] != 2) {
-        usado[idx] = 1; // '+' already present remotely
+        if (added > ops[k].ms) usado[k] = 2; // re-added remotely later
+        else if (usado[k] != 2) usado[k] = 1;
+      } else {
+        double msRemoto;
+        int stRemoto = statusRemoto(p, f, &msRemoto);
+        if (usado[k] != 2) usado[k] = 1;
+        if (ops[k].status && stRemoto && msRemoto > (double)ops[k].statusMs && stRemoto != ops[k].status)
+          usado[k] = 2; // newer remote status wins
       }
     }
   }
@@ -766,11 +938,13 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
     for (p = js_raiz_array(pg.pag[i]); p; p = js_prox(js_fim(p))) {
       const char *f = js_fim(p);
       char cid[64], id[24];
-      int idx;
+      int k;
       if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
       idLista(cid, id, sizeof id);
-      idx = indiceOp(ops, n, id);
-      if (idx >= 0 && ops[idx].op == '-' && usado[idx] == 1) tirados++;
+      k = indiceOp(ops, n, id);
+      if (k < 0 || usado[k] != 1) continue;
+      if (ops[k].op == '-') tirados++;
+      else if (statusPrecisa(p, f, &ops[k])) statusMudados++;
     }
   }
   for (i = 0; i < n; i++)
@@ -780,7 +954,7 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
     for (i = 0; i < n; i++) if (usado[i] == 2) superar(usu, &ops[i]);
   }
 
-  if (!tirados && !novos) {
+  if (!tirados && !novos && !statusMudados) {
     if (!pedidoAtual(pedido)) { free(usado); paginasLivrar(&pg); return -1; }
     for (i = 0; i < n; i++) if (usado[i] != 2) confirmar(usu, &ops[i], 1, VISTO_CONTA);
     printf("[sync] lista perfil %d: conta %d, nada a mudar\n", perfil, remoto);
@@ -789,9 +963,40 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
     return n;
   }
 
-  // Pass 2: push only new items in CP_PAG batches.
-  if (novos) {
+  // Pass 2: push only updated existing rows and new items in CP_PAG batches.
+  if (statusMudados || novos) {
     lote = 0;
+    for (i = 0; i < pg.nPag && !pushErr; i++) {
+      const char *p;
+      for (p = js_raiz_array(pg.pag[i]); p && !pushErr; p = js_prox(js_fim(p))) {
+        const char *f = js_fim(p);
+        char cid[64], id[24];
+        int k;
+        size_t lin;
+        if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
+        idLista(cid, id, sizeof id);
+        k = indiceOp(ops, n, id);
+        if (k < 0 || ops[k].op != '+' || usado[k] != 1 || !statusPrecisa(p, f, &ops[k])) continue;
+        lin = (size_t)(f - p) + 1;
+        if (lin > bufTam) {
+          char *nb = (char *)realloc(buf, lin);
+          if (!nb) {
+            if (lote) jsw_livre(&w);
+            free(buf); free(usado); paginasLivrar(&pg);
+            return -1;
+          }
+          buf = nb; bufTam = lin;
+        }
+        if (!lote) iniciarLoteLista(&w, perfil, "p_items");
+        emitirLinha(&w, p, f, buf, bufTam, instanteMs(p, f, "added_at"), &ops[k]);
+        lote++;
+        if (lote == CP_PAG) {
+          if (!enviarLoteLista(pedido, perfil, "sync_push_library_items", &w, lote, &st)) pushErr = 1;
+          else pushOk += lote;
+          lote = 0;
+        }
+      }
+    }
     for (i = 0; i < n && !pushErr; i++) {
       if (ops[i].op != '+' || usado[i] != 0) continue;
       if (!lote) iniciarLoteLista(&w, perfil, "p_items");
@@ -807,6 +1012,8 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
       if (!enviarLoteLista(pedido, perfil, "sync_push_library_items", &w, lote, &st)) pushErr = 1;
       else pushOk += lote;
     }
+    free(buf);
+    buf = NULL;
     if (pushErr) {
       free(usado); paginasLivrar(&pg);
       return -1;
@@ -822,11 +1029,11 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
       for (p = js_raiz_array(pg.pag[i]); p && !delErr; p = js_prox(js_fim(p))) {
         const char *f = js_fim(p);
         char cid[64], ctype[32], id[24];
-        int idx;
+        int k;
         if (!js_texto(p, f, "content_id", cid, sizeof cid) || !cid[0]) continue;
         idLista(cid, id, sizeof id);
-        idx = indiceOp(ops, n, id);
-        if (idx < 0 || ops[idx].op != '-' || usado[idx] != 1) continue;
+        k = indiceOp(ops, n, id);
+        if (k < 0 || ops[k].op != '-' || usado[k] != 1) continue;
         if (!js_texto(p, f, "content_type", ctype, sizeof ctype) || !ctype[0])
           snprintf(ctype, sizeof ctype, "%s", "movie");
         if (!lote) iniciarLoteLista(&w, perfil, "p_keys");
@@ -870,6 +1077,10 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
       if (present != (ops[i].op == '+')) {
         usado[i] = 0;
         incomplete = 1;
+      } else if (present && ops[i].status) {
+        int status = statusConferido(&v, &ops[i]);
+        usado[i] = (char)status;
+        if (!status) incomplete = 1;
       } else usado[i] = 1;
     }
     printf("[sync] lista perfil %d: conferido %d linhas; %d de %d salvos "
@@ -878,7 +1089,10 @@ static int enviarLista(const CpPedido *pedido, const char *usu, int perfil, Ent 
     fflush(stdout);
     paginasLivrar(&v);
   }
-  for (i = 0; i < n; i++) if (usado[i] == 1) confirmar(usu, &ops[i], 1, VISTO_CONTA);
+  for (i = 0; i < n; i++) {
+    if (usado[i] == 1) confirmar(usu, &ops[i], 1, VISTO_CONTA);
+    else if (usado[i] == 2) superar(usu, &ops[i]);
+  }
   free(usado);
   return incomplete ? -1 : n;
 }

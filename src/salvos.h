@@ -34,6 +34,7 @@
 #define NV_SALVOS_H
 
 #include "catalogo.h"
+#include "libstatus.h"
 #include <stddef.h>
 
 // Teto da lista local. ERA 300 EM VETOR ESTATICO, e o 301o titulo salvo era
@@ -56,6 +57,10 @@ typedef struct {
   char meta[96];      // "2002" ou "2022 · 3 temporadas", como vem do catalogo
   int  nota;          // imdb_rating em porcentagem; 0 = desconhecida
   long long quandoS;  // time(NULL) do salvamento, para "Salvo há 2 horas"
+  int status;         // estado local; antigo sem estado = SALVOS_PLANEJADO
+  long long statusMs; // instante da ultima alteracao, em milissegundos
+  int statusPendente; // status ainda precisa entrar no jornal desta conta
+  char statusDono[80]; // ID da conta, nunca token
 } SalvoItem;
 
 // Qual perfil a lista em memoria representa (padrao 1). Trocar de perfil
@@ -83,6 +88,32 @@ const SalvoItem *salvos_item(int i);        // NULL fora da faixa
 // pela biblioteca da conta: para "este titulo esta salvo?" na interface, o
 // certo continua sendo `CatItem.naLista`, que funde as tres fontes.
 int  salvos_tem(const char *imdb);
+// Existing saved title only. A stale or unchanged update has no effect.
+// Returns 1 for a saved change, 0 for no change, -1 for a storage failure.
+// The account journal integration must accompany any UI caller.
+int salvos_status(const char *imdb);
+int salvos_status_definir(const char *imdb, int status, long long ms);
+// Account-bound version: the local record is durable before queueing. Failed
+// queueing remains pending, bound to `dono`, for a later retry.
+int salvos_status_definir_conta(const char *imdb, int status, long long ms, const char *dono);
+// Save/update or remove a title and its local status durably on disk first.
+// status == 0 removes from the local list (notifying account removal only after
+// disk write succeeds). status 1..5 inserts (if absent) or updates monotonically
+// with pending retry bound to `dono`. Returns 1 changed, 0 unchanged, -1 error.
+int salvos_status_salvar_conta(const CatItem *ci, int status, long long ms, const char *dono);
+void salvos_status_ao_registrar(int (*registrar)(const SalvoItem *item));
+int salvos_status_reenviar(const char *dono);
+// Applies an automatic watch-activity transition only when `tipo` matches the
+// saved row's content type and the activity is newer (or watching->completed
+// tie-break). Returns 1 changed, 0 unchanged/mismatched, -1 storage/owner error.
+int salvos_status_aplicar_auto_conta(const char *imdb, const char *tipo,
+                                     const LibStatusAtividade *at,
+                                     const char *dono);
+typedef struct { const char *id; int status; long long ms; int pendente; const char *tipo; } SalvoStatusRemoto;
+// A remote status replaces an acknowledged local status. For pending local
+// changes it wins only when newer; another account's pending work is retained.
+// Returns -1 on disk failure.
+int salvos_status_mesclar(const SalvoStatusRemoto *v, int n, const char *dono);
 
 // Poe ou tira o titulo da lista local e GRAVA. Idempotente nos dois sentidos.
 // Devolve 1 se a lista mudou.

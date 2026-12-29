@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <ctype.h>
+#include <math.h>
 
 extern void salvos_remover_remoto(const char *) NV_PERFIL_OPCIONAL;
 // Mach-O: weak_import indefinido nao resolve num link estatico (ver
@@ -93,6 +95,20 @@ static long long instante(const char *ini, const char *fim, const char *chave) {
   // aplica ao `last_watched`, e pelo mesmo motivo: 1e12 ms e setembro de 2001,
   // entao qualquer valor abaixo disso so faz sentido em segundos.
   return (long long)(d < 1e12 ? d * 1000.0 : d);
+}
+
+static long long instanteStatus(const char *ini, const char *fim) {
+  char raw[96], texto[96], *end;
+  const char *p; double d;
+  if (!js_bruto_raiz_em(ini, fim, "status_updated_at", raw, sizeof raw) || !strcmp(raw, "null"))
+    if (!js_bruto_raiz_em(ini, fim, "statusUpdatedAt", raw, sizeof raw)) return 0;
+  p = raw;
+  if (*p == '"') { if (!js_cadeia(p, texto, sizeof texto)) return 0; p = texto; }
+  if (!strcmp(p, "true")) return 1;
+  d = strtod(p, &end);
+  while (isspace((unsigned char)*end)) end++;
+  if (end == p || *end || !isfinite(d) || d <= 0 || d >= 9223372036854775808.0) return 0;
+  return (long long)d;
 }
 
 // "Filme · Drama · Crime". Os generos NAO sao traduzidos aqui: desc_genero_pt
@@ -216,6 +232,8 @@ int contalib_ler_biblioteca(const char *json) {
     d->nota = (int)(js_num(p, f, "imdb_rating", 0.0) * 10.0 + 0.5);
     if (d->nota < 0 || d->nota > 100) d->nota = 0;
     d->addedMs = instante(p, f, "added_at");
+    if (js_texto_raiz_em(p, f, "status", t, sizeof t)) d->status = libstatus_ler(t);
+    if (d->status) d->statusMs = instanteStatus(p, f);
     // `poster_shape` e `addon_base_url` sao LIDOS pelo web e nao tem onde
     // morar aqui: a grade da biblioteca e 2:3 fixa (NV_BIB_POSTER_H) e o
     // detalhe pergunta fontes a todos os addons instalados, nao a um so.
