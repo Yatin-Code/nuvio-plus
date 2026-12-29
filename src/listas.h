@@ -180,10 +180,11 @@ long long lst_hora_ms(void);
 // pedido nenhum — nem se a copia guardada mudou no meio (outro aparelho mexeu):
 // a conta e contra o retrato inicial, e o que o upstream conserta. Entrada com
 // `inicial < 0` (retrato desconhecido) e lista que a copia da credencial ATUAL
-// nao conhece nao saem em pedido; se havia diferenca e nenhuma pôde sair, o
-// devolve e -1 (escolhedor vencido — troca de conta, logout). Sincrono:
+// nao conhece nao saem em pedido; uma lista vencida ou qualquer falha HTTP
+// devolve -1 e interrompe os pedidos seguintes. Os anteriores confirmados
+// continuam aplicados. Sincrono:
 // chamar de fio de trabalho, nunca do laco de desenho. Devolve quantos POSTs
-// sairam; -1 sem credencial, sem id de item ou com credencial trocada no meio.
+// confirmados; -1 em falha, sem credencial, sem id de item ou troca de sessao.
 // ADD e POST /users/me/lists/<id>/items e REMOVE .../items/remove, como o web.
 typedef struct { long traktId; int inicial, desejada; } LstMembro;
 int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, int n);

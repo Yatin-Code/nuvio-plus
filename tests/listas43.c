@@ -145,6 +145,7 @@ static int atividadeFalha, respostaInvalida;
 static int itensComedia2;             // outro aparelho mexeu na Comedia
 static char postLog[8][240];
 static int nPost;
+static int postFalhaNumero;
 static void (*postGatilho)(void);     // dispara no meio da escrita (logout etc.)
 
 // PORTAO DOS ITENS: segura os pedidos de /items/ ate o teste ABRIR (e conta
@@ -182,7 +183,7 @@ static void portaoEsperar(const char *url) {
 
 static void redeIniciar(void) {
   pthread_mutex_lock(&redeTrava);
-  nReq = 0; nPost = 0; atividadeFalha = 0; listasStatus = 200;
+  nReq = 0; nPost = 0; postFalhaNumero = 0; atividadeFalha = 0; listasStatus = 200;
   listasResposta = NULL; itensComedia2 = 0;
   portaoSegurar = 0; portaoAberto = 0; portaoChegados = 0; portaoParaleloOk = 0;
   postGatilho = NULL;
@@ -238,7 +239,7 @@ char *rede_postar_st(const char *url, int s, const char *const *c, const char *c
     snprintf(postLog[nPost++], sizeof postLog[0], "%s %s", url, corpo ? corpo : "");
   pthread_mutex_unlock(&redeTrava);
   if (postGatilho) { void (*g)(void) = postGatilho; postGatilho = NULL; g(); }
-  if (st) *st = 201;
+  if (st) *st = postFalhaNumero == nPost ? 500 : 201;
   return strdup("{}");
 }
 char *rede_apagar(const char *url, int s, const char *const *c, int *st) {
@@ -517,6 +518,19 @@ int main(void) {
             !strstr(postLog[1], "/remove"),
             "add na lista 2 e POST /items: %.200s", postLog[1]);
     CONFERE(strstr(postLog[0], "/remove"), "remove continua /items/remove");
+  }
+  { LstMembro m[2] = { { 1049904, 1, 0 }, { 2200311, 0, 1 } };
+    redeIniciar(); postFalhaNumero = 1;
+    int r = lst_membro_aplicar("tt0133093", "movie", m, 2);
+    CONFERE(r == -1 && nPost == 1, "falha no primeiro POST interrompe sem sucesso parcial (r=%d posts=%d)", r, nPost);
+    redeIniciar(); postFalhaNumero = 2;
+    r = lst_membro_aplicar("tt0133093", "movie", m, 2);
+    CONFERE(r == -1 && nPost == 2, "falha no segundo POST e comunicada (r=%d posts=%d)", r, nPost);
+    redeIniciar();
+    { LstMembro vencida[2] = { { 999000, 0, 1 }, { 2200311, 0, 1 } };
+      r = lst_membro_aplicar("tt0133093", "movie", vencida, 2);
+      CONFERE(r == -1 && nPost == 0, "lista vencida nao vira sucesso parcial (r=%d posts=%d)", r, nPost);
+    }
   }
   // Serie usa o corpo "shows"; nada a mudar = nenhum pedido.
   redeIniciar();

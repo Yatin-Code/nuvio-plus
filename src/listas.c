@@ -1569,7 +1569,7 @@ int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, i
     pthread_mutex_lock(&trava);
     int conhecida = !donoMudou(dono) && !strcmp(arquivoLido, dono) && lstListaAchar(v[i].traktId) >= 0;
     pthread_mutex_unlock(&trava);
-    if (!conhecida) continue;                // lista de outra credencial: nunca
+    if (!conhecida) return -1;              // selecao vencida nao pode parecer salva
     // PARIDADE DO WEB (applyMembershipChangesInternal): ADD e POST /items,
     // REMOVE e POST /items/remove — nao existe "items/add" no Trakt.
     snprintf(url, sizeof url, "https://api.trakt.tv/users/me/lists/%ld/items%s",
@@ -1588,7 +1588,9 @@ int lst_membro_aplicar(const char *imdb, const char *tipo, const LstMembro *v, i
     }
     pthread_mutex_unlock(&trava);
     perfis_sessao_destravar();
-    if (!atual) return -1;
+    // Como no await do web, qualquer falha interrompe os proximos pedidos e
+    // avisa o chamador. O cache conserva apenas os POSTs ja confirmados.
+    if (!atual || st < 200 || st >= 300) return -1;
   }
   if (diffs && !pedidos) return -1;   // havia diferenca e nada pôde sair
   return pedidos;
