@@ -12,6 +12,28 @@
 #include "catalogo.h"
 #include "idbase.h"
 #include <string.h>
+#include <strings.h>
+
+// Como a referencia, episodio/temporada implica serie; aliases de serie sao
+// equivalentes e tipo desconhecido continua compativel.
+static inline int cw_frente_tipo_compat(const CatItem *a, const CatItem *b) {
+  int ta = 0, tb = 0;
+  if (a && (a->temporada > 0 || a->episodio > 0)) ta = 2;
+  else if (a && a->tipo[0]) {
+    if (!strcasecmp(a->tipo, "movie")) ta = 1;
+    else if (!strcasecmp(a->tipo, "series") || !strcasecmp(a->tipo, "show") ||
+             !strcasecmp(a->tipo, "tv") || !strcasecmp(a->tipo, "tvshow") ||
+             !strcasecmp(a->tipo, "anime")) ta = 2;
+  }
+  if (b && (b->temporada > 0 || b->episodio > 0)) tb = 2;
+  else if (b && b->tipo[0]) {
+    if (!strcasecmp(b->tipo, "movie")) tb = 1;
+    else if (!strcasecmp(b->tipo, "series") || !strcasecmp(b->tipo, "show") ||
+             !strcasecmp(b->tipo, "tv") || !strcasecmp(b->tipo, "tvshow") ||
+             !strcasecmp(b->tipo, "anime")) tb = 2;
+  }
+  return !ta || !tb || ta == tb;
+}
 
 // `novo` na frente, as outras obras na ordem em que estavam (a mesma obra em
 // outro episodio sai: uma serie entra uma vez), ate `max`. *mudou = 0 quando a
@@ -24,7 +46,9 @@ static inline int cw_frente_compor(const CatItem *atual, int n, const CatItem *n
   if (max < 1 || !novo->imdb[0]) return 0;
   saida[k++] = *novo;
   for (i = 0; i < n && k < max; i++) {
-    if (idbase_len(atual[i].imdb) == L && !strncmp(atual[i].imdb, novo->imdb, L)) continue;
+    if (idbase_len(atual[i].imdb) == L &&
+        !strncasecmp(atual[i].imdb, novo->imdb, L) &&
+        cw_frente_tipo_compat(&atual[i], novo)) continue;
     saida[k++] = atual[i];
   }
   if (k != n || atual[0].progresso != novo->progresso) *mudou = 1;

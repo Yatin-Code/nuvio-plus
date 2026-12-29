@@ -40,6 +40,7 @@
 #include <stdint.h>   /* uintptr_t: a geracao viaja no argumento do fio */
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <pthread.h>
 #include <time.h>
@@ -3018,9 +3019,13 @@ static int continuarLocal(CatItem *saida, int max) {
       if (repetido) continue;
     }
     // Uma serie com varios episodios gravados entra UMA vez, no mais recente.
+    // T155: filme e serie com o mesmo numero nao se fundem (o tipo separa).
+    // T156: a caixa do id ("TMDB:" x "tmdb:") tambem nao.
     for (j = 0; j < n; j++) {
       size_t L = idbase_len(saida[j].imdb);   // "kitsu:41370" inteiro, nao "kitsu"
-      if (L == strlen(r->contentId) && !strncmp(saida[j].imdb, r->contentId, L)) { repetido = 1; break; }
+      if (L == strlen(r->contentId) &&
+          !strncasecmp(saida[j].imdb, r->contentId, L) &&
+          !strcasecmp(saida[j].tipo, r->tipo)) { repetido = 1; break; }
     }
     if (repetido) continue;
     d = &saida[n];
@@ -3157,11 +3162,26 @@ static long long instanteDaConta(const CatItem *c) {
 // 1 quando os dois itens sao a MESMA OBRA. O teste e o de continuarLocal:
 // compara so a parte antes do ':', porque "tt123:4:9" e "tt123:1:2" sao dois
 // episodios da mesma serie e a fileira mostra a serie uma vez.
+//
+// T156 (watchedIdentityHotPath): a caixa nao cria outra obra — "TMDB:1399" do
+// celular e "tmdb:1399" daqui sao a mesma chave, como watchedIdentity.js
+// compara.
+//
+// T155 (watchedIdentityContentType): filme e serie NAO se fundem por id igual
+// — o TMDB numera filme e serie em espacos separados, e o "tmdb:1399" de um
+// nao e o do outro. Sem tipo conhecido dos dois lados, vale a regra antiga.
+//
+// T154 (watchProgressRepository #1815): o MESMO titulo com ids de fontes
+// diferentes — "tt..." do Trakt, "tmdb:..." da conta — e uma obra so quando os
+// dois lados ja carregam o id do TMDB (o catalogo traz moviedb_id; o trakt.c
+// le "ids"."tmdb" do /sync/playback). O tipo tambem vale aqui.
 static int mesmaObra(const CatItem *a, const CatItem *b) {
   char ia[24], ib[24];
+  int mesmoTipo = !(a->tipo[0] && b->tipo[0]) || !strcasecmp(a->tipo, b->tipo);
   prog_content_id(ia, sizeof ia, a->imdb, NULL, NULL);
   prog_content_id(ib, sizeof ib, b->imdb, NULL, NULL);
-  return ia[0] && !strcmp(ia, ib);
+  if (ia[0] && ib[0] && !strcasecmp(ia, ib)) return mesmoTipo;
+  return mesmoTipo && a->tmdb > 0 && a->tmdb == b->tmdb;
 }
 
 // Uma sugestao so supera progresso da mesma obra com conclusao posterior.
@@ -3305,7 +3325,7 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
       int j;
       for (j = 0; j < k && !r; j++)
         if (contRegs[j].episodio > 0 && strlen(contRegs[j].contentId) == L &&
-            !strncmp(contRegs[j].contentId, v[i].imdb, L)) r = &contRegs[j];
+            !strncasecmp(contRegs[j].contentId, v[i].imdb, L)) r = &contRegs[j];
       if (r && r->durSeg > 1.0 && r->lastWatchedMs > v[i].retomadoMs &&
           !(r->temporada == v[i].temporada && r->episodio == v[i].episodio) &&
           !(v[i].temporada > r->temporada ||

@@ -24,6 +24,16 @@ int ajustes_hist_conta(void) { return 1; }
 int ajustes_busca_cinemeta(void) { return 1; }
 int ajustes_busca_nuvio(void) { return 0; }   // #311: Primeiro (padrao)
 int ajustes_ocultar_filmes_vistos(void) { return 0; }    // #366: descoberta.c le o ajuste
+// Simbolos de producao que nasceram depois deste harness (ajustes.c, addons.c):
+// so para o link; nenhuma montagem aqui os exercita.
+int addons_identidade_recebida(const char *base, unsigned versao, uint64_t sessao,
+                               const char *corpo) {
+  (void)base; (void)versao; (void)sessao; (void)corpo; return 0;
+}
+int   ajustes_fonte_biblioteca(void) { return 0; }
+int   ajustes_itens_fileira(void) { return 12; }
+int   ajustes_nota_episodio(int fonte) { (void)fonte; return 0; }
+int   ajustes_ocultar_nao_lancados(void) { return 0; }
 #include "../src/descoberta.c"
 Uint32 SDL_GetTicks(void) { return 0; }
 #include <assert.h>
@@ -150,6 +160,9 @@ void  addons_manifesto_lido(int i, const char *corpo) { (void)i; (void)corpo; }
 char *rede_baixar(const char *u, int t)    { (void)u; (void)t; return NULL; }
 char *rede_baixar_com(const char *u, int t, const char *const *c) {
   (void)c; return rede_baixar(u, t); }
+char *rede_baixar_st(const char *url, int segundos, const char *const *cab, int *status) {
+  (void)segundos; (void)cab; if (status) *status = 0; return rede_baixar(url, 0);
+}
 int   arte_reserva_registrar(const char *url, const char *imdb, int poster) {
   (void)url; (void)imdb; (void)poster; return 1; }
 
@@ -172,7 +185,7 @@ int   ajustes_cw_proximo(void) { return 1; }
 //   tt2       pausado
 #define DIA (24LL * 60 * 60 * 1000)
 static long long agoraMs;
-typedef struct { char id[48]; int seguir, prog; long long quando, estreiaDias; } Falso;
+typedef struct { char id[48]; int seguir, prog; long long quando, estreiaDias; long tmdb; } Falso;
 static const Falso FALSO[] = {
   { "ttA:1:3", 1,  0, 900500,  10 },
   { "tt1",     0, 40, 900400,   0 },
@@ -218,6 +231,8 @@ int trakt_continuar(CatItem *s, int m) {
     snprintf(s[i].imdb, sizeof s[i].imdb, "%s", f->id);
     // Id composto e episodio de serie, "a seguir" ou pausado.
     snprintf(s[i].tipo, sizeof s[i].tipo, "%s", strchr(f->id, ':') ? "series" : "movie");
+    // T154: o id do TMDB que o trakt.c le de "ids" no /sync/playback.
+    s[i].tmdb = f->tmdb;
     if (strchr(f->id, ':')) sscanf(strchr(f->id, ':') + 1, "%d:%d", &s[i].temporada, &s[i].episodio);
     s[i].progresso = f->prog;
     s[i].retomadoMs = f->quando;

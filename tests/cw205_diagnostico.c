@@ -72,8 +72,8 @@ char *rede_baixar_com(const char *url, int s, const char *const *cab) {
     for (int i = 0; i < 12; i++)
       w += snprintf(b + w, 20000 - w,
         "%s{\"id\":%d,\"progress\":62,\"paused_at\":\"2026-10-05T00:00:00.000Z\","
-        "\"movie\":{\"title\":\"Pausado\",\"ids\":{\"imdb\":\"tt%07d\"}}}",
-        i ? "," : "", i + 1, 7000000 + i);
+        "\"movie\":{\"title\":\"Pausado\",\"ids\":{\"imdb\":\"tt%07d\",\"tmdb\":%d}}}",
+        i ? "," : "", i + 1, 7000000 + i, 7000000 + i);
     snprintf(b + w, 20000 - w, "]");
     if (getenv("CW205_CONCLUSAO")) {
       free(b);
@@ -138,6 +138,14 @@ int main(void) {
     fputs("FAIL: trakt_continuar descartou filmes pausados a 62% por sugestoes\n", stderr);
     return 1;
   }
-  puts("PASS: 12 pausados preservados"); return 0;
+  // T154: o "ids"."tmdb" do /sync/playback viaja no item, para a montagem do
+  // Continuar fundir "tt..." do vinculo com "tmdb:..." da conta.
+  for (i = 0; i < n; i++)
+    if (v[i].tmdb != 7000000 + i) {
+      fprintf(stderr, "FAIL T154: v[%d].tmdb=%ld esperado %d\n", i, v[i].tmdb,
+              7000000 + i);
+      return 1;
+    }
+  puts("PASS: 12 pausados preservados (e ids.tmdb lidos, T154)"); return 0;
 }
 #endif

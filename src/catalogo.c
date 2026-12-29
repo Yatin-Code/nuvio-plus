@@ -27,6 +27,7 @@ __attribute__((weak)) int arte_reserva_registrar(const char *url, const char *im
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <strings.h>
 
 static int mesmoTitulo(const char *a, const char *b);
 static ProgRegistro *lerProgresso(int *k);
@@ -1914,8 +1915,8 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
   tam = idbase_len(id);
   catTravar();
   for (i = 0; itens && i < n; i++) {
-    if (idbase_len(itens[i].imdb) != tam || strncmp(itens[i].imdb, id, tam) ||
-        (tipo && *tipo && strcmp(tipo_base(itens[i].tipo), tipo_base(tipo)))) continue;
+    if (idbase_len(itens[i].imdb) != tam || strncasecmp(itens[i].imdb, id, tam) ||
+        (tipo && *tipo && strcasecmp(tipo_base(itens[i].tipo), tipo_base(tipo)))) continue;
     if (melhor < 0 || (!itens[melhor].poster[0] && itens[i].poster[0])) melhor = i;
   }
   if (melhor >= 0) *saida = itens[melhor];

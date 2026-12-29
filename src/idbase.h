@@ -26,7 +26,8 @@
 
 // 1 quando o id e do IMDb.
 static inline int idbase_e_imdb(const char *id) {
-  return id && id[0] == 't' && id[1] == 't';
+  return id && (id[0] == 't' || id[0] == 'T') &&
+         (id[1] == 't' || id[1] == 'T');
 }
 
 // Tamanho do id BASE (sem ":temporada:episodio"). 0 para id nulo.

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/time.h>
 
 #define ARQ "progresso.txt"
@@ -141,10 +142,12 @@ static void carregar(void) {
     if (!linha[0] || linha[0] == '\r') continue;
     if (!strncmp(linha, CABECALHO, strlen(CABECALHO))) { novo = 1; continue; }
     if (novo ? lerLinhaNova(linha, &r) : lerLinhaAntiga(linha, &r)) {
-      // Duplicata (mesmo perfil e chave) fica com a mais nova.
+      // Duplicata (mesmo perfil e chave) fica com a mais nova. A caixa do id
+      // nao cria outra obra (T156): o celular pode guardar "TMDB:1399" onde
+      // aqui a chave nasceu "tmdb:1399" — e a mais nova das duas vence.
       int i, dup = -1;
       for (i = 0; i < nRegs; i++)
-        if (regs[i].perfil == r.perfil && !strcmp(regs[i].chave, r.chave)) { dup = i; break; }
+        if (regs[i].perfil == r.perfil && !strcasecmp(regs[i].chave, r.chave)) { dup = i; break; }
       if (dup >= 0) {
         if (r.lastWatchedMs >= regs[dup].lastWatchedMs) regs[dup] = r;
       } else {
@@ -195,8 +198,10 @@ static int abrirVaga(void) {
 
 static int achar(int perfil, const char *chave) {
   int i;
+  // T156: a chave ignora a caixa — "TT1", "tt1" e "Tmdb:1399"/"tmdb:1399" sao
+  // a mesma obra, como watchedIdentity.js compara (case-insensitivo).
   for (i = 0; i < nRegs; i++)
-    if (regs[i].perfil == perfil && !strcmp(regs[i].chave, chave)) return i;
+    if (regs[i].perfil == perfil && !strcasecmp(regs[i].chave, chave)) return i;
   return -1;
 }
 
@@ -431,7 +436,7 @@ void prog_marcar_removido(const char *imdb) {
   if (!obra[0]) return;
   TRANCAR();
   for (i = 0; i < nRemovidos && alvo < 0; i++)
-    if (removidos[i].perfil == perfil && !strcmp(removidos[i].obra, obra)) alvo = i;
+    if (removidos[i].perfil == perfil && !strcasecmp(removidos[i].obra, obra)) alvo = i;
   if (alvo < 0 && nRemovidos < PROG_REMOVIDOS_MAX) alvo = nRemovidos++;
   if (alvo < 0) {
     alvo = 0;
@@ -461,7 +466,7 @@ static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
   prog_content_id(obra, sizeof obra, imdb, NULL, NULL);
   if (!obra[0]) return 0;
   for (i = 0; i < nRemovidos; i++)
-    if (removidos[i].perfil == perfil && !strcmp(removidos[i].obra, obra)) { ms = removidos[i].ms; break; }
+    if (removidos[i].perfil == perfil && !strcasecmp(removidos[i].obra, obra)) { ms = removidos[i].ms; break; }
   if (!ms) return 0;
   // EMPATE FICA COM A REMOCAO: o mesmo milissegundo e o proprio item que foi
   // tirado, nao uma sessao nova.
@@ -471,7 +476,7 @@ static int removidoVenceDe(int perfil, const char *imdb, long long instanteMs) {
   // chegou la), e sem esta consulta o registro local novo perderia para ele.
   carregar();
   for (i = 0; i < nRegs; i++)
-    if (regs[i].perfil == perfil && !strcmp(regs[i].contentId, obra) &&
+    if (regs[i].perfil == perfil && !strcasecmp(regs[i].contentId, obra) &&
         regs[i].lastWatchedMs > ms) return 0;
   return 1;
 }
@@ -556,7 +561,7 @@ static void ocultosGravar(void) {
 static int ocultoIndice(int perfil, const char *obra) {
   int i;
   for (i = 0; i < nOcultos; i++)
-    if (ocultos[i].perfil == perfil && !strcmp(ocultos[i].obra, obra)) return i;
+    if (ocultos[i].perfil == perfil && !strcasecmp(ocultos[i].obra, obra)) return i;
   return -1;
 }
 
@@ -588,7 +593,7 @@ static int ocultoVence(int perfil, const char *obra, long long instanteMs) {
   if (instanteMs > ocultos[i].ms) return 0;
   carregar();
   for (k = 0; k < nRegs; k++)
-    if (regs[k].perfil == perfil && !strcmp(regs[k].contentId, obra) &&
+    if (regs[k].perfil == perfil && !strcasecmp(regs[k].contentId, obra) &&
         regs[k].lastWatchedMs > ocultos[i].ms) return 0;
   return 1;
 }

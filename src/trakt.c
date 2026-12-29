@@ -1745,6 +1745,11 @@ int trakt_continuar(CatItem *saida, int max) {
           const char *fb = js_fim(strchr(bloco, '{'));
           js_texto(bloco, fb, "title", d->titulo, sizeof d->titulo);
           js_texto(bloco, fb, "imdb", imdb, sizeof imdb);
+          // T154: o id do TMDB que a mesma obra traz no Trakt ("ids"."tmdb").
+          // A montagem do Continuar (mesmaObra) usa para fundir "tt..." do
+          // vinculo com "tmdb:..." da conta — o mesmo titulo com ids de
+          // fontes diferentes, como watchProgressRepository.js deduplica.
+          d->tmdb = (long)js_num(bloco, fb, "tmdb", 0.0);
           // ARTE, SINOPSE E DURACAO JA VEM AQUI (extended=full). Sem isto cada
           // item custava um GET ao Cinemeta — ate 15 deles antes de a primeira
           // fileira da home existir.
