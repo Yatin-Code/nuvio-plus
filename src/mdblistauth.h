@@ -46,4 +46,8 @@ void mdblistauth_esquecer(void);        // logout: apaga todos os perfis
 void mdblistauth_desconectar(void);     // apaga este perfil e revoga
 int  mdblistauth_desconectado(void);
 
+/* Nome de arquivo do dono atual: "mdblist-v2-<hex do dono|anon><meio>-p<perfil>.txt".
+   `meio` e "" (credencial), "-fluxo" ou "-retrato"; trava propria por dentro. */
+void mdblistauth_arquivo(char *dst, unsigned tam, int perfil, const char *meio);
+
 #endif

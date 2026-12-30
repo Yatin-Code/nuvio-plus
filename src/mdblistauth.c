@@ -149,20 +149,23 @@ static char *postar(const char *caminho, const char *corpo, int *status, int *re
 // v2 files bind the profile to the Nuvio owner. Legacy unowned files are
 // deliberately left untouched and never auto-imported: their owner is unknown.
 typedef struct { char s[208]; } MbaNome;
-static MbaNome arqDono(int p, const char *dono, int fluxo) {
+static void donoNome(char *dst, unsigned tam, int p, const char *dono, const char *meio) {
   static const char hex[] = "0123456789abcdef";
-  MbaNome n;
-  size_t i, pos = (size_t)snprintf(n.s, sizeof n.s, "mdblist-v2-");
+  size_t i, pos = (size_t)snprintf(dst, tam, "mdblist-v2-");
   if (!dono || !*dono) {
-    memcpy(n.s + pos, "anon", 4); pos += 4;
+    memcpy(dst + pos, "anon", 5); pos += 4;
   } else {
-    n.s[pos++] = 'u';
+    dst[pos++] = 'u';
     for (i = 0; i < 79 && dono[i]; i++) {
       unsigned char c = (unsigned char)dono[i];
-      n.s[pos++] = hex[c >> 4]; n.s[pos++] = hex[c & 15];
+      dst[pos++] = hex[c >> 4]; dst[pos++] = hex[c & 15];
     }
   }
-  snprintf(n.s + pos, sizeof n.s - pos, fluxo ? "-fluxo-p%d.txt" : "-p%d.txt", p);
+  snprintf(dst + pos, tam - pos, "%s-p%d.txt", meio ? meio : "", p);
+}
+static MbaNome arqDono(int p, const char *dono, int fluxo) {
+  MbaNome n;
+  donoNome(n.s, sizeof n.s, p, dono, fluxo ? "-fluxo" : "");
   return n;
 }
 static MbaNome arqTokenDono(int p, const char *dono) { return arqDono(p, dono, 0); }
@@ -339,6 +342,12 @@ int mdblistauth_trocar_perfil(int p) {
 }
 
 int mdblistauth_perfil(void) { return perfil; }
+
+void mdblistauth_arquivo(char *dst, unsigned tam, int perfil, const char *meio) {
+  pthread_mutex_lock(&trava);
+  donoNome(dst, tam, perfil, usuarioEstado, meio);
+  pthread_mutex_unlock(&trava);
+}
 
 int mdblistauth_desconectado(void) { return desconectado; }
 
