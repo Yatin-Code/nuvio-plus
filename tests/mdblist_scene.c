@@ -6,6 +6,33 @@
 #include "nvtmp.h"
 #include <assert.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <time.h>
+
+static pthread_mutex_t revogaTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t revogaFim = PTHREAD_COND_INITIALIZER;
+static int revogaFeita;
+char *__wrap_rede_postar_st_retry(const char *url, int segundos,
+                                  const char *const *cab, const char *corpo,
+                                  int *status, int *retry) {
+  (void)segundos; (void)cab; (void)corpo;
+  assert(strstr(url, "/oauth/revoke_token/") != NULL);
+  if (status) *status = 200;
+  if (retry) *retry = 0;
+  pthread_mutex_lock(&revogaTrava);
+  revogaFeita = 1;
+  pthread_cond_signal(&revogaFim);
+  pthread_mutex_unlock(&revogaTrava);
+  return strdup("{}");
+}
+static void esperarRevogaFalsa(void) {
+  struct timespec limite;
+  assert(clock_gettime(CLOCK_REALTIME, &limite) == 0);
+  limite.tv_sec += 5;
+  pthread_mutex_lock(&revogaTrava);
+  while (!revogaFeita) assert(pthread_cond_timedwait(&revogaFim, &revogaTrava, &limite) == 0);
+  pthread_mutex_unlock(&revogaTrava);
+}
 
 static void ok(void) { clone02TrackingEvento(SDLK_RETURN, 0, 1); }
 static void voltar(void) { clone02TrackingEvento(SDLK_ESCAPE, 1, 0); }
@@ -20,6 +47,7 @@ int main(void) {
   char dir[] = "/tmp/nuvio-mdblist-scene.XXXXXX";
   char linha[200];
   assert(mkdtemp(dir));
+  assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir);
   ajustes_iniciar();
 
@@ -39,7 +67,7 @@ int main(void) {
   // dialogo de desligamento funciona sem chave tambem (apagar e local).
   long ja = (long)time(NULL) + 3600;
   snprintf(linha, sizeof linha, "att\trtt\t%ld\t7\tBob\n", ja);
-  assert(dados_gravar("mdblist-p1.txt", linha));
+  assert(dados_gravar("mdblist-v2-anon-p1.txt", linha));
   assert(mdblistauth_carregar_perfil(1) == 1);
   assert(mdblistauth_ligado());
   assert(!strcmp(clone02TrackingStatus(TRACK_MDBLIST), "Connected"));
@@ -51,7 +79,8 @@ int main(void) {
   clone02TrackingEvento(SDLK_UP, 0, 0);           // Disconnect
   ok();
   assert(mdblistauth_estado() == MBA_PARADO && clone02TraktDialog < 0);
-  { char *m = dados_ler("mdblist-p1.txt");
+  esperarRevogaFalsa();
+  { char *m = dados_ler("mdblist-v2-anon-p1.txt");
     assert(m && !strcmp(m, "!")); free(m); }
   assert(!strcmp(clone02TrackingStatus(TRACK_MDBLIST), "Not connected"));
 

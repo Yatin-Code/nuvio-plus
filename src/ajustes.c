@@ -10412,6 +10412,7 @@ static void eventoTela(const SDL_Event *e) {
       sessao_sair();
       traktauth_esquecer();
       simklauth_esquecer();
+      mdblistauth_esquecer();
       simkl_esquecer();
       // A ordem e o liga/desliga das fileiras sao da home de QUEM SAIU, como a
       // ordem que vem da conta (ver catordem_esquecer). Sem isto, a proxima

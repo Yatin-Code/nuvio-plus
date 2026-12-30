@@ -3711,6 +3711,7 @@ static void perfilAbrirSessao(int antes) {
   simkl_abrir_sessao();
   traktauth_trocar_perfil(perfis_ativo());
   simklauth_trocar_perfil(perfis_ativo());
+  mdblistauth_trocar_perfil(perfis_ativo());
   col_esquecer_perfil();
   // #488: a troca espera o ciclo da conta antes de montar a Home nova.
   if (antes > 0 && antes != perfis_ativo()) desc_esperar_conta();

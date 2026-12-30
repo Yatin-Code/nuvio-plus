@@ -13,8 +13,10 @@
 // ---- disco em memoria ---------------------------------------------------
 
 #define ARQ_MAX 32
-static struct { char nome[48]; char *conteudo; } arqs[ARQ_MAX];
+static struct { char nome[208]; char *conteudo; } arqs[ARQ_MAX];
 static pthread_mutex_t travaArq = PTHREAD_MUTEX_INITIALIZER;
+static int falhaGravarToken;
+static _Atomic int gravacoesRecusadas;
 
 static int achar(const char *nome) {
   int i;
@@ -32,6 +34,7 @@ char *dados_ler(const char *nome) {
 }
 int dados_gravar(const char *nome, const char *conteudo) {
   int i;
+  if (falhaGravarToken && !strncmp(nome, "mdblist-v2-", 11) && !strstr(nome, "-fluxo-")) { gravacoesRecusadas++; return 0; }
   pthread_mutex_lock(&travaArq);
   i = achar(nome);
   if (i < 0) for (i = 0; i < ARQ_MAX && arqs[i].conteudo; i++);
@@ -60,8 +63,11 @@ static char respToken[2048]; static int stToken;
 static char respUser[1024];  static int userFalha;
 static int transporteMorto;
 static int atrasaToken;
+static pthread_mutex_t tokenGate = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t tokenCond = PTHREAD_COND_INITIALIZER;
+static int bloquearToken, tokenEntrou, liberarToken;
 static char ultimoCorpo[2048], ultimoUrl[300], revogaCorpo[2048], getUrl[300], bearer[512];
-static int pedidos;
+static _Atomic int pedidos;
 
 char *rede_postar_st_retry(const char *u, int s, const char *const *c,
                            const char *b, int *st, int *ra) {
@@ -78,9 +84,18 @@ char *rede_postar_st_retry(const char *u, int s, const char *const *c,
   }
   if (strstr(u, "device-authorization")) { *st = stPedir; return strdup(respPedir); }
   if (atrasaToken) usleep(200 * 1000);
+  pthread_mutex_lock(&tokenGate);
+  if (bloquearToken) {
+    tokenEntrou = 1; pthread_cond_signal(&tokenCond);
+    while (!liberarToken) pthread_cond_wait(&tokenCond, &tokenGate);
+  }
+  pthread_mutex_unlock(&tokenGate);
   *st = stToken;
   return strdup(respToken);
 }
+static pthread_mutex_t userGate = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t userCond = PTHREAD_COND_INITIALIZER;
+static int bloquearUser, userEntrou, liberarUser;
 char *rede_baixar_com(const char *u, int s, const char *const *cab) {
   int i;
   (void)s;
@@ -89,6 +104,13 @@ char *rede_baixar_com(const char *u, int s, const char *const *cab) {
   for (i = 0; cab && cab[i]; i++)
     if (!strncmp(cab[i], "Authorization: Bearer ", 22))
       snprintf(bearer, sizeof bearer, "%s", cab[i] + 22);
+  pthread_mutex_lock(&userGate);
+  if (bloquearUser) {
+    userEntrou = 1;
+    pthread_cond_signal(&userCond);
+    while (!liberarUser) pthread_cond_wait(&userCond, &userGate);
+  }
+  pthread_mutex_unlock(&userGate);
   if (userFalha) return NULL;
   return strdup(respUser);
 }
@@ -97,10 +119,16 @@ char *rede_baixar_com(const char *u, int s, const char *const *cab) {
 
 const char *nuvem_mdblist_cliente(void) { return chaveMock; }
 const char *i18n(const char *s) { return s; }
+static const char *donoFalso = "";
+static int identidadeIndisponivel;
+int sessao_logada(void) { return identidadeIndisponivel || *donoFalso != 0; }
 int sessao_identidade_local_copiar(char *u, size_t nu, char *j, size_t nj) {
-  (void)j; (void)nj; u[0] = 0; return 0;
+  if (identidadeIndisponivel) { u[0] = 0; j[0] = 0; return 0; }
+  snprintf(u, nu, "%s", donoFalso);
+  snprintf(j, nj, "%s", *donoFalso ? "fixture" : "");
+  return *donoFalso != 0;
 }
-const char *sessao_usuario(void) { return ""; }
+const char *sessao_usuario(void) { return donoFalso; }
 
 static void terminar(void) {
   for (int i = 0; i < 5000 && !fioPronto; i++) usleep(1000);
@@ -126,9 +154,8 @@ static int colunaIgual(const char *arq, int col, const char *esperado) {
   free(v);
   return ok;
 }
-#define FLUXO(p) (snprintf(nbuf, sizeof nbuf, "mdblist-fluxo-p%d.txt", p), nbuf)
-#define TOKEN(p) (snprintf(nbuf, sizeof nbuf, "mdblist-p%d.txt", p), nbuf)
-static char nbuf[48];
+#define FLUXO(p) (arqFluxoDono((p), donoFalso).s)
+#define TOKEN(p) (arqTokenDono((p), donoFalso).s)
 
 // Recolhe um fio terminado sem disparar poll novo (estado fora de AGUARDANDO).
 static void recolher(void) { mdblistauth_passo(1); }
@@ -255,7 +282,7 @@ int main(void) {
   atrasaToken = 1;
   mdblistauth_passo(140000);                             // poll sai e demora
   assert(mdblistauth_carregar_perfil(2) == 0);           // troca com o poll no ar
-  usleep(300000);                                        // resposta chega tarde
+  terminar();                                            // resposta chegou
   atrasaToken = 0;
   { char *t1 = coluna(TOKEN(1), 0);
     assert(t1 && !strcmp(t1, "at9")); free(t1); }        // arquivo do 1
@@ -330,6 +357,206 @@ int main(void) {
   // Logout apaga todos os perfis.
   mdblistauth_esquecer();
   assert(!dados_ler(TOKEN(1)) && !dados_ler(TOKEN(2)) && !dados_ler(FLUXO(1)));
+  // A saved binding must not be loaded by a different Nuvio account.
+  donoFalso = "owner-a";
+  assert(dados_gravar(TOKEN(1), "fake-a\tfake-r\t4102444800\t42\tfixture\n"));
+  assert(mdblistauth_carregar_perfil(1));
+  donoFalso = "owner-b";
+  assert(!mdblistauth_carregar());
+  assert(!mdblistauth_ligado());
+  assert(dados_gravar(TOKEN(1), "fake-b\tfake-s\t4102444800\t43\tfixture\n"));
+  assert(mdblistauth_carregar_perfil(1));
+  assert(!strcmp(mdblistauth_token(), "fake-b"));
+  donoFalso = "owner-a";
+  assert(mdblistauth_trocar_perfil(1));
+  assert(!strcmp(mdblistauth_token(), "fake-a"));
+  assert(dados_gravar("mdblist-p3.txt", "legacy-unowned"));
+  assert(!mdblistauth_carregar_perfil(3));
+  { char *legacy = dados_ler("mdblist-p3.txt");
+    assert(legacy && !strcmp(legacy, "legacy-unowned")); free(legacy); }
+  // A logged-in account with no usable identity cannot fall back to anonymous.
+  donoFalso = "";
+  assert(dados_gravar(TOKEN(1), "anon-a\tanon-r\t4102444800\t42\tfixture\n"));
+  identidadeIndisponivel = 1;
+  assert(!mdblistauth_carregar_perfil(1));
+  assert(!mdblistauth_ligado());
+  mdblistauth_comecar();
+  assert(mdblistauth_estado() == MBA_ERRO);
+  identidadeIndisponivel = 0;
+
+  // Logout while /user is pending must not recreate the deleted binding.
+  donoFalso = "owner-c";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  snprintf(respPedir, sizeof respPedir,
+           "{\"device_code\":\"dc\",\"user_code\":\"ABCD\","
+           "\"verification_uri\":\"https://mdblist.com/activate\","
+           "\"interval\":2,\"expires_in\":600}");
+  stPedir = 200;
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"late-a\",\"refresh_token\":\"late-r\","
+           "\"token_type\":\"bearer\",\"expires_in\":3600}");
+  snprintf(respUser, sizeof respUser, "{\"user_id\":42,\"username\":\"fixture\"}");
+  stToken = 200;
+  pthread_mutex_lock(&userGate);
+  bloquearUser = 1; userEntrou = liberarUser = 0;
+  pthread_mutex_unlock(&userGate);
+  mdblistauth_passo(500000);
+  pthread_mutex_lock(&userGate);
+  { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0);
+    limite.tv_sec += 5;
+    while (!userEntrou) assert(pthread_cond_timedwait(&userCond, &userGate, &limite) == 0); }
+  pthread_mutex_unlock(&userGate);
+  mdblistauth_esquecer();
+  pthread_mutex_lock(&userGate);
+  liberarUser = 1; pthread_cond_signal(&userCond);
+  pthread_mutex_unlock(&userGate);
+  terminar();
+  assert(!dados_ler(TOKEN(1)));
+
+  // Disconnect during /user must keep the explicit local opt-out marker.
+  donoFalso = "owner-d";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  mdblistauth_comecar(); terminar();
+  pthread_mutex_lock(&userGate);
+  bloquearUser = 1; userEntrou = liberarUser = 0;
+  pthread_mutex_unlock(&userGate);
+  mdblistauth_passo(600000);
+  pthread_mutex_lock(&userGate);
+  { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0);
+    limite.tv_sec += 5;
+    while (!userEntrou) assert(pthread_cond_timedwait(&userCond, &userGate, &limite) == 0); }
+  pthread_mutex_unlock(&userGate);
+  mdblistauth_desconectar();
+  pthread_mutex_lock(&userGate);
+  liberarUser = 1; pthread_cond_signal(&userCond);
+  pthread_mutex_unlock(&userGate);
+  terminar();
+  { char *marker = dados_ler(TOKEN(1));
+    assert(marker && !strcmp(marker, "!")); free(marker); }
+
+  // Storage failure cannot leave the UI claiming a durable connection.
+  donoFalso = "owner-g";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  mdblistauth_comecar(); terminar();
+  pthread_mutex_lock(&userGate);
+  bloquearUser = 0; liberarUser = 1;
+  pthread_mutex_unlock(&userGate);
+  falhaGravarToken = 1;
+  mdblistauth_passo(640000); terminar();
+  falhaGravarToken = 0;
+  assert(mdblistauth_estado() == MBA_ERRO && !mdblistauth_ligado());
+  assert(!dados_ler(TOKEN(1)));
+
+  // Failed /user must not lose a successfully authorized binding on restart.
+  donoFalso = "owner-f";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  mdblistauth_comecar(); terminar();
+  pthread_mutex_lock(&userGate);
+  bloquearUser = 0; liberarUser = 1;
+  pthread_mutex_unlock(&userGate);
+  userFalha = 1;
+  mdblistauth_passo(650000); terminar();
+  userFalha = 0;
+  { char *saved = coluna(TOKEN(1), 0);
+    assert(saved && !strcmp(saved, "late-a")); free(saved); }
+
+  // A delayed /user must not overwrite a newer same-profile binding.
+  donoFalso = "owner-e";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  mdblistauth_comecar(); terminar();
+  pthread_mutex_lock(&userGate);
+  bloquearUser = 1; userEntrou = liberarUser = 0;
+  pthread_mutex_unlock(&userGate);
+  mdblistauth_passo(700000);
+  pthread_mutex_lock(&userGate);
+  { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0);
+    limite.tv_sec += 5;
+    while (!userEntrou) assert(pthread_cond_timedwait(&userCond, &userGate, &limite) == 0); }
+  pthread_mutex_unlock(&userGate);
+  assert(dados_gravar(TOKEN(1), "new-a\tnew-r\t4102444800\t45\tnew\n"));
+  assert(mdblistauth_carregar_perfil(1));
+  pthread_mutex_lock(&userGate);
+  liberarUser = 1; pthread_cond_signal(&userCond);
+  pthread_mutex_unlock(&userGate);
+  terminar();
+  { char *saved = coluna(TOKEN(1), 0);
+    assert(saved && !strcmp(saved, "new-a")); free(saved); }
+  assert(!strcmp(mdblistauth_token(), "new-a"));
+  // A late device grant cannot replace a newer binding of the same profile.
+  donoFalso = "owner-j";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  mdblistauth_comecar(); terminar();
+  stToken = 200;
+  snprintf(respToken, sizeof respToken, "%s", "{\"access_token\":\"late-a\",\"refresh_token\":\"late-r\",\"token_type\":\"bearer\",\"expires_in\":3600}");
+  pthread_mutex_lock(&tokenGate);
+  bloquearToken = 1; tokenEntrou = liberarToken = 0;
+  pthread_mutex_unlock(&tokenGate);
+  mdblistauth_passo(750000);
+  pthread_mutex_lock(&tokenGate);
+  { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0);
+    limite.tv_sec += 5;
+    while (!tokenEntrou) assert(pthread_cond_timedwait(&tokenCond, &tokenGate, &limite) == 0); }
+  pthread_mutex_unlock(&tokenGate);
+  assert(dados_gravar(TOKEN(1), "new-a\tnew-r\t4102444800\t45\tnew\n"));
+  assert(mdblistauth_carregar_perfil(1));
+  pthread_mutex_lock(&tokenGate);
+  liberarToken = 1; pthread_cond_signal(&tokenCond);
+  pthread_mutex_unlock(&tokenGate);
+  terminar();
+  assert(colunaIgual(TOKEN(1), 0, "new-a"));
+  assert(!arquivoInicioExiste && !arquivoInicioValido && !arquivoInicioFio[0]);
+  pthread_mutex_lock(&tokenGate); bloquearToken = 0; pthread_mutex_unlock(&tokenGate);
+
+  // An old refresh response, malformed or valid, cannot replace a newer pair.
+  for (int modo = 0; modo < 2; modo++) {
+    char linha[256];
+    donoFalso = modo ? "owner-i" : "owner-h";
+    snprintf(linha, sizeof linha, "old-a\told-r\t%ld\t1\told\n", (long)time(NULL) + 10);
+    assert(dados_gravar(TOKEN(1), linha));
+    assert(mdblistauth_carregar_perfil(1));
+    stToken = 200;
+    snprintf(respToken, sizeof respToken, "%s", modo ?
+      "{\"access_token\":\"rotated-a\",\"refresh_token\":\"rotated-r\",\"token_type\":\"bearer\",\"expires_in\":3600}" : "{}");
+    pthread_mutex_lock(&tokenGate);
+    bloquearToken = 1; tokenEntrou = liberarToken = 0;
+    pthread_mutex_unlock(&tokenGate);
+    mdblistauth_passo(800000 + (unsigned)modo * 100000);
+    pthread_mutex_lock(&tokenGate);
+    { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0);
+      limite.tv_sec += 5;
+      while (!tokenEntrou) assert(pthread_cond_timedwait(&tokenCond, &tokenGate, &limite) == 0); }
+    pthread_mutex_unlock(&tokenGate);
+    assert(dados_gravar(TOKEN(1), "new-a\tnew-r\t4102444800\t45\tnew\n"));
+    assert(mdblistauth_carregar_perfil(1));
+    pthread_mutex_lock(&tokenGate);
+    liberarToken = 1; pthread_cond_signal(&tokenCond);
+    pthread_mutex_unlock(&tokenGate);
+    terminar();
+    assert(colunaIgual(TOKEN(1), 0, "new-a"));
+    assert(!strcmp(mdblistauth_token(), "new-a"));
+    pthread_mutex_lock(&tokenGate); bloquearToken = 0; pthread_mutex_unlock(&tokenGate);
+  }
+  // A rotated refresh pair must report a failed durable write.
+  donoFalso = "owner-k";
+  { char linha[256];
+    snprintf(linha, sizeof linha, "old-a\told-r\t%ld\t1\told\n", (long)time(NULL) + 10);
+    assert(dados_gravar(TOKEN(1), linha)); }
+  assert(mdblistauth_carregar_perfil(1));
+  stToken = 200;
+  snprintf(respToken, sizeof respToken, "%s", "{\"access_token\":\"rotated-a\",\"refresh_token\":\"rotated-r\",\"token_type\":\"bearer\",\"expires_in\":3600}");
+  falhaGravarToken = 1;
+  mdblistauth_passo(1100000); terminar();
+  falhaGravarToken = 0;
+  assert(gravacoesRecusadas >= 2);
+  assert(mdblistauth_estado() == MBA_ERRO);
+  assert(colunaIgual(TOKEN(1), 1, "old-r"));
   printf("PASS mdblistauth: fluxo de dispositivo, tokens, renovacao, revogacao e isolamento\n");
   return 0;
 }

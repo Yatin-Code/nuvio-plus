@@ -14,7 +14,7 @@
 #include <math.h>
 #include <strings.h>
 
-// O VINCULO E POR PERFIL: mdblist-p<N>.txt e mdblist-fluxo-p<N>.txt, na pasta
+// O VINCULO E POR CONTA E PERFIL: arquivos v2 por dono, na pasta
 // da instalacao, como o Trakt. O app web guarda a mesma coisa por perfil
 // (mdbListAccounts[profileId] = { generation, tokens, user }); a geracao daqui
 // e a troca de arquivo do perfil. Nao ha credencial na conta Nuvio: o web nao
@@ -30,8 +30,6 @@
 // vincular, GET /user completa id e nome. A renovacao (refresh_token grant)
 // acontece quando falta menos de um minuto — o mesmo gatilho do web — e um
 // invalid_grant mata o vinculo no disco.
-#define MBA_ARQ_FMT     "mdblist-p%d.txt"
-#define MBA_FLUXO_FMT   "mdblist-fluxo-p%d.txt"
 #define MBA_PERFIS 16
 #define MBA_BASE "https://api.mdblist.com/"
 // Referencia: o poll volta ao servico no `interval` do dispositivo (o padrao
@@ -68,24 +66,41 @@ static int perfil = 1;
 static unsigned geracao;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned gerFio;
+static unsigned cancelamento, cancelamentoFio;
 static int perfilFio;
 static char refreshFio[300], deviceCodeFio[128];
+static char arquivoInicioFio[900];
+static int arquivoInicioExiste, arquivoInicioValido;
 
 extern int sessao_identidade_local_copiar(char *, size_t, char *, size_t) NV_PERFIL_OPCIONAL;
 extern const char *sessao_usuario(void) NV_PERFIL_OPCIONAL;
+extern int sessao_logada(void) NV_PERFIL_OPCIONAL;
+#define MBA_DONO_INVALIDO '\1'
 static char usuarioFio[80], usuarioEstado[80];
+static void limparArquivoInicioFio(void) {
+  memset(arquivoInicioFio, 0, sizeof arquivoInicioFio);
+  arquivoInicioExiste = arquivoInicioValido = 0;
+}
 static void usuarioCopiar(char dst[80]) {
   char jwt[3000];
   dst[0] = 0;
   if (sessao_identidade_local_copiar) {
-    sessao_identidade_local_copiar(dst, 80, jwt, sizeof jwt);
+    int ok = sessao_identidade_local_copiar(dst, 80, jwt, sizeof jwt);
     memset(jwt, 0, sizeof jwt);
-  } else if (sessao_usuario) snprintf(dst, 80, "%s", sessao_usuario());
+    // A logged-in session without a safe owner ID must not use anonymous files.
+    if (!ok && sessao_logada && sessao_logada()) {
+      dst[0] = MBA_DONO_INVALIDO; dst[1] = 0;
+    }
+  } else if (sessao_usuario) {
+    const char *u = sessao_usuario();
+    if (u && strlen(u) >= 80) { dst[0] = MBA_DONO_INVALIDO; dst[1] = 0; }
+    else snprintf(dst, 80, "%s", u ? u : "");
+  }
 }
 static int mesmaConta(const char *usuario) {
   char atual[80];
   usuarioCopiar(atual);
-  return !strcmp(usuario, atual);
+  return usuario[0] != MBA_DONO_INVALIDO && atual[0] != MBA_DONO_INVALIDO && !strcmp(usuario, atual);
 }
 
 // A trava de 429: a resposta manda Retry-After em segundos; sem header,
@@ -131,17 +146,29 @@ static char *postar(const char *caminho, const char *corpo, int *status, int *re
 
 // ---------------------------------------------------------------- disco
 
-typedef struct { char s[40]; } MbaNome;
-static MbaNome arqToken(int p) {
+// v2 files bind the profile to the Nuvio owner. Legacy unowned files are
+// deliberately left untouched and never auto-imported: their owner is unknown.
+typedef struct { char s[208]; } MbaNome;
+static MbaNome arqDono(int p, const char *dono, int fluxo) {
+  static const char hex[] = "0123456789abcdef";
   MbaNome n;
-  snprintf(n.s, sizeof n.s, MBA_ARQ_FMT, p);
+  size_t i, pos = (size_t)snprintf(n.s, sizeof n.s, "mdblist-v2-");
+  if (!dono || !*dono) {
+    memcpy(n.s + pos, "anon", 4); pos += 4;
+  } else {
+    n.s[pos++] = 'u';
+    for (i = 0; i < 79 && dono[i]; i++) {
+      unsigned char c = (unsigned char)dono[i];
+      n.s[pos++] = hex[c >> 4]; n.s[pos++] = hex[c & 15];
+    }
+  }
+  snprintf(n.s + pos, sizeof n.s - pos, fluxo ? "-fluxo-p%d.txt" : "-p%d.txt", p);
   return n;
 }
-static MbaNome arqFluxo(int p) {
-  MbaNome n;
-  snprintf(n.s, sizeof n.s, MBA_FLUXO_FMT, p);
-  return n;
-}
+static MbaNome arqTokenDono(int p, const char *dono) { return arqDono(p, dono, 0); }
+static MbaNome arqFluxoDono(int p, const char *dono) { return arqDono(p, dono, 1); }
+static MbaNome arqToken(int p) { return arqTokenDono(p, usuarioEstado); }
+static MbaNome arqFluxo(int p) { return arqFluxoDono(p, usuarioEstado); }
 
 static void gravarFluxo(void) {
   char buf[600];
@@ -157,21 +184,34 @@ static void esquecerFluxo(void) {
 
 // Colunas: access, refresh, expira (absoluto), usuario id, usuario nome.
 // O nome vem do servico: tabs e quebras viram espaco para nao quebrar a linha.
-static void gravarLinha(int p, const char *tk, const char *rf, long expira,
-                        long uid, const char *nome) {
+static int gravarLinha(int p, const char *tk, const char *rf, long expira,
+                        long uid, const char *nome, const char *dono) {
   char limpo[80], buf[900];
   int i = 0;
   for (; nome && nome[i] && i < (int)sizeof limpo - 1; i++)
     limpo[i] = (nome[i] == '\t' || nome[i] == '\n' || nome[i] == '\r') ? ' ' : nome[i];
   limpo[i] = 0;
   snprintf(buf, sizeof buf, "%s\t%s\t%ld\t%ld\t%s\n", tk, rf, expira, uid, limpo);
-  dados_gravar(arqToken(p).s, buf);
+  return dados_gravar(arqTokenDono(p, dono).s, buf);
+}
+
+// Called while holding trava: a late response may update only the pair
+// that is still stored for its original owner and profile.
+static int parGuardado(int p, const char *dono, const char *tk, const char *rf) {
+  char *b = dados_ler(arqTokenDono(p, dono).s), *tab, *fim;
+  int igual = 0;
+  if (b && (tab = strchr(b, '\t')) && (fim = strchr(tab + 1, '\t'))) {
+    *tab++ = 0; *fim = 0;
+    igual = (!tk || !strcmp(b, tk)) && !strcmp(tab, rf);
+  }
+  free(b);
+  return igual;
 }
 
 // Reescreve o par rotacionado de um perfil que nao esta em tela, guardando o
 // usuario que o arquivo DELE ja tinha (a renovacao nao consulta /user).
-static void gravarLinhaPreservando(int p, const char *tk, const char *rf, long expira) {
-  char *antigo = dados_ler(arqToken(p).s);
+static void gravarLinhaPreservando(int p, const char *tk, const char *rf, long expira, const char *dono) {
+  char *antigo = dados_ler(arqTokenDono(p, dono).s);
   long uid = 0;
   char nome[80] = "";
   if (antigo) {
@@ -186,7 +226,7 @@ static void gravarLinhaPreservando(int p, const char *tk, const char *rf, long e
     uid = c[3] ? atol(c[3]) : 0;
     free(antigo);
   }
-  gravarLinha(p, tk, rf, expira, uid, nome);
+  gravarLinha(p, tk, rf, expira, uid, nome, dono);
 }
 
 static void zerarEstado(void) {
@@ -207,6 +247,7 @@ static int carregarTravado(void) {
   char *b;
   char *col[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
   usuarioCopiar(usuarioEstado);
+  if (usuarioEstado[0] == MBA_DONO_INVALIDO) return 0;
   b = dados_ler(arqToken(perfil).s);
   if (!b) goto fluxo;
   if (!strcmp(b, "!")) { desconectado = 1; free(b); return 0; }
@@ -263,6 +304,7 @@ int mdblistauth_carregar(void) {
   int r;
   pthread_mutex_lock(&trava);
   geracao++;
+  zerarEstado();
   r = carregarTravado();
   pthread_mutex_unlock(&trava);
   return r;
@@ -280,15 +322,20 @@ int mdblistauth_carregar_perfil(int p) {
 }
 
 int mdblistauth_trocar_perfil(int p) {
-  int antes;
+  int antes, mudou, carregou;
+  char atual[80];
   if (p <= 0) p = 1;
-  if (p == perfil) return 0;
-  antes = token[0];
-  mdblistauth_carregar_perfil(p);
-  printf("[mdblist] perfil %d: %s\n", perfil,
-         token[0] ? "vinculo deste perfil carregado" : "sem vinculo neste perfil");
+  usuarioCopiar(atual);
+  pthread_mutex_lock(&trava);
+  mudou = p != perfil || strcmp(atual, usuarioEstado);
+  antes = token[0] != 0;
+  pthread_mutex_unlock(&trava);
+  if (!mudou) return 0;
+  carregou = mdblistauth_carregar_perfil(p);
+  printf("[mdblist] perfil %d: %s\n", p,
+         carregou ? "vinculo deste perfil carregado" : "sem vinculo neste perfil");
   fflush(stdout);
-  return antes || token[0];
+  return antes || carregou;
 }
 
 int mdblistauth_perfil(void) { return perfil; }
@@ -315,7 +362,7 @@ static void *fioRevogar(void *rp) {
 void mdblistauth_desconectar(void) {
   char rf[300];
   pthread_mutex_lock(&trava);
-  geracao++;
+  geracao++; cancelamento++;
   snprintf(rf, sizeof rf, "%s", refresh);
   zerarEstado();
   desconectado = 1;
@@ -336,7 +383,7 @@ void mdblistauth_desconectar(void) {
 void mdblistauth_esquecer(void) {
   int p;
   pthread_mutex_lock(&trava);
-  geracao++;
+  geracao++; cancelamento++;
   zerarEstado();
   for (p = 0; p <= MBA_PERFIS; p++) {
     dados_apagar(arqToken(p).s);
@@ -348,7 +395,7 @@ void mdblistauth_esquecer(void) {
 
 static int fioAtual(void) { return gerFio == geracao; }
 static int fioDesconectado(void) {
-  char *b = dados_ler(arqToken(perfilFio).s);
+  char *b = dados_ler(arqTokenDono(perfilFio, usuarioFio).s);
   int saiu = !fioAtual() && b && !strcmp(b, "!");
   free(b);
   return saiu;
@@ -436,12 +483,15 @@ static void buscarUsuario(int p, const char *tk, const char *rf, long expira) {
   if (!js_texto(r, fim, "username", nome, sizeof nome))
     js_texto(r, fim, "name", nome, sizeof nome);
   pthread_mutex_lock(&trava);
-  if (p == perfil && fioAtual() && !strcmp(token, tk)) {
-    usuarioId = (long)uid;
-    snprintf(usuarioNome, sizeof usuarioNome, "%s", nome[0] ? nome : "");
+  if (cancelamentoFio == cancelamento && mesmaConta(usuarioFio) &&
+      parGuardado(p, usuarioFio, tk, rf)) {
+    if (p == perfil && fioAtual() && !strcmp(token, tk)) {
+      usuarioId = (long)uid;
+      snprintf(usuarioNome, sizeof usuarioNome, "%s", nome[0] ? nome : "");
+    }
+    gravarLinha(p, tk, rf, expira, (long)uid, nome, usuarioFio);
   }
   pthread_mutex_unlock(&trava);
-  gravarLinha(p, tk, rf, expira, (long)uid, nome);
   free(r);
 }
 
@@ -458,7 +508,7 @@ static void *fioPedir(void *u) {
     // Caso de COMPILACAO, nao do usuario: o pacote saiu sem a chave. Dizer
     // isso evita a pessoa tentar de novo para sempre.
     pthread_mutex_lock(&trava);
-    if (fioAtual() && mesmaConta(usuarioFio)) {
+    if (cancelamentoFio == cancelamento && fioAtual() && mesmaConta(usuarioFio)) {
       snprintf(erro, sizeof erro, "%s", i18n("pacote sem a chave do MDBList"));
       estado = MBA_ERRO;
     }
@@ -485,7 +535,7 @@ static void *fioPedir(void *u) {
     if (expira > 0.0 && expira < 2000000.0) novoLimite = (long)(expira * 1000.0);
   }
   pthread_mutex_lock(&trava);
-  if (!fioAtual() || !mesmaConta(usuarioFio)) {
+  if (cancelamentoFio != cancelamento || !fioAtual() || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -530,26 +580,42 @@ static void *fioPoll(void *u) {
   r = postar("/oauth/token/", corpo, &st, &retry);
 
   pthread_mutex_lock(&trava);
-  if (!mesmaConta(usuarioFio)) {
+  if (cancelamentoFio != cancelamento || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
-    fioPronto = 1;
+    limparArquivoInicioFio(); fioPronto = 1;
     return NULL;
   }
   if (fioDesconectado()) {
-    pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL;
+    pthread_mutex_unlock(&trava); free(r); limparArquivoInicioFio(); fioPronto = 1; return NULL;
   }
   if (r && st >= 200 && st < 300 &&
       tokensValidar(r, NULL, t, sizeof t, rf, sizeof rf, &expiraNovo, erroFio, sizeof erroFio)) {
     if (!fioAtual()) {
-      // Autorizacao do perfil ANTERIOR: o vinculo e de quem pediu o codigo.
-      gravarLinha(perfilFio, t, rf, expiraNovo, 0, "");
-      dados_apagar(arqFluxo(perfilFio).s);
+      char *atual = dados_ler(arqTokenDono(perfilFio, usuarioFio).s);
+      int igual = arquivoInicioValido && (!!atual == arquivoInicioExiste) &&
+                  (!atual || !strcmp(atual, arquivoInicioFio));
+      free(atual);
+      // Preserve newer credentials, but allow an unchanged previous profile.
+      if (!igual || !gravarLinha(perfilFio, t, rf, expiraNovo, 0, "", usuarioFio)) {
+        pthread_mutex_unlock(&trava); free(r); limparArquivoInicioFio(); fioPronto = 1; return NULL;
+      }
+      dados_apagar(arqFluxoDono(perfilFio, usuarioFio).s);
       printf("[mdblist] autorizacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
              perfilFio);
       pthread_mutex_unlock(&trava);
       free(r);
-      fioPronto = 1;
+      limparArquivoInicioFio(); fioPronto = 1;
+      return NULL;
+    }
+    // Persist before /user: lookup failure must not discard a valid grant.
+    if (!gravarLinha(perfilFio, t, rf, expiraNovo, 0, "", usuarioFio)) {
+      snprintf(erro, sizeof erro, "%s", i18n("não consegui guardar o vínculo do MDBList"));
+      esquecerFluxo();
+      estado = MBA_ERRO;
+      pthread_mutex_unlock(&trava);
+      free(r);
+      limparArquivoInicioFio(); fioPronto = 1;
       return NULL;
     }
     ++geracao; gerFio = geracao; /* novo vinculo invalida escopos anteriores */
@@ -561,16 +627,16 @@ static void *fioPoll(void *u) {
     esquecerFluxo();
     estado = MBA_LIGADO;
     pthread_mutex_unlock(&trava);
-    buscarUsuario(perfil, t, rf, expiraNovo);
+    buscarUsuario(perfilFio, t, rf, expiraNovo);
     free(r);
-    fioPronto = 1;
+    limparArquivoInicioFio(); fioPronto = 1;
     return NULL;
   }
   // Respostas de erro do OAuth vem no corpo ("error": "..."), as vezes com
   // HTTP 400. Sem corpo legivel, so o status fala.
   { char tipo[40] = "";
     if (r) js_texto(r, r + strlen(r), "error", tipo, sizeof tipo);
-    if (!fioAtual()) { pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL; }
+    if (!fioAtual()) { pthread_mutex_unlock(&trava); free(r); limparArquivoInicioFio(); fioPronto = 1; return NULL; }
     if (tipo[0] && !strcmp(tipo, "authorization_pending")) {
       /* seguir perguntando */
     } else if (tipo[0] && !strcmp(tipo, "slow_down")) {
@@ -595,7 +661,7 @@ static void *fioPoll(void *u) {
   }
   pthread_mutex_unlock(&trava);
   free(r);
-  fioPronto = 1;
+  limparArquivoInicioFio(); fioPronto = 1;
   return NULL;
 }
 
@@ -616,7 +682,7 @@ static void *fioRenovar(void *u) {
   r = postar("/oauth/token/", corpo, &st, &retry);
 
   pthread_mutex_lock(&trava);
-  if (!mesmaConta(usuarioFio)) {
+  if (cancelamentoFio != cancelamento || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -628,7 +694,10 @@ static void *fioRenovar(void *u) {
   if (r && st >= 200 && st < 300 &&
       tokensValidar(r, refreshFio, t, sizeof t, rf, sizeof rf, &expiraNovo, erroFio, sizeof erroFio)) {
     if (!fioAtual()) {
-      gravarLinhaPreservando(perfilFio, t, rf, expiraNovo);
+      if (!parGuardado(perfilFio, usuarioFio, NULL, refreshFio)) {
+        pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL;
+      }
+      gravarLinhaPreservando(perfilFio, t, rf, expiraNovo, usuarioFio);
       printf("[mdblist] renovacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
              perfilFio);
       pthread_mutex_unlock(&trava);
@@ -640,13 +709,19 @@ static void *fioRenovar(void *u) {
     snprintf(refresh, sizeof refresh, "%s", rf);
     expiraAbs = expiraNovo;
     renovacaoPend = 0;
-    estado = MBA_LIGADO;
-    gravarLinha(perfil, token, refresh, expiraAbs, usuarioId, usuarioNome);
-    printf("[mdblist] credencial renovada pelo refresh token\n");
+    if (!gravarLinha(perfil, token, refresh, expiraAbs, usuarioId, usuarioNome, usuarioFio)) {
+      snprintf(erro, sizeof erro, "%s", i18n("não consegui guardar a renovação do MDBList"));
+      estado = MBA_ERRO;
+    } else {
+      estado = MBA_LIGADO;
+      printf("[mdblist] credencial renovada pelo refresh token\n");
+    }
   } else if (r && st >= 200 && st < 300) {
+    // Never let a stale response delete a newer binding.
+    if (!fioAtual()) { pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL; }
     // Credencial malformada na renovacao: o par antigo e invalido.
     snprintf(erro, sizeof erro, "%s", erroFio[0] ? erroFio : "credencial invalida");
-    dados_apagar(arqToken(perfilFio).s);
+    dados_apagar(arqTokenDono(perfilFio, usuarioFio).s);
     if (fioAtual()) {
       token[0] = refresh[0] = 0;
       expiraAbs = 0;
@@ -662,8 +737,8 @@ static void *fioRenovar(void *u) {
       // geracao vazia) e a tela passa a pedir um novo vinculo.
       snprintf(erro, sizeof erro, "%s",
                i18n("a sessão do MDBList expirou — conecte de novo"));
-      dados_apagar(arqToken(perfilFio).s);
-      dados_apagar(arqFluxo(perfilFio).s);
+      dados_apagar(arqTokenDono(perfilFio, usuarioFio).s);
+      dados_apagar(arqFluxoDono(perfilFio, usuarioFio).s);
       token[0] = refresh[0] = 0;
       expiraAbs = 0;
       estado = MBA_INVALIDO;
@@ -685,11 +760,20 @@ static void soltar(void *(*rotina)(void *)) {
   if (strcmp(usuarioFio, usuarioEstado)) return;
   fioPronto = 0;
   gerFio = geracao;
+  cancelamentoFio = cancelamento;
   perfilFio = perfil;
   snprintf(refreshFio, sizeof refreshFio, "%s", refresh);
   snprintf(deviceCodeFio, sizeof deviceCodeFio, "%s", deviceCode);
+  limparArquivoInicioFio();
+  if (rotina == fioPoll) {
+    char *inicio = dados_ler(arqTokenDono(perfilFio, usuarioFio).s);
+    arquivoInicioExiste = inicio != NULL;
+    arquivoInicioValido = !inicio || strlen(inicio) < sizeof arquivoInicioFio;
+    if (inicio && arquivoInicioValido) snprintf(arquivoInicioFio, sizeof arquivoInicioFio, "%s", inicio);
+    free(inicio);
+  }
   if (pthread_create(&fio, NULL, rotina, NULL) == 0) { pthread_detach(fio); fioVivo = 1; }
-  else { snprintf(erro, sizeof erro, "%s", i18n("sem fio para falar com o MDBList")); estado = MBA_ERRO; }
+  else { limparArquivoInicioFio(); snprintf(erro, sizeof erro, "%s", i18n("sem fio para falar com o MDBList")); estado = MBA_ERRO; }
 }
 
 static int escopoValidoTravado(const MbaEscopo *s) {
@@ -732,6 +816,11 @@ const char *mdblistauth_usuario_nome(void) { return usuarioNome; }
 static void comecarTravado(void) {
   if (estado == MBA_PEDINDO || estado == MBA_AGUARDANDO) return;
   usuarioCopiar(usuarioEstado);
+  if (usuarioEstado[0] == MBA_DONO_INVALIDO) {
+    snprintf(erro, sizeof erro, "%s", i18n("identidade da conta indisponível"));
+    estado = MBA_ERRO;
+    return;
+  }
   erro[0] = 0;
   comecouMs = 0;
   pollMs = MBA_POLL_PADRAO;

@@ -14,7 +14,7 @@
 // ---- disco em memoria (mesmo conjunto do mdblistauth) ----------------------
 
 #define ARQ_MAX 32
-static struct { char nome[48]; char *conteudo; } arqs[ARQ_MAX];
+static struct { char nome[208]; char *conteudo; } arqs[ARQ_MAX];
 static pthread_mutex_t travaArq = PTHREAD_MUTEX_INITIALIZER;
 
 static int achar(const char *nome) {
@@ -237,7 +237,7 @@ int main(void) {
 
   // 6) Transporte morto: status 0 e NULL.
   snprintf(linha, sizeof linha, "at5\trt5\t%ld\t42\tana", (long)time(NULL) + 3600);
-  assert(dados_gravar("mdblist-p1.txt", linha));
+  assert(dados_gravar("mdblist-v2-anon-p1.txt", linha));
   assert(mdblistauth_carregar_perfil(1) == 1 && mdblistauth_ligado());
   t = mdblistrede_transporte(&escopo);
   transporteMorto = 1;
@@ -253,7 +253,7 @@ int main(void) {
 
   // A response for profile 1 must not be delivered after switching to 2.
   snprintf(linha, sizeof linha, "at6\trt6\t%ld\t43\toutra", (long)time(NULL) + 3600);
-  assert(dados_gravar("mdblist-p2.txt", linha));
+  assert(dados_gravar("mdblist-v2-anon-p2.txt", linha));
   stFake = 200; trocarPerfilNoPedido = 1;
   corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
   assert(!corpo);

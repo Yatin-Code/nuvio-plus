@@ -23,5 +23,5 @@ for source in src/*.c src/dts/*.c; do
   cc "${base[@]}" -c "$source" -o "$object"
   objects+=("$object")
 done
-cc "${base[@]}" tests/mdblist_scene.c -o "$work/teste" "${objects[@]}" -lm -lz "${glLibs[@]}" "${sdlLibs[@]}"
+cc "${base[@]}" tests/mdblist_scene.c -o "$work/teste" "${objects[@]}" -Wl,--wrap=rede_postar_st_retry -lm -lz "${glLibs[@]}" "${sdlLibs[@]}"
 NUVIO_DADOS="$work/dados" "$work/teste"
