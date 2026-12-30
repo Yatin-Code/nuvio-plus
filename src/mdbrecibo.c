@@ -495,6 +495,11 @@ static int mdbTempo(const char *s, long long *saida) {
   return 1;
 }
 
+long long mdbrecibo_tempo(const char *s) {
+  long long ms;
+  return mdbTempo(s, &ms) ? ms : 0;
+}
+
 int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
                           int remove, MdbAlvo *out, int maxOut, int *nOut,
                           int *completo, int *precisaSnapshot) {

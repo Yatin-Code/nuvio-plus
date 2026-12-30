@@ -33,6 +33,12 @@ typedef struct {
 
 // 1 se algum id presente nos dois e igual (mdbMatches); 0 se nao.
 int mdbrecibo_casa(const MdbIds *a, const MdbIds *b);
+
+// Instante ISO-8601 estrito do MDBList (mdbTime do web) em ms desde a epoca;
+// 0 quando invalido. Regras do web: separador "T" EXIGE zona (Z ou +hh:mm),
+// separador " " PROIBE zona; fracao de 1 a 9 digitos; offset no maximo 18:00.
+// O mesmo parser fechado do recibo, agora publico para o sync de tracking.
+long long mdbrecibo_tempo(const char *s);
 // 1 se nenhum id presente nos dois diverge (mdbIdsCompatible). Conjuntos
 // disjuntos sao compativeis — e esse o caso que o recibo disjunto resolve.
 int mdbrecibo_compativel(const MdbIds *a, const MdbIds *b);
