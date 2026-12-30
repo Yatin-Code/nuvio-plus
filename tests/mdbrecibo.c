@@ -191,6 +191,16 @@ int main(void) {
     confere("not_found texto numerico pede snapshot", rc == 0 && !completo && snapshot);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0x0p0\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("not_found hexadecimal C invalido rejeitado", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0b0\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found zero binario completa", rc == 0 && completo && !snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0o10\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found octal positivo pede snapshot", rc == 0 && !completo && snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0b2\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found binario invalido rejeitado", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0o400000000000000000\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found octal acima de safe integer rejeitado", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"-0b0\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found binario com sinal rejeitado", rc == -1 && nConf == 0);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"\\u0000junk\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("not_found nul nao confirma", rc == -1 && nConf == 0);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
@@ -206,7 +216,13 @@ int main(void) {
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":1e300}}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("contagem fora do limite rejeitada sem saida", rc == -1 && nConf == 0);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"other\":1},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
-    confere("categoria desconhecida nao confirma", rc == -1 && nConf == 0);
+    confere("categoria desconhecida positiva pede snapshot", rc == 0 && !completo && snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"other\":0},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("categoria desconhecida zero completa", rc == 0 && completo && !snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"other\":[1,\"x\",{}]},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("categoria desconhecida array pede snapshot", rc == 0 && !completo && snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"other\":-1},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("categoria desconhecida negativa rejeitada", rc == -1 && nConf == 0);
     {
       const char *invalidos_json[] = {
         "{\"updated\":{\"movies\":1},\"not_found\":false}",

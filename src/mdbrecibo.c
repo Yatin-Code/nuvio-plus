@@ -222,6 +222,25 @@ static int mdbContagem(const char *ini, const char *fim, long *out) {
   start = buf;
   while (isspace((unsigned char)*start)) start++;
   if (!*start) { *out = 0; return 1; }
+  // JavaScript Number also accepts unsigned binary and octal string forms.
+  if (*ini == '"' && start[0] == '0' &&
+      (start[1] == 'b' || start[1] == 'B' || start[1] == 'o' || start[1] == 'O')) {
+    unsigned base = start[1] == 'b' || start[1] == 'B' ? 2u : 8u;
+    unsigned long long v = 0;
+    const unsigned long long limit = LONG_MAX < 9007199254740991LL
+                                      ? (unsigned long long)LONG_MAX : 9007199254740991ULL;
+    const char *p = start + 2;
+    if (*p < '0' || *p >= '0' + (int)base) return 0;
+    while (*p >= '0' && *p <= '9') {
+      unsigned digit = (unsigned)(*p++ - '0');
+      if (digit >= base || v > (limit - digit) / base) return 0;
+      v = v * base + digit;
+    }
+    while (isspace((unsigned char)*p)) p++;
+    if (*p) return 0;
+    *out = (long)v;
+    return 1;
+  }
   // C accepts hexadecimal floats and signed hex, while JS Number does not.
   {
     const char *v = start;
@@ -245,54 +264,64 @@ static int mdbContagem(const char *ini, const char *fim, long *out) {
   return 1;
 }
 
-// Soma not_found (arrays contam itens, numeros contam a si) e confere que
-// nenhum valor e negativo/fracionario — o oficial rejeita a pagina inteira.
+// The reference examines every not_found field, including future categories.
+// Only zero versus nonzero affects completion; arrays can therefore be
+// represented as empty or nonempty without allocating or copying their items.
 static int somaNaoEncontrados(const char *ini, const char *fim, long *total) {
-  static const char *const chaves[] = { "movies", "shows", "seasons", "episodes" };
-  const char *vi, *vf;
-  int i;
+  const char *vi, *vf, *p;
   *total = 0;
   if (!valorRaiz(ini, fim, "not_found", &vi, &vf)) return 1;
   if (vf - vi == 4 && !strncmp(vi, "null", 4)) return 1;
-  if (*vi != '{') return 0;
-  // Unknown fields are not safe to ignore: the reference sums every field.
-  // Until generic value counting is supported, reject these receipts.
-  {
-    const char *p;
-    int depth = 0;
-    for (p = vi; p < vf && *p; p++) {
+  if (*vi != '{' || vf <= vi + 1 || vf[-1] != '}') return 0;
+  p = vi + 1;
+  for (;;) {
+    const char *ci, *cf;
+    long count;
+    while (p < vf - 1 && isspace((unsigned char)*p)) p++;
+    if (p == vf - 1) return 1;
+    if (*p++ != '"') return 0;
+    while (p < vf - 1 && *p != '"') {
+      if (*p == '\\' && ++p >= vf - 1) return 0;
+      p++;
+    }
+    if (p >= vf - 1) return 0;
+    p++;
+    while (p < vf - 1 && isspace((unsigned char)*p)) p++;
+    if (p >= vf - 1 || *p++ != ':') return 0;
+    while (p < vf - 1 && isspace((unsigned char)*p)) p++;
+    if (p >= vf - 1) return 0;
+    ci = p;
+    if (*p == '[') {
+      const char *item;
+      cf = js_fim(p);
+      if (!cf || cf <= p + 1 || cf > vf - 1 || cf[-1] != ']') return 0;
+      item = p + 1;
+      while (item < cf - 1 && isspace((unsigned char)*item)) item++;
+      count = item != cf - 1;
+      p = cf;
+    } else {
       if (*p == '"') {
-        const char *start = ++p, *end, *next;
-        while (p < vf && *p && *p != '"') {
-          if (*p == '\\' && p + 1 < vf) p++;
+        p++;
+        while (p < vf - 1 && *p != '"') {
+          if (*p == '\\' && ++p >= vf - 1) return 0;
           p++;
         }
-        if (p >= vf || !*p) return 0;
-        end = p; next = p + 1;
-        while (next < vf && isspace((unsigned char)*next)) next++;
-        if (depth == 1 && next < vf && *next == ':') {
-          int known = 0;
-          for (i = 0; i < 4; i++)
-            if ((size_t)(end - start) == strlen(chaves[i]) &&
-                !memcmp(start, chaves[i], (size_t)(end - start))) known = 1;
-          if (!known) return 0;
-        }
-      } else if (*p == '{' || *p == '[') depth++;
-      else if (*p == '}' || *p == ']') depth--;
+        if (p >= vf - 1) return 0;
+        p++;
+      } else {
+        while (p < vf - 1 && *p != ',') p++;
+      }
+      cf = p;
+      if (!mdbContagem(ci, cf, &count)) return 0;
     }
+    if (count > LONG_MAX - *total) return 0;
+    *total += count;
+    while (p < vf - 1 && isspace((unsigned char)*p)) p++;
+    if (p == vf - 1) return 1;
+    if (*p++ != ',') return 0;
+    while (p < vf - 1 && isspace((unsigned char)*p)) p++;
+    if (p == vf - 1) return 0;
   }
-  for (i = 0; i < 4; i++) {
-    const char *ci, *cf;
-    if (!valorRaiz(vi, vf, chaves[i], &ci, &cf)) continue;
-    if (*ci == '[') {
-      *total += contaArray(vi, vf, chaves[i]);
-    } else {
-      long count;
-      if (!mdbContagem(ci, cf, &count) || count > LONG_MAX - *total) return 0;
-      *total += count;
-    }
-  }
-  return 1;
 }
 
 // Strict MDBList receipt timestamp, independent of the shared tolerant ISO
