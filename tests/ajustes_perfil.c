@@ -25,6 +25,17 @@ int main(void) {
   assert(ajustes_addons_do_principal() == 0);
 
 #ifdef NV_TPK_NUVIO_HOME
+  // A ratings key is not an authenticated tracking account.
+  assert(!extras_mdblist_tem_chave());
+  assert(!strcmp(clone02TrackingStatus(TRACK_MDBLIST), "Ratings not configured"));
+  assert(!strcmp(clone02TrackingSubtituloLinha(TRACK_MDBLIST), "Ratings only; tracking is not connected."));
+  extras_definir_chave("fixture-key");
+  valor[AJ_MDB_LIGADO] = 0;
+  assert(!strcmp(clone02TrackingStatus(TRACK_MDBLIST), "Ratings enabled"));
+  valor[AJ_MDB_LIGADO] = 1;
+  assert(!strcmp(clone02TrackingStatus(TRACK_MDBLIST), "Ratings disabled"));
+  valor[AJ_MDB_LIGADO] = valorPadrao[AJ_MDB_LIGADO];
+
   // AMOLED belongs to the active profile and uses theme_settings account keys.
   assert(!ajustes_amoled_mode() && !ajustes_amoled_surfaces_mode());
   assert(dePerfil(AJ_AMOLED_MODE) && dePerfil(AJ_AMOLED_SURFACES));

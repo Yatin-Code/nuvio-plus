@@ -12394,7 +12394,7 @@ static int clone02TrackingAuthOverlay(void) {
   return 0;
 }
 static const char *clone02TrackingStatus(int row) {
-  if (row == TRACK_MDBLIST) return extras_mdblist_tem_chave() ? (ajustes_mdblist_ligado() ? "Configured" : "Disabled") : "Not configured";
+  if (row == TRACK_MDBLIST) return extras_mdblist_tem_chave() ? (ajustes_mdblist_ligado() ? "Ratings enabled" : "Ratings disabled") : "Ratings not configured";
   if (row == TRACK_TRAKT) {
     TraEstado ta = traktauth_estado();
     if (trakt_ativo() || ta == TRA_LIGADO) return "Connected";
@@ -12413,7 +12413,7 @@ static const char *clone02TrackingStatus(int row) {
   return "";
 }
 static const char *clone02TrackingSubtituloLinha(int row) {
-  if (row == TRACK_MDBLIST) return "Sync watched history and playback progress across devices";
+  if (row == TRACK_MDBLIST) return "Ratings only; tracking is not connected.";
   if (row == TRACK_TRAKT) {
     if (trakt_ativo() || traktauth_estado() == TRA_LIGADO) return "Connected";
     if (traktauth_estado() == TRA_ERRO && traktauth_erro()[0]) return traktauth_erro();
@@ -12923,7 +12923,7 @@ static void clone02DesenharAbout(float width) {
 
 static void clone02TrackingLinhaDesenhar(int row, GfxRect r) {
   static const char *const titulos[] = {
-    "MDBList", "Trakt", "Simkl", "Library source", "Watch progress source"
+    "MDBList ratings", "Trakt", "Simkl", "Library source", "Watch progress source"
   };
   int disabled = row == TRACK_MDBLIST && !extras_mdblist_tem_chave();
   int focused = clone02TraktDialog < 0 &&
