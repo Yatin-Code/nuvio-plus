@@ -184,6 +184,51 @@ static long contaArray(const char *ini, const char *fim, const char *chave) {
   return n;
 }
 
+// Number(value) for the scalar receipt count forms. Reject malformed or
+// unsupported values instead of silently treating them as zero.
+static int mdbContagem(const char *ini, const char *fim, long *out) {
+  char buf[128], *end, *start;
+  size_t n;
+  double d;
+  while (ini < fim && isspace((unsigned char)*ini)) ini++;
+  while (fim > ini && isspace((unsigned char)fim[-1])) fim--;
+  if (ini >= fim) return 0;
+  if (*ini == '"') {
+    if (!js_cadeia(ini, buf, sizeof buf)) return 0;
+  } else {
+    n = (size_t)(fim - ini);
+    if (n >= sizeof buf) return 0;
+    memcpy(buf, ini, n); buf[n] = 0;
+    if (!strcmp(buf, "null") || !strcmp(buf, "false")) { *out = 0; return 1; }
+    if (!strcmp(buf, "true")) { *out = 1; return 1; }
+    if (*ini != '-' && !isdigit((unsigned char)*ini)) return 0;
+  }
+  start = buf;
+  while (isspace((unsigned char)*start)) start++;
+  if (!*start) { *out = 0; return 1; }
+  // C accepts hexadecimal floats and signed hex, while JS Number does not.
+  {
+    const char *v = start;
+    int signedHex = (*v == '+' || *v == '-');
+    if (signedHex) v++;
+    if (v[0] == '0' && (v[1] == 'x' || v[1] == 'X')) {
+      if (signedHex) return 0;
+      v += 2;
+      if (!isxdigit((unsigned char)*v)) return 0;
+      while (isxdigit((unsigned char)*v)) v++;
+      while (isspace((unsigned char)*v)) v++;
+      if (*v) return 0;
+    }
+  }
+  d = strtod(start, &end);
+  if (end == start) return 0;
+  while (isspace((unsigned char)*end)) end++;
+  if (*end || !isfinite(d) || d < 0 || floor(d) != d ||
+      d > 9007199254740991.0 || d > (double)LONG_MAX) return 0;
+  *out = (long)d;
+  return 1;
+}
+
 // Soma not_found (arrays contam itens, numeros contam a si) e confere que
 // nenhum valor e negativo/fracionario — o oficial rejeita a pagina inteira.
 static int somaNaoEncontrados(const char *ini, const char *fim, long *total) {
@@ -226,12 +271,67 @@ static int somaNaoEncontrados(const char *ini, const char *fim, long *total) {
     if (*ci == '[') {
       *total += contaArray(vi, vf, chaves[i]);
     } else {
-      double d = strtod(ci, NULL);
-      if (!isfinite(d) || d < 0 || d >= (double)LONG_MAX || floor(d) != d ||
-          d > (double)(LONG_MAX - *total)) return 0;
-      *total += (long)d;
+      long count;
+      if (!mdbContagem(ci, cf, &count) || count > LONG_MAX - *total) return 0;
+      *total += count;
     }
   }
+  return 1;
+}
+
+// Strict MDBList receipt timestamp, independent of the shared tolerant ISO
+// parser. Return success separately so the Unix epoch remains a valid value.
+static int mdbTempo(const char *s, long long *saida) {
+  const char *p, *fim;
+  int y, m, d, h, min, sec, diasMes, frac = 0, nfrac = 0, offset = 0;
+  int era, yoe, mp, doy, doe;
+  long long dias;
+  if (!s || !saida) return 0;
+  while (isspace((unsigned char)*s)) s++;
+  fim = s + strlen(s);
+  while (fim > s && isspace((unsigned char)fim[-1])) fim--;
+  if (fim - s < 19) return 0;
+  for (int i = 0; i < 19; i++) {
+    if (i == 4 || i == 7) { if (s[i] != '-') return 0; }
+    else if (i == 10) { if (s[i] != 'T' && s[i] != 't' && s[i] != ' ') return 0; }
+    else if (i == 13 || i == 16) { if (s[i] != ':') return 0; }
+    else if (!isdigit((unsigned char)s[i])) return 0;
+  }
+  y = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + s[3]-'0';
+  m = (s[5]-'0')*10 + s[6]-'0'; d = (s[8]-'0')*10 + s[9]-'0';
+  h = (s[11]-'0')*10 + s[12]-'0'; min = (s[14]-'0')*10 + s[15]-'0';
+  sec = (s[17]-'0')*10 + s[18]-'0';
+  if (y < 1 || m < 1 || m > 12 || h > 23 || min > 59 || sec > 59) return 0;
+  { static const int meses[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    diasMes = meses[m-1] + (m == 2 && (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)));
+  }
+  if (d < 1 || d > diasMes) return 0;
+  p = s + 19;
+  if (p < fim && *p == '.') {
+    p++;
+    while (p < fim && isdigit((unsigned char)*p)) {
+      if (nfrac < 3) frac = frac * 10 + (*p - '0');
+      nfrac++; p++;
+    }
+    if (nfrac < 1 || nfrac > 9) return 0;
+    for (int i = nfrac; i < 3; i++) frac *= 10;
+  }
+  if (s[10] == ' ') { if (p != fim) return 0; }
+  else if (p < fim && (*p == 'Z' || *p == 'z')) { if (++p != fim) return 0; }
+  else if (p < fim && (*p == '+' || *p == '-')) {
+    int sign = *p++ == '+' ? 1 : -1, zh, zm;
+    if (fim - p != 5 || !isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1]) ||
+        p[2] != ':' || !isdigit((unsigned char)p[3]) || !isdigit((unsigned char)p[4])) return 0;
+    zh = (p[0]-'0')*10 + p[1]-'0'; zm = (p[3]-'0')*10 + p[4]-'0';
+    if (zh > 18 || zm > 59 || (zh == 18 && zm)) return 0;
+    offset = sign * (zh * 3600 + zm * 60); p = fim;
+  } else return 0;
+  // Gregorian civil date to days since 1970-01-01, including pre-epoch dates.
+  y -= m <= 2; era = y / 400; yoe = y - era * 400;
+  mp = m + (m > 2 ? -3 : 9); doy = (153 * mp + 2) / 5 + d - 1;
+  doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  dias = (long long)era * 146097 + doe - 719468;
+  *saida = ((dias * 86400 + h * 3600 + min * 60 + sec - offset) * 1000) + frac;
   return 1;
 }
 
@@ -367,8 +467,7 @@ int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
         char quando[40];
         long long ms;
         if (!textoEm(p, pfim, "watched_at", quando, sizeof quando)) return -1;
-        ms = js_ms_iso(quando);
-        if (!ms) return -1;
+        if (!mdbTempo(quando, &ms)) return -1;
         if (nConf >= maxOut) return -1;
         conf = &out[nConf++];
         *conf = mudancas[achou];
@@ -386,7 +485,8 @@ int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
       if (p >= pf - 1) return -1;
     }
     if (!nConf && *completo) {
-      for (i = 0; i < nMud && i < maxOut; i++) out[nConf++] = mudancas[i];
+      if (nMud > maxOut) { *completo = 0; return -1; }
+      for (i = 0; i < nMud; i++) out[nConf++] = mudancas[i];
     }
   }
   *nOut = nConf;

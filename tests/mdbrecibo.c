@@ -140,6 +140,37 @@ int main(void) {
     confere("fallback epTmdb usa id mesmo com coordenadas diferentes", rc == 0 && nConf == 1 && conf[0].episode == 7);
   }
 
+  // Receipt timestamps must obey the reference's strict calendar and zone rules.
+  {
+    MdbAlvo alvo = filme("", 1);
+    const char *bad[] = {"2026-02-30T03:01:00Z", "2026-01-01T25:00:00Z",
+      "2026-01-01T00:00:00+19:00", "2026-01-01T00:00:00",
+      "2026-01-01T00:00:00Zjunk"};
+    char json[512];
+    for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); ++i) {
+      snprintf(json, sizeof json, "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1},\"watched_at\":\"%s\"}]}", bad[i]);
+      rc = mdbrecibo_decodificar(json, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+      confere("data invalida rejeitada", rc == -1 && nConf == 0);
+    }
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1},\"watched_at\":\"1970-01-01T00:00:00Z\"}]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("epoch zero aceito", rc == 0 && nConf == 1 && conf[0].watchedAtMs == 0);
+    {
+      const char *valid[] = {"1969-12-31T23:59:59.999Z", "2024-02-29T12:34:56.123456789+05:30", "2026-01-01 00:00:00"};
+      const long long expected[] = {-1, 1709190296123LL, 1767225600000LL};
+      for (i = 0; i < 3; i++) {
+        snprintf(json, sizeof json, "{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1},\"watched_at\":\"%s\"}]}", valid[i]);
+        rc = mdbrecibo_decodificar(json, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+        confere("data valida e instante exato", rc == 0 && nConf == 1 && conf[0].watchedAtMs == expected[i]);
+      }
+    }
+  }
+
+  {
+    MdbAlvo dois[2] = {filme("tt1", 1), filme("tt2", 2)};
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":2},\"plays\":[]}", dois, 2, 0, conf, 1, &nConf, &completo, &snapshot);
+    confere("buffer insuficiente nao confirma recibo", rc == -1 && nConf == 0);
+  }
+
   // Regras de compatibilidade do scrobble (recusa so em conflito real).
   {
     MdbAlvo alvo = filme("", 1);
@@ -152,6 +183,12 @@ int main(void) {
     }
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1e0},\"watched_at\":\"" W "\"}]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("id numerico em notacao exponencial", rc == 0 && nConf == 1 && conf[0].ids.tmdb == 1);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":{}},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found objeto invalido rejeitado", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"1\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found texto numerico pede snapshot", rc == 0 && !completo && snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0x0p0\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found hexadecimal C invalido rejeitado", rc == -1 && nConf == 0);
     nConf = 99;
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":1e300}}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("contagem fora do limite rejeitada sem saida", rc == -1 && nConf == 0);
