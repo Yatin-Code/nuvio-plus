@@ -6287,8 +6287,6 @@ static int somenteDesteAparelho(int op) {
 // (ajustes-p<N>.txt) e continuam FORA do blob (somenteDesteAparelho).
 static int perfilLocal(int i) {
   return i == AJ_GUIA_ORDEM || i == AJ_GUIA_FONTE || i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_CW_JANELA || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
-         i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS;
-  return i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
          i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS || i == AJ_BIB_HOME;
 }
 
@@ -6345,7 +6343,7 @@ int ajustes_perfil_restaurar(int perfil) {
     if (mudou) gravar();
     return 0;
   }
-  { int focoAntigo = -1, viuFoco = 0, viuTopo = 0, viuAbas = 0, viuColecao = 0;
+  { int focoAntigo = -1, viuFoco = 0, viuTopo = 0, viuAbas = 0, viuColecao = 0, viuBibHome = 0;
   for (l = t; l && *l; ) {
     char chave[64], *fim = strchr(l, '\n');
     int v, i;
@@ -6364,11 +6362,13 @@ int ajustes_perfil_restaurar(int perfil) {
         // This new profile-local choice must not inherit the previous profile
         // through limita()'s legacy fallback when an old file is malformed.
         if (i == AJ_COLECAO_EXIBICAO && (v < VT_LAY_AUTO || v >= VT_LAY_N)) v = VT_LAY_AUTO;
+        if (i == AJ_BIB_HOME && (v < 0 || v >= nValores(i))) v = valorPadrao[i];
         v = limita(i, v);
         if (i == AJ_FOCO_TRAILER) viuFoco = 1;
         if (i == AJ_MENU_TOPO) viuTopo = 1;
         if (i == AJ_ABAS_ESTILO) viuAbas = 1;
         if (i == AJ_COLECAO_EXIBICAO) viuColecao = 1;
+        if (i == AJ_BIB_HOME) viuBibHome = 1;
         if (v != valor[i]) { valor[i] = v; mudou++; }
         break;
       }
@@ -6376,6 +6376,10 @@ int ajustes_perfil_restaurar(int perfil) {
   }
   if (colecaoPropria && !viuColecao && valor[AJ_COLECAO_EXIBICAO] != 0) {
     valor[AJ_COLECAO_EXIBICAO] = 0; mudou++;
+  }
+  // A profile file written before this preference must default it off.
+  if (!viuBibHome && valor[AJ_BIB_HOME] != valorPadrao[AJ_BIB_HOME]) {
+    valor[AJ_BIB_HOME] = valorPadrao[AJ_BIB_HOME]; mudou++;
   }
   if (!viuFoco && focoAntigo >= 0) {
     int v = focoTrailerMigrar(focoAntigo);
