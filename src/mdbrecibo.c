@@ -9,6 +9,84 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Reject malformed transport responses before any partial receipt can confirm
+// a mutation. The account API parses JSON before decoding; this bounded parser
+// checks the full JSON grammar without allocating or changing the payload.
+static const char *mdbJsonWs(const char *p, const char *end) {
+  while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+  return p;
+}
+static const char *mdbJsonString(const char *p, const char *end) {
+  if (p >= end || *p++ != '"') return NULL;
+  while (p < end) {
+    unsigned char c = (unsigned char)*p++;
+    if (c == '"') return p;
+    if (c < 0x20) return NULL;
+    if (c == '\\') {
+      if (p >= end) return NULL;
+      c = (unsigned char)*p++;
+      if (c == 'u') {
+        for (int i = 0; i < 4; i++) if (p >= end || !isxdigit((unsigned char)*p++)) return NULL;
+      } else if (!strchr("\"\\/bfnrt", c)) return NULL;
+    }
+  }
+  return NULL;
+}
+static const char *mdbJsonValue(const char *p, const char *end, int depth) {
+  p = mdbJsonWs(p, end);
+  if (p >= end || depth > 64) return NULL;
+  if (*p == '"') return mdbJsonString(p, end);
+  if (*p == '{' || *p == '[') {
+    int object = *p == '{'; char close = object ? '}' : ']';
+    const char *keys[64], *keyEnds[64]; int nKeys = 0;
+    p = mdbJsonWs(p + 1, end);
+    if (p < end && *p == close) return p + 1;
+    for (;;) {
+      if (object) {
+        const char *start = p;
+        p = mdbJsonString(p, end); if (!p || nKeys == 64) return NULL;
+        // Raw key comparison is unambiguous only without escapes. Refuse an
+        // escaped key rather than risk accepting equivalent duplicate names.
+        if (memchr(start + 1, '\\', (size_t)(p - start - 2))) return NULL;
+        for (int k = 0; k < nKeys; k++)
+          if (keyEnds[k] - keys[k] == p - start && !memcmp(keys[k], start, (size_t)(p - start))) return NULL;
+        keys[nKeys] = start; keyEnds[nKeys++] = p;
+        p = mdbJsonWs(p, end); if (p >= end || *p++ != ':') return NULL;
+      }
+      p = mdbJsonValue(p, end, depth + 1); if (!p) return NULL;
+      p = mdbJsonWs(p, end); if (p >= end) return NULL;
+      if (*p == close) return p + 1;
+      if (*p++ != ',') return NULL;
+      p = mdbJsonWs(p, end);
+    }
+  }
+  if (*p == '-' || (*p >= '0' && *p <= '9')) {
+    if (*p == '-') p++;
+    if (p >= end) return NULL;
+    if (*p == '0') p++;
+    else if (*p >= '1' && *p <= '9') { do { p++; } while (p < end && *p >= '0' && *p <= '9'); }
+    else return NULL;
+    if (p < end && *p == '.') {
+      p++; if (p >= end || *p < '0' || *p > '9') return NULL;
+      do { p++; } while (p < end && *p >= '0' && *p <= '9');
+    }
+    if (p < end && (*p == 'e' || *p == 'E')) {
+      p++; if (p < end && (*p == '+' || *p == '-')) p++;
+      if (p >= end || *p < '0' || *p > '9') return NULL;
+      do { p++; } while (p < end && *p >= '0' && *p <= '9');
+    }
+    return p;
+  }
+  if (end - p >= 4 && !memcmp(p, "true", 4)) return p + 4;
+  if (end - p >= 5 && !memcmp(p, "false", 5)) return p + 5;
+  if (end - p >= 4 && !memcmp(p, "null", 4)) return p + 4;
+  return NULL;
+}
+static int mdbJsonValido(const char *json, const char *end) {
+  const char *p = mdbJsonValue(json, end, 0);
+  return p && mdbJsonWs(p, end) == end;
+}
+
 // Valor da chave na PROFUNDIDADE 1 do primeiro objeto de [ini,fim) — mesma
 // leitura que simkl.c usa, para "ids"/"show" de um play nao serem confundidos
 // com campos internos de outros objetos.
@@ -392,8 +470,8 @@ int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
     return -1;
   *nOut = 0; *completo = 0; *precisaSnapshot = 1;
   fim = json + strlen(json);
-  while (*json && (unsigned char)*json <= ' ') { json++; }
-  if (*json != '{') return -1;
+  json = mdbJsonWs(json, fim);
+  if (*json != '{' || !mdbJsonValido(json, fim)) return -1;
   for (i = 0; i < nMud; i++) {
     if (mudancas[i].episodio) esperadosEpis++; else esperadosFilmes++;
   }

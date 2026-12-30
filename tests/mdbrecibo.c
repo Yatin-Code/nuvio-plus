@@ -4,6 +4,7 @@
 #include "../src/idirmaos.h"
 #include <stdio.h>
 #include <string.h>
+#include <assert.h>
 
 static int falhas;
 static void confere(const char *oQue, int ok) {
@@ -223,8 +224,46 @@ int main(void) {
     confere("categoria desconhecida array pede snapshot", rc == 0 && !completo && snapshot);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"other\":-1},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("categoria desconhecida negativa rejeitada", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar(" \n{\"updated\":{\"movies\":1},\"plays\":[],\"extra\":[-12.5e+2,\"ok\\u0041\",true,null,{}]} \t", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("JSON valido com escape, numero e espaco confirma", rc == 0 && completo && !snapshot);
+    { char object[2048];
+      for (int members = 64; members <= 65; members++) {
+        size_t at = (size_t)snprintf(object, sizeof object, "{\"updated\":{\"movies\":1},\"plays\":[],\"extra\":{");
+        for (int j = 0; j < members; j++) at += (size_t)snprintf(object + at, sizeof object - at, "%s\"k%d\":0", j ? "," : "", j);
+        assert(at + 3 < sizeof object);
+        object[at++] = '}'; object[at++] = '}'; object[at] = 0;
+        rc = mdbrecibo_decodificar(object, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+        confere(members == 64 ? "64 object members accepted" : "65 object members rejected",
+                members == 64 ? (rc == 0 && completo) : (rc == -1 && nConf == 0));
+      }
+    }
+    { char deep[400]; size_t at = 0;
+      at += (size_t)snprintf(deep + at, sizeof deep - at, "{\"updated\":{\"movies\":1},\"plays\":[],\"x\":");
+      for (int j = 0; j < 65; j++) deep[at++] = '[';
+      deep[at++] = '0';
+      for (int j = 0; j < 65; j++) deep[at++] = ']';
+      deep[at++] = '}'; deep[at] = 0;
+      rc = mdbrecibo_decodificar(deep, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+      confere("nesting excessive fails closed", rc == -1 && nConf == 0);
+    }
     {
       const char *invalidos_json[] = {
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"\\u0078\":1}",
+        "{\"updated\":{\"movies\":1},\"not_found\":{},\"not_found\":{\"movies\":[1]},\"plays\":[]}",
+        "{\"updated\":{\"movies\":1,\"movies\":0},\"plays\":[]}",
+        "{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":0,\"movies\":1},\"plays\":[]}",
+        "\v{\"updated\":{\"movies\":1},\"plays\":[]}",
+        "{\"updated\":{\"movies\":1},\"plays\":[]}\f",
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"x\":\"\\q\"}",
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"x\":\"\\u12xz\"}",
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"x\":[1,]}",
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"x\":1e+}",
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"x\":1.}",
+        "{\"updated\":{\"movies\":1},\"plays\":[]",
+        "{\"updated\":{\"movies\":1},\"plays\":[]} trailing",
+        "{\"updated\":{\"movies\":1},\"plays\":[],}",
+        "{\"updated\":{\"movies\":01},\"plays\":[]}",
+        "{\"updated\":{\"movies\":1},\"plays\":[],\"extra\":tru}",
         "{\"updated\":{\"movies\":1},\"not_found\":false}",
         "{\"updated\":{\"movies\":1},\"errors\":false}",
         "{\"updated\":{\"movies\":1},\"plays\":{}}",
