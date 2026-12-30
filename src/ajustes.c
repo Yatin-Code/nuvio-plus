@@ -66,6 +66,7 @@ static int experienciaAplicarBlob(const char *json);   // definida junto das bor
 #include "ltv.h"
 #include "guia.h"
 #include "traktauth.h"
+#include "mdblistauth.h"
 #include "trakt.h"
 #include "simklauth.h"
 #include "discord.h"
@@ -10124,14 +10125,18 @@ static void eventoTela(const SDL_Event *e) {
   // tela responde ao controle.
   { TraEstado ta = traktauth_estado();
     SmkEstado sa = simklauth_estado();
+    MbaEstado ma = mdblistauth_estado();
     int traAtivo = !traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO);
     int smkAtivo = (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO);
+    int mbaAtivo = !mdblistauth_aguardando() &&
+                   (ma == MBA_PEDINDO || ma == MBA_AGUARDANDO || ma == MBA_ERRO);
     DisEstado da = discord_estado();
     int disAtivo = (da == DIS_PEDINDO || da == DIS_AGUARDANDO || da == DIS_ERRO);
-    if (traAtivo || smkAtivo || disAtivo) {
+    if (traAtivo || smkAtivo || disAtivo || mbaAtivo) {
       if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
         if (traAtivo) traktauth_cancelar();
         else if (smkAtivo) simklauth_cancelar();
+        else if (mbaAtivo) mdblistauth_cancelar();
         else discord_cancelar();
       } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
         if (disAtivo && da == DIS_ERRO) discord_comecar();
@@ -10140,6 +10145,7 @@ static void eventoTela(const SDL_Event *e) {
         // de digitar no celular.
         if (traAtivo && ta == TRA_ERRO) traktauth_comecar();
         else if (smkAtivo && sa == SMK_ERRO) simklauth_comecar();
+        else if (mbaAtivo && ma == MBA_ERRO) mdblistauth_comecar();
       }
       return;
     } }
@@ -12370,6 +12376,7 @@ static const char *clone02TrackingNomeFonte(int row) {
 
 static int clone02TrackingConectado(int row) {
   return row == TRACK_TRAKT ? trakt_ativo() || traktauth_estado() == TRA_LIGADO :
+         row == TRACK_MDBLIST ? mdblistauth_ligado() || mdblistauth_estado() == MBA_LIGADO :
          simkl_ativo() || simklauth_estado() == SMK_LIGADO;
 }
 
@@ -12380,7 +12387,9 @@ static void clone02TrackingAbrirDialogo(int row) {
   clone02TraktDialogFoco = 0;
   clone02TraktFalhou = 0;
   for (i = 0; i < n; i++) if (ids[i] == atual) { clone02TraktDialogFoco = i; break; }
-  if (row == TRACK_TRAKT || row == TRACK_SIMKL) {
+  if (row == TRACK_TRAKT || row == TRACK_SIMKL ||
+      (row == TRACK_MDBLIST &&
+       (mdblistauth_configurado() || clone02TrackingConectado(row)))) {
     clone02TrackingDisconnect = clone02TrackingConectado(row);
     clone02TraktDialogFoco = 1;
   }
@@ -12389,12 +12398,21 @@ static void clone02TrackingAbrirDialogo(int row) {
 static int clone02TrackingAuthOverlay(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
+  MbaEstado ma = mdblistauth_estado();
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 1;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 2;
+  if (!mdblistauth_aguardando() && (ma == MBA_PEDINDO || ma == MBA_AGUARDANDO || ma == MBA_ERRO)) return 3;
   return 0;
 }
 static const char *clone02TrackingStatus(int row) {
-  if (row == TRACK_MDBLIST) return extras_mdblist_tem_chave() ? (ajustes_mdblist_ligado() ? "Ratings enabled" : "Ratings disabled") : "Ratings not configured";
+  if (row == TRACK_MDBLIST) {
+    MbaEstado ma = mdblistauth_estado();
+    if (mdblistauth_ligado() || ma == MBA_LIGADO) return "Connected";
+    if (ma == MBA_AGUARDANDO) return "Waiting";
+    if (ma == MBA_PEDINDO) return mdblistauth_aguardando() ? "Connecting" : "Waiting";
+    if (ma == MBA_ERRO) return "Error";
+    return "Not connected";
+  }
   if (row == TRACK_TRAKT) {
     TraEstado ta = traktauth_estado();
     if (trakt_ativo() || ta == TRA_LIGADO) return "Connected";
@@ -12413,7 +12431,14 @@ static const char *clone02TrackingStatus(int row) {
   return "";
 }
 static const char *clone02TrackingSubtituloLinha(int row) {
-  if (row == TRACK_MDBLIST) return "Ratings only; tracking is not connected.";
+  if (row == TRACK_MDBLIST) {
+    if (clone02TrackingConectado(row)) return "Connected";
+    if (mdblistauth_estado() == MBA_ERRO && mdblistauth_erro()[0]) return mdblistauth_erro();
+    if (mdblistauth_estado() == MBA_AGUARDANDO) return "Waiting for approval";
+    if (mdblistauth_configurado()) return "Connect MDBList";
+    return extras_mdblist_tem_chave() ? "Ratings on; tracking is not connected." :
+                                        "Ratings only; tracking is not connected.";
+  }
   if (row == TRACK_TRAKT) {
     if (trakt_ativo() || traktauth_estado() == TRA_LIGADO) return "Connected";
     if (traktauth_estado() == TRA_ERRO && traktauth_erro()[0]) return traktauth_erro();
@@ -12437,6 +12462,9 @@ static void clone02TrackingConfirmar(int row) {
   } else if (row == TRACK_SIMKL) {
     if (clone02TrackingDisconnect) { simklauth_desconectar(); simkl_esquecer(); desc_repetir(); }
     else simklauth_comecar();
+  } else if (row == TRACK_MDBLIST) {
+    if (clone02TrackingDisconnect) mdblistauth_desconectar();
+    else mdblistauth_comecar();
   }
 }
 
@@ -12444,10 +12472,13 @@ static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
   int auth = clone02TrackingAuthOverlay();
   if (auth) {
     if (back) {
-      if (auth == 1) traktauth_cancelar(); else simklauth_cancelar();
+      if (auth == 1) traktauth_cancelar();
+      else if (auth == 2) simklauth_cancelar();
+      else mdblistauth_cancelar();
     } else if (ok) {
       if (auth == 1 && traktauth_estado() == TRA_ERRO) traktauth_comecar();
       if (auth == 2 && simklauth_estado() == SMK_ERRO) simklauth_comecar();
+      if (auth == 3 && mdblistauth_estado() == MBA_ERRO) mdblistauth_comecar();
     }
     return;
   }
@@ -12470,14 +12501,20 @@ static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
     }
     return;
   }
-  // The native MDBList row depends on a profile or build key.
-  int first = extras_mdblist_tem_chave() ? TRACK_MDBLIST : TRACK_TRAKT;
+  // The native MDBList row depends on a profile or build key, and stays
+  // reachable while a binding exists (disconnect must not be walled off).
+  int first = extras_mdblist_tem_chave() || clone02TrackingConectado(TRACK_MDBLIST) ?
+              TRACK_MDBLIST : TRACK_TRAKT;
   if (clone02TraktFoco < first) clone02TraktFoco = first;
   if (back) clone02ReleaseTela = CLONE02_RELEASE_NONE;
   else if (key == SDLK_UP && clone02TraktFoco > first) clone02TraktFoco--;
   else if (key == SDLK_DOWN && clone02TraktFoco + 1 < TRACK_ROWS) clone02TraktFoco++;
   else if (ok) {
-    if (clone02TraktFoco == TRACK_MDBLIST) definirValorDireto(AJ_MDB_LIGADO, !valor[AJ_MDB_LIGADO]);
+    // Sem a chave do aplicativo o vinculo nao pode comecar: enquanto nao ha
+    // vinculo, o OK fica com o interruptor das notas, como antes dele existir.
+    if (clone02TraktFoco == TRACK_MDBLIST && !mdblistauth_configurado() &&
+        !clone02TrackingConectado(TRACK_MDBLIST))
+      definirValorDireto(AJ_MDB_LIGADO, !valor[AJ_MDB_LIGADO]);
     else clone02TrackingAbrirDialogo(clone02TraktFoco);
   }
 }
@@ -12925,7 +12962,8 @@ static void clone02TrackingLinhaDesenhar(int row, GfxRect r) {
   static const char *const titulos[] = {
     "MDBList ratings", "Trakt", "Simkl", "Library source", "Watch progress source"
   };
-  int disabled = row == TRACK_MDBLIST && !extras_mdblist_tem_chave();
+  int disabled = row == TRACK_MDBLIST && !extras_mdblist_tem_chave() &&
+                 !clone02TrackingConectado(row);
   int focused = clone02TraktDialog < 0 &&
                 clone02TraktFoco == row && !disabled;
   int tc = disabled ? 138 : 245;
@@ -12954,12 +12992,16 @@ static void clone02TrackingDialogDesenhar(void) {
   if (clone02TraktDialog < 0) return;
   n = clone02TrackingOpcoes(clone02TraktDialog, ids, labels);
   const char *title = clone02TraktDialog == TRACK_LIBRARY ? "Library source" : "Watch progress source";
-  if (clone02TraktDialog == TRACK_TRAKT || clone02TraktDialog == TRACK_SIMKL) {
+  if (clone02TraktDialog == TRACK_TRAKT || clone02TraktDialog == TRACK_SIMKL ||
+      clone02TraktDialog == TRACK_MDBLIST) {
     int trakt = clone02TraktDialog == TRACK_TRAKT;
+    int mdb = clone02TraktDialog == TRACK_MDBLIST;
     int connected = clone02TrackingDisconnect;
     title = trakt ? (connected ? "Disconnect Trakt?" : "Trakt account") :
-                    (connected ? "Disconnect Simkl?" : "Simkl account");
-    labels[0] = connected ? "Disconnect" : (trakt ? "Connect Trakt" : "Connect Simkl");
+            mdb ? (connected ? "Disconnect MDBList?" : "MDBList account") :
+                  (connected ? "Disconnect Simkl?" : "Simkl account");
+    labels[0] = connected ? "Disconnect" :
+                (trakt ? "Connect Trakt" : mdb ? "Connect MDBList" : "Connect Simkl");
     labels[1] = "Cancel";
     n = 2;
   }
@@ -13030,6 +13072,9 @@ static void clone02TrackingDesenhar(void) {
   else if (auth == 2)
     desenhaVinculo("Simkl", simklauth_codigo(), simklauth_url(),
                    simklauth_erro(), simklauth_estado() == SMK_AGUARDANDO);
+  else if (auth == 3)
+    desenhaVinculo("MDBList", mdblistauth_codigo(), mdblistauth_url(),
+                   mdblistauth_erro(), mdblistauth_estado() == MBA_AGUARDANDO);
 }
 
 static void clone02MediaDesenharLinhas(float contentW, float sy) {
