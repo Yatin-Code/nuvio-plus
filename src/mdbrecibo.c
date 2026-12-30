@@ -184,6 +184,22 @@ static long contaArray(const char *ini, const char *fim, const char *chave) {
   return n;
 }
 
+// Reject strings that the shared tolerant decoder could truncate or turn
+// into a C string with a hidden suffix after an embedded NUL.
+static int mdbTextoSeguro(const char *ini, const char *fim, char *out, size_t cap) {
+  const char *p;
+  if (!ini || !fim || !out || !cap || fim - ini < 2 || *ini != '"' ||
+      fim[-1] != '"' || (size_t)(fim - ini - 2) >= cap) return 0;
+  if (fim - ini == 2) { out[0] = 0; return 1; }
+  for (p = ini + 1; p < fim - 1; p++) {
+    if (*p == '\\') {
+      if (++p >= fim - 1) return 0;
+      if (*p == 'u' && fim - 1 - p >= 5 && !memcmp(p + 1, "0000", 4)) return 0;
+    }
+  }
+  return js_cadeia(ini, out, cap);
+}
+
 // Number(value) for the scalar receipt count forms. Reject malformed or
 // unsupported values instead of silently treating them as zero.
 static int mdbContagem(const char *ini, const char *fim, long *out) {
@@ -194,7 +210,7 @@ static int mdbContagem(const char *ini, const char *fim, long *out) {
   while (fim > ini && isspace((unsigned char)fim[-1])) fim--;
   if (ini >= fim) return 0;
   if (*ini == '"') {
-    if (!js_cadeia(ini, buf, sizeof buf)) return 0;
+    if (!mdbTextoSeguro(ini, fim, buf, sizeof buf)) return 0;
   } else {
     n = (size_t)(fim - ini);
     if (n >= sizeof buf) return 0;
@@ -465,9 +481,11 @@ int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
       }
       {
         char quando[40];
+        const char *qi, *qf;
         long long ms;
-        if (!textoEm(p, pfim, "watched_at", quando, sizeof quando)) return -1;
-        if (!mdbTempo(quando, &ms)) return -1;
+        if (!valorRaiz(p, pfim, "watched_at", &qi, &qf) ||
+            !mdbTextoSeguro(qi, qf, quando, sizeof quando) ||
+            !mdbTempo(quando, &ms)) return -1;
         if (nConf >= maxOut) return -1;
         conf = &out[nConf++];
         *conf = mudancas[achou];

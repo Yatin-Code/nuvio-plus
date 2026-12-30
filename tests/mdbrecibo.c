@@ -152,6 +152,8 @@ int main(void) {
       rc = mdbrecibo_decodificar(json, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
       confere("data invalida rejeitada", rc == -1 && nConf == 0);
     }
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1},\"watched_at\":\"2026-01-01T00:00:00Z\\u0000junk\"}]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("data com nul nao confirma", rc == -1 && nConf == 0);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"plays\":[{\"type\":\"movie\",\"ids\":{\"tmdb\":1},\"watched_at\":\"1970-01-01T00:00:00Z\"}]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("epoch zero aceito", rc == 0 && nConf == 1 && conf[0].watchedAtMs == 0);
     {
@@ -189,6 +191,17 @@ int main(void) {
     confere("not_found texto numerico pede snapshot", rc == 0 && !completo && snapshot);
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"0x0p0\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("not_found hexadecimal C invalido rejeitado", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"\\u0000junk\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found nul nao confirma", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("not_found texto vazio igual a zero", rc == 0 && completo && !snapshot);
+    {
+      char muito[150], corpo[512];
+      memset(muito, '0', sizeof muito - 2); muito[sizeof muito - 2] = 'x'; muito[sizeof muito - 1] = 0;
+      snprintf(corpo, sizeof corpo, "{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":\"%s\"},\"plays\":[]}", muito);
+      rc = mdbrecibo_decodificar(corpo, &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+      confere("not_found texto longo nao truncado", rc == -1 && nConf == 0);
+    }
     nConf = 99;
     rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1},\"not_found\":{\"movies\":1e300}}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
     confere("contagem fora do limite rejeitada sem saida", rc == -1 && nConf == 0);
