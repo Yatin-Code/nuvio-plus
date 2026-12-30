@@ -174,9 +174,27 @@ int main(void) {
     confere("buffer insuficiente nao confirma recibo", rc == -1 && nConf == 0);
   }
 
+  { MdbAlvo eps[2] = {episodio("tt987", 1), episodio("tt987", 1)};
+    eps[1].season = 2;
+    rc = mdbrecibo_decodificar("{\"updated\":{\"episodes\":2},\"plays\":[{\"type\":\"episode\",\"show\":{\"imdb\":\"tt987\",\"season\":2},\"season\":1,\"number\":1,\"watched_at\":\"" W "\"}]}", eps, 2, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("direct season wins over nested season", rc == 0 && nConf == 1 && conf[0].season == 1);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"episodes\":1},\"plays\":[{\"type\":\"episode\",\"show\":{\"imdb\":\"tt987\"},\"season\":\"1junk\",\"number\":1,\"watched_at\":\"" W "\"}]}", eps, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("invalid season text rejected", rc == -1 && nConf == 0);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"episodes\":1},\"plays\":[{\"type\":\"episode\",\"show\":{\"imdb\":\"tt987\"},\"season\":1,\"number\":null,\"episode\":1,\"watched_at\":\"" W "\"}]}", eps, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("null number falls back to episode", rc == 0 && nConf == 1 && conf[0].episode == 1);
+  }
+
   // Regras de compatibilidade do scrobble (recusa so em conflito real).
   {
     MdbAlvo alvo = filme("", 1);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"extra\":{\"movies\":1}},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("nested movie count cannot confirm", rc == 0 && !completo && snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":\"1junk\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("count numeric prefix cannot confirm", rc == 0 && !completo && snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":1.5},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("fractional numeric count matches reference", rc == 0 && completo && !snapshot);
+    rc = mdbrecibo_decodificar("{\"updated\":{\"movies\":\"1.5\"},\"plays\":[]}", &alvo, 1, 0, conf, 8, &nConf, &completo, &snapshot);
+    confere("fractional text count matches reference", rc == 0 && completo && !snapshot);
     const char *invalidos[] = {"1.5", "9007199254740992", "999999999999999999999999999", "\"01\""};
     char json[512];
     for (i = 0; i < (int)(sizeof invalidos / sizeof invalidos[0]); i++) {

@@ -342,6 +342,43 @@ static int mdbContagem(const char *ini, const char *fim, long *out) {
   return 1;
 }
 
+// Only direct receipt members count; nested names belong to other objects.
+// Number(count) permits fractional decimals. Unsupported forms fail closed.
+static double mdbContagemDireta(const char *obj, const char *fim, const char *key) {
+  const char *v, *f; long n; char buf[128], *start, *end; size_t len; double d;
+  if (!valorRaiz(obj, fim, key, &v, &f)) return 0;
+  if (mdbContagem(v, f, &n)) return (double)n;
+  if (*v == '"') {
+    if (!mdbTextoSeguro(v, f, buf, sizeof buf)) return 0;
+  } else {
+    len = (size_t)(f - v); if (!len || len >= sizeof buf) return 0;
+    memcpy(buf, v, len); buf[len] = 0;
+  }
+  start = buf;
+  while (isspace((unsigned char)*start)) start++;
+  end = start + strlen(start);
+  while (end > start && isspace((unsigned char)end[-1])) *--end = 0;
+  if (!*start) return 0;
+  // Exclude C-only hexadecimal-float, infinity, NaN and partial parses.
+  for (char *p = start; *p; p++)
+    if (!isdigit((unsigned char)*p) && !strchr(".+-eE", *p)) return 0;
+  d = strtod(start, &end);
+  if (end == start || *end || !isfinite(d) || d < 0 || d > 9007199254740991.0) return 0;
+  return d;
+}
+
+// Reference episode coordinates must be JSON numbers, not numeric strings.
+static int mdbNumeroDireto(const char *obj, const char *fim, const char *key, double *out) {
+  const char *v, *f; char buf[128], *tail; size_t n; double d;
+  if (!valorRaiz(obj, fim, key, &v, &f) || (*v != '-' && !isdigit((unsigned char)*v))) return 0;
+  while (f > v && isspace((unsigned char)f[-1])) f--;
+  n = (size_t)(f - v); if (!n || n >= sizeof buf) return 0;
+  memcpy(buf, v, n); buf[n] = 0;
+  d = strtod(buf, &tail);
+  if (tail == buf || *tail || !isfinite(d)) return 0;
+  *out = d; return 1;
+}
+
 // The reference examines every not_found field, including future categories.
 // Only zero versus nonzero affects completion; arrays can therefore be
 // represented as empty or nonempty without allocating or copying their items.
@@ -489,17 +526,17 @@ int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
     if (falhas || erros) *completo = 0;
     if (valorRaiz(json, fim, remove ? "deleted" : "updated", &ci, &cf) && *ci == '{') {
       if (esperadosFilmes) {
-        contagem = js_num(ci, cf, "movies", 0);
+        contagem = mdbContagemDireta(ci, cf, "movies");
         if (contagem < esperadosFilmes) *completo = 0;
       }
       if (esperadosEpis) {
-        contagem = js_num(ci, cf, "episodes", 0);
+        contagem = mdbContagemDireta(ci, cf, "episodes");
         if (contagem < esperadosEpis) *completo = 0;
       }
     } else if (remove && valorRaiz(json, fim, "removed", &ci, &cf) && *ci == '{') {
-      if (esperadosFilmes && js_num(ci, cf, "movies", 0) < esperadosFilmes)
+      if (esperadosFilmes && mdbContagemDireta(ci, cf, "movies") < esperadosFilmes)
         *completo = 0;
-      if (esperadosEpis && js_num(ci, cf, "episodes", 0) < esperadosEpis)
+      if (esperadosEpis && mdbContagemDireta(ci, cf, "episodes") < esperadosEpis)
         *completo = 0;
     } else if (esperadosFilmes || esperadosEpis) {
       *completo = 0;
@@ -534,12 +571,12 @@ int mdbrecibo_decodificar(const char *json, const MdbAlvo *mudancas, int nMud,
       if (episodio) {
         if (!valorRaiz(p, pfim, "show", &ii, &ifim) || *ii != '{') return -1;
         if (!lerIds(ii, ifim, &idsRecibo)) return -1;
-        d = js_num(p, pfim, "season", -1);
-        if (!isfinite(d) || d < 0 || d > INT_MAX || floor(d) != d) return -1;
+        if (!mdbNumeroDireto(p, pfim, "season", &d) || d < 0 || d > INT_MAX || floor(d) != d) return -1;
         season = (int)d;
-        if (!valorRaiz(p, pfim, "number", &ii, &ifim) &&
-            !valorRaiz(p, pfim, "episode", &ii, &ifim))
-          return -1;
+        if (!valorRaiz(p, pfim, "number", &ii, &ifim) ||
+            ((ifim - ii >= 4) && !strncmp(ii, "null", 4))) {
+          if (!valorRaiz(p, pfim, "episode", &ii, &ifim)) return -1;
+        }
         d = strtod(ii, NULL);
         if (!isfinite(d) || d < 1 || d > INT_MAX || floor(d) != d) return -1;
         episode = (int)d;
