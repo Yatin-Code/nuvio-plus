@@ -1,0 +1,39 @@
+// Vinculo MDBList por perfil: OAuth 2.0 de dispositivo, tokens e renovacao.
+// Espelha o mdbListAccount.js do app web: /oauth/device-authorization/ inicia,
+// /oauth/token/ pergunta (device_code e refresh_token) e revoga, /user da a
+// conta. O transporte de tracking (leitura de assistidos, scrobble) e a cena
+// de ajustes consomem este cabecalho.
+#ifndef NV_MDBLISTAUTH_H
+#define NV_MDBLISTAUTH_H
+
+typedef enum {
+  MBA_PARADO = 0,
+  MBA_PEDINDO,     // buscando o codigo do dispositivo
+  MBA_AGUARDANDO,  // codigo na tela, esperando a pessoa autorizar
+  MBA_LIGADO,      // token obtido e guardado
+  MBA_ERRO,
+  MBA_INVALIDO     // refresh recusado: so vinculando de novo
+} MbaEstado;
+
+void mdblistauth_comecar(void);
+void mdblistauth_passo(unsigned agoraMs);
+MbaEstado   mdblistauth_estado(void);
+const char *mdblistauth_codigo(void);   // user_code para a pessoa digitar
+const char *mdblistauth_url(void);      // verification_uri validada
+const char *mdblistauth_erro(void);
+int mdblistauth_aguardando(void);
+void mdblistauth_cancelar(void);
+int  mdblistauth_configurado(void);     // o pacote tem a chave do aplicativo
+int  mdblistauth_ligado(void);          // token valido em memoria
+const char *mdblistauth_token(void);    // access token em vigor, "" se nao
+long mdblistauth_usuario_id(void);
+const char *mdblistauth_usuario_nome(void);
+int  mdblistauth_carregar(void);
+int  mdblistauth_carregar_perfil(int perfil);
+int  mdblistauth_trocar_perfil(int perfil);
+int  mdblistauth_perfil(void);
+void mdblistauth_esquecer(void);        // logout: apaga todos os perfis
+void mdblistauth_desconectar(void);     // apaga este perfil e revoga
+int  mdblistauth_desconectado(void);
+
+#endif

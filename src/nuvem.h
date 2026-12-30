@@ -44,6 +44,10 @@ const char *nuvem_trakt_segredo(void);
 const char *nuvem_simkl_cliente(void);
 const char *nuvem_simkl_app(void);
 
+// Chave do aplicativo no MDBList (OAuth de dispositivo). Sem ela o vinculo
+// avisa que o pacote saiu sem a chave, igual ao Trakt.
+const char *nuvem_mdblist_cliente(void);
+
 // POST com Bearer explicito. Devolve o corpo (free pelo chamador) ou NULL
 // quando a requisicao nem saiu. `status` recebe o codigo HTTP — 0 quando nao
 // houve resposta. O corpo de erro VOLTA: e nele que o PostgREST diz qual

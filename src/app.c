@@ -55,6 +55,7 @@
 #include "perfisessao.h"
 #include "sync.h"
 #include "traktauth.h"
+#include "mdblistauth.h"
 #include "discord.h"
 #include "simklauth.h"
 #include "simkl.h"
@@ -5309,6 +5310,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // onde o vinculo e feito, "Aguardando a autorizacao" nunca saia do lugar
   // mesmo com a pessoa ja tendo autorizado no celular.
   traktauth_passo((unsigned)agora);
+  mdblistauth_passo((unsigned)agora);
   discord_passo((unsigned)agora);
   // PERSONAL SERVERS (servidores.h: Jellyfin, Emby, Plex): the modules fetches on its own workers; the
   // Home is rebuilt when its row snapshot changes or the option flips. One

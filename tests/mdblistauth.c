@@ -1,0 +1,335 @@
+// Vinculo MDBList por perfil: fluxo de dispositivo, tokens, renovacao,
+// revogacao e isolamento. Sem rede e sem disco: respostas fixas e "disco" em
+// memoria, como o trakt610_auth. Os tokens sao de mentira.
+#include "../src/mdblistauth.c"
+#include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+// ---- disco em memoria ---------------------------------------------------
+
+#define ARQ_MAX 32
+static struct { char nome[48]; char *conteudo; } arqs[ARQ_MAX];
+static pthread_mutex_t travaArq = PTHREAD_MUTEX_INITIALIZER;
+
+static int achar(const char *nome) {
+  int i;
+  for (i = 0; i < ARQ_MAX; i++) if (arqs[i].conteudo && !strcmp(arqs[i].nome, nome)) return i;
+  return -1;
+}
+char *dados_ler(const char *nome) {
+  char *r = NULL;
+  int i;
+  pthread_mutex_lock(&travaArq);
+  i = achar(nome);
+  if (i >= 0) r = strdup(arqs[i].conteudo);
+  pthread_mutex_unlock(&travaArq);
+  return r;
+}
+int dados_gravar(const char *nome, const char *conteudo) {
+  int i;
+  pthread_mutex_lock(&travaArq);
+  i = achar(nome);
+  if (i < 0) for (i = 0; i < ARQ_MAX && arqs[i].conteudo; i++);
+  if (i >= ARQ_MAX) { pthread_mutex_unlock(&travaArq); return 0; }
+  free(arqs[i].conteudo);
+  arqs[i].conteudo = strdup(conteudo);
+  snprintf(arqs[i].nome, sizeof arqs[i].nome, "%s", nome);
+  pthread_mutex_unlock(&travaArq);
+  return 1;
+}
+int dados_gravar_leve(const char *nome, const char *conteudo) { return dados_gravar(nome, conteudo); }
+int dados_apagar(const char *nome) {
+  int i;
+  pthread_mutex_lock(&travaArq);
+  i = achar(nome);
+  if (i >= 0) { free(arqs[i].conteudo); arqs[i].conteudo = NULL; }
+  pthread_mutex_unlock(&travaArq);
+  return 1;
+}
+
+// ---- rede fixa ------------------------------------------------------------
+
+static char chaveMock[64];
+static char respPedir[2048]; static int stPedir;
+static char respToken[2048]; static int stToken;
+static char respUser[1024];  static int userFalha;
+static int transporteMorto;
+static int atrasaToken;
+static char ultimoCorpo[2048], ultimoUrl[300], revogaCorpo[2048], getUrl[300], bearer[512];
+static int pedidos;
+
+char *rede_postar_st_retry(const char *u, int s, const char *const *c,
+                           const char *b, int *st, int *ra) {
+  (void)s; (void)c;
+  pedidos++;
+  snprintf(ultimoUrl, sizeof ultimoUrl, "%s", u);
+  snprintf(ultimoCorpo, sizeof ultimoCorpo, "%s", b ? b : "");
+  *ra = 0;
+  if (transporteMorto) { *st = 0; return NULL; }
+  if (strstr(u, "revoke_token")) {
+    snprintf(revogaCorpo, sizeof revogaCorpo, "%s", b ? b : "");
+    *st = 200;
+    return strdup("{}");
+  }
+  if (strstr(u, "device-authorization")) { *st = stPedir; return strdup(respPedir); }
+  if (atrasaToken) usleep(200 * 1000);
+  *st = stToken;
+  return strdup(respToken);
+}
+char *rede_baixar_com(const char *u, int s, const char *const *cab) {
+  int i;
+  (void)s;
+  snprintf(getUrl, sizeof getUrl, "%s", u);
+  bearer[0] = 0;
+  for (i = 0; cab && cab[i]; i++)
+    if (!strncmp(cab[i], "Authorization: Bearer ", 22))
+      snprintf(bearer, sizeof bearer, "%s", cab[i] + 22);
+  if (userFalha) return NULL;
+  return strdup(respUser);
+}
+
+// ---- ambiente ---------------------------------------------------------------
+
+const char *nuvem_mdblist_cliente(void) { return chaveMock; }
+const char *i18n(const char *s) { return s; }
+int sessao_identidade_local_copiar(char *u, size_t nu, char *j, size_t nj) {
+  (void)j; (void)nj; u[0] = 0; return 0;
+}
+const char *sessao_usuario(void) { return ""; }
+
+static void terminar(void) {
+  for (int i = 0; i < 5000 && !fioPronto; i++) usleep(1000);
+  assert(fioPronto);
+}
+static char *coluna(const char *arq, int col) {
+  char *b = dados_ler(arq), *c;
+  int i;
+  if (!b) return NULL;
+  { char *fim = b + strlen(b);
+    while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
+  c = b;
+  for (i = 0; i < col && c; i++) { char *t = strchr(c, '\t'); if (!t) { free(b); return NULL; } c = t + 1; }
+  if (!c) { free(b); return NULL; }
+  { char *t = strchr(c, '\t'); if (t) *t = 0; }
+  memmove(b, c, strlen(c) + 1);
+  return b;
+}
+
+static int colunaIgual(const char *arq, int col, const char *esperado) {
+  char *v = coluna(arq, col);
+  int ok = v && !strcmp(v, esperado);
+  free(v);
+  return ok;
+}
+#define FLUXO(p) (snprintf(nbuf, sizeof nbuf, "mdblist-fluxo-p%d.txt", p), nbuf)
+#define TOKEN(p) (snprintf(nbuf, sizeof nbuf, "mdblist-p%d.txt", p), nbuf)
+static char nbuf[48];
+
+// Recolhe um fio terminado sem disparar poll novo (estado fora de AGUARDANDO).
+static void recolher(void) { mdblistauth_passo(1); }
+
+int main(void) {
+  // Pacote sem chave: erro imediato e claro, sem pedido.
+  mdblistauth_comecar(); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO && pedidos == 0);
+  assert(strstr(mdblistauth_erro(), "chave"));
+
+  // Vinculo feliz: codigo exibido, poll respeita o intervalo, /user completa.
+  snprintf(chaveMock, sizeof chaveMock, "chave-app");
+  snprintf(respPedir, sizeof respPedir,
+           "{\"device_code\":\"dc1\",\"user_code\":\"ABCD-WXYZ\","
+           "\"verification_uri\":\"https://mdblist.com/activate\","
+           "\"interval\":2,\"expires_in\":600}");
+  stPedir = 200;
+  recolher();
+  mdblistauth_comecar(); terminar();
+  mdblistauth_passo(1000); terminar();
+  assert(mdblistauth_estado() == MBA_AGUARDANDO);
+  assert(!strcmp(mdblistauth_codigo(), "ABCD-WXYZ"));
+  assert(!strcmp(mdblistauth_url(), "https://mdblist.com/activate"));
+  assert(strstr(ultimoCorpo, "client_id=chave-app"));
+  assert(strstr(ultimoCorpo, "scope=write"));
+  { char *d = dados_ler(FLUXO(1)); assert(d); free(d); }
+
+  // Poll pendente: saiu no passo(1000); o proximo so no intervalo (3000).
+  snprintf(respToken, sizeof respToken, "{\"error\":\"authorization_pending\"}");
+  stToken = 400;
+  mdblistauth_passo(2500); assert(pedidos == 2);
+  mdblistauth_passo(3000); terminar();
+  assert(mdblistauth_estado() == MBA_AGUARDANDO && pedidos == 3);
+
+  // slow_down empurra o proximo poll em 5s (interval 2 -> 7: proximo em 10000).
+  snprintf(respToken, sizeof respToken, "{\"error\":\"slow_down\"}");
+  mdblistauth_passo(9999); assert(pedidos == 3);
+  mdblistauth_passo(10000); terminar();
+
+  // Token completo liga o vinculo; /user com Bearer completa id e nome.
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at1\",\"refresh_token\":\"rt1\","
+           "\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"read write\"}");
+  stToken = 200;
+  snprintf(respUser, sizeof respUser, "{\"user_id\":42,\"username\":\"ana\"}");
+  mdblistauth_passo(17000); terminar();
+  assert(mdblistauth_estado() == MBA_LIGADO);
+  assert(mdblistauth_ligado() && !strcmp(mdblistauth_token(), "at1"));
+  assert(mdblistauth_usuario_id() == 42 && !strcmp(mdblistauth_usuario_nome(), "ana"));
+  assert(!strcmp(getUrl, "https://api.mdblist.com/user"));
+  assert(!strcmp(bearer, "at1"));
+  assert(colunaIgual(TOKEN(1), 0, "at1"));
+  assert(colunaIgual(TOKEN(1), 1, "rt1"));
+  assert(colunaIgual(TOKEN(1), 3, "42"));
+  assert(colunaIgual(TOKEN(1), 4, "ana"));
+  assert(!dados_ler(FLUXO(1)));
+
+  // Escopo sem write recusa com mensagem propria; o fluxo morre.
+  recolher();
+  mdblistauth_esquecer();
+  mdblistauth_comecar(); terminar();
+  assert(mdblistauth_estado() == MBA_AGUARDANDO);
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at2\",\"refresh_token\":\"rt2\","
+           "\"token_type\":\"bearer\",\"expires_in\":3600,\"scope\":\"read\"}");
+  mdblistauth_passo(40000); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO);
+  assert(strstr(mdblistauth_erro(), "gravar"));
+  assert(!dados_ler(FLUXO(1)));
+
+  // token_type estranho e expires_in zero caem fora, com a mensagem certa.
+  recolher();
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at3\",\"refresh_token\":\"rt3\","
+           "\"token_type\":\"mac\",\"expires_in\":3600}");
+  mdblistauth_passo(60000); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO && strstr(mdblistauth_erro(), "inválida"));
+  recolher();
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at3\",\"refresh_token\":\"rt3\","
+           "\"token_type\":\"bearer\",\"expires_in\":0}");
+  mdblistauth_passo(80000); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO && strstr(mdblistauth_erro(), "inválida"));
+
+  // URL de verificacao de outro servidor nao vale.
+  recolher();
+  mdblistauth_esquecer();
+  snprintf(respPedir, sizeof respPedir,
+           "{\"device_code\":\"dc9\",\"user_code\":\"CODE\","
+           "\"verification_uri\":\"https://mdblist.com.evil/activate\","
+           "\"interval\":2,\"expires_in\":600}");
+  mdblistauth_comecar(); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO && strstr(mdblistauth_erro(), "HTTP"));
+
+  // access_denied e expired_token encerram com mensagens proprias.
+  snprintf(respPedir, sizeof respPedir,
+           "{\"device_code\":\"dc1\",\"user_code\":\"ABCD-WXYZ\","
+           "\"verification_uri\":\"https://mdblist.com/activate\","
+           "\"interval\":2,\"expires_in\":600}");
+  recolher();
+  mdblistauth_esquecer();
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken, "{\"error\":\"access_denied\"}");
+  stToken = 400;
+  mdblistauth_passo(100000); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO && strstr(mdblistauth_erro(), "negada"));
+  recolher();
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken, "{\"error\":\"expired_token\"}");
+  mdblistauth_passo(120000); terminar();
+  assert(mdblistauth_estado() == MBA_ERRO && strstr(mdblistauth_erro(), "expirou"));
+
+  // Autorizacao que chega DEPOIS da troca de perfil vai ao arquivo de quem
+  // pediu o codigo; a tela do perfil novo nao ve nada.
+  recolher();
+  mdblistauth_esquecer();
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at9\",\"refresh_token\":\"rt9\","
+           "\"token_type\":\"bearer\",\"expires_in\":3600}");
+  stToken = 200;
+  atrasaToken = 1;
+  mdblistauth_passo(140000);                             // poll sai e demora
+  assert(mdblistauth_carregar_perfil(2) == 0);           // troca com o poll no ar
+  usleep(300000);                                        // resposta chega tarde
+  atrasaToken = 0;
+  { char *t1 = coluna(TOKEN(1), 0);
+    assert(t1 && !strcmp(t1, "at9")); free(t1); }        // arquivo do 1
+  assert(mdblistauth_estado() == MBA_PARADO);            // tela do 2 nao ve nada
+  assert(!mdblistauth_ligado());
+  mdblistauth_carregar_perfil(1);
+  assert(mdblistauth_estado() == MBA_LIGADO && !strcmp(mdblistauth_token(), "at9"));
+
+  // Vinculo do 2: comecar nele nao apaga o do 1.
+  mdblistauth_carregar_perfil(2);
+  recolher();
+  mdblistauth_comecar(); terminar();
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at1x\",\"refresh_token\":\"rt1x\","
+           "\"token_type\":\"bearer\",\"expires_in\":3600}");
+  mdblistauth_passo(160000); terminar();
+  assert(mdblistauth_estado() == MBA_LIGADO);
+  { char *t1 = coluna(TOKEN(1), 0), *t2 = coluna(TOKEN(2), 0);
+    assert(t1 && !strcmp(t1, "at9")); free(t1);
+    assert(t2 && !strcmp(t2, "at1x")); free(t2); }
+
+  // Renovacao preventiva: expira em 30s, o passo renova e rotaciona.
+  mdblistauth_carregar_perfil(1);
+  { char linha[600]; long ja = (long)time(NULL) + 30;
+    snprintf(linha, sizeof linha, "at9\trt9\t%ld\t42\tana\n", ja);
+    dados_gravar(TOKEN(1), linha); }
+  mdblistauth_carregar();
+  assert(mdblistauth_estado() == MBA_LIGADO && mdblistauth_usuario_id() == 42);
+  snprintf(respToken, sizeof respToken,
+           "{\"access_token\":\"at1n\",\"refresh_token\":\"rt1n\","
+           "\"token_type\":\"bearer\",\"expires_in\":3600}");
+  mdblistauth_passo(180000); terminar();
+  assert(mdblistauth_estado() == MBA_LIGADO);
+  assert(!strcmp(mdblistauth_token(), "at1n"));
+  { char *t = coluna(TOKEN(1), 1);
+    assert(t && !strcmp(t, "rt1n")); free(t); }
+  assert(strstr(ultimoCorpo, "grant_type=refresh_token"));
+  assert(strstr(ultimoCorpo, "refresh_token=rt9"));
+
+  // Falha de transporte na renovacao preserva a sessao e tenta de novo depois.
+  { char linha[600]; long ja = (long)time(NULL) + 10;
+    snprintf(linha, sizeof linha, "at1n\trt1n\t%ld\t42\tana\n", ja);
+    dados_gravar(TOKEN(1), linha); }
+  mdblistauth_carregar();
+  transporteMorto = 1;
+  mdblistauth_passo(260000); terminar();
+  assert(mdblistauth_estado() == MBA_LIGADO && !strcmp(mdblistauth_token(), "at1n"));
+  transporteMorto = 0;
+
+  // invalid_grant mata o vinculo no disco e pede um novo.
+  snprintf(respToken, sizeof respToken, "{\"error\":\"invalid_grant\"}");
+  stToken = 400;
+  mdblistauth_passo(330000); terminar();
+  assert(mdblistauth_estado() == MBA_INVALIDO);
+  assert(!dados_ler(TOKEN(1)));
+  assert(strstr(mdblistauth_erro(), "conecte de novo"));
+
+  // Desconectar apaga o par local e revoga o refresh no servico.
+  mdblistauth_passo(335000);
+  mdblistauth_carregar_perfil(2);
+  mdblistauth_desconectar();
+  assert(mdblistauth_estado() == MBA_PARADO && mdblistauth_desconectado());
+  { char *m = dados_ler(TOKEN(2)); assert(m && !strcmp(m, "!")); free(m); }
+  for (int i = 0; i < 3000 && !revogaCorpo[0]; i++) usleep(1000);
+  assert(strstr(revogaCorpo, "token=rt1x"));
+  assert(strstr(revogaCorpo, "token_type_hint=refresh_token"));
+  mdblistauth_comecar(); terminar();  // o "!" nao trava um vinculo novo
+  snprintf(respToken, sizeof respToken, "{\"error\":\"authorization_pending\"}");
+  mdblistauth_passo(340000); terminar();
+  assert(mdblistauth_estado() == MBA_AGUARDANDO);
+
+  // Logout apaga todos os perfis.
+  mdblistauth_esquecer();
+  assert(!dados_ler(TOKEN(1)) && !dados_ler(TOKEN(2)) && !dados_ler(FLUXO(1)));
+  printf("PASS mdblistauth: fluxo de dispositivo, tokens, renovacao, revogacao e isolamento\n");
+  return 0;
+}

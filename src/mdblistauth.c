@@ -1,0 +1,753 @@
+#include "mdblistauth.h"
+#include "perfisessao.h"
+#include "idioma.h"
+#include "nuvem.h"
+#include "dados.h"
+#include "rede.h"
+#include "js.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+#include <time.h>
+#include <math.h>
+#include <strings.h>
+
+// O VINCULO E POR PERFIL: mdblist-p<N>.txt e mdblist-fluxo-p<N>.txt, na pasta
+// da instalacao, como o Trakt. O app web guarda a mesma coisa por perfil
+// (mdbListAccounts[profileId] = { generation, tokens, user }); a geracao daqui
+// e a troca de arquivo do perfil. Nao ha credencial na conta Nuvio: o web nao
+// envia, e revogar e sempre pedido ao MDBList.
+//
+// Fluxo (mdbListAccount.js): POST form /oauth/device-authorization/ com
+// client_id e scope=write devolve device_code, user_code, verification_uri
+// (so https://mdblist.com), interval (1..3600) e expires_in. O poll pergunta
+// /oauth/token/ com grant_type device_code; authorization_pending espera,
+// slow_down soma 5s ao intervalo, expired_token e access_denied encerram.
+// O token exige access_token, refresh_token, token_type bearer, expires_in
+// positivo e, quando o MDBList manda scope, o "write" dentro dele. Depois de
+// vincular, GET /user completa id e nome. A renovacao (refresh_token grant)
+// acontece quando falta menos de um minuto — o mesmo gatilho do web — e um
+// invalid_grant mata o vinculo no disco.
+#define MBA_ARQ_FMT     "mdblist-p%d.txt"
+#define MBA_FLUXO_FMT   "mdblist-fluxo-p%d.txt"
+#define MBA_PERFIS 16
+#define MBA_BASE "https://api.mdblist.com/"
+// Referencia: o poll volta ao servico no `interval` do dispositivo (o padrao
+// do MDBList e 5); sem resposta valida, 5s tambem.
+#define MBA_POLL_PADRAO 5000u
+#define MBA_POLL_MAX 3600000u
+// Renova quando falta menos de um minuto (authorization(): expiresAt <= agora + 60000).
+#define MBA_RENOVA_ANTES 60
+
+static MbaEstado estado = MBA_PARADO;
+static char deviceCode[128];
+static char userCode[32];
+static char url[160];
+static char erro[200];
+static char token[300], refresh[300];
+static long expiraAbs;          // relogio de parede: sobrevive a reinicio
+static long usuarioId;
+static char usuarioNome[80];
+static int renovacaoPend, desconectado;
+static unsigned pollMs = MBA_POLL_PADRAO;
+static unsigned proximoPoll, comecouMs;
+static unsigned esperaMs, retomarEm, recuoMs = MBA_POLL_PADRAO;
+static int esperaArmada;
+
+static pthread_t fio;
+static int fioVivo, fioPronto;
+
+// DE QUEM E O ESTADO: mesma travessia do traktauth.c — um fio que saiu antes
+// da troca de perfil compara geracao/perfil/conta sob a trava e, se mudou,
+// grava no arquivo DELE (o refresh rotaciona; descartar mata o vinculo) sem
+// tocar no estado vivo.
+static int perfil = 1;
+static unsigned geracao;
+static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+static unsigned gerFio;
+static int perfilFio;
+static char refreshFio[300], deviceCodeFio[128];
+
+extern int sessao_identidade_local_copiar(char *, size_t, char *, size_t) NV_PERFIL_OPCIONAL;
+extern const char *sessao_usuario(void) NV_PERFIL_OPCIONAL;
+static char usuarioFio[80], usuarioEstado[80];
+static void usuarioCopiar(char dst[80]) {
+  char jwt[3000];
+  dst[0] = 0;
+  if (sessao_identidade_local_copiar) {
+    sessao_identidade_local_copiar(dst, 80, jwt, sizeof jwt);
+    memset(jwt, 0, sizeof jwt);
+  } else if (sessao_usuario) snprintf(dst, 80, "%s", sessao_usuario());
+}
+static int mesmaConta(const char *usuario) {
+  char atual[80];
+  usuarioCopiar(atual);
+  return !strcmp(usuario, atual);
+}
+
+// A trava de 429: a resposta manda Retry-After em segundos; sem header,
+// dobra o recuo ate 60s. Um pedido volta so depois desse repouso.
+static void esperar429(int segundos) {
+  unsigned ms = segundos > 0 ? (unsigned)(segundos > 2147483 ? 2147483 : segundos) * 1000u : 0;
+  if (recuoMs < pollMs) recuoMs = pollMs;
+  if (recuoMs < 60000u) recuoMs *= 2;
+  if (recuoMs > 60000u) recuoMs = 60000u;
+  esperaMs = ms > recuoMs ? ms : recuoMs;
+}
+
+// application/x-www-form-urlencoded com escaping minimo: o grant_type tem
+// dois-pontos, e tokens podem trazer o que for. Reservados ficam, o resto
+// vira %XX — o que o URLSearchParams do web tambem faz.
+static size_t copiarFormado(char *out, size_t n, const char *v) {
+  static const char *seguro = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                              "abcdefghijklmnopqrstuvwxyz0123456789-._~";
+  size_t usados = 0;
+  for (; *v && usados + 4 < n; v++) {
+    if (strchr(seguro, *v)) out[usados++] = *v;
+    else { snprintf(out + usados, n - usados, "%%%02X", (unsigned char)*v); usados += 3; }
+  }
+  out[usados] = 0;
+  return usados;
+}
+static void corpoForm(char *out, size_t n, const char *pares[][2], int nPares) {
+  size_t usados = 0;
+  int i;
+  out[0] = 0;
+  for (i = 0; i < nPares && usados + 8 < n; i++) {
+    usados += snprintf(out + usados, n - usados, "%s%s=", i ? "&" : "", pares[i][0]);
+    usados += copiarFormado(out + usados, n - usados, pares[i][1]);
+  }
+}
+
+static char *postar(const char *caminho, const char *corpo, int *status, int *retry) {
+  char completo[300];
+  const char *cab[2] = { "Content-Type: application/x-www-form-urlencoded", NULL };
+  snprintf(completo, sizeof completo, "%s%s", MBA_BASE, caminho);
+  return rede_postar_st_retry(completo, 20, cab, corpo, status, retry);
+}
+
+// ---------------------------------------------------------------- disco
+
+typedef struct { char s[40]; } MbaNome;
+static MbaNome arqToken(int p) {
+  MbaNome n;
+  snprintf(n.s, sizeof n.s, MBA_ARQ_FMT, p);
+  return n;
+}
+static MbaNome arqFluxo(int p) {
+  MbaNome n;
+  snprintf(n.s, sizeof n.s, MBA_FLUXO_FMT, p);
+  return n;
+}
+
+static void gravarFluxo(void) {
+  char buf[600];
+  snprintf(buf, sizeof buf, "%s\t%s\t%s\t%ld\n", deviceCode, userCode, url, expiraAbs);
+  dados_gravar(arqFluxo(perfil).s, buf);
+}
+
+static void esquecerFluxo(void) {
+  deviceCode[0] = userCode[0] = 0;
+  expiraAbs = 0;
+  dados_apagar(arqFluxo(perfil).s);
+}
+
+// Colunas: access, refresh, expira (absoluto), usuario id, usuario nome.
+// O nome vem do servico: tabs e quebras viram espaco para nao quebrar a linha.
+static void gravarLinha(int p, const char *tk, const char *rf, long expira,
+                        long uid, const char *nome) {
+  char limpo[80], buf[900];
+  int i = 0;
+  for (; nome && nome[i] && i < (int)sizeof limpo - 1; i++)
+    limpo[i] = (nome[i] == '\t' || nome[i] == '\n' || nome[i] == '\r') ? ' ' : nome[i];
+  limpo[i] = 0;
+  snprintf(buf, sizeof buf, "%s\t%s\t%ld\t%ld\t%s\n", tk, rf, expira, uid, limpo);
+  dados_gravar(arqToken(p).s, buf);
+}
+
+// Reescreve o par rotacionado de um perfil que nao esta em tela, guardando o
+// usuario que o arquivo DELE ja tinha (a renovacao nao consulta /user).
+static void gravarLinhaPreservando(int p, const char *tk, const char *rf, long expira) {
+  char *antigo = dados_ler(arqToken(p).s);
+  long uid = 0;
+  char nome[80] = "";
+  if (antigo) {
+    char *c[5] = { antigo, NULL, NULL, NULL, NULL };
+    int i;
+    for (i = 1; i < 5 && c[i - 1]; i++) { c[i] = strchr(c[i - 1], '\t'); if (c[i]) *c[i]++ = 0; }
+    if (c[4]) {
+      char *fim = c[4] + strlen(c[4]);
+      while (fim > c[4] && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0;
+      snprintf(nome, sizeof nome, "%s", c[4]);
+    }
+    uid = c[3] ? atol(c[3]) : 0;
+    free(antigo);
+  }
+  gravarLinha(p, tk, rf, expira, uid, nome);
+}
+
+static void zerarEstado(void) {
+  token[0] = refresh[0] = url[0] = erro[0] = 0;
+  deviceCode[0] = userCode[0] = 0;
+  expiraAbs = 0;
+  usuarioId = 0;
+  usuarioNome[0] = 0;
+  renovacaoPend = desconectado = 0;
+  comecouMs = 0;
+  pollMs = recuoMs = MBA_POLL_PADRAO;
+  esperaMs = retomarEm = proximoPoll = 0;
+  esperaArmada = 0;
+  estado = MBA_PARADO;
+}
+
+int mdblistauth_carregar(void) {
+  char *b;
+  char *col[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+  usuarioCopiar(usuarioEstado);
+  b = dados_ler(arqToken(perfil).s);
+  if (!b) goto fluxo;
+  if (!strcmp(b, "!")) { desconectado = 1; free(b); return 0; }
+  { char *fim = b + strlen(b);
+    while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
+  { int i; col[0] = b;
+    for (i = 1; i < 6 && col[i - 1]; i++) { col[i] = strchr(col[i - 1], '\t'); if (col[i]) *col[i]++ = 0; } }
+  if (b[0]) {
+    snprintf(token, sizeof token, "%s", b);
+    if (col[1]) snprintf(refresh, sizeof refresh, "%s", col[1]);
+    expiraAbs = col[2] ? atol(col[2]) : 0;
+    usuarioId = col[3] ? atol(col[3]) : 0;
+    if (col[4]) snprintf(usuarioNome, sizeof usuarioNome, "%s", col[4]);
+    if (refresh[0] && expiraAbs > 0 && (long)time(NULL) >= expiraAbs - MBA_RENOVA_ANTES) {
+      renovacaoPend = 1;
+      printf("[mdblist] token vencido no arquivo — renovando\n");
+    }
+    estado = MBA_LIGADO;
+  }
+  free(b);
+  if (token[0]) return 1;
+
+fluxo:
+  { char *f = dados_ler(arqFluxo(perfil).s);
+    if (f) {
+      char *c[4] = { f, NULL, NULL, NULL };
+      int i;
+      for (i = 1; i < 4 && c[i - 1]; i++) {
+        c[i] = strchr(c[i - 1], '\t');
+        if (c[i]) *c[i]++ = 0;
+      }
+      { char *fim = f + strlen(f);
+        while (fim > f && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
+      if (c[3]) {
+        long agora = (long)time(NULL);
+        long ate = atol(c[3]);
+        if (ate > agora + 5) {
+          snprintf(deviceCode, sizeof deviceCode, "%s", c[0]);
+          snprintf(userCode, sizeof userCode, "%s", c[1]);
+          snprintf(url, sizeof url, "%s", c[2]);
+          expiraAbs = ate;
+          estado = MBA_AGUARDANDO;
+          printf("[mdblist] retomando o pedido pendente (%lds restantes)\n", ate - agora);
+        } else {
+          dados_apagar(arqFluxo(perfil).s);
+        }
+      }
+      free(f);
+    } }
+  return 0;
+}
+
+int mdblistauth_carregar_perfil(int p) {
+  pthread_mutex_lock(&trava);
+  perfil = p > 0 ? p : 1;
+  geracao++;
+  zerarEstado();
+  pthread_mutex_unlock(&trava);
+  return mdblistauth_carregar();
+}
+
+int mdblistauth_trocar_perfil(int p) {
+  int antes;
+  if (p <= 0) p = 1;
+  if (p == perfil) return 0;
+  antes = token[0];
+  mdblistauth_carregar_perfil(p);
+  printf("[mdblist] perfil %d: %s\n", perfil,
+         token[0] ? "vinculo deste perfil carregado" : "sem vinculo neste perfil");
+  fflush(stdout);
+  return antes || token[0];
+}
+
+int mdblistauth_perfil(void) { return perfil; }
+
+int mdblistauth_desconectado(void) { return desconectado; }
+
+// Revogacao melhor-esforco em fio proprio: a resposta nao muda o estado
+// local — apagar daqui ja vale (o web apaga antes do revoke tambem).
+typedef struct { char rf[300]; } MbaRevoga;
+static void *fioRevogar(void *rp) {
+  MbaRevoga *a = (MbaRevoga *)rp;
+  char corpo[700];
+  const char *pares[3][2];
+  int st = 0, retry = 0;
+  pares[0][0] = "client_id"; pares[0][1] = nuvem_mdblist_cliente();
+  pares[1][0] = "token";     pares[1][1] = a->rf;
+  pares[2][0] = "token_type_hint"; pares[2][1] = "refresh_token";
+  corpoForm(corpo, sizeof corpo, pares, 3);
+  free(postar("/oauth/revoke_token/", corpo, &st, &retry));
+  free(a);
+  return NULL;
+}
+
+void mdblistauth_desconectar(void) {
+  char rf[300];
+  pthread_mutex_lock(&trava);
+  geracao++;
+  snprintf(rf, sizeof rf, "%s", refresh);
+  zerarEstado();
+  desconectado = 1;
+  dados_gravar(arqToken(perfil).s, "!"); // marca o desligamento local; comear sobrescreve
+  dados_apagar(arqFluxo(perfil).s);
+  pthread_mutex_unlock(&trava);
+  if (rf[0]) {
+    MbaRevoga *a = malloc(sizeof *a);
+    pthread_t t;
+    if (a) {
+      snprintf(a->rf, sizeof a->rf, "%s", rf);
+      if (pthread_create(&t, NULL, fioRevogar, a) == 0) pthread_detach(t);
+      else free(a);
+    }
+  }
+}
+
+void mdblistauth_esquecer(void) {
+  int p;
+  pthread_mutex_lock(&trava);
+  geracao++;
+  zerarEstado();
+  for (p = 0; p <= MBA_PERFIS; p++) {
+    dados_apagar(arqToken(p).s);
+    dados_apagar(arqFluxo(p).s);
+  }
+  perfil = 1;
+  pthread_mutex_unlock(&trava);
+}
+
+static int fioAtual(void) { return gerFio == geracao; }
+static int fioDesconectado(void) {
+  char *b = dados_ler(arqToken(perfilFio).s);
+  int saiu = !fioAtual() && b && !strcmp(b, "!");
+  free(b);
+  return saiu;
+}
+
+// ---------------------------------------------------------------- fluxo
+
+// Apenas https://mdblist.com (e caminho/porta) vale como verification_uri:
+// "https://mdblist.com.evil" ou "@userinfo" caem fora, como no web.
+static int urlVerificada(const char *u) {
+  return u && !strncmp(u, "https://mdblist.com", 19) &&
+         (u[19] == 0 || u[19] == '/' || u[19] == ':' || u[19] == '?');
+}
+
+// Token do MDBList: access_token, refresh_token (ou o anterior, na renovacao),
+// token_type bearer (maiuculas/minusculas tanto faz), expires_in positivo e,
+// quando vier scope, o "write" dentro dele. Escopo menor e recusa propria.
+static int tokensValidar(const char *r, const char *refreshAnterior,
+                         char *tk, size_t nTk, char *rf, size_t nRf,
+                         long *expiraAbsOut, char *erroOut, size_t nErro) {
+  const char *fim = r + strlen(r);
+  char tipo[32], escopo[64];
+  double expira;
+  if (!js_texto(r, fim, "access_token", tk, (int)nTk) || !tk[0]) goto invalido;
+  if (!js_texto(r, fim, "token_type", tipo, sizeof tipo) ||
+      strcasecmp(tipo, "bearer") != 0)
+    goto invalido;
+  expira = js_num(r, fim, "expires_in", -1.0);
+  if (!(expira > 0.0) || expira != expira || (long)expira > 2000000000L)
+    goto invalido;
+  if (!js_texto(r, fim, "refresh_token", rf, (int)nRf) || !rf[0]) {
+    if (!refreshAnterior || !refreshAnterior[0]) goto invalido;
+    snprintf(rf, nRf, "%s", refreshAnterior);
+  }
+  if (js_texto(r, fim, "scope", escopo, sizeof escopo)) {
+    // "write" entre espacos: "read write", nunca "writefoo".
+    const char *p = strstr(escopo, "write");
+    int ok = p &&
+             (p == escopo || p[-1] == ' ' || p[-1] == '\t') &&
+             (p[5] == 0 || p[5] == ' ' || p[5] == '\t');
+    if (!ok) {
+      snprintf(erroOut, nErro, "%s",
+               i18n("a autorização do MDBList não permite gravar"));
+      return 0;
+    }
+  }
+  *expiraAbsOut = (long)time(NULL) + (long)expira;
+  return 1;
+invalido:
+  snprintf(erroOut, nErro, "%s", i18n("o MDBList respondeu uma credencial inválida"));
+  return 0;
+}
+
+// Depois de vincular, GET /user completa id e nome (o web faz o mesmo e
+// recusa user_id nao positivo). Falha aqui nao desliga o vinculo: os tokens
+// ja estao guardados; o nome fica vazio, como user:null no web. O arquivo so
+// e reescrito com o MESMO par de tokens da resposta (tk/rf/expira vem do fio,
+// nunca dos estaticos vivos) e so quando este perfil segue em tela.
+static void buscarUsuario(int p, const char *tk, const char *rf, long expira) {
+  char completo[300], bearer[400];
+  const char *cab[3];
+  char *r;
+  const char *fim;
+  double uid;
+  char nome[80];
+  snprintf(completo, sizeof completo, "%suser", MBA_BASE);
+  snprintf(bearer, sizeof bearer, "Authorization: Bearer %s", tk);
+  cab[0] = bearer;
+  cab[1] = "Accept: application/json";
+  cab[2] = NULL;
+  r = rede_baixar_com(completo, 20, cab);
+  if (!r) {
+    printf("[mdblist] /user indisponivel agora; o vinculo continua\n");
+    fflush(stdout);
+    return;
+  }
+  fim = r + strlen(r);
+  uid = js_num(r, fim, "user_id", -1.0);
+  if (uid <= 0 || uid != (double)(long)uid || (long)uid > 9007199254740991.0) {
+    printf("[mdblist] /user sem user_id valido; o vinculo continua\n");
+    fflush(stdout);
+    free(r);
+    return;
+  }
+  if (!js_texto(r, fim, "username", nome, sizeof nome))
+    js_texto(r, fim, "name", nome, sizeof nome);
+  pthread_mutex_lock(&trava);
+  if (p == perfil && fioAtual() && !strcmp(token, tk)) {
+    usuarioId = (long)uid;
+    snprintf(usuarioNome, sizeof usuarioNome, "%s", nome[0] ? nome : "");
+  }
+  pthread_mutex_unlock(&trava);
+  gravarLinha(p, tk, rf, expira, (long)uid, nome);
+  free(r);
+}
+
+static void *fioPedir(void *u) {
+  char corpo[600], dc[128] = "", uc[32] = "", vu[160] = "";
+  char *r;
+  int st = 0, retry = 0;
+  unsigned novoPoll = 0;
+  long novoLimite = 600000L;
+  const char *pares[2][2];
+  (void)u;
+
+  if (!nuvem_mdblist_cliente()[0]) {
+    // Caso de COMPILACAO, nao do usuario: o pacote saiu sem a chave. Dizer
+    // isso evita a pessoa tentar de novo para sempre.
+    pthread_mutex_lock(&trava);
+    if (fioAtual() && mesmaConta(usuarioFio)) {
+      snprintf(erro, sizeof erro, "%s", i18n("pacote sem a chave do MDBList"));
+      estado = MBA_ERRO;
+    }
+    pthread_mutex_unlock(&trava);
+    fioPronto = 1;
+    return NULL;
+  }
+
+  pares[0][0] = "client_id"; pares[0][1] = nuvem_mdblist_cliente();
+  pares[1][0] = "scope";     pares[1][1] = "write";
+  corpoForm(corpo, sizeof corpo, pares, 2);
+  r = postar("/oauth/device-authorization/", corpo, &st, &retry);
+
+  if (r && st >= 200 && st < 300) {
+    const char *fim = r + strlen(r);
+    double intervalo, expira;
+    js_texto(r, fim, "device_code", dc, sizeof dc);
+    js_texto(r, fim, "user_code", uc, sizeof uc);
+    js_texto(r, fim, "verification_uri", vu, sizeof vu);
+    intervalo = js_num(r, fim, "interval", 0.0);
+    expira = js_num(r, fim, "expires_in", 0.0);
+    if (intervalo >= 1.0 && intervalo <= 3600.0 && intervalo == (double)(unsigned)intervalo)
+      novoPoll = (unsigned)(intervalo * 1000.0);
+    if (expira > 0.0 && expira < 2000000.0) novoLimite = (long)(expira * 1000.0);
+  }
+  pthread_mutex_lock(&trava);
+  if (!fioAtual() || !mesmaConta(usuarioFio)) {
+    pthread_mutex_unlock(&trava);
+    free(r);
+    fioPronto = 1;
+    return NULL;
+  }
+  erro[0] = 0;
+  snprintf(deviceCode, sizeof deviceCode, "%s", dc);
+  snprintf(userCode, sizeof userCode, "%s", uc);
+  snprintf(url, sizeof url, "%s", vu);
+  if (novoPoll) pollMs = novoPoll;
+  if (!deviceCode[0] || !userCode[0] || !urlVerificada(url)) {
+    if (st == 429) { esperar429(retry); estado = MBA_PEDINDO; }
+    else {
+      snprintf(erro, sizeof erro,
+               i18n("nao consegui pedir o codigo ao MDBList (HTTP %d)"), st);
+      estado = MBA_ERRO;
+    }
+  } else {
+    expiraAbs = (long)time(NULL) + novoLimite / 1000L;
+    gravarFluxo();
+    estado = MBA_AGUARDANDO;
+  }
+  pthread_mutex_unlock(&trava);
+  free(r);
+  fioPronto = 1;
+  return NULL;
+}
+
+static void *fioPoll(void *u) {
+  char corpo[900], t[300], rf[300] = "", erroFio[200] = "";
+  char *r;
+  int st = 0, retry = 0;
+  long expiraNovo = 0;
+  const char *pares[4][2];
+  (void)u;
+
+  pares[0][0] = "client_id";  pares[0][1] = nuvem_mdblist_cliente();
+  pares[1][0] = "grant_type"; pares[1][1] = "urn:ietf:params:oauth:grant-type:device_code";
+  pares[2][0] = "device_code"; pares[2][1] = deviceCodeFio;
+  pares[3][0] = "scope";      pares[3][1] = "write";
+  corpoForm(corpo, sizeof corpo, pares, 4);
+  r = postar("/oauth/token/", corpo, &st, &retry);
+
+  pthread_mutex_lock(&trava);
+  if (!mesmaConta(usuarioFio)) {
+    pthread_mutex_unlock(&trava);
+    free(r);
+    fioPronto = 1;
+    return NULL;
+  }
+  if (fioDesconectado()) {
+    pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL;
+  }
+  if (r && st >= 200 && st < 300 &&
+      tokensValidar(r, NULL, t, sizeof t, rf, sizeof rf, &expiraNovo, erroFio, sizeof erroFio)) {
+    if (!fioAtual()) {
+      // Autorizacao do perfil ANTERIOR: o vinculo e de quem pediu o codigo.
+      gravarLinha(perfilFio, t, rf, expiraNovo, 0, "");
+      dados_apagar(arqFluxo(perfilFio).s);
+      printf("[mdblist] autorizacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
+             perfilFio);
+      pthread_mutex_unlock(&trava);
+      free(r);
+      fioPronto = 1;
+      return NULL;
+    }
+    snprintf(token, sizeof token, "%s", t);
+    snprintf(refresh, sizeof refresh, "%s", rf);
+    expiraAbs = expiraNovo;
+    usuarioId = 0;
+    usuarioNome[0] = 0;
+    esquecerFluxo();
+    estado = MBA_LIGADO;
+    pthread_mutex_unlock(&trava);
+    buscarUsuario(perfil, t, rf, expiraNovo);
+    free(r);
+    fioPronto = 1;
+    return NULL;
+  }
+  // Respostas de erro do OAuth vem no corpo ("error": "..."), as vezes com
+  // HTTP 400. Sem corpo legivel, so o status fala.
+  { char tipo[40] = "";
+    if (r) js_texto(r, r + strlen(r), "error", tipo, sizeof tipo);
+    if (!fioAtual()) { pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL; }
+    if (tipo[0] && !strcmp(tipo, "authorization_pending")) {
+      /* seguir perguntando */
+    } else if (tipo[0] && !strcmp(tipo, "slow_down")) {
+      pollMs += 5000u;
+      if (pollMs > MBA_POLL_MAX) pollMs = MBA_POLL_MAX;
+    } else if (tipo[0] && !strcmp(tipo, "expired_token")) {
+      snprintf(erro, sizeof erro, "%s", i18n("o código expirou"));
+      esquecerFluxo();
+      estado = MBA_ERRO;
+    } else if (tipo[0] && !strcmp(tipo, "access_denied")) {
+      snprintf(erro, sizeof erro, "%s", i18n("autorização negada no MDBList"));
+      esquecerFluxo();
+      estado = MBA_ERRO;
+    } else if (st == 429) {
+      esperar429(retry);
+    } else if (st) {
+      snprintf(erro, sizeof erro, i18n("falha ao trocar o código (HTTP %d)"), st);
+      if (erroFio[0]) snprintf(erro, sizeof erro, "%s", erroFio);
+      esquecerFluxo();
+      estado = MBA_ERRO;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  free(r);
+  fioPronto = 1;
+  return NULL;
+}
+
+// RENOVAR PELO REFRESH TOKEN: o gatilho e o relanzamento do web (falta menos
+// de um minuto) ou um token carregado ja vencido. O refresh ROTACIONA.
+static void *fioRenovar(void *u) {
+  char corpo[900], t[300], rf[300] = "", erroFio[200] = "";
+  char *r;
+  int st = 0, retry = 0;
+  long expiraNovo = 0;
+  const char *pares[3][2];
+  (void)u;
+
+  pares[0][0] = "client_id";  pares[0][1] = nuvem_mdblist_cliente();
+  pares[1][0] = "grant_type"; pares[1][1] = "refresh_token";
+  pares[2][0] = "refresh_token"; pares[2][1] = refreshFio;
+  corpoForm(corpo, sizeof corpo, pares, 3);
+  r = postar("/oauth/token/", corpo, &st, &retry);
+
+  pthread_mutex_lock(&trava);
+  if (!mesmaConta(usuarioFio)) {
+    pthread_mutex_unlock(&trava);
+    free(r);
+    fioPronto = 1;
+    return NULL;
+  }
+  if (fioDesconectado()) {
+    pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL;
+  }
+  if (r && st >= 200 && st < 300 &&
+      tokensValidar(r, refreshFio, t, sizeof t, rf, sizeof rf, &expiraNovo, erroFio, sizeof erroFio)) {
+    if (!fioAtual()) {
+      gravarLinhaPreservando(perfilFio, t, rf, expiraNovo);
+      printf("[mdblist] renovacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
+             perfilFio);
+      pthread_mutex_unlock(&trava);
+      free(r);
+      fioPronto = 1;
+      return NULL;
+    }
+    snprintf(token, sizeof token, "%s", t);
+    snprintf(refresh, sizeof refresh, "%s", rf);
+    expiraAbs = expiraNovo;
+    renovacaoPend = 0;
+    estado = MBA_LIGADO;
+    gravarLinha(perfil, token, refresh, expiraAbs, usuarioId, usuarioNome);
+    printf("[mdblist] credencial renovada pelo refresh token\n");
+  } else if (r && st >= 200 && st < 300) {
+    // Credencial malformada na renovacao: o par antigo e invalido.
+    snprintf(erro, sizeof erro, "%s", erroFio[0] ? erroFio : "credencial invalida");
+    dados_apagar(arqToken(perfilFio).s);
+    if (fioAtual()) {
+      token[0] = refresh[0] = 0;
+      expiraAbs = 0;
+      estado = MBA_INVALIDO;
+    }
+  } else {
+    char tipo[40] = "";
+    if (r) js_texto(r, r + strlen(r), "error", tipo, sizeof tipo);
+    if (!fioAtual()) { pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL; }
+    if ((tipo[0] && (!strcmp(tipo, "invalid_grant") || !strcmp(tipo, "invalid_token"))) ||
+        st == 400 || st == 401 || st == 403) {
+      // O refresh tambem morreu: o vinculo sai do disco (o web grava so a
+      // geracao vazia) e a tela passa a pedir um novo vinculo.
+      snprintf(erro, sizeof erro, "%s",
+               i18n("a sessão do MDBList expirou — conecte de novo"));
+      dados_apagar(arqToken(perfilFio).s);
+      dados_apagar(arqFluxo(perfilFio).s);
+      token[0] = refresh[0] = 0;
+      expiraAbs = 0;
+      estado = MBA_INVALIDO;
+    } else if (st == 429) {
+      esperar429(retry);
+    }
+    // Falha de TRANSPORTE (st==0): estado nao muda; mdblistauth_passo tenta
+    // de novo no minuto seguinte, porque TV sem rede nao e sessao morta.
+  }
+  pthread_mutex_unlock(&trava);
+  free(r);
+  fioPronto = 1;
+  return NULL;
+}
+
+static void soltar(void *(*rotina)(void *)) {
+  if (fioVivo) return;
+  usuarioCopiar(usuarioFio);
+  if (strcmp(usuarioFio, usuarioEstado)) return;
+  fioPronto = 0;
+  gerFio = geracao;
+  perfilFio = perfil;
+  snprintf(refreshFio, sizeof refreshFio, "%s", refresh);
+  snprintf(deviceCodeFio, sizeof deviceCodeFio, "%s", deviceCode);
+  if (pthread_create(&fio, NULL, rotina, NULL) == 0) { pthread_detach(fio); fioVivo = 1; }
+  else { snprintf(erro, sizeof erro, "%s", i18n("sem fio para falar com o MDBList")); estado = MBA_ERRO; }
+}
+
+int mdblistauth_configurado(void) { return nuvem_mdblist_cliente()[0] != 0; }
+int mdblistauth_ligado(void) { return token[0] != 0; }
+const char *mdblistauth_token(void) { return token; }
+long mdblistauth_usuario_id(void) { return usuarioId; }
+const char *mdblistauth_usuario_nome(void) { return usuarioNome; }
+
+void mdblistauth_comecar(void) {
+  if (estado == MBA_PEDINDO || estado == MBA_AGUARDANDO) return;
+  usuarioCopiar(usuarioEstado);
+  erro[0] = 0;
+  comecouMs = 0;
+  pollMs = MBA_POLL_PADRAO;
+  estado = MBA_PEDINDO;
+  if (!esperaMs && !esperaArmada) soltar(fioPedir);
+}
+
+void mdblistauth_passo(unsigned agoraMs) {
+  if (!mesmaConta(usuarioEstado)) {
+    if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
+    return;
+  }
+  if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
+  if (fioVivo) return;
+  if (esperaMs) {
+    retomarEm = agoraMs + esperaMs;
+    esperaMs = 0; esperaArmada = 1;
+  }
+  if (esperaArmada) {
+    if ((int)(agoraMs - retomarEm) < 0) return;
+    esperaArmada = 0;
+  }
+  if (estado == MBA_PEDINDO) { soltar(fioPedir); return; }
+
+  // Renovacao preventiva: token vencido no papel (carregar) ou faltando menos
+  // de um minuto — o mesmo gatilho do web. Uma tentativa por minuto.
+  if ((renovacaoPend ||
+       (estado == MBA_LIGADO && refresh[0] && expiraAbs > 0 &&
+        (long)time(NULL) >= expiraAbs - MBA_RENOVA_ANTES)) &&
+      estado == MBA_LIGADO && refresh[0]) {
+    static unsigned ultimaRenovacao;
+    if (!ultimaRenovacao || agoraMs - ultimaRenovacao > 60000u) {
+      ultimaRenovacao = agoraMs;
+      soltar(fioRenovar);
+      return;
+    }
+  }
+
+  if (estado != MBA_AGUARDANDO) return;
+  if (!comecouMs) comecouMs = agoraMs;
+  if (expiraAbs && (long)time(NULL) >= expiraAbs) {
+    snprintf(erro, sizeof erro, "%s", i18n("o código expirou"));
+    esquecerFluxo();
+    estado = MBA_ERRO;
+    return;
+  }
+  if (agoraMs >= proximoPoll) {
+    proximoPoll = agoraMs + pollMs;
+    soltar(fioPoll);
+  }
+}
+
+void mdblistauth_cancelar(void) {
+  if (estado == MBA_PEDINDO || estado == MBA_AGUARDANDO || estado == MBA_ERRO)
+    estado = token[0] ? MBA_LIGADO : MBA_PARADO;
+}
+
+MbaEstado   mdblistauth_estado(void) { return estado; }
+const char *mdblistauth_codigo(void) { return userCode; }
+const char *mdblistauth_url(void)    { return url; }
+int mdblistauth_aguardando(void) { return esperaMs || esperaArmada; }
+const char *mdblistauth_erro(void) {
+  return mdblistauth_aguardando() ? i18n("Não foi possível agora. Tente novamente.") : erro;
+}

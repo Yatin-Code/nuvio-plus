@@ -26,6 +26,9 @@
 #ifndef NV_SIMKL_APP
 #define NV_SIMKL_APP "nuvio"
 #endif
+#ifndef NV_MDBLIST_CLIENT_ID
+#define NV_MDBLIST_CLIENT_ID ""
+#endif
 
 static char url[300]      = NV_SUPABASE_URL;
 static char anon[1200]    = NV_SUPABASE_ANON_KEY;
@@ -34,6 +37,7 @@ static char traktCliente[128] = NV_TRAKT_CLIENT_ID;
 static char traktSegredo[128] = NV_TRAKT_CLIENT_SECRET;
 static char simklCliente[200] = NV_SIMKL_CLIENT_ID;
 static char simklApp[80] = NV_SIMKL_APP;
+static char mdblistCliente[128] = NV_MDBLIST_CLIENT_ID;
 
 // Freio: instante (em segundos) ate quando ninguem tenta, e quantas falhas
 // seguidas ja aconteceram. O intervalo dobra a cada falha ate o teto — o mesmo
@@ -125,6 +129,7 @@ const char *nuvem_trakt_cliente(void) { return traktCliente; }
 const char *nuvem_trakt_segredo(void) { return traktSegredo; }
 const char *nuvem_simkl_cliente(void) { return simklCliente; }
 const char *nuvem_simkl_app(void) { return simklApp; }
+const char *nuvem_mdblist_cliente(void) { return mdblistCliente; }
 
 char *nuvem_post(const char *caminho, const char *corpoJson,
                  const char *bearer, int *status) {
