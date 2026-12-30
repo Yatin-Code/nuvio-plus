@@ -1,5 +1,5 @@
 // Search result rows drag-scroll only in Mobile mode; TV keeps drag-as-arrows.
-// Samsung: IME=0, voice=1, phone=0 must still have a D-pad route to the mic.
+// Fast horizontal navigation accelerates Home repeats; Search remains one card per press.
 #include <assert.h>
 #define st_ime_disponivel teste_ime
 #define st_voz_disponivel teste_voz
@@ -8,6 +8,7 @@
 #define st_abre_sozinho teste_abre_sozinho
 #define st_ime_abrir teste_abrir_ime
 #define celb_disponivel teste_cel
+#define ajustes_navegacao_horizontal_rapida teste_nav_rapida
 #define desc_buscar limite_buscar
 #define desc_busca_n_alvos limite_alvos
 #define desc_busca_alvo_n limite_n
@@ -43,6 +44,7 @@
 
 static int limiteAtivo;
 static CatItem limiteRemotos[DESC_BUSCA_POR_ALVO];
+int teste_nav_rapida(void) { return 1; }
 void limite_buscar(const char *t) { (void)t; }
 int limite_alvos(void) { return limiteAtivo; }
 int limite_n(int a, const char *t) { return limiteAtivo && a == 0 && !strcmp(t, "bigg") ? DESC_BUSCA_POR_ALVO : 0; }
@@ -81,32 +83,31 @@ static void resultadosAte24(void) {
     strcpy(consulta, "bigg"); consultaFiltrada[0] = 0;
     painel = 0; nVelho = 0;
     refiltrar();
-    // The first item becomes its own Best result; all other 23 stay navigable.
-    assert(nFil == 2 && fil[0].melhor && fil[0].n == 1 && fil[1].n == 23);
-    assert(focoRes.nColunas[1] == 23);
+    // Provider rows expose a 15-card preview followed by See All. The first
+    // item gets its own Best Result row; the remaining preview is navigable.
+    assert(nFil == 2 && fil[0].melhor && fil[0].n == 1);
+    assert(fil[1].n == BU_PREVIEW + 1 && focoRes.nColunas[1] == BU_PREVIEW + 1);
+    assert(fil[1].itens[BU_PREVIEW] == BU_SEE_ALL);
     assert(!strcmp(cat_item(fil[1].itens[12])->imdb, "tmdb:11436"));
     painel = 1; focoRes.fileira = 1; focoRes.coluna = 0;
     SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT;
+    busca_evento(&e);
+    assert(focoRes.coluna == 1);
     for (int i = 0; i < 30; i++) busca_evento(&e);
-    assert(focoRes.coluna == 22);
-    assert(!strcmp(cat_item(fil[1].itens[22])->imdb, "tmdb:7023"));
-    e.key.keysym.sym = SDLK_RETURN; busca_evento(&e);
-    e.type = SDL_KEYUP; busca_evento(&e); e.type = SDL_KEYDOWN;
-    assert(pedido == fil[1].itens[22]);
-    assert(!strcmp(cat_item(pedido)->imdb, "tmdb:7023"));
-    pedido = -1;
+    assert(focoRes.coluna == BU_PREVIEW);
     focoRes.coluna = 12;
+    // Refiltering preserves the focused catalogue identity.
+    refiltrar();
+    assert(focoRes.fileira == 1 && focoRes.coluna == 12);
+    assert(!strcmp(cat_item(fil[1].itens[12])->imdb, "tmdb:11436"));
     e.key.keysym.sym = SDLK_RETURN; busca_evento(&e);
     e.type = SDL_KEYUP; busca_evento(&e); e.type = SDL_KEYDOWN;
     assert(pedido == fil[1].itens[12]);
     assert(!strcmp(cat_item(pedido)->imdb, "tmdb:11436"));
     pedido = -1;
-    // Rebuild the same term while focused: selection follows its catalogue identity.
-    refiltrar();
-    assert(focoRes.fileira == 1 && focoRes.coluna == 12);
   }
   limiteAtivo = 0;
-  puts("PASS: Busca retains and opens 14th/24th results in TV and Mobile");
+  puts("PASS: Busca keeps the provider preview and navigates one card per press in TV and Mobile");
 }
 
 static int temIme, temVoz, temCel, vozIniciada;

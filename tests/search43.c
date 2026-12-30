@@ -37,6 +37,11 @@ int main(void) {
   // The first response has 24 posters, including the Best Result.
   for (int i = 0; i < 30; ++i) vertudo_evento(&e);
   assert(vertudo_foco()==23);
+  e.key.keysym.sym = SDLK_RETURN;
+  vertudo_evento(&e);
+  e.type = SDL_KEYUP; vertudo_evento(&e); e.type = SDL_KEYDOWN;
+  const CatItem *last = cat_item(vertudo_pediu_abrir());
+  assert(last && !strcmp(last->imdb, "tt0123dune"));
   e.key.keysym.sym = SDLK_AC_BACK;
   vertudo_evento(&e);
   assert(!vertudo_aberta());

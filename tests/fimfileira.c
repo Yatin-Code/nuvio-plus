@@ -18,8 +18,28 @@
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include "../src/fontefalha.h"
+#include "../src/linguas.h"
 int ctx_aberto(void) { return 0; }   // home.c asks whether the context menu is open
+static int home_test_tizen, home_test_constrained;
+static const char *home_test_tizen_version = "?";
+#define HOME_TEST_RUNTIME 1
+static int fastNavigationForHomeTest;
+int home_test_fast_navigation(void) { return fastNavigationForHomeTest; }
+#define ajustes_navegacao_horizontal_rapida home_test_fast_navigation
 #include "../src/home.c"
+#undef ajustes_navegacao_horizontal_rapida
+// Inert failover backends keep the focused Home test independent from the
+// settings UI's optional fontefalha module on GNU ld.
+int fontefalha_provedores(void) { return 0; }
+int fontefalha_addons(void) { return 0; }
+int fontefalha_provedor_limite(int servico) { (void)servico; return 0; }
+int fontefalha_addon_limite(const char *chave) { (void)chave; return 0; }
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+void ling_conta_legenda(const char *v) { (void)v; }
+void ling_conta_legenda2(const char *v) { (void)v; }
+void ling_conta_audio(const char *v) { (void)v; }
+void ling_conta_audio2(const char *v) { (void)v; }
 // #204: o "Ocultar filmes assistidos" e o cartao do QR da home sem add-ons,
 // parados neste teste (descoberta.c e homevazio.c ficam fora do link).
 void desc_ocultar_vistos_atualizar(void) {}
@@ -89,6 +109,12 @@ static void tecla(SDL_Keycode k) {
   e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
   home_evento(&e);
   quadro(1);
+}
+static void teclaRepetidaEm(SDL_Keycode k, Uint32 quando) {
+  SDL_Event e; memset(&e, 0, sizeof e);
+  relogio = quando;
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = k; e.key.repeat = 1;
+  home_evento(&e);
 }
 
 // O que tem de valer em QUALQUER estado do foco.
@@ -216,6 +242,56 @@ int main(void) {
   for (int r = 0; r < nFileiras; r++)
     if (fileiras[r].n == 12 && fileiras[r].verTudo) temCheia = 1;
   assert(temCheia);
+
+  // Reference Home repeats are 80 ms by default and 48 ms with fast
+  // horizontal navigation on a capable non-legacy runtime. The fake clock
+  // makes both boundaries deterministic and checks the real Home event path.
+  assert(home_dpad_repeat_intervalo_ms(SDLK_LEFT, 0, 0, 0, 0) == 80);
+  assert(home_dpad_repeat_intervalo_ms(SDLK_RIGHT, 1, 0, 0, 0) == 48);
+  assert(home_dpad_repeat_intervalo_ms(SDLK_LEFT, 1, 1, 0, 1) == 120);
+  assert(home_dpad_repeat_intervalo_ms(SDLK_UP, 1, 0, 0, 0) == 112);
+  assert(home_dpad_repeat_intervalo_ms(SDLK_DOWN, 1, 0, 1, 0) == 112);
+  assert(home_dpad_repeat_intervalo_ms(SDLK_LEFT, 1, 0, 1, 0) == 100);
+  assert(home_dpad_repeat_intervalo_ms(SDLK_RETURN, 1, 0, 0, 0) == 0);
+  assert(home_tizen_legada("6.0") && home_tizen_legada("?") && home_tizen_legada(NULL));
+  assert(!home_tizen_legada("6.5") && !home_tizen_legada("7.0"));
+  assert(home_dpad_repeat_intervalo_ms(SDLK_RIGHT, 1, 0, 0, 1) == 80);
+  {
+    int row = -1, start;
+    for (int r = 0; r < nFileiras; r++) if (fileiras[r].n >= 4) { row = r; break; }
+    assert(row >= 0);
+    focoHero = 0; foco.fileira = row; foco.coluna = 0;
+    home_dpad_repeat_limpar(); fastNavigationForHomeTest = 0;
+    start = foco.coluna;
+    teclaRepetidaEm(SDLK_RIGHT, 1000); assert(foco.coluna == start + 1);
+    teclaRepetidaEm(SDLK_RIGHT, 1079); assert(foco.coluna == start + 1);
+    teclaRepetidaEm(SDLK_RIGHT, 1080); assert(foco.coluna == start + 2);
+    home_dpad_repeat_limpar(); fastNavigationForHomeTest = 1; foco.coluna = 0;
+    teclaRepetidaEm(SDLK_RIGHT, 2000); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 2047); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 2048); assert(foco.coluna == 2);
+    home_test_tizen = 1; home_test_tizen_version = "6.5";
+    home_dpad_repeat_limpar(); foco.coluna = 0;
+    teclaRepetidaEm(SDLK_RIGHT, 3000); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 3079); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 3080); assert(foco.coluna == 2);
+    home_test_tizen_version = "6.0"; home_dpad_repeat_limpar(); foco.coluna = 0;
+    teclaRepetidaEm(SDLK_RIGHT, 4000); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 4119); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 4120); assert(foco.coluna == 2);
+    home_test_tizen_version = "?"; home_dpad_repeat_limpar(); foco.coluna = 0;
+    teclaRepetidaEm(SDLK_RIGHT, 5000); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 5119); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 5120); assert(foco.coluna == 2);
+    home_test_tizen_version = "6.5"; home_test_constrained = 1;
+    home_dpad_repeat_limpar(); foco.coluna = 0;
+    teclaRepetidaEm(SDLK_RIGHT, 6000); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 6099); assert(foco.coluna == 1);
+    teclaRepetidaEm(SDLK_RIGHT, 6100); assert(foco.coluna == 2);
+    home_test_tizen = home_test_constrained = 0;
+    fastNavigationForHomeTest = 0; home_dpad_repeat_limpar();
+  }
+  puts("fast horizontal navigation: Home repeat gates 80/48 ms OK");
 
   // (a)(b)(c): catalogo parado.
   percorrer("parado");

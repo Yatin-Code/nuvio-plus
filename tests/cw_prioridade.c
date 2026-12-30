@@ -7,6 +7,10 @@
 #include "perfis.h"
 #include <errno.h>
 
+// This regression exercises publication races, not the age-window policy.
+// Zero means all Trakt next-up history; keep the fixture independent of ajustes.c.
+int ajustes_cw_janela_dias(void) { return 0; }
+
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static int entered[2],released[2],finished[2];

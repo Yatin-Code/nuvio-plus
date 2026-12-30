@@ -3,6 +3,9 @@
 // hero no topo, rail fixa à esquerda e fileiras horizontais de posters. A
 // infraestrutura nativa cuida de cache assíncrono, foco e transições.
 #include "home.h"
+#ifdef NV_TPK
+#include "gpunivel.h"
+#endif
 #include "memlog.h"
 #include "perfis.h"
 #include "botoes.h"
@@ -3920,12 +3923,74 @@ static int focoVertical(int dy) {
   return 1;
 }
 
+static Uint32 home_dpad_repeat_ultima[4];
+static unsigned char home_dpad_repeat_tem_ultima[4];
+
+static Uint32 home_dpad_repeat_intervalo_ms(SDL_Keycode k, int rapido,
+                                             int tvLegada, int limitado, int tizen) {
+  int horizontal = (k == SDLK_LEFT || k == SDLK_RIGHT);
+  int vertical = (k == SDLK_UP || k == SDLK_DOWN);
+  Uint32 base = vertical ? 112u : horizontal ? 80u : 0u;
+  if (!base) return 0;
+  if (horizontal && rapido && !limitado && !tvLegada && !tizen) return 48u;
+  if (tvLegada && base < 120u) return 120u;
+  if (limitado && base < 100u) return 100u;
+  return base;
+}
+
+// Matches the reference release-year mapping when only the native Tizen
+// version is available. An unknown version follows the legacy fallback.
+static int home_tizen_legada(const char *versao) {
+  int major = 0, minor = 0;
+  if (!versao || sscanf(versao, "%d.%d", &major, &minor) < 1 || major <= 0)
+    return 1;
+  return major < 6 || (major == 6 && minor < 5);
+}
+
+static void home_dpad_repeat_limpar(void) {
+  memset(home_dpad_repeat_ultima, 0, sizeof home_dpad_repeat_ultima);
+  memset(home_dpad_repeat_tem_ultima, 0, sizeof home_dpad_repeat_tem_ultima);
+}
+
+static int home_dpad_repeat_pode(const SDL_Event *e) {
+  SDL_Keycode k;
+  int indice, tvLegada = 0, limitado = 0, tizen = 0;
+  Uint32 intervalo, agora;
+  if (!e || e->type != SDL_KEYDOWN || !e->key.repeat) return 1;
+  k = e->key.keysym.sym;
+  switch (k) {
+    case SDLK_LEFT:  indice = 0; break;
+    case SDLK_RIGHT: indice = 1; break;
+    case SDLK_UP:    indice = 2; break;
+    case SDLK_DOWN:  indice = 3; break;
+    default: return 1;
+  }
+#if defined(HOME_TEST_RUNTIME)
+  tizen = home_test_tizen;
+  tvLegada = tizen && home_tizen_legada(home_test_tizen_version);
+  limitado = home_test_constrained;
+#elif defined(NV_TPK)
+  tizen = 1;
+  tvLegada = home_tizen_legada(gpun_tizen_versao());
+#endif
+  intervalo = home_dpad_repeat_intervalo_ms(k,
+      ajustes_navegacao_horizontal_rapida(), tvLegada, limitado, tizen);
+  agora = SDL_GetTicks();
+  if (home_dpad_repeat_tem_ultima[indice] &&
+      (Uint32)(agora - home_dpad_repeat_ultima[indice]) < intervalo)
+    return 0;
+  home_dpad_repeat_tem_ultima[indice] = 1;
+  home_dpad_repeat_ultima[indice] = agora;
+  return 1;
+}
+
 static void home_evento_(const SDL_Event *e) {
   pedidoRelogio = 0;
   if (e->type == SDL_QUIT) { sair = 1; return; }
 #ifdef NV_TPK_NUVIO_HOME
   if (cwMenuAberto && cwMenuTecla(e)) return;
 #endif
+  if (!home_dpad_repeat_pode(e)) return;
   if (homevazio_ativo(nFileiras)) {
     if (homevazio_evento(e)) return;
     if (e->type == SDL_KEYDOWN) {
@@ -10573,6 +10638,7 @@ void home_focar_titulo(int indice) {
 void home_abrir_sessao(void) {
   Uint32 agora = SDL_GetTicks();
   home_ir_topo();
+  home_dpad_repeat_limpar();
   // So estado derivado/transitorio. A arte cacheada pode ser reutilizada;
   // escolhas e dados persistidos continuam sendo do perfil que os carregou.
   temItemFoco = temCartaoFoco = 0;

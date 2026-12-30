@@ -32,6 +32,7 @@
 static int nivel = 0, adaptativo = 0, decidido = 0;
 static const char *origem = "padrao";
 static char renderer[160] = "?", versaoGl[160] = "?", modelo[96] = "?", tizen[32] = "?";
+const char *gpun_tizen_versao(void) { return tizen; }
 static unsigned long chave;
 static int telaW = 1920, telaH = 1080;
 // Explicit 720p target or 4K fallback (1920x1080, gpun_alvo_1080).

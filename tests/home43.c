@@ -119,6 +119,7 @@ int ajustes_posteres_deitados(void) { return gPosteresDeitados; }
 int ajustes_home_layout(void) { return gHomeLayout; }
 int ajustes_home_layout_grid_oficial(void) { return 0; }
 int ajustes_cw_ligado(void) { return 1; }
+int ajustes_navegacao_horizontal_rapida(void) { return 0; }
 int ajustes_cw_estilo(void) { return 0; }
 int ajustes_cw_ordem(void) { return 0; }
 int ajustes_cw_ok_toca(void) { return 0; }

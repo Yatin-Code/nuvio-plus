@@ -39,6 +39,8 @@
 // decide o nivel inicial e marca a GPU fraca no perfil (perfiltv.h).
 // `w`,`h` = drawable da janela.
 void gpun_iniciar(int w, int h);
+// Platform version obtained at startup; "?" if unavailable.
+const char *gpun_tizen_versao(void);
 // Query with the current GL context; Mali-4xx/no fragment highp use bilinear.
 int gpun_upscale_suportado(void);
 // Output choice, independent of drawable size and internal resolution/effects.

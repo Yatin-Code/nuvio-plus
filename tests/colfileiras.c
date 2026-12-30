@@ -23,6 +23,14 @@ int ajustes_ocultar_nao_lancados(void) { return 0; }   // #369: descoberta.c le 
 int ajustes_ocultar_filmes_vistos(void) { return 0; }    // #366: descoberta.c le o ajuste
 #include "../src/descoberta.c"
 unsigned cat_revisao_itens(void) { return 0; }
+// This fixture has no watched-provider progress or episode-art backend.
+int trakt_cw_concluiu(const char *id, long long ms) { (void)id; (void)ms; return 0; }
+int trakt_e_a_seguir(const char *id) { (void)id; return 0; }
+int prog_oculto_soltar(const char *id, long long ms) { (void)id; (void)ms; return 0; }
+int prog_oculto_vence(const char *id, long long ms) { (void)id; (void)ms; return 0; }
+int cat_indice_vivo(int i, const char *id) { (void)i; (void)id; return -1; }
+int arte_reserva_episodios(const char *id, const char *body) { (void)id; (void)body; return 0; }
+int ajustes_nota_episodio(int fonte) { (void)fonte; return 0; }
 int cat_visto(const CatItem *item) { (void)item; return 0; }
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *item) {
   (void)id; (void)tipo; (void)item; return 0;
@@ -124,6 +132,7 @@ void cat_republicar_fileiras(const CatFileira *f, int n) { guardar(f, n); }
 void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }
 int   ajustes_cw_fonte(void)               { return 0; }
 int   ajustes_cw_ordem(void)               { return 0; }   // Padrao (issue #127)
+int ajustes_cw_janela_dias(void) { return 0; } // No watched-history window in this fixture.
 int ajustes_cw_concluido(void)             { return 90; }   // padrao (issue #326)
 int ajustes_cw_minimo(void)                { return 1; }    // padrao (issue #326)
 int   ajustes_itens_fileira(void)          { return 12; }   // padrao (#163)

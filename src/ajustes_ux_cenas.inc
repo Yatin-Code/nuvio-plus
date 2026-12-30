@@ -978,7 +978,7 @@ static void ajcCenaDesempenho(int op) {
   int i;
   if (op == AJ_RESOLUCAO) { ajcCenaQualidade(op); return; }
   if (op == AJ_GPU_EFEITOS || op == AJ_QUALIDADE_IMG) { ajcCenaVidro(AJ_VIDRO); return; }
-  if (op == AJ_NAV_RAPIDA) {   // a fileira correndo: com a navegacao rapida o foco pula de 3 em 3
+  if (op == AJ_NAV_RAPIDA) {   // a fileira acelera o repeat horizontal, sem saltos bruscos
     float p = ajc_fase(2.0f) * 6.0f;
     for (i = 0; i < 8; i++) ajc_cartaz(30 + i * 80 - p * 20, 110, 70, 105, i, 1);
     ajc_foco(190, 110, 70, 105, 7, 1);
