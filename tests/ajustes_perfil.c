@@ -24,6 +24,66 @@ int main(void) {
   // (dono, 09/10: cada perfil com os seus addons por padrao).
   assert(ajustes_addons_do_principal() == 0);
 
+#ifdef NV_TPK_NUVIO_HOME
+  // AMOLED belongs to the active profile and uses theme_settings account keys.
+  assert(!ajustes_amoled_mode() && !ajustes_amoled_surfaces_mode());
+  assert(dePerfil(AJ_AMOLED_MODE) && dePerfil(AJ_AMOLED_SURFACES));
+  ajustes_aplicar_blob("{\"features\":{\"theme_settings\":{\"amoled_mode\":{\"type\":\"boolean\",\"value\":true},\"amoled_surfaces_mode\":{\"type\":\"boolean\",\"value\":true}}}}");
+  assert(ajustes_amoled_mode() && ajustes_amoled_surfaces_mode());
+  ajustes_perfil_guardar(10);
+  ajustes_perfil_padrao();
+  assert(!ajustes_amoled_mode() && !ajustes_amoled_surfaces_mode());
+  ajustes_perfil_guardar(11);
+  assert(ajustes_perfil_restaurar(10));
+  assert(ajustes_amoled_mode() && ajustes_amoled_surfaces_mode());
+  { char *merged = NULL;
+    ajustes_mesclar_blob("{\"features\":{\"theme_settings\":{\"amoled_mode\":{\"type\":\"boolean\",\"value\":false},\"amoled_surfaces_mode\":{\"type\":\"boolean\",\"value\":false}}}}", &merged);
+    assert(merged && strstr(merged, "\"amoled_mode\":{\"type\":\"boolean\",\"value\":true}") && strstr(merged, "\"amoled_surfaces_mode\":{\"type\":\"boolean\",\"value\":true}"));
+    free(merged); }
+  // A namesake in an unrelated feature must not shadow or be rewritten.
+  { const char *conflict = "{\"features\":{\"other\":{\"amoled_mode\":true},\"theme_settings\":{\"amoled_mode\":false}}}";
+    char *merged = NULL;
+    ajustes_aplicar_blob(conflict); assert(!ajustes_amoled_mode());
+    valor[AJ_AMOLED_MODE] = 0;
+    ajustes_mesclar_blob(conflict, &merged);
+    assert(merged && strstr(merged, "\"other\":{\"amoled_mode\":true}") && strstr(merged, "\"theme_settings\":{\"amoled_mode\":true"));
+    free(merged);
+  }
+  // Missing keys are inserted inside theme_settings without deleting neighbours.
+  { const char *cases[] = {"{}", "{\"features\":{}}", "{\"features\":{\"theme_settings\":{\"unknown\":42}}}"};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+      char *merged = NULL; const char *v, *f;
+      ajustes_mesclar_blob(cases[i], &merged);
+      assert(merged && experienciaAchar(merged, merged + strlen(merged), "theme_settings", "amoled_mode", &v, &f) && f-v == 4 && !strncmp(v, "true", 4));
+      assert(experienciaAchar(merged, merged + strlen(merged), "theme_settings", "amoled_surfaces_mode", &v, &f) && f-v == 4 && !strncmp(v, "true", 4));
+      if (i == 2) assert(strstr(merged, "\"unknown\":42"));
+      free(merged);
+    }
+  }
+  { char *merged = NULL;
+    const char *mixed = "{\"features\":{\"theme_settings\":{\"amoled_mode\":null,\"unknown\":42}}}";
+    ajustes_mesclar_blob(mixed, &merged);
+    assert(merged && strstr(merged, "\"amoled_mode\":null") && strstr(merged, "\"unknown\":42") && strstr(merged, "\"amoled_surfaces_mode\":{"));
+    free(merged);
+  }
+  { char *merged = NULL;
+    const char *unknown = "{\"features\":{\"theme_settings\":{\"amoled_mode\":{\"nested\":{\"value\":false}}}}}";
+    ajustes_mesclar_blob(unknown, &merged);
+    assert(merged && strstr(merged, "\"amoled_mode\":{\"nested\":{\"value\":false}}"));
+    free(merged);
+  }
+  { char *merged = NULL;
+    const char *unknown = "{\"features\":{\"theme_settings\":{\"amoled_mode\":1}}}";
+    ajustes_aplicar_blob(unknown); assert(ajustes_amoled_mode());
+    ajustes_mesclar_blob(unknown, &merged);
+    assert(merged && strstr(merged, "\"amoled_mode\":1"));
+    free(merged);
+  }
+  assert(ajustes_perfil_restaurar(11));
+  assert(!ajustes_amoled_mode() && !ajustes_amoled_surfaces_mode());
+
+#endif
+
   // Sincronia automática: persiste nesta TV, sem importar/exportar pela conta.
   assert(ajustes_legenda_sync_auto());
   mudarValor(AJ_LEG_SYNC_AUTO, 1); assert(!ajustes_legenda_sync_auto());

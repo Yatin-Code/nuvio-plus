@@ -12,6 +12,7 @@ for source in src/*.c src/dts/*.c; do
   sources+=("$source")
 done
 flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
+if [ "${TPK_HOME:-0}" = 1 ]; then flags+=(-DNV_TPK_NUVIO_HOME -DNV_TESTE_HOME); fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "$(uname -s)" = Darwin ]; then
   libs=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)

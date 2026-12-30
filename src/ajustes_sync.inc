@@ -129,6 +129,11 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
     if (!somenteDesteAparelho(i) &&
         !(i == AJ_TEMA && num >= AJ_N_TEMAS && num < AJ_N_TEMAS_OPC)) {
       camelParaSnake(chaveConta(i), key, sizeof key);
+#ifdef NV_TPK_NUVIO_HOME
+      if (i == AJ_AMOLED_MODE || i == AJ_AMOLED_SURFACES) {
+        if (amoledContaValor(web, webEnd, i, &p, &end)) continue;
+      } else
+#endif
       if (acharValor(web, webEnd, key, &p, &end) ||
           acharValor(web, webEnd, chaveConta(i), &p, &end)) continue;
     }
@@ -174,6 +179,32 @@ int ajustes_mesclar_blob(const char *base, char **saida) {
   if (saida) *saida = NULL;
   if (!base || !*base || !saida || *base != '{') return 0;
   int n = ajustesMesclarWeb(base, &web);
+#ifdef NV_TPK_NUVIO_HOME
+  // Export the two profile theme booleans even when an older account blob
+  // lacks them. Never replace a non-object feature or an unknown value.
+  {
+    const char *input = web ? web : base, *end = js_fim(input);
+    const char *features = NULL, *featuresEnd = NULL, *theme = NULL, *themeEnd = NULL;
+    const char *v, *f;
+    int haveFeatures = end && ajJsonGet(input, end, "features", &features, &featuresEnd);
+    int haveTheme = haveFeatures && *features == '{' && ajJsonGet(features, featuresEnd, "theme_settings", &theme, &themeEnd);
+    if (end && (!haveFeatures || *features == '{') && (!haveTheme || *theme == '{')) {
+      int missingMode = !haveTheme || !ajJsonGet(theme, themeEnd, "amoled_mode", &v, &f);
+      int missingSurfaces = !haveTheme || !ajJsonGet(theme, themeEnd, "amoled_surfaces_mode", &v, &f);
+      if (missingMode || missingSurfaces) {
+        char patch[256];
+        snprintf(patch, sizeof patch, "{\"features\":{\"theme_settings\":{%s%s%s%s%s}}}",
+                 missingMode ? "\"amoled_mode\":{\"type\":\"boolean\",\"value\":" : "",
+                 missingMode ? (ajustes_amoled_mode() ? "true}" : "false}") : "",
+                 missingMode && missingSurfaces ? "," : "",
+                 missingSurfaces ? "\"amoled_surfaces_mode\":{\"type\":\"boolean\",\"value\":" : "",
+                 missingSurfaces ? (ajustes_amoled_surfaces_mode() ? "true}" : "false}") : "");
+        char *added = ajJsonMerge(input, end, patch, patch + strlen(patch));
+        if (added) { free(web); web = added; n++; }
+      }
+    }
+  }
+#endif
   const char *src = web ? web : base, *fim = js_fim(src);
   if (!fim || fim <= src + 1 || fim[-1] != '}' || !(ext = ajustesExtras())) { free(web); return 0; }
   Jsw patch; jsw_iniciar(&patch); jsw_obj_ini(&patch);

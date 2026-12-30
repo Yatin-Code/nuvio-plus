@@ -712,7 +712,7 @@ typedef enum {
   // valor[]/CHAVE[] posicionais.
   AJ_PLR_FORMATO,
 #ifdef NV_TPK_NUVIO_HOME
-  // Appearance palette preferences are device-local and TPK-only.
+  // TPK appearance palette preferences, owned by the active profile.
   AJ_AMOLED_MODE, AJ_AMOLED_SURFACES,
 #endif
   // Visao geral da sincronia (cartao sync-overview do oficial na secao de
@@ -5951,8 +5951,33 @@ void ajustes_idiomas_da_conta(const char *json) {
 // mudou de nome aqui (o indice ganhou tres modos) e na conta continua o booleano
 // do web, que o celular e o navegador leem.
 static const char *chaveConta(int i) {
+#ifdef NV_TPK_NUVIO_HOME
+  if (i == AJ_AMOLED_MODE) return "amoledMode";
+  if (i == AJ_AMOLED_SURFACES) return "amoledSurfacesMode";
+#endif
   return i == AJ_FOCO_TRAILER ? "focusedPosterBackdropTrailerEnabled" : CHAVE[i];
 }
+
+#ifdef NV_TPK_NUVIO_HOME
+static int ajJsonGet(const char *obj, const char *end, const char *key,
+                     const char **v, const char **f);
+// These profile keys must come from theme_settings, not a namesake in an
+// unrelated feature. Preserve a wrapper with no value as an unknown form.
+static int amoledContaValor(const char *json, const char *fim, int op,
+                           const char **vi, const char **vf) {
+  const char *a, *b, *v, *f;
+  const char *key = op == AJ_AMOLED_MODE ? "amoled_mode" : "amoled_surfaces_mode";
+  if (!ajJsonGet(json, fim, "features", &a, &b) || *a != '{' ||
+      !ajJsonGet(a, b, "theme_settings", &a, &b) || *a != '{' ||
+      !ajJsonGet(a, b, key, vi, vf)) return 0;
+  if (**vi == '{' && ajJsonGet(*vi, *vf, "value", &v, &f)) { *vi = v; *vf = f; }
+  return 1;
+}
+static int amoledBoolean(const char *v, const char *f) {
+  return (f - v == 4 && !memcmp(v, "true", 4)) ||
+         (f - v == 5 && !memcmp(v, "false", 5));
+}
+#endif
 
 static int ajustesExtrasAplicar(const char *json, const char *web);
 
@@ -5995,6 +6020,14 @@ int ajustes_aplicar_blob(const char *json) {
     // A busca por nome ignora o aninhamento de proposito: js_bruto varre o
     // texto inteiro, e os nomes destas chaves sao unicos no documento.
     camelParaSnake(chaveConta(i), snake, sizeof snake);
+#ifdef NV_TPK_NUVIO_HOME
+    if (i == AJ_AMOLED_MODE || i == AJ_AMOLED_SURFACES) {
+      const char *vi, *vf;
+      if (!amoledContaValor(json, fim, i, &vi, &vf) || !amoledBoolean(vi, vf)) continue;
+      memcpy(bruto, vi, (size_t)(vf-vi)); bruto[vf-vi] = 0;
+    } else
+#endif
+    {
     if (!js_bruto(json, fim, snake, embrulho, sizeof embrulho) &&
         !js_bruto(json, fim, chaveConta(i), embrulho, sizeof embrulho)) continue;
     if (embrulho[0] == '{') {
@@ -6004,6 +6037,7 @@ int ajustes_aplicar_blob(const char *json) {
                     bruto, sizeof bruto)) continue;
     } else {
       snprintf(bruto, sizeof bruto, "%s", embrulho);
+    }
     }
 
     if (!strcmp(bruto, "true") || !strcmp(bruto, "false")) {
@@ -6104,6 +6138,9 @@ static int somenteDesteAparelho(int op) {
   // como o classico (modern_poster_labels_enabled, profileSettingsSyncFeature-
   // layout-settings.js), entao sobe e desce como AJ_ROTULOS, nao como local.
   if (op == AJ_ROTULOS_MODERNO) return 0;
+#ifdef NV_TPK_NUVIO_HOME
+  if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
+#endif
   if (op >= AJ_FALHA_PROVEDORES && op < AJ_N) return 1;
   if (op == AJ_ICONE_APP || op == AJ_LOGO_APP || op == AJ_ABERTURA) return 1;
   switch (op) {
@@ -6847,9 +6884,17 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
     // "padrao" certo: o ultimo tema fixo que a conta conhece.
     if (i == AJ_TEMA && temaLocal()) continue;
     camelParaSnake(chaveConta(i), snake, sizeof snake);
+#ifdef NV_TPK_NUVIO_HOME
+    if (i == AJ_AMOLED_MODE || i == AJ_AMOLED_SURFACES) {
+      if (!amoledContaValor(base, fim, i, &vi, &vf) || !amoledBoolean(vi, vf)) continue;
+    } else
+#endif
     if (!acharValor(base, fim, snake, &vi, &vf) &&
         !acharValor(base, fim, chaveConta(i), &vi, &vf)) continue;
     // Valor embrulhado em {"type":...,"value":X}: o que se reescreve e o X.
+#ifdef NV_TPK_NUVIO_HOME
+    if (i != AJ_AMOLED_MODE && i != AJ_AMOLED_SURFACES)
+#endif
     if (*vi == '{' && acharValor(vi, vf, "value", &ei, &ef)) { vi = ei; vf = ef; }
     if (i == AJ_TMDB_IDIOMA) {
       char conta[128];
