@@ -99,10 +99,18 @@ static int stFake;
 static int primeiro401;      // 1 = a PRIMEIRA chamada responde 401, as demais 200
 static int transporteMorto;
 static int chamadasRede;
+static int seguiaRedirect;
+static int trocarPerfilNoPedido;
+static int trocarSessaoNoPedido;
+static int invalidarNoPedido;
+static uint64_t sessaoTeste = 1;
+uint64_t perfis_sessao_geracao(void) { return sessaoTeste; }
+int perfis_sessao_atual(uint64_t g) { return g == sessaoTeste; }
 
 int rede_pedir(const RedePedido *p, RedeResposta *r) {
   int i, st;
   chamadasRede++;
+  seguiaRedirect = p->seguir;
   snprintf(reqUrl, sizeof reqUrl, "%s", p->url);
   reqAccept[0] = reqBearer[0] = 0;
   for (i = 0; p->cabecalhos && p->cabecalhos[i]; i++) {
@@ -118,6 +126,14 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   r->corpo = strdup(respCorpo);
   r->cabecalhos = strdup(respCab);
   r->n_corpo = strlen(respCorpo);
+  if (trocarPerfilNoPedido) { trocarPerfilNoPedido = 0; mdblistauth_carregar_perfil(2); }
+  if (trocarSessaoNoPedido) { trocarSessaoNoPedido = 0; ++sessaoTeste; }
+  if (invalidarNoPedido) {
+    invalidarNoPedido = 0;
+    pthread_mutex_lock(&trava);
+    token[0] = refresh[0] = 0; /* invalid_grant during the request */
+    pthread_mutex_unlock(&trava);
+  }
   return REDE_OK;
 }
 
@@ -133,8 +149,14 @@ static void terminar(void) {
   assert(fioPronto);
 }
 
+static void *solicitarRenovacao(void *arg) {
+  mdblistauth_renovar_escopo((const MbaEscopo *)arg);
+  return NULL;
+}
+
 int main(void) {
   MdbSyncTransporte t;
+  MbaEscopo escopo;
   char *cursor;
   int status, antes;
   char *corpo;
@@ -159,7 +181,7 @@ int main(void) {
   mdblistauth_passo(17000); terminar();
   assert(mdblistauth_estado() == MBA_LIGADO && !strcmp(mdblistauth_token(), "at1"));
 
-  t = mdblistrede_transporte();
+  t = mdblistrede_transporte(&escopo);
   cursor = malloc(64);
 
   // 1) GET com query: URL certa, Accept + Bearer, corpo e cursor do header.
@@ -170,6 +192,7 @@ int main(void) {
                   cursor, 64, &status);
   assert(corpo && !strcmp(corpo, respCorpo));
   assert(status == 200 && !strcmp(cursor, "abc12"));
+  assert(seguiaRedirect == 0); /* referência rejeita redirecionamentos */
   assert(!strcmp(reqUrl, "https://api.mdblist.com/sync/watched?limit=1000&append_to_response=poster"));
   assert(!strcmp(reqAccept, " application/json") && !strcmp(reqBearer, "at1"));
   free(corpo);
@@ -216,6 +239,7 @@ int main(void) {
   snprintf(linha, sizeof linha, "at5\trt5\t%ld\t42\tana", (long)time(NULL) + 3600);
   assert(dados_gravar("mdblist-p1.txt", linha));
   assert(mdblistauth_carregar_perfil(1) == 1 && mdblistauth_ligado());
+  t = mdblistrede_transporte(&escopo);
   transporteMorto = 1;
   corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
   assert(!corpo && status == 0);
@@ -226,6 +250,60 @@ int main(void) {
   snprintf(respCorpo, sizeof respCorpo, "{\"requires_full_sync\":true}");
   corpo = t.pedir(t.ctx, "/sync/journal", "", cursor, 64, &status);
   assert(!corpo && status == 409);
+
+  // A response for profile 1 must not be delivered after switching to 2.
+  snprintf(linha, sizeof linha, "at6\trt6\t%ld\t43\toutra", (long)time(NULL) + 3600);
+  assert(dados_gravar("mdblist-p2.txt", linha));
+  stFake = 200; trocarPerfilNoPedido = 1;
+  corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
+  assert(!corpo);
+  /* A stale transport cannot fetch another page, even after switching back. */
+  antes = chamadasRede;
+  corpo = t.pedir(t.ctx, "/sync/watched", "page=2", cursor, 64, &status);
+  assert(!corpo && chamadasRede == antes);
+  assert(mdblistauth_carregar_perfil(1) == 1);
+  corpo = t.pedir(t.ctx, "/sync/watched", "page=2", cursor, 64, &status);
+  assert(!corpo && chamadasRede == antes);
+
+  /* A 401 arriving after a switch must not refresh the new profile. */
+  t = mdblistrede_transporte(&escopo);
+  stFake = 401; trocarPerfilNoPedido = 1; antes = pedidos;
+  corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
+  assert(!corpo && pedidos == antes && mdblistauth_perfil() == 2);
+
+  /* Do not accept a response if refresh invalidates this binding in flight. */
+  t = mdblistrede_transporte(&escopo);
+  stFake = 200; invalidarNoPedido = 1;
+  corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
+  assert(!corpo);
+  assert(mdblistauth_carregar_perfil(2) == 1);
+
+  /* Reload and session replacement invalidate the old scope too. */
+  t = mdblistrede_transporte(&escopo);
+  assert(mdblistauth_carregar() == 1);
+  antes = chamadasRede;
+  corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
+  assert(!corpo && chamadasRede == antes);
+  t = mdblistrede_transporte(&escopo);
+  stFake = 200; trocarSessaoNoPedido = 1;
+  corpo = t.pedir(t.ctx, "/sync/watched", "", cursor, 64, &status);
+  assert(!corpo);
+
+  /* Main-loop ticks may overlap a refresh requested by the sync worker. */
+  assert(mdblistauth_carregar_perfil(2) == 1);
+  mdblistauth_passo(1);
+  t = mdblistrede_transporte(&escopo);
+  stPoll = 200;
+  snprintf(respPoll, sizeof respPoll,
+           "{\"access_token\":\"at7\",\"refresh_token\":\"rt7\","
+           "\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"write\"}");
+  { pthread_t solicitante;
+    assert(pthread_create(&solicitante, NULL, solicitarRenovacao, &escopo) == 0);
+    for (unsigned i = 0; i < 1000; i++) mdblistauth_passo(20000 + i);
+    assert(pthread_join(solicitante, NULL) == 0);
+    if (fioVivo) terminar();
+    mdblistauth_passo(22000);
+  }
 
   free(cursor);
   mdblistauth_esquecer();

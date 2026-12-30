@@ -53,12 +53,11 @@ static char *pedirHttp(void *ctx, const char *caminho, const char *query,
   char url[700], token[300], bearer[340], tokenAntes[300];
   const char *cab[3];
   int tentativa;
-  (void)ctx;
+  const MbaEscopo *escopo = ctx;
   if (status) *status = 0;
   if (cursor && cursorTam > 0) cursor[0] = 0;
   if (!caminhoValido(caminho)) { if (status) *status = -1; return NULL; }
-  snprintf(token, sizeof token, "%s", mdblistauth_token());
-  if (!token[0]) {                          // sem vinculo: nem sai daqui
+  if (!mdblistauth_token_escopo(escopo, token, sizeof token)) {                          // sem vinculo: nem sai daqui
     if (status) *status = 401;
     return NULL;
   }
@@ -77,10 +76,15 @@ static char *pedirHttp(void *ctx, const char *caminho, const char *query,
     p.url = url;
     p.cabecalhos = cab;
     p.prazo_ms = MDBREDE_PRAZO_MS;
-    p.seguir = 1;
+    p.seguir = 0; /* mdbListAccount.request rejects redirects */
     p.max_bytes = REDE_CORPO_PADRAO;
     memset(&r, 0, sizeof r);
     ok = rede_pedir(&p, &r);
+    if (!mdblistauth_escopo_atual(escopo)) {
+      rede_resposta_limpar(&r);
+      if (status) *status = -1;
+      return NULL;
+    }
     if (status) *status = r.status;
     if (ok != REDE_OK && !r.corpo) {
       rede_resposta_limpar(&r);
@@ -93,13 +97,17 @@ static char *pedirHttp(void *ctx, const char *caminho, const char *query,
       // pela troca (o fio do mdblistauth grava o token novo), e sobe com o
       // token em vigor. Segundo 401: vinculo revogado.
       snprintf(tokenAntes, sizeof tokenAntes, "%s", token);
-      mdblistauth_renovar_agora();
+      if (!mdblistauth_renovar_escopo(escopo)) {
+        rede_resposta_limpar(&r);
+        if (status) *status = -1;
+        return NULL;
+      }
       {
         int i;
         for (i = 0; i < MDBREDE_ESPERA_TROCA; i++) {
           usleep(10 * 1000);
-          snprintf(token, sizeof token, "%s", mdblistauth_token());
-          if (!token[0] || strcmp(token, tokenAntes)) break;
+          if (!mdblistauth_token_escopo(escopo, token, sizeof token) ||
+              strcmp(token, tokenAntes)) break;
         }
       }
       rede_resposta_limpar(&r);
@@ -116,7 +124,8 @@ static char *pedirHttp(void *ctx, const char *caminho, const char *query,
   return NULL;
 }
 
-MdbSyncTransporte mdblistrede_transporte(void) {
-  MdbSyncTransporte t = { .pedir = pedirHttp, .ctx = NULL };
+MdbSyncTransporte mdblistrede_transporte(MbaEscopo *escopo) {
+  if (escopo) mdblistauth_escopo(escopo);
+  MdbSyncTransporte t = { .pedir = pedirHttp, .ctx = escopo };
   return t;
 }

@@ -5,6 +5,15 @@
 // de ajustes consomem este cabecalho.
 #ifndef NV_MDBLISTAUTH_H
 #define NV_MDBLISTAUTH_H
+#include <stdint.h>
+
+typedef struct { unsigned geracao; int perfil; uint64_t sessao; } MbaEscopo;
+
+/* Capture once per sync; all requests must keep this scope. */
+int mdblistauth_escopo(MbaEscopo *out);
+int mdblistauth_token_escopo(const MbaEscopo *scope, char *out, unsigned size);
+int mdblistauth_escopo_atual(const MbaEscopo *scope);
+int mdblistauth_renovar_escopo(const MbaEscopo *scope);
 
 typedef enum {
   MBA_PARADO = 0,

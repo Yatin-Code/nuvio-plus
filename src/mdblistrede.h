@@ -8,8 +8,9 @@
 #define NV_MDBLISTREDE_H
 
 #include "mdblistsync.h"
+#include "mdblistauth.h"
 
-// Transporte pronto para o mdblistsync_sincronizar. O contexto e interno.
-MdbSyncTransporte mdblistrede_transporte(void);
+// Capture a fresh scope per sync. The caller keeps it alive through all pages.
+MdbSyncTransporte mdblistrede_transporte(MbaEscopo *escopo);
 
 #endif

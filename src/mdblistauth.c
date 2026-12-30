@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <math.h>
 #include <strings.h>
@@ -56,7 +57,8 @@ static unsigned esperaMs, retomarEm, recuoMs = MBA_POLL_PADRAO;
 static int esperaArmada;
 
 static pthread_t fio;
-static int fioVivo, fioPronto;
+static int fioVivo;
+static _Atomic int fioPronto;
 
 // DE QUEM E O ESTADO: mesma travessia do traktauth.c — um fio que saiu antes
 // da troca de perfil compara geracao/perfil/conta sob a trava e, se mudou,
@@ -201,7 +203,7 @@ static void zerarEstado(void) {
   estado = MBA_PARADO;
 }
 
-int mdblistauth_carregar(void) {
+static int carregarTravado(void) {
   char *b;
   char *col[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
   usuarioCopiar(usuarioEstado);
@@ -257,13 +259,24 @@ fluxo:
   return 0;
 }
 
+int mdblistauth_carregar(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  geracao++;
+  r = carregarTravado();
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
 int mdblistauth_carregar_perfil(int p) {
+  int r;
   pthread_mutex_lock(&trava);
   perfil = p > 0 ? p : 1;
   geracao++;
   zerarEstado();
+  r = carregarTravado();
   pthread_mutex_unlock(&trava);
-  return mdblistauth_carregar();
+  return r;
 }
 
 int mdblistauth_trocar_perfil(int p) {
@@ -539,6 +552,7 @@ static void *fioPoll(void *u) {
       fioPronto = 1;
       return NULL;
     }
+    ++geracao; gerFio = geracao; /* novo vinculo invalida escopos anteriores */
     snprintf(token, sizeof token, "%s", t);
     snprintf(refresh, sizeof refresh, "%s", rf);
     expiraAbs = expiraNovo;
@@ -678,13 +692,44 @@ static void soltar(void *(*rotina)(void *)) {
   else { snprintf(erro, sizeof erro, "%s", i18n("sem fio para falar com o MDBList")); estado = MBA_ERRO; }
 }
 
+static int escopoValidoTravado(const MbaEscopo *s) {
+  return s && token[0] && s->perfil == perfil && s->geracao == geracao &&
+         nv_perfil_sessao_atual(s->sessao) && mesmaConta(usuarioEstado);
+}
+int mdblistauth_escopo(MbaEscopo *out) {
+  int ok;
+  if (!out) return 0;
+  pthread_mutex_lock(&trava);
+  ok = token[0] && mesmaConta(usuarioEstado);
+  out->perfil = perfil; out->geracao = geracao;
+  out->sessao = nv_perfil_sessao_ler();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+int mdblistauth_escopo_atual(const MbaEscopo *s) {
+  int ok;
+  pthread_mutex_lock(&trava);
+  ok = escopoValidoTravado(s);
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+int mdblistauth_token_escopo(const MbaEscopo *s, char *out, unsigned size) {
+  int ok;
+  if (!out || !size) return 0;
+  pthread_mutex_lock(&trava);
+  ok = escopoValidoTravado(s) && token[0];
+  snprintf(out, size, "%s", ok ? token : "");
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
 int mdblistauth_configurado(void) { return nuvem_mdblist_cliente()[0] != 0; }
 int mdblistauth_ligado(void) { return token[0] != 0; }
 const char *mdblistauth_token(void) { return token; }
 long mdblistauth_usuario_id(void) { return usuarioId; }
 const char *mdblistauth_usuario_nome(void) { return usuarioNome; }
 
-void mdblistauth_comecar(void) {
+static void comecarTravado(void) {
   if (estado == MBA_PEDINDO || estado == MBA_AGUARDANDO) return;
   usuarioCopiar(usuarioEstado);
   erro[0] = 0;
@@ -694,17 +739,38 @@ void mdblistauth_comecar(void) {
   if (!esperaMs && !esperaArmada) soltar(fioPedir);
 }
 
+void mdblistauth_comecar(void) {
+  pthread_mutex_lock(&trava);
+  comecarTravado();
+  pthread_mutex_unlock(&trava);
+}
+
 // 401 na API de tracking: o web refaz o token e repete o pedido. Mesma
-// convensao do passo (fio da interface, sem a trava): marca a renovacao e
+// convensao do passo: sob a mesma trava, marca a renovacao e
 // solta o fio dela agora, sem esperar o relogio do passo.
-void mdblistauth_renovar_agora(void) {
+static void renovarTravado(void) {
   if (estado != MBA_LIGADO || !refresh[0]) return;
   renovacaoPend = 1;
   if (fioVivo) return;
   soltar(fioRenovar);
 }
 
-void mdblistauth_passo(unsigned agoraMs) {
+void mdblistauth_renovar_agora(void) {
+  pthread_mutex_lock(&trava);
+  renovarTravado();
+  pthread_mutex_unlock(&trava);
+}
+
+int mdblistauth_renovar_escopo(const MbaEscopo *s) {
+  int ok;
+  pthread_mutex_lock(&trava);
+  ok = escopoValidoTravado(s) && token[0];
+  if (ok) renovarTravado();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+static void passoTravado(unsigned agoraMs) {
   if (!mesmaConta(usuarioEstado)) {
     if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
     return;
@@ -749,9 +815,17 @@ void mdblistauth_passo(unsigned agoraMs) {
   }
 }
 
+void mdblistauth_passo(unsigned agoraMs) {
+  pthread_mutex_lock(&trava);
+  passoTravado(agoraMs);
+  pthread_mutex_unlock(&trava);
+}
+
 void mdblistauth_cancelar(void) {
+  pthread_mutex_lock(&trava);
   if (estado == MBA_PEDINDO || estado == MBA_AGUARDANDO || estado == MBA_ERRO)
     estado = token[0] ? MBA_LIGADO : MBA_PARADO;
+  pthread_mutex_unlock(&trava);
 }
 
 MbaEstado   mdblistauth_estado(void) { return estado; }
