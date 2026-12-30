@@ -17,6 +17,7 @@ typedef enum {
 
 void mdblistauth_comecar(void);
 void mdblistauth_passo(unsigned agoraMs);
+void mdblistauth_renovar_agora(void);   // 401 da API: renovacao imediata
 MbaEstado   mdblistauth_estado(void);
 const char *mdblistauth_codigo(void);   // user_code para a pessoa digitar
 const char *mdblistauth_url(void);      // verification_uri validada

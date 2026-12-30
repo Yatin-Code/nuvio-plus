@@ -694,6 +694,16 @@ void mdblistauth_comecar(void) {
   if (!esperaMs && !esperaArmada) soltar(fioPedir);
 }
 
+// 401 na API de tracking: o web refaz o token e repete o pedido. Mesma
+// convensao do passo (fio da interface, sem a trava): marca a renovacao e
+// solta o fio dela agora, sem esperar o relogio do passo.
+void mdblistauth_renovar_agora(void) {
+  if (estado != MBA_LIGADO || !refresh[0]) return;
+  renovacaoPend = 1;
+  if (fioVivo) return;
+  soltar(fioRenovar);
+}
+
 void mdblistauth_passo(unsigned agoraMs) {
   if (!mesmaConta(usuarioEstado)) {
     if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
