@@ -327,6 +327,203 @@ void mdblistciclo_invalidar(const MbaEscopo *escopo) {
   pthread_mutex_unlock(&trava);
 }
 
+void mdblistciclo_invalidar_balde(const MbaEscopo *escopo, int assistidos, int playback, int notas) {
+  char nome[208];
+  if (!escopo || (!assistidos && !playback && !notas) || !mdblistauth_escopo_atual(escopo)) return;
+  pthread_mutex_lock(&trava);
+  while (fioVivo && !fioPronto) pthread_cond_wait(&cicloConcluido, &trava);
+  if (cic.escopoValido &&
+      cic.escopo.perfil == escopo->perfil &&
+      cic.escopo.geracao == escopo->geracao &&
+      cic.escopo.sessao == escopo->sessao &&
+      mdblistauth_escopo_travar(escopo, nome, sizeof nome)) {
+    if (cic.contaId > 0 && mdblistauth_usuario_id_travado() == cic.contaId) {
+      if (assistidos) cic.retrato.bucketAssistidos = 1;
+      if (playback) cic.retrato.bucketPlayback = 1;
+      if (notas) cic.retrato.bucketNotas = 1;
+      falhou = 0;
+      proximoOkAbs = 0;
+    }
+    mdblistauth_escopo_destravar();
+  }
+  pthread_mutex_unlock(&trava);
+}
+
+int mdblistciclo_remover_playback(const MbaEscopo *escopo, const MdbIds *ids,
+                                  int season, int episode) {
+  char nome[208];
+  int ok = 0;
+  if (!escopo || !ids || !mdblistauth_escopo_atual(escopo)) return 0;
+  pthread_mutex_lock(&trava);
+  while (fioVivo && !fioPronto) pthread_cond_wait(&cicloConcluido, &trava);
+  if (!cic.escopoValido ||
+      cic.escopo.perfil != escopo->perfil ||
+      cic.escopo.geracao != escopo->geracao ||
+      cic.escopo.sessao != escopo->sessao ||
+      !mdblistauth_escopo_travar(escopo, nome, sizeof nome)) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (cic.contaId > 0 && mdblistauth_usuario_id_travado() == cic.contaId) {
+    int i, nw = 0, mudou = 0;
+    for (i = 0; i < cic.retrato.nPlayback; i++) {
+      const MdbTrackLinha *r = &cic.retrato.playback[i];
+      int casa = mdbrecibo_casa(&r->ids, ids) &&
+                 (season < 0 || (r->season == season && r->episode == episode));
+      if (casa) { mudou = 1; continue; }
+      cic.retrato.playback[nw++] = *r;
+    }
+    if (mudou) {
+      cic.retrato.nPlayback = nw;
+      if (!retratoGravar(&cic.retrato, nome, mdblistauth_vinculo_travado()))
+        discoInvalidado = 1;
+    }
+    ok = 1;
+  }
+  mdblistauth_escopo_destravar();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+static int notaCasa(const MdbSyncNota *a, const MdbSyncNota *b) {
+  if (a->tipo != b->tipo || !mdbrecibo_casa(&a->ids, &b->ids)) return 0;
+  if (a->tipo != MDBT_EPISODE) return 1;
+  if (a->epTmdb > 0 && a->epTmdb == b->epTmdb) return 1;
+  if (a->epTvdb > 0 && a->epTvdb == b->epTvdb) return 1;
+  return a->season == b->season && a->episode == b->episode;
+}
+
+int mdblistciclo_aplicar_nota(const MbaEscopo *escopo, const MdbSyncNota *nota, int remover) {
+  char nome[208];
+  int ok = 0;
+  if (!escopo || !nota || !mdblistauth_escopo_atual(escopo)) return 0;
+  pthread_mutex_lock(&trava);
+  while (fioVivo && !fioPronto) pthread_cond_wait(&cicloConcluido, &trava);
+  if (!cic.escopoValido ||
+      cic.escopo.perfil != escopo->perfil ||
+      cic.escopo.geracao != escopo->geracao ||
+      cic.escopo.sessao != escopo->sessao ||
+      !mdblistauth_escopo_travar(escopo, nome, sizeof nome)) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (cic.contaId > 0 && mdblistauth_usuario_id_travado() == cic.contaId && cic.retrato.notas) {
+    int i, nn = 0;
+    size_t cap = (size_t)cic.retrato.nNotas + (remover ? 0 : 1);
+    MdbSyncNota *arr = malloc((cap ? cap : 1) * sizeof *arr);
+    if (!arr) {
+      cic.retrato.bucketNotas = 1;
+    } else {
+      for (i = 0; i < cic.retrato.nNotas; i++) {
+        if (!notaCasa(&cic.retrato.notas[i], nota)) arr[nn++] = cic.retrato.notas[i];
+      }
+      if (!remover) arr[nn++] = *nota;
+      free(cic.retrato.notas);
+      cic.retrato.notas = arr;
+      cic.retrato.nNotas = nn;
+      if (!retratoGravar(&cic.retrato, nome, mdblistauth_vinculo_travado()))
+        discoInvalidado = 1;
+      ok = 1;
+    }
+  }
+  mdblistauth_escopo_destravar();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+static int linhaCasaAlvo(const MdbTrackLinha *r, const MdbAlvo *t) {
+  MdbTrackTipo tt = t->episodio ? MDBT_EPISODE : MDBT_MOVIE;
+  return r->tipo == tt && r->season == t->season && r->episode == t->episode &&
+         mdbrecibo_casa(&r->ids, &t->ids);
+}
+
+int mdblistciclo_aplicar_historico(const MbaEscopo *escopo, const MdbAlvo *alvos, int nAlvos,
+                                   const MdbAlvo *confirmados, int nConf,
+                                   int remove, int completo, int precisaSnapshot) {
+  char nome[208];
+  int ok = 0;
+  if (!escopo || !alvos || nAlvos < 0 || !mdblistauth_escopo_atual(escopo)) return 0;
+  pthread_mutex_lock(&trava);
+  while (fioVivo && !fioPronto) pthread_cond_wait(&cicloConcluido, &trava);
+  if (!cic.escopoValido ||
+      cic.escopo.perfil != escopo->perfil ||
+      cic.escopo.geracao != escopo->geracao ||
+      cic.escopo.sessao != escopo->sessao ||
+      !mdblistauth_escopo_travar(escopo, nome, sizeof nome)) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (cic.contaId > 0 && mdblistauth_usuario_id_travado() == cic.contaId) {
+    const MdbAlvo *remList = (remove && completo) ? alvos : confirmados;
+    int nRem = (remove && completo) ? nAlvos : nConf;
+    size_t waCap = (size_t)cic.retrato.nAssistidos + (size_t)(remove ? 0 : nConf);
+    MdbTrackLinha *wa = malloc((waCap ? waCap : 1) * sizeof *wa);
+    MdbTrackLinha *pb = malloc((cic.retrato.nPlayback ? (size_t)cic.retrato.nPlayback : 1) * sizeof *pb);
+    if (!wa || !pb) {
+      free(wa); free(pb);
+      cic.retrato.bucketAssistidos = 1;
+      falhou = 0; proximoOkAbs = 0;
+    } else {
+      int na = 0, np = 0, pbMudou = 0;
+      for (int i = 0; i < cic.retrato.nAssistidos; i++) {
+        int drop = 0;
+        for (int j = 0; j < nRem; j++) {
+          if (linhaCasaAlvo(&cic.retrato.assistidos[i], &remList[j])) { drop = 1; break; }
+        }
+        if (!drop) wa[na++] = cic.retrato.assistidos[i];
+      }
+      if (!remove) {
+        for (int j = 0; j < nConf; j++) {
+          MdbTrackLinha ln;
+          memset(&ln, 0, sizeof ln);
+          ln.tipo = confirmados[j].episodio ? MDBT_EPISODE : MDBT_MOVIE;
+          ln.ids = confirmados[j].ids;
+          ln.season = confirmados[j].episodio ? confirmados[j].season : -1;
+          ln.episode = confirmados[j].episodio ? confirmados[j].episode : -1;
+          ln.epTmdb = confirmados[j].epTmdb;
+          ln.epTvdb = confirmados[j].epTvdb;
+          ln.progress = 100.0;
+          ln.updatedAtMs = confirmados[j].watchedAtMs;
+          wa[na++] = ln;
+        }
+      }
+      for (int i = 0; i < cic.retrato.nPlayback; i++) {
+        int drop = 0;
+        if (!remove) {
+          for (int j = 0; j < nAlvos; j++) {
+            if (linhaCasaAlvo(&cic.retrato.playback[i], &alvos[j])) { drop = 1; break; }
+          }
+        }
+        if (drop) pbMudou = 1;
+        else pb[np++] = cic.retrato.playback[i];
+      }
+      MdbTrackLinha *normA = NULL, *normP = NULL;
+      int nNormA = 0, nNormP = 0;
+      if (mdblistsync_normalizar(wa, na, pb, np, &normA, &nNormA, &normP, &nNormP) < 0) {
+        free(wa); free(pb);
+        cic.retrato.bucketAssistidos = 1;
+        falhou = 0; proximoOkAbs = 0;
+      } else {
+        free(wa); free(pb);
+        free(cic.retrato.assistidos); cic.retrato.assistidos = normA; cic.retrato.nAssistidos = nNormA;
+        free(cic.retrato.playback); cic.retrato.playback = normP; cic.retrato.nPlayback = nNormP;
+        if (precisaSnapshot) cic.retrato.bucketAssistidos = 1;
+        if (pbMudou) cic.retrato.bucketPlayback = 1;
+        if (precisaSnapshot || pbMudou) { falhou = 0; proximoOkAbs = 0; }
+        idirmaos_limpar("mdblist");
+        mdbtrack_registrar_irmaos(cic.retrato.assistidos, cic.retrato.nAssistidos,
+                                  cic.retrato.playback, cic.retrato.nPlayback);
+        if (!retratoGravar(&cic.retrato, nome, mdblistauth_vinculo_travado()))
+          discoInvalidado = 1;
+        ok = 1;
+      }
+    }
+  }
+  mdblistauth_escopo_destravar();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
 // Devolve 0 se o arquivo do dono/perfil nao existe ou nao tem cabecalho.
 static int retratoCarregar(MdbSyncRetrato *r, const char *nome, const char *id) {
   char *texto, *p;
@@ -595,7 +792,9 @@ void mdblistciclo_passo(unsigned agoraMs) {
   if (atual.perfil <= 0 || fioVivo) { pthread_mutex_unlock(&trava); return; }
   agora = agoraMuro();
   if (falhou && proximoOkAbs && agora < proximoOkAbs) { pthread_mutex_unlock(&trava); return; }
-  if (ciclos && !cic.retrato.invalidado && !notasForcar && !falhou && checado > 0 && agora - checado < MDBL_TTL_MS) {
+  if (ciclos && !cic.retrato.invalidado && !cic.retrato.bucketAssistidos &&
+      !cic.retrato.bucketPlayback && !cic.retrato.bucketNotas &&
+      !notasForcar && !falhou && checado > 0 && agora - checado < MDBL_TTL_MS) {
     pthread_mutex_unlock(&trava);
     return;
   }
