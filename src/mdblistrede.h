@@ -12,5 +12,9 @@
 
 // Capture a fresh scope per sync. The caller keeps it alive through all pages.
 MdbSyncTransporte mdblistrede_transporte(MbaEscopo *escopo);
+// Scoped synchronous JSON POST; caller owns returned body. No redirects.
+// NULL on failure; HTTP status including 409 is returned via status.
+char *mdblistrede_postar(const MbaEscopo *escopo, const char *caminho,
+                         const char *query, const char *json, int *status);
 
 #endif

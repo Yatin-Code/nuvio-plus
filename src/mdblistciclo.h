@@ -9,6 +9,7 @@
 #include "mdblistsync.h"
 
 void mdblistciclo_passo(unsigned agoraMs);
+void mdblistciclo_notas(int incluir); // called when personal ratings choice changes
 void mdblistciclo_perfil(int perfil);      // troca de perfil no app
 int  mdblistciclo_inicializado(void);      // retrato valido em memoria
 long long mdblistciclo_checado_em(void);   // checkedAt do ultimo ciclo bom

@@ -13,5 +13,14 @@ cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -Isrc -c src/dados.c -o "$dir/dados.o"
 cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -Isrc "${flags[@]}" \
   src/mdblistsync.c src/mdbtrack.c src/mdbrecibo.c \
   src/idirmaos.c src/js.c tests/mdblistciclo.c "$dir/dados.o" \
-  -o "$dir/test" -lm -lpthread
-NUVIO_DADOS="$dir/dados" "$dir/test"
+  -o "$dir/test" -Wl,--wrap=mdbtrack_registrar_irmaos -Wl,--wrap=realloc -lm -lpthread
+if [ "${NV_TEST_CACHE_ALLOC:-0}" = 1 ] || [ "${NV_TEST_CACHE_BAD:-0}" = 1 ] || [ "${NV_TEST_BAD_REFRESH:-0}" = 1 ] || [ "${NV_TEST_RATINGS_GATE:-0}" = 1 ] || [ "${NV_TEST_RATINGS_RACE:-0}" = 1 ] || [ "${NV_TEST_PROFILE_RATINGS_RACE:-0}" = 1 ]; then
+  NUVIO_DADOS="$dir/dados" "$dir/test"
+else
+  NUVIO_DADOS="$dir/dados" "$dir/test"
+  NV_TEST_CACHE_ALLOC=1 NUVIO_DADOS="$dir/dados" "$dir/test"
+  NV_TEST_CACHE_BAD=1 NUVIO_DADOS="$dir/dados" "$dir/test"
+  NV_TEST_BAD_REFRESH=1 NUVIO_DADOS="$dir/dados" "$dir/test"
+  NV_TEST_RATINGS_GATE=1 NUVIO_DADOS="$dir/dados" "$dir/test"
+  NV_TEST_RATINGS_RACE=1 NUVIO_DADOS="$dir/dados" "$dir/test"
+fi

@@ -444,6 +444,9 @@ int   ajustes_salvos_no_trakt(void);
 void  ajustes_definir_salvos_no_trakt(int noTrakt);
 // O mesmo, para os tres destinos (AJ_SALVOS_*): a pergunta da ilha (ilhasalvar.c).
 void  ajustes_definir_salvos_destino(int destino);
+// Personal ratings provider: 0 Off, 1 Trakt, 2 Simkl, 3 MDBList.
+int ajustes_ratings_fonte(void);
+int ajustes_mdblist_threshold(void); // 80..100, per profile
 // 1 = o "+" tambem publica no Plan to Watch do Simkl (#110).
 int   ajustes_salvos_no_simkl(void);
 // Os INDICES GRAVADOS de "Onde o + salva" (salvosDestino) e da fonte do
@@ -783,6 +786,9 @@ int         ajustes_nota_fonte(int pos);
 // Eles nao sao opcao desta tabela, sao a parte "da conta" de linguas.c, e o
 // blob e o retrato inteiro dela: chave ausente = a conta nao tem idioma (sem
 // isso, os do perfil anterior ficavam valendo). A escolha local nao e tocada.
+// Returns -1 on malformed/unreadable outer blob or device/shared I/O failure,
+// including allocation failures in file decoding/row merging;
+// retry the same profile blob. Other import failures may still be partial.
 int ajustes_aplicar_blob(const char *json);
 // #378: so os idiomas de legenda/audio da conta, para o blob que chega com os
 // ajustes locais protegidos (sync.c nao o aplica). Nao mexe em escolha local.

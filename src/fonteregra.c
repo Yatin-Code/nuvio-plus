@@ -631,7 +631,7 @@ int fonteregra_mesclar(const char *base, char **saida) {
     // listas. Qualquer outra forma fica como esta.
     if ((i == 0 && *vi != '"') || (i > 0 && *vi != '[')) continue;
     b.p = malloc(tam); b.tam = tam; b.n = 0; b.cheio = 0;
-    if (!b.p) continue;
+    if (!b.p) goto erro_travado;
     b.p[0] = 0;
     if (i == 0) jsonTexto(&b, padrao);
     else {
@@ -640,7 +640,8 @@ int fonteregra_mesclar(const char *base, char **saida) {
       for (k = 0; k < nNomes[pl]; k++) { if (k) bputc(&b, ','); jsonTexto(&b, nomes[pl][k]); }
       bputc(&b, ']');
     }
-    if (b.cheio || ((size_t)(vf - vi) == b.n && !strncmp(vi, b.p, b.n))) {
+    if (b.cheio) { free(b.p); goto erro_travado; }
+    if ((size_t)(vf - vi) == b.n && !strncmp(vi, b.p, b.n)) {
       // Ja igual: nao entra. Para array, a forma do servidor pode ter
       // espacos; compara sem eles antes de desistir de "igual".
       free(b.p); continue;
@@ -649,7 +650,8 @@ int fonteregra_mesclar(const char *base, char **saida) {
       // Igual a menos de espacos fora de texto (o servidor pode indentar).
       char *a = malloc((size_t)(vf - vi) + 1);
       size_t q, k2 = 0; int dentro = 0;
-      if (a) {
+      if (!a) { free(b.p); goto erro_travado; }
+      {
         for (q = 0; q < (size_t)(vf - vi); q++) {
           char c = vi[q];
           if (c == '"' && (q == 0 || vi[q - 1] != '\\')) dentro = !dentro;
@@ -682,7 +684,12 @@ int fonteregra_mesclar(const char *base, char **saida) {
     out[w] = 0;
   }
   for (i = 0; i < n; i++) free(t[i].texto);
-  if (!out) return 0;
+  if (!out) return -1;
   *saida = out;
   return n;
+
+erro_travado:
+  pthread_mutex_unlock(&trava);
+  for (i = 0; i < n; i++) free(t[i].texto);
+  return -1;
 }

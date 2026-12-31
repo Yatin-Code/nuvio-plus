@@ -111,7 +111,7 @@ void fonteregra_perfil_esquecer(void);
 int  fonteregra_do_blob(const char *json);
 // Costura os valores locais nas chaves do oficial QUE JA EXISTEM em `base`, no
 // mesmo tipo (texto/array). *saida (malloc) so quando algo mudou; devolve
-// quantas chaves entraram.
+// quantas chaves entraram, ou -1 em falha de memoria/capacidade.
 int  fonteregra_mesclar(const char *base, char **saida);
 
 #endif

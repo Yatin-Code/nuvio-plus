@@ -92,7 +92,7 @@ const char *i18n(const char *s) { return s; }
 // ---- rede_pedir falso (o adapter em teste) ---------------------------------
 
 static char reqUrl[600];
-static char reqAccept[64], reqBearer[512];
+static char reqAccept[64], reqBearer[512], reqType[64], reqMethod[16], reqBody[512];
 static char respCab[256];
 static char respCorpo[2048];
 static int stFake;
@@ -112,8 +112,13 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   chamadasRede++;
   seguiaRedirect = p->seguir;
   snprintf(reqUrl, sizeof reqUrl, "%s", p->url);
-  reqAccept[0] = reqBearer[0] = 0;
+  snprintf(reqMethod, sizeof reqMethod, "%s", p->metodo ? p->metodo : "GET");
+  reqBody[0] = 0;
+  if (p->corpo && p->n_corpo < sizeof reqBody) { memcpy(reqBody, p->corpo, p->n_corpo); reqBody[p->n_corpo] = 0; }
+  reqAccept[0] = reqBearer[0] = reqType[0] = 0;
   for (i = 0; p->cabecalhos && p->cabecalhos[i]; i++) {
+    if (!strncmp(p->cabecalhos[i], "Content-Type:", 13))
+      snprintf(reqType, sizeof reqType, "%s", p->cabecalhos[i] + 13);
     if (!strncmp(p->cabecalhos[i], "Accept:", 7))
       snprintf(reqAccept, sizeof reqAccept, "%s", p->cabecalhos[i] + 7);
     if (!strncmp(p->cabecalhos[i], "Authorization: Bearer ", 22))

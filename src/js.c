@@ -117,6 +117,11 @@ static int lerTextoEm2(const char *p, const char *fim, char *dst, size_t tam, in
     if (*p == '\\' && fecha - p >= 2) {
       p++;
       if (*p == 'u') { int u = escapeU(p + 1, fecha, dst, &k, tam); p += 1 + u; continue; }   /* invalido: so o "u" sai, o resto e texto */
+      if (linhas == 2) {
+        char decoded = *p == 'n' ? '\n' : *p == 'r' ? '\r' : *p == 't' ? '\t' :
+                       *p == 'b' ? '\b' : *p == 'f' ? '\f' : 0;
+        if (decoded) { p++; dst[k++] = decoded; continue; }
+      }
       // linhas: o \n do JSON fica como quebra de linha (o texto de fonte do
       // addon, que a folha desenha linha a linha); \r some, \t vira espaco.
       if (linhas && *p == 'n') { p++; dst[k++] = '\n'; continue; }
@@ -152,6 +157,14 @@ static int lerTextoEm(const char *p, const char *fim, char *dst, size_t tam) {
 int js_cadeia(const char *p, char *dst, size_t tam) {
   if (!p || tam == 0) return 0;
   return lerTextoEm(p, p + strlen(p), dst, tam);
+}
+
+// Decode a JSON key without the display-oriented whitespace normalization.
+// C strings cannot represent embedded NUL: callers must reject it separately.
+int js_cadeia_exata(const char *p, char *dst, size_t tam) {
+  if (!p || !dst || tam == 0) return 0;
+  if (p[0] == '"' && p[1] == '"') { dst[0] = 0; return 1; }
+  return lerTextoEm2(p, p + strlen(p), dst, tam, 2);
 }
 
 int js_texto(const char *ini, const char *fim, const char *chave,

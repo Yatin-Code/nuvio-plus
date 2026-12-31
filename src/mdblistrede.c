@@ -48,10 +48,11 @@ static char *corpoDoResposta(RedeResposta *r) {
   return copia;
 }
 
-static char *pedirHttp(void *ctx, const char *caminho, const char *query,
-                       char *cursor, int cursorTam, int *status) {
+static char *pedirHttpMetodo(void *ctx, const char *caminho, const char *query,
+                             const char *metodo, const char *json,
+                             char *cursor, int cursorTam, int *status) {
   char url[700], token[300], bearer[340], tokenAntes[300];
-  const char *cab[3];
+  const char *cab[4];
   int tentativa;
   const MbaEscopo *escopo = ctx;
   if (status) *status = 0;
@@ -62,17 +63,23 @@ static char *pedirHttp(void *ctx, const char *caminho, const char *query,
     return NULL;
   }
   cab[0] = "Accept: application/json";
-  cab[2] = NULL;
+  cab[2] = metodo ? "Content-Type: application/json" : NULL;
+  cab[3] = NULL;
   for (tentativa = 0; tentativa < 2; tentativa++) {
     RedePedido p;
     RedeResposta r;
     int ok;
     snprintf(bearer, sizeof bearer, "Authorization: Bearer %s", token);
     cab[1] = bearer;
-    if (query && *query) snprintf(url, sizeof url, "%s%s?%s", MDBREDE_BASE,
-                                  caminho + 1, query);
-    else snprintf(url, sizeof url, "%s%s", MDBREDE_BASE, caminho + 1);
+    int urlLen;
+    if (query && *query) urlLen = snprintf(url, sizeof url, "%s%s?%s", MDBREDE_BASE,
+                                           caminho + 1, query);
+    else urlLen = snprintf(url, sizeof url, "%s%s", MDBREDE_BASE, caminho + 1);
+    if (urlLen < 0 || (size_t)urlLen >= sizeof url) { if (status) *status = -1; return NULL; }
     memset(&p, 0, sizeof p);
+    p.metodo = metodo;
+    p.corpo = json;
+    p.n_corpo = json ? strlen(json) : 0;
     p.url = url;
     p.cabecalhos = cab;
     p.prazo_ms = MDBREDE_PRAZO_MS;
@@ -122,6 +129,17 @@ static char *pedirHttp(void *ctx, const char *caminho, const char *query,
   }
   if (status) *status = 401;
   return NULL;
+}
+
+static char *pedirHttp(void *ctx, const char *caminho, const char *query,
+                       char *cursor, int cursorTam, int *status) {
+  return pedirHttpMetodo(ctx, caminho, query, NULL, NULL, cursor, cursorTam, status);
+}
+
+char *mdblistrede_postar(const MbaEscopo *escopo, const char *caminho,
+                         const char *query, const char *json, int *status) {
+  if (!json) { if (status) *status = -1; return NULL; }
+  return pedirHttpMetodo((void *)escopo, caminho, query, "POST", json, NULL, 0, status);
 }
 
 MdbSyncTransporte mdblistrede_transporte(MbaEscopo *escopo) {

@@ -1,5 +1,6 @@
 /* #497: real sync.c must publish progress and Home structure independently.
  * Reuse syncordem.c offline neighbours; do not replace the production cycle. */
+#include "perfis.h"
 #define main syncordem_original_main
 #define sessao_rpc fixture_rpc
 #define syncprog_aplicar fixture_syncprog_aplicar
@@ -7,7 +8,50 @@
 #define colfileiras_sincronizar fixture_colfileiras_sincronizar
 #define nuvem_freio_ativo fixture_nuvem_freio_ativo
 #define addons_definir_lista fixture_addons_definir_lista
+#define ajustes_perfil_padrao fixture_ajustes_perfil_padrao
+#define ajustes_aplicar_blob fixture_ajustes_aplicar_blob
+#define perfis_sessao_geracao fixture_old_perfis_sessao_geracao
+#define perfis_sessao_atual fixture_old_perfis_sessao_atual
+#define perfis_sessao_travar fixture_old_perfis_sessao_travar
+#define perfis_sessao_destravar fixture_old_perfis_sessao_destravar
+#define sessao_identidade_local_copiar fixture_old_sessao_identidade_local_copiar
+#define sessao_token_copiar fixture_old_sessao_token_copiar
+#define sessao_token_recusado fixture_old_sessao_token_recusado
+#define nuvem_rpc_com fixture_old_nuvem_rpc_com
+#define nuvem_tabela fixture_old_nuvem_tabela
+#define perfis_puxar_sessao fixture_old_perfis_puxar_sessao
+#define syncprog_puxar_sessao fixture_old_syncprog_puxar_sessao
+#define syncprog_empurrar_sessao fixture_old_syncprog_empurrar_sessao
+#define nuvem_ok fixture_old_nuvem_ok
+#define debrid_conta_iniciar fixture_old_debrid_conta_iniciar
+#define debrid_conta_definir fixture_old_debrid_conta_definir
+#define debrid_aplicar_chaves_conta fixture_old_debrid_aplicar_chaves_conta
+#define desc_sessao_preparada fixture_old_desc_sessao_preparada
+#define desc_sessao_passo fixture_old_desc_sessao_passo
+#define extras_abrir_sessao fixture_old_extras_abrir_sessao
+#define desc_abrir_sessao fixture_old_desc_abrir_sessao
 #include "syncordem.c"
+#undef perfis_sessao_geracao
+#undef perfis_sessao_atual
+#undef perfis_sessao_travar
+#undef perfis_sessao_destravar
+#undef sessao_identidade_local_copiar
+#undef sessao_token_copiar
+#undef sessao_token_recusado
+#undef nuvem_rpc_com
+#undef nuvem_tabela
+#undef perfis_puxar_sessao
+#undef syncprog_puxar_sessao
+#undef syncprog_empurrar_sessao
+#undef nuvem_ok
+#undef debrid_conta_iniciar
+#undef debrid_conta_definir
+#undef debrid_aplicar_chaves_conta
+#undef desc_sessao_preparada
+#undef desc_sessao_passo
+#undef extras_abrir_sessao
+#undef desc_abrir_sessao
+
 #undef main
 #undef sessao_rpc
 #undef syncprog_aplicar
@@ -15,6 +59,8 @@
 #undef colfileiras_sincronizar
 #undef nuvem_freio_ativo
 #undef addons_definir_lista
+#undef ajustes_perfil_padrao
+#undef ajustes_aplicar_blob
 #include "syncprog.h"
 #include "perfisessao.h"
 #include "debrid.h"
@@ -30,6 +76,13 @@ static pthread_mutex_t epochLock;
 static NvPerfilSessao mailbox;
 static int failProgressThread, pullCount=1;
 static atomic_int threadsStarted;
+static int testApplyCount, testApplyFail;
+static char testAppliedBlob[512];
+unsigned long long ajustes_sync_hash(void) { return 1; }
+int ajustes_aplicar_blob(const char *j) {
+  testApplyCount++; snprintf(testAppliedBlob, sizeof testAppliedBlob, "%s", j ? j : "");
+  return testApplyFail ? -1 : 0;
+}
 int sync_teste_criar(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *u) {
   int n = atomic_fetch_add(&threadsStarted, 1) + 1;
   if (failProgressThread && n == 2) return EAGAIN;
@@ -116,6 +169,21 @@ int main(int argc, char **argv) {
   pthread_mutex_init(&epochLock, &a); pthread_mutexattr_destroy(&a);
   setvbuf(stdout, NULL, _IOLBF, 0);
   escolhido = 1; ativo = 1;
+  if (argc > 1 && !strcmp(argv[1], "settings-stale")) {
+    modoBlob = 1; testApplyFail = 1;
+    sync_iniciar(); awaitFlag(&progressEntered); atomic_store(&progressRelease, 1); ateTerminar();
+    assert(testApplyCount == 1 && strstr(testAppliedBlob, "\"en\""));
+    testApplyFail = 0; atomic_store(&progressEntered, 0); atomic_store(&progressRelease, 0);
+    atomic_store(&homeReturned, 0); sync_iniciar(); awaitFlag(&progressEntered);
+    reopenEpoch(); ativo = 2; reopenEpoch(); ativo = 1; sync_abrir_sessao(1);
+    atomic_store(&blockSync, 1); atomic_store(&progressRelease, 1); ateTerminar();
+    assert(testApplyCount == 1);
+    atomic_store(&blockSync, 0); legContaValor = "pt";
+    atomic_store(&progressEntered, 0); atomic_store(&progressRelease, 1);
+    sync_iniciar(); ateTerminar();
+    assert(testApplyCount == 2 && strstr(testAppliedBlob, "\"pt\""));
+    puts("PASS pending settings reject stale in-flight session"); return 0;
+  }
   int stale = argc > 1 && !strcmp(argv[1], "stale");
   int empty = argc > 1 && !strcmp(argv[1], "empty");
   int failed = argc > 1 && !strcmp(argv[1], "failed");

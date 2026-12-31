@@ -27,6 +27,14 @@ int ajustes_addons_do_principal(void);
 #include <pthread.h>
 #include <stdatomic.h>
 
+// The full app links the alias cache; isolated profile fixtures may omit it.
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void idirmaos_limpar(const char *) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+extern void idirmaos_limpar(const char *) __attribute__((weak));
+#else
+extern void idirmaos_limpar(const char *);
+#endif
 static _Atomic uint64_t sessaoGeracao = 1;
 static pthread_mutex_t sessaoTrava;
 static pthread_once_t sessaoUmaVez = PTHREAD_ONCE_INIT;
@@ -52,6 +60,7 @@ int perfis_sessao_travar(uint64_t geracao) {
 void perfis_sessao_destravar(void) { pthread_mutex_unlock(&sessaoTrava); }
 void perfis_ao_abrir_sessao(void (*antes)(void)) { sessaoAntes = antes; }
 static void sessaoAvancar(void) {
+  if (idirmaos_limpar) idirmaos_limpar("mdblist");
   uint64_t g = atomic_fetch_add_explicit(&sessaoGeracao, 1, memory_order_acq_rel) + 1;
   if (!g) atomic_fetch_add_explicit(&sessaoGeracao, 1, memory_order_acq_rel);
 }

@@ -14,6 +14,13 @@ int mdblistauth_escopo(MbaEscopo *out);
 int mdblistauth_token_escopo(const MbaEscopo *scope, char *out, unsigned size);
 int mdblistauth_escopo_atual(const MbaEscopo *scope);
 int mdblistauth_renovar_escopo(const MbaEscopo *scope);
+/* Wait for auth only after releasing the session guard; on success caller must unlock.
+   No auth/session calls while held. Name belongs to the guarded owner. */
+int mdblistauth_escopo_travar(const MbaEscopo *scope, char *nome, unsigned tam);
+void mdblistauth_escopo_destravar(void);
+/* Only while mdblistauth_escopo_travar succeeded. */
+long mdblistauth_usuario_id_travado(void);
+const char *mdblistauth_vinculo_travado(void);
 
 typedef enum {
   MBA_PARADO = 0,

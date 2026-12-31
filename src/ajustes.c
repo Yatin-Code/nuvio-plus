@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "mdblistciclo.h"
 #ifdef NV_TPK_NUVIO_HOME
 #include "experiencia.h"   // o estado experiencia/layout oficial que o blob aplica e costura
 static int experienciaAplicarBlob(const char *json);   // definida junto das bordas do blob, adiante
@@ -746,6 +747,8 @@ typedef enum {
   // Nuvio experience mode is stored in experiencia-p<N>.txt, not ajustes.txt.
   AJ_EXPERIENCIA,
 #endif
+  AJ_RATINGS_FONTE,  // Personal ratings provider, per profile; 0 is Off.
+  AJ_MDB_THRESHOLD,  // MDBList watched threshold: index 0..20 = 80..100%.
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1072,6 +1075,11 @@ static const char *V_CW[]        = { "Card", "Largo", "P\xc3\xb4ster" };
 static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl" };
 // `continueWatchingSortMode`, normalizado em normalizeContinueWatchingSortMode.
 static const char *V_CW_ORDEM[]  = { "Padrão", "Estilo streaming", "Separar futuros" };
+static const char *V_RATINGS_FONTE[] = { "Off", "Trakt", "Simkl", "MDBList" };
+static const char *V_MDB_THRESHOLD[] = {
+  "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%",
+  "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%"
+};
 static const char *V_CW_JANELA[] = { "14 dias", "30 dias", "60 dias", "90 dias", "180 dias", "365 dias", "Todo o histórico" };
 // Itens por fileira da Home (#163). O INDICE e o que fica gravado; o numero de
 // cada um esta em ajustes_itens_fileira. 24 e o teto de DESC_ITENS_POR_FILEIRA.
@@ -1929,6 +1937,8 @@ static const Opcao OPCOES[AJ_N] = {
 #ifdef NV_TPK_NUVIO_HOME
   ACAO("Trocar experiência"),
 #endif
+  ESC("Personal ratings source", V_RATINGS_FONTE, 4),
+  ESC("MDBList watched threshold", V_MDB_THRESHOLD, 21),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2265,6 +2275,8 @@ static const char *CHAVE[] = {
 #ifdef NV_TPK_NUVIO_HOME
   "-experienciaModo",
 #endif
+  "trackingRatingsSourceLocal",
+  "trackingMdblistThresholdLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3718,6 +3730,10 @@ void ajustes_definir_ocultar_nao_lancados(int ligado) {
 }
 // 1 = o "+" tambem publica na watchlist do Trakt. A lista LOCAL e escrita nos
 // dois casos; ver a nota de V_SALVOS e a de abertura de salvos.h.
+int ajustes_ratings_fonte(void) { return valor[AJ_RATINGS_FONTE]; }
+int ajustes_mdblist_threshold(void) {
+  int v = valor[AJ_MDB_THRESHOLD]; return v >= 0 && v <= 20 ? v + 80 : 80;
+}
 int ajustes_salvos_no_trakt(void)     { return ajustes_fonte_biblioteca() == AJ_SALVOS_TRAKT; }
 int ajustes_salvos_no_simkl(void)     { return ajustes_fonte_biblioteca() == AJ_SALVOS_SIMKL; }
 // Setter para o explicador de primeira vez (salvosintro.c), que faz esta
@@ -5962,16 +5978,25 @@ static const char *chaveConta(int i) {
 #ifdef NV_TPK_NUVIO_HOME
 static int ajJsonGet(const char *obj, const char *end, const char *key,
                      const char **v, const char **f);
+static int ajJsonGetChecked(const char *obj, const char *end, const char *key,
+                            const char **v, const char **f);
 // These profile keys must come from theme_settings, not a namesake in an
 // unrelated feature. Preserve a wrapper with no value as an unknown form.
 static int amoledContaValor(const char *json, const char *fim, int op,
                            const char **vi, const char **vf) {
   const char *a, *b, *v, *f;
   const char *key = op == AJ_AMOLED_MODE ? "amoled_mode" : "amoled_surfaces_mode";
-  if (!ajJsonGet(json, fim, "features", &a, &b) || *a != '{' ||
-      !ajJsonGet(a, b, "theme_settings", &a, &b) || *a != '{' ||
-      !ajJsonGet(a, b, key, vi, vf)) return 0;
-  if (**vi == '{' && ajJsonGet(*vi, *vf, "value", &v, &f)) { *vi = v; *vf = f; }
+  int found = ajJsonGetChecked(json, fim, "features", &a, &b);
+  if (found <= 0 || *a != '{') return found < 0 ? -1 : 0;
+  found = ajJsonGetChecked(a, b, "theme_settings", &a, &b);
+  if (found <= 0 || *a != '{') return found < 0 ? -1 : 0;
+  found = ajJsonGetChecked(a, b, key, vi, vf);
+  if (found <= 0) return found;
+  if (**vi == '{') {
+    found = ajJsonGetChecked(*vi, *vf, "value", &v, &f);
+    if (found < 0) return -1;
+    if (found) { *vi = v; *vf = f; }
+  }
   return 1;
 }
 static int amoledBoolean(const char *v, const char *f) {
@@ -5980,6 +6005,8 @@ static int amoledBoolean(const char *v, const char *f) {
 }
 #endif
 
+static int ratingsContaLer(const char *json, int *out);
+static int ratingsContaMesclar(const char *base, int selected, char **out);
 static int ajustesExtrasAplicar(const char *json, const char *web);
 
 static char *ajustesWebBlob(const char *json);
@@ -5989,7 +6016,7 @@ int ajustes_aplicar_blob(const char *json) {
   if (!json || !*json) return 0;
   const char *original = json;
   char *web = ajustesWebBlob(json);
-  if (!web) return 0;
+  if (!web) return -1;
   json = web;
   // Os pacotes de selos da conta (features.stream_badge_settings) vivem em
   // selospacote.c, que guarda por perfil; nao sao uma opcao desta tabela.
@@ -6024,7 +6051,9 @@ int ajustes_aplicar_blob(const char *json) {
 #ifdef NV_TPK_NUVIO_HOME
     if (i == AJ_AMOLED_MODE || i == AJ_AMOLED_SURFACES) {
       const char *vi, *vf;
-      if (!amoledContaValor(json, fim, i, &vi, &vf) || !amoledBoolean(vi, vf)) continue;
+      int amoled = amoledContaValor(json, fim, i, &vi, &vf);
+      if (amoled < 0) { free(web); return -1; }
+      if (!amoled || !amoledBoolean(vi, vf)) continue;
       memcpy(bruto, vi, (size_t)(vf-vi)); bruto[vf-vi] = 0;
     } else
 #endif
@@ -6103,7 +6132,19 @@ int ajustes_aplicar_blob(const char *json) {
   // na primeira verificacao na TV.
   printf("[ajustes] blob da conta: %d chave(s) reconhecida(s), %d mudou(aram)\n",
          reconhecidas, mudou);
-  mudou += ajustesExtrasAplicar(original, web);
+  { int extras = ajustesExtrasAplicar(original, web);
+    if (extras < 0) { free(web); return -1; }
+    mudou += extras;
+  }
+  // The reference's canonical value wins over native-only c_settings_v1.
+  { int source, got = ratingsContaLer(original, &source);
+    if (got < 0) { free(web); return -1; }
+    if (got && source != valor[AJ_RATINGS_FONTE]) {
+      valor[AJ_RATINGS_FONTE] = source;
+      mdblistciclo_notas(source == 3);
+      gravar(); mudou++;
+    }
+  }
 #ifdef NV_TPK_NUVIO_HOME
   mudou += experienciaAplicarBlob(original);
 #endif
@@ -6324,7 +6365,7 @@ static int somenteDesteAparelho(int op) {
 // onde o historico vai e se o social existe. Entram na copia por perfil
 // (ajustes-p<N>.txt) e continuam FORA do blob (somenteDesteAparelho).
 static int perfilLocal(int i) {
-  return i == AJ_GUIA_ORDEM || i == AJ_GUIA_FONTE || i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_CW_JANELA || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
+  return i == AJ_MDB_THRESHOLD || i == AJ_RATINGS_FONTE || i == AJ_GUIA_ORDEM || i == AJ_GUIA_FONTE || i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_CW_JANELA || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
          i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS || i == AJ_BIB_HOME;
 }
 
@@ -6377,11 +6418,13 @@ int ajustes_perfil_restaurar(int perfil) {
   if (!t) {
     // A new/older profile must not inherit another profile's collection default.
     if (colecaoPropria && valor[AJ_COLECAO_EXIBICAO] != 0) { valor[AJ_COLECAO_EXIBICAO] = 0; mudou++; }
+    if (colecaoPropria && valor[AJ_RATINGS_FONTE] != 0) { valor[AJ_RATINGS_FONTE] = 0; mudou++; }
+    if (colecaoPropria && valor[AJ_MDB_THRESHOLD] != 0) { valor[AJ_MDB_THRESHOLD] = 0; mudou++; }
     if (bibliotecaFonteEscolhida) { bibliotecaFonteEscolhida = 0; mudou++; }
     if (mudou) gravar();
     return 0;
   }
-  { int focoAntigo = -1, viuFoco = 0, viuTopo = 0, viuAbas = 0, viuColecao = 0, viuBibHome = 0;
+  { int focoAntigo = -1, viuFoco = 0, viuTopo = 0, viuAbas = 0, viuColecao = 0, viuBibHome = 0, viuRatings = 0, viuMdbThreshold = 0;
   for (l = t; l && *l; ) {
     char chave[64], *fim = strchr(l, '\n');
     int v, i;
@@ -6401,12 +6444,16 @@ int ajustes_perfil_restaurar(int perfil) {
         // through limita()'s legacy fallback when an old file is malformed.
         if (i == AJ_COLECAO_EXIBICAO && (v < VT_LAY_AUTO || v >= VT_LAY_N)) v = VT_LAY_AUTO;
         if (i == AJ_BIB_HOME && (v < 0 || v >= nValores(i))) v = valorPadrao[i];
+        if (i == AJ_RATINGS_FONTE && (v < 0 || v >= nValores(i))) v = 0;
+        if (i == AJ_MDB_THRESHOLD && (v < 0 || v >= nValores(i))) v = 0;
         v = limita(i, v);
         if (i == AJ_FOCO_TRAILER) viuFoco = 1;
         if (i == AJ_MENU_TOPO) viuTopo = 1;
         if (i == AJ_ABAS_ESTILO) viuAbas = 1;
         if (i == AJ_COLECAO_EXIBICAO) viuColecao = 1;
         if (i == AJ_BIB_HOME) viuBibHome = 1;
+        if (i == AJ_RATINGS_FONTE) viuRatings = 1;
+        if (i == AJ_MDB_THRESHOLD) viuMdbThreshold = 1;
         if (v != valor[i]) { valor[i] = v; mudou++; }
         break;
       }
@@ -6414,6 +6461,13 @@ int ajustes_perfil_restaurar(int perfil) {
   }
   if (colecaoPropria && !viuColecao && valor[AJ_COLECAO_EXIBICAO] != 0) {
     valor[AJ_COLECAO_EXIBICAO] = 0; mudou++;
+  }
+  // Older profile files must not inherit the previous profile's ratings source.
+  if (colecaoPropria && !viuRatings && valor[AJ_RATINGS_FONTE] != 0) {
+    valor[AJ_RATINGS_FONTE] = 0; mudou++;
+  }
+  if (colecaoPropria && !viuMdbThreshold && valor[AJ_MDB_THRESHOLD] != 0) {
+    valor[AJ_MDB_THRESHOLD] = 0; mudou++;
   }
   // A profile file written before this preference must default it off.
   if (!viuBibHome && valor[AJ_BIB_HOME] != valorPadrao[AJ_BIB_HOME]) {
@@ -6792,7 +6846,7 @@ static int experienciaMesclar(const char *base, char **saida) {
   cap = strlen(base) + 1;
   for (i = 0; i < n; i++) cap += strlen(troca[i].texto);
   out = (char *)malloc(cap);
-  if (!out) return 0;
+  if (!out) return -1;
   p = base;
   for (i = 0; i < n; i++) {
     size_t pre = (size_t)(troca[i].vi - p), t = strlen(troca[i].texto);
@@ -6887,7 +6941,9 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
     camelParaSnake(chaveConta(i), snake, sizeof snake);
 #ifdef NV_TPK_NUVIO_HOME
     if (i == AJ_AMOLED_MODE || i == AJ_AMOLED_SURFACES) {
-      if (!amoledContaValor(base, fim, i, &vi, &vf) || !amoledBoolean(vi, vf)) continue;
+      int got = amoledContaValor(base, fim, i, &vi, &vf);
+      if (got < 0) return -1;
+      if (!got || !amoledBoolean(vi, vf)) continue;
     } else
 #endif
     if (!acharValor(base, fim, snake, &vi, &vf) &&
@@ -6919,8 +6975,10 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
 #ifdef NV_TPK_NUVIO_HOME
   if (!n) {
     int m = fonteregra_mesclar(base, saida);
+    if (m < 0) return -1;
     char *exp = NULL;
     int e = experienciaMesclar(*saida ? *saida : base, &exp);
+    if (e < 0) { free(*saida); *saida = NULL; return -1; }
     if (exp) { free(*saida); *saida = exp; return m + e; }
     return m;
   }
@@ -6940,7 +6998,7 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
   cap = strlen(base) + 1;
   for (i = 0; i < n; i++) cap += strlen(troca[i].texto);
   out = (char *)malloc(cap);
-  if (!out) return 0;
+  if (!out) return -1;
   p = base;
   for (i = 0; i < n; i++) {
     size_t pre = (size_t)(troca[i].vi - p), t = strlen(troca[i].texto);
@@ -6955,9 +7013,11 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
   // costurado: a mesma regra, so chave que existe e no mesmo tipo.
   { char *mais = NULL;
     int m = fonteregra_mesclar(out, &mais);
+    if (m < 0) { free(out); *saida = NULL; return -1; }
 #ifdef NV_TPK_NUVIO_HOME
     char *exp = NULL;
     int e = experienciaMesclar(mais ? mais : out, &exp);
+    if (e < 0) { free(mais); free(out); *saida = NULL; return -1; }
     if (exp) {
       free(mais); free(out);
       *saida = exp; n += m + e;
@@ -6986,6 +7046,8 @@ static void focarOpcao(int op);
 // D1: "Posicao do relogio" 238 pessoas, "Sincronia por audio" 157, "Zoom do
 // trailer" 86, P2P no .wgt 6), escondendo o aviso que importa.
 static int foraDestaPlataforma(int op) {
+  // Dedicated Tracking route owns the ratings picker; threshold UI is WIP.
+  if (op == AJ_RATINGS_FONTE || op == AJ_MDB_THRESHOLD) return 1;
   // Os limites dos provedores sao editados dentro da folha de ordem.
   if (op >= AJ_FALHA_RD_LIMITE && op <= AJ_FALHA_AD_LIMITE) return 1;
   // Only the shared parent appears in the category; these editors are its children.
@@ -10034,6 +10096,7 @@ static int definirValorDireto(int op, int novo) {
   // Modelo de regex (#202): escolher um troca o padrao; "Personalizado" so
   // deixa o padrao como esta.
   if (op == AJ_FONTE_REGEX_MODELO && novo > 0) fonteregra_definir_regex(fonteregra_modelo(novo));
+  if (op == AJ_RATINGS_FONTE) mdblistciclo_notas(novo == 3);
   ajSombra[op] = valor[op];   // espelhos acima (limite, pacote) ja valem como gravados
   sync_proteger_ajustes_locais();
   return 1;
@@ -12202,13 +12265,29 @@ static int clone02EhAdvanced(void) {
   return clone02SecaoFonte(clone02Indice) == CLONE02_N - 2;
 }
 enum {
-  TRACK_MDBLIST, TRACK_TRAKT, TRACK_SIMKL, TRACK_LIBRARY, TRACK_PROGRESS, TRACK_ROWS
+  TRACK_MDBLIST, TRACK_TRAKT, TRACK_SIMKL, TRACK_LIBRARY, TRACK_PROGRESS, TRACK_RATINGS, TRACK_MDB_THRESHOLD, TRACK_ROWS
 };
+enum { TRACK_MAX_CHOICES = 21, TRACK_VISIBLE_CHOICES = 8 };
+static int clone02TrackingRows(void) { return TRACK_ROWS - (mdblistauth_ligado() ? 0 : 1); }
+static int clone02TrackingWindowStart(int n, int focus) {
+  int start = focus - TRACK_VISIBLE_CHOICES + 1;
+  if (start < 0) start = 0;
+  if (n > TRACK_VISIBLE_CHOICES && start > n - TRACK_VISIBLE_CHOICES) start = n - TRACK_VISIBLE_CHOICES;
+  return start;
+}
 static int clone02TraktFoco = TRACK_TRAKT;
 static int clone02TraktDialog = -1;
 static int clone02TraktDialogFoco;
 static int clone02TraktFalhou;
 static int clone02TrackingDisconnect;
+static int clone02TrackingValidarEstado(void) {
+  int rows = clone02TrackingRows(), changed = 0;
+  if (clone02TraktFoco >= rows) { clone02TraktFoco = rows - 1; changed = 1; }
+  if (clone02TraktDialog == TRACK_MDB_THRESHOLD && !mdblistauth_ligado()) {
+    clone02TraktDialog = -1; changed = 1;
+  }
+  return changed;
+}
 static int clone02EhTracking(void) { return clone02SecaoFonte(clone02Indice) == 10; }
 static int clone02AboutFoco;
 static int clone02AboutLinkFalhou;
@@ -12350,12 +12429,19 @@ static void clone02Estado(int *indice, int *zona, int *ok, int *sidebar) {
   if (ok) *ok = clone02Ok;
   if (sidebar) *sidebar = clone02PediuSidebar;
 }
-static int clone02TrackingOpcoes(int row, int ids[4], const char *rotulos[4]) {
+static int clone02TrackingOpcoes(int row, int ids[TRACK_MAX_CHOICES], const char *rotulos[TRACK_MAX_CHOICES]) {
   int n = 0;
   if (row == TRACK_LIBRARY) {
     ids[n] = AJ_SALVOS_LOCAL; rotulos[n++] = "Nuvio";
     if (trakt_ativo()) { ids[n] = AJ_SALVOS_TRAKT; rotulos[n++] = "Trakt"; }
     if (simkl_ativo()) { ids[n] = AJ_SALVOS_SIMKL; rotulos[n++] = "Simkl"; }
+  } else if (row == TRACK_RATINGS) {
+    ids[n] = 0; rotulos[n++] = "Off";
+    if (trakt_ativo()) { ids[n] = 1; rotulos[n++] = "Trakt"; }
+    if (simkl_ativo()) { ids[n] = 2; rotulos[n++] = "Simkl"; }
+    if (mdblistauth_ligado()) { ids[n] = 3; rotulos[n++] = "MDBList"; }
+  } else if (row == TRACK_MDB_THRESHOLD) {
+    for (int i = 0; i < 21; i++) { ids[n] = i; rotulos[n++] = V_MDB_THRESHOLD[i]; }
   } else if (row == TRACK_PROGRESS) {
     ids[n] = AJ_CWF_AMBAS; rotulos[n++] = "All sources";
     ids[n] = AJ_CWF_CONTA; rotulos[n++] = "Nuvio Sync";
@@ -12365,14 +12451,17 @@ static int clone02TrackingOpcoes(int row, int ids[4], const char *rotulos[4]) {
   return n;
 }
 static int clone02TrackingValorAtual(int row) {
-  return row == TRACK_LIBRARY ? ajustes_fonte_biblioteca() : ajustes_cw_fonte();
+  return row == TRACK_LIBRARY ? ajustes_fonte_biblioteca() :
+         row == TRACK_RATINGS ? valor[AJ_RATINGS_FONTE] :
+         row == TRACK_MDB_THRESHOLD ? valor[AJ_MDB_THRESHOLD] : ajustes_cw_fonte();
 }
 static const char *clone02TrackingNomeFonte(int row) {
-  int ids[4], i, value = clone02TrackingValorAtual(row);
-  const char *labels[4];
+  int ids[TRACK_MAX_CHOICES], i, value = clone02TrackingValorAtual(row);
+  const char *labels[TRACK_MAX_CHOICES];
   int n = clone02TrackingOpcoes(row, ids, labels);
   for (i = 0; i < n; i++) if (ids[i] == value) return labels[i];
-  return row == TRACK_LIBRARY ? "Nuvio" : "All sources";
+  return row == TRACK_LIBRARY ? "Nuvio" : row == TRACK_RATINGS ? "Off" :
+         row == TRACK_MDB_THRESHOLD ? "80%" : "All sources";
 }
 
 static int clone02TrackingConectado(int row) {
@@ -12382,7 +12471,7 @@ static int clone02TrackingConectado(int row) {
 }
 
 static void clone02TrackingAbrirDialogo(int row) {
-  int ids[4], i, n = clone02TrackingOpcoes(row, ids, (const char *[4]){0});
+  int ids[TRACK_MAX_CHOICES], i, n = clone02TrackingOpcoes(row, ids, (const char *[TRACK_MAX_CHOICES]){0});
   int atual = clone02TrackingValorAtual(row);
   clone02TraktDialog = row;
   clone02TraktDialogFoco = 0;
@@ -12453,6 +12542,8 @@ static const char *clone02TrackingSubtituloLinha(int row) {
     return "Connect Simkl";
   }
   if (row == TRACK_LIBRARY) return "Choose the service Nuvio reads for your Library.";
+  if (row == TRACK_RATINGS) return "Choose where your personal ratings are saved and shown.";
+  if (row == TRACK_MDB_THRESHOLD) return "Playback percentage required; end credits can take priority.";
   return "Choose the service Nuvio reads for resume and Continue Watching.";
 }
 static void clone02TrackingConfirmar(int row) {
@@ -12470,6 +12561,7 @@ static void clone02TrackingConfirmar(int row) {
 }
 
 static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
+  if (clone02TrackingValidarEstado()) return;
   int auth = clone02TrackingAuthOverlay();
   if (auth) {
     if (back) {
@@ -12484,9 +12576,9 @@ static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
     return;
   }
   if (clone02TraktDialog >= 0) {
-    int row = clone02TraktDialog, ids[4];
+    int row = clone02TraktDialog, ids[TRACK_MAX_CHOICES];
     int n = row < TRACK_LIBRARY ? 2 :
-        clone02TrackingOpcoes(row, ids, (const char *[4]){0});
+        clone02TrackingOpcoes(row, ids, (const char *[TRACK_MAX_CHOICES]){0});
     if (back) clone02TraktDialog = -1;
     else if (key == SDLK_UP && clone02TraktDialogFoco > 0) clone02TraktDialogFoco--;
     else if (key == SDLK_DOWN && clone02TraktDialogFoco + 1 < n) clone02TraktDialogFoco++;
@@ -12495,7 +12587,8 @@ static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
         if (clone02TraktDialogFoco == 0) clone02TrackingConfirmar(row);
         clone02TraktDialog = -1;
       } else if (clone02TraktDialogFoco < n) {
-        int op = row == TRACK_LIBRARY ? AJ_SALVOS_DEST : AJ_CW_FONTE;
+        int op = row == TRACK_LIBRARY ? AJ_SALVOS_DEST : row == TRACK_RATINGS ? AJ_RATINGS_FONTE :
+                 row == TRACK_MDB_THRESHOLD ? AJ_MDB_THRESHOLD : AJ_CW_FONTE;
         if (definirValorDireto(op, ids[clone02TraktDialogFoco])) clone02TraktDialog = -1;
         else clone02TraktFalhou = 1;
       }
@@ -12507,9 +12600,10 @@ static void clone02TrackingEvento(SDL_Keycode key, int back, int ok) {
   int first = extras_mdblist_tem_chave() || clone02TrackingConectado(TRACK_MDBLIST) ?
               TRACK_MDBLIST : TRACK_TRAKT;
   if (clone02TraktFoco < first) clone02TraktFoco = first;
+  if (clone02TraktFoco >= clone02TrackingRows()) clone02TraktFoco = clone02TrackingRows() - 1;
   if (back) clone02ReleaseTela = CLONE02_RELEASE_NONE;
   else if (key == SDLK_UP && clone02TraktFoco > first) clone02TraktFoco--;
-  else if (key == SDLK_DOWN && clone02TraktFoco + 1 < TRACK_ROWS) clone02TraktFoco++;
+  else if (key == SDLK_DOWN && clone02TraktFoco + 1 < clone02TrackingRows()) clone02TraktFoco++;
   else if (ok) {
     // Sem a chave do aplicativo o vinculo nao pode comecar: enquanto nao ha
     // vinculo, o OK fica com o interruptor das notas, como antes dele existir.
@@ -12961,7 +13055,7 @@ static void clone02DesenharAbout(float width) {
 
 static void clone02TrackingLinhaDesenhar(int row, GfxRect r) {
   static const char *const titulos[] = {
-    "MDBList ratings", "Trakt", "Simkl", "Library source", "Watch progress source"
+    "MDBList ratings", "Trakt", "Simkl", "Library source", "Watch progress source", "Personal ratings", "MDBList watched threshold"
   };
   int disabled = row == TRACK_MDBLIST && !extras_mdblist_tem_chave() &&
                  !clone02TrackingConectado(row);
@@ -12987,12 +13081,14 @@ static void clone02TrackingLinhaDesenhar(int row, GfxRect r) {
 }
 
 static void clone02TrackingDialogDesenhar(void) {
-  int ids[4], n, i;
-  const char *labels[4];
+  int ids[TRACK_MAX_CHOICES], n, i, visible, start;
+  const char *labels[TRACK_MAX_CHOICES];
   GfxRect card;
   if (clone02TraktDialog < 0) return;
   n = clone02TrackingOpcoes(clone02TraktDialog, ids, labels);
-  const char *title = clone02TraktDialog == TRACK_LIBRARY ? "Library source" : "Watch progress source";
+  const char *title = clone02TraktDialog == TRACK_LIBRARY ? "Library source" :
+                      clone02TraktDialog == TRACK_RATINGS ? "Personal ratings" :
+                      clone02TraktDialog == TRACK_MDB_THRESHOLD ? "Watched threshold" : "Watch progress source";
   if (clone02TraktDialog == TRACK_TRAKT || clone02TraktDialog == TRACK_SIMKL ||
       clone02TraktDialog == TRACK_MDBLIST) {
     int trakt = clone02TraktDialog == TRACK_TRAKT;
@@ -13007,15 +13103,17 @@ static void clone02TrackingDialogDesenhar(void) {
     n = 2;
   }
   if (!n) return;
-  card = (GfxRect){(NV_TELA_W - 760.0f) * .5f, (NV_TELA_H - (156.0f + n * 70.0f)) * .5f,
-                   760.0f, 156.0f + n * 70.0f};
+  visible = n < TRACK_VISIBLE_CHOICES ? n : TRACK_VISIBLE_CHOICES;
+  start = clone02TrackingWindowStart(n, clone02TraktDialogFoco);
+  card = (GfxRect){(NV_TELA_W - 760.0f) * .5f, (NV_TELA_H - (156.0f + visible * 70.0f)) * .5f,
+                   760.0f, 156.0f + visible * 70.0f};
   gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, .01f, .012f, .016f, .78f);
   gfx_cor(card, 24.0f / card.h, .12f, .13f, .16f, 1.0f);
   gfx_anel(card, 24.0f / card.h, 1.0f, .26f, .28f, .32f, 1.0f);
   { TxtLinha heading = txt_linha(TXT_V3_LN_B, title, 250, 252, 255, 255);
     txt_desenhar_alpha(heading, card.x + 36.0f, card.y + 24.0f, 1.0f); }
-  for (i = 0; i < n; i++) {
-    GfxRect r = {card.x + 24.0f, card.y + 76.0f + i * 70.0f, card.w - 48.0f, 58.0f};
+  for (i = start; i < start + visible; i++) {
+    GfxRect r = {card.x + 24.0f, card.y + 76.0f + (i - start) * 70.0f, card.w - 48.0f, 58.0f};
     TxtLinha label = txt_linha(TXT_V2_26, labels[i], 244, 246, 250, 255);
     gfx_cor(r, .5f, i == clone02TraktDialogFoco ? .23f : .07f,
             i == clone02TraktDialogFoco ? .27f : .08f,
@@ -13035,10 +13133,11 @@ static void clone02TrackingDesenhar(void) {
   const float pad = 96.0f, rowH = 164.0f, top = 220.0f, bottom = NV_TELA_H - 48.0f;
   const float sourcesTop = 922.0f, sourcesRows = 1030.0f;
   float width = NV_TELA_W - pad * 2.0f;
+  clone02TrackingValidarEstado();
   float scroll = clone02TraktFoco < TRACK_LIBRARY ? 0 :
       fmaxf(0, sourcesRows + (clone02TraktFoco - TRACK_LIBRARY + 1) * rowH + 12.0f - bottom);
   GfxRect accounts = {pad, top - scroll, width, 674};
-  GfxRect sources = {pad, sourcesTop - scroll, width, sourcesRows - sourcesTop + 2 * rowH + 28};
+  GfxRect sources = {pad, sourcesTop - scroll, width, sourcesRows - sourcesTop + (clone02TrackingRows() - TRACK_LIBRARY) * rowH + 28};
   int row, auth;
   gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, 1);
   { TxtLinha title = txt_linha(TXT_V2_TIT, "Tracking", 255, 255, 255, 255);
@@ -13061,7 +13160,7 @@ static void clone02TrackingDesenhar(void) {
                               178, 178, 178, 255);
     txt_desenhar_alpha(title, pad + 28, sources.y + 22, 1);
     txt_desenhar_alpha(detail, pad + 28, sources.y + 64, 1); }
-  for (row = TRACK_LIBRARY; row < TRACK_ROWS; row++)
+  for (row = TRACK_LIBRARY; row < clone02TrackingRows(); row++)
     clone02TrackingLinhaDesenhar(row, (GfxRect){pad + 28,
       sourcesRows + (row - TRACK_LIBRARY) * rowH - scroll, width - 56, rowH});
   gfx_sem_recorte();

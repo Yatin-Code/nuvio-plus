@@ -48,6 +48,8 @@ RETIRADAS = {
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
     # Toggled inside the clone02 Appearance screen (src/ajustes.c), not as rows in TELA[].
     "AJ_AMOLED_MODE", "AJ_AMOLED_SURFACES",
+    # Both controls have dedicated connected-provider Tracking rows, not TELA[].
+    "AJ_RATINGS_FONTE", "AJ_MDB_THRESHOLD",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
 
@@ -58,6 +60,11 @@ corpo_tela = re.sub(r"//[^\n]*", "", tabela.group(1))
 itens = re.findall(r'\b(SEC|GRP|ROT|OPC)\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)', corpo_tela)
 
 falhas = []
+# Dedicated Tracking choices must be wired to their corresponding setting.
+for row, op in (("TRACK_RATINGS", "AJ_RATINGS_FONTE"),
+                ("TRACK_MDB_THRESHOLD", "AJ_MDB_THRESHOLD")):
+    if not re.search(r"row\s*==\s*" + row + r"\s*\?\s*" + op, fonte):
+        falhas.append("%s sem controle proprio em Tracking" % op)
 if not itens:
     falhas.append("nenhum item encontrado em TELA[]")
 elif itens[0][0] != "SEC":

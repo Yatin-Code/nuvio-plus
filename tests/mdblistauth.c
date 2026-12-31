@@ -10,6 +10,43 @@
 #include <time.h>
 #include <unistd.h>
 
+// Profile-session double uses the same generation and lock contract as perfis.
+static pthread_mutex_t sessaoTesteTrava = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic uint64_t sessaoTesteGeracao;
+static pthread_mutex_t observadorTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t observadorCond = PTHREAD_COND_INITIALIZER;
+static int observarSoltura, soltouSessao;
+#ifndef MDB_TEST_REAL_SESSION
+uint64_t perfis_sessao_geracao(void) { return atomic_load(&sessaoTesteGeracao); }
+int perfis_sessao_atual(uint64_t g) { return g == atomic_load(&sessaoTesteGeracao); }
+int perfis_sessao_travar(uint64_t g) {
+  pthread_mutex_lock(&sessaoTesteTrava);
+  if (perfis_sessao_atual(g)) return 1;
+  pthread_mutex_unlock(&sessaoTesteTrava);
+  return 0;
+}
+void perfis_sessao_destravar(void) {
+  pthread_mutex_unlock(&sessaoTesteTrava);
+  pthread_mutex_lock(&observadorTrava);
+  if (observarSoltura) { soltouSessao = 1; pthread_cond_signal(&observadorCond); }
+  pthread_mutex_unlock(&observadorTrava);
+}
+#endif
+static void *testarGuardOcupado(void *arg) {
+  MbaEscopo *s = arg; char nome[208];
+  int ok = mdblistauth_escopo_travar(s, nome, sizeof nome);
+  if (ok) mdblistauth_escopo_destravar();
+  return (void *)(uintptr_t)ok;
+}
+
+// Fail only the entropy source; the test disk and network are already fake.
+static int falhaEntropia;
+FILE *__real_fopen(const char *, const char *);
+FILE *__wrap_fopen(const char *nome, const char *modo) {
+  if (falhaEntropia && !strcmp(nome, "/dev/urandom")) return NULL;
+  return __real_fopen(nome, modo);
+}
+
 // ---- disco em memoria ---------------------------------------------------
 
 #define ARQ_MAX 32
@@ -121,6 +158,7 @@ const char *nuvem_mdblist_cliente(void) { return chaveMock; }
 const char *i18n(const char *s) { return s; }
 static const char *donoFalso = "";
 static int identidadeIndisponivel;
+#ifndef MDB_TEST_REAL_SESSION
 int sessao_logada(void) { return identidadeIndisponivel || *donoFalso != 0; }
 int sessao_identidade_local_copiar(char *u, size_t nu, char *j, size_t nj) {
   if (identidadeIndisponivel) { u[0] = 0; j[0] = 0; return 0; }
@@ -129,6 +167,8 @@ int sessao_identidade_local_copiar(char *u, size_t nu, char *j, size_t nj) {
   return *donoFalso != 0;
 }
 const char *sessao_usuario(void) { return donoFalso; }
+
+#endif
 
 static void terminar(void) {
   for (int i = 0; i < 5000 && !fioPronto; i++) usleep(1000);
@@ -161,6 +201,7 @@ static int colunaIgual(const char *arq, int col, const char *esperado) {
 static void recolher(void) { mdblistauth_passo(1); }
 
 int main(void) {
+  char primeiroId[33];
   // Pacote sem chave: erro imediato e claro, sem pedido.
   mdblistauth_comecar(); terminar();
   assert(mdblistauth_estado() == MBA_ERRO && pedidos == 0);
@@ -211,6 +252,8 @@ int main(void) {
   assert(colunaIgual(TOKEN(1), 1, "rt1"));
   assert(colunaIgual(TOKEN(1), 3, "42"));
   assert(colunaIgual(TOKEN(1), 4, "ana"));
+  assert(vinculoValido(vinculo) && colunaIgual(TOKEN(1), 5, vinculo));
+  snprintf(primeiroId, sizeof primeiroId, "%s", vinculo);
   assert(!dados_ler(FLUXO(1)));
 
   // Escopo sem write recusa com mensagem propria; o fluxo morre.
@@ -290,6 +333,7 @@ int main(void) {
   assert(!mdblistauth_ligado());
   mdblistauth_carregar_perfil(1);
   assert(mdblistauth_estado() == MBA_LIGADO && !strcmp(mdblistauth_token(), "at9"));
+  assert(vinculoValido(vinculo) && strcmp(primeiroId, vinculo));
 
   // Vinculo do 2: comecar nele nao apaga o do 1.
   mdblistauth_carregar_perfil(2);
@@ -298,8 +342,11 @@ int main(void) {
   snprintf(respToken, sizeof respToken,
            "{\"access_token\":\"at1x\",\"refresh_token\":\"rt1x\","
            "\"token_type\":\"bearer\",\"expires_in\":3600}");
+  falhaEntropia = 1;
   mdblistauth_passo(160000); terminar();
-  assert(mdblistauth_estado() == MBA_LIGADO);
+  falhaEntropia = 0;
+  assert(mdblistauth_estado() == MBA_LIGADO && !vinculo[0]);
+  assert(mdblistauth_carregar_perfil(2) && vinculoValido(vinculo));
   { char *t1 = coluna(TOKEN(1), 0), *t2 = coluna(TOKEN(2), 0);
     assert(t1 && !strcmp(t1, "at9")); free(t1);
     assert(t2 && !strcmp(t2, "at1x")); free(t2); }
@@ -488,6 +535,27 @@ int main(void) {
   { char *saved = coluna(TOKEN(1), 0);
     assert(saved && !strcmp(saved, "new-a")); free(saved); }
   assert(!strcmp(mdblistauth_token(), "new-a"));
+  // A later binding can reuse token strings; its distinct binding marker must
+  // prevent the old /user response from overwriting its metadata.
+  donoFalso = "owner-reused-token";
+  mdblistauth_carregar_perfil(1);
+  mdblistauth_passo(1);
+  mdblistauth_comecar(); terminar();
+  stToken = 200;
+  snprintf(respToken, sizeof respToken, "%s", "{\"access_token\":\"same-a\",\"refresh_token\":\"same-r\",\"token_type\":\"bearer\",\"expires_in\":3600}");
+  pthread_mutex_lock(&userGate); bloquearUser = 1; userEntrou = liberarUser = 0; pthread_mutex_unlock(&userGate);
+  mdblistauth_passo(720000);
+  pthread_mutex_lock(&userGate);
+  { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0); limite.tv_sec += 5;
+    while (!userEntrou) assert(pthread_cond_timedwait(&userCond, &userGate, &limite) == 0); }
+  pthread_mutex_unlock(&userGate);
+  assert(dados_gravar(TOKEN(1), "same-a\tsame-r\t4102444800\t45\tnew\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"));
+  assert(mdblistauth_carregar_perfil(1));
+  pthread_mutex_lock(&userGate); liberarUser = 1; pthread_cond_signal(&userCond); pthread_mutex_unlock(&userGate);
+  terminar();
+  assert(colunaIgual(TOKEN(1), 3, "45") && colunaIgual(TOKEN(1), 4, "new"));
+  pthread_mutex_lock(&userGate); bloquearUser = 0; pthread_mutex_unlock(&userGate);
+
   // A late device grant cannot replace a newer binding of the same profile.
   donoFalso = "owner-j";
   mdblistauth_carregar_perfil(1);
@@ -543,6 +611,27 @@ int main(void) {
     assert(!strcmp(mdblistauth_token(), "new-a"));
     pthread_mutex_lock(&tokenGate); bloquearToken = 0; pthread_mutex_unlock(&tokenGate);
   }
+  // Late refresh with a reused refresh token must not replace a new binding.
+  donoFalso = "owner-refresh-reused";
+  { char linha[256];
+    snprintf(linha, sizeof linha, "same-a\tsame-r\t%ld\t1\told\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n", (long)time(NULL) + 10);
+    assert(dados_gravar(TOKEN(1), linha)); }
+  assert(mdblistauth_carregar_perfil(1));
+  stToken = 200;
+  snprintf(respToken, sizeof respToken, "%s", "{\"access_token\":\"rot-a\",\"refresh_token\":\"rot-r\",\"token_type\":\"bearer\",\"expires_in\":3600}");
+  pthread_mutex_lock(&tokenGate); bloquearToken = 1; tokenEntrou = liberarToken = 0; pthread_mutex_unlock(&tokenGate);
+  mdblistauth_passo(1050000);
+  pthread_mutex_lock(&tokenGate);
+  { struct timespec limite; assert(clock_gettime(CLOCK_REALTIME, &limite) == 0); limite.tv_sec += 5;
+    while (!tokenEntrou) assert(pthread_cond_timedwait(&tokenCond, &tokenGate, &limite) == 0); }
+  pthread_mutex_unlock(&tokenGate);
+  assert(dados_gravar(TOKEN(1), "same-a\tsame-r\t4102444800\t45\tnew\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"));
+  assert(mdblistauth_carregar_perfil(1));
+  pthread_mutex_lock(&tokenGate); liberarToken = 1; pthread_cond_signal(&tokenCond); pthread_mutex_unlock(&tokenGate);
+  terminar();
+  assert(colunaIgual(TOKEN(1), 0, "same-a") && colunaIgual(TOKEN(1), 5, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+  pthread_mutex_lock(&tokenGate); bloquearToken = 0; pthread_mutex_unlock(&tokenGate);
+
   // A rotated refresh pair must report a failed durable write.
   donoFalso = "owner-k";
   { char linha[256];
@@ -552,11 +641,79 @@ int main(void) {
   stToken = 200;
   snprintf(respToken, sizeof respToken, "%s", "{\"access_token\":\"rotated-a\",\"refresh_token\":\"rotated-r\",\"token_type\":\"bearer\",\"expires_in\":3600}");
   falhaGravarToken = 1;
-  mdblistauth_passo(1100000); terminar();
+  mdblistauth_passo(1200000); terminar();
   falhaGravarToken = 0;
   assert(gravacoesRecusadas >= 2);
   assert(mdblistauth_estado() == MBA_ERRO);
   assert(colunaIgual(TOKEN(1), 1, "old-r"));
+  // Real scope guard: owner filename, busy auth lock, changed owner and stale
+  // generation must all behave without holding session while waiting for auth.
+  { MbaEscopo sc; char nome[208], esperado[208];
+    assert(mdblistauth_escopo(&sc));
+    donoNome(esperado, sizeof esperado, sc.perfil, donoFalso, "-retrato");
+    assert(mdblistauth_escopo_travar(&sc, nome, sizeof nome));
+    assert(!strcmp(nome, esperado));
+    assert(pthread_mutex_trylock(&sessaoTesteTrava) != 0);
+    mdblistauth_escopo_destravar();
+    assert(pthread_mutex_trylock(&sessaoTesteTrava) == 0);
+    pthread_mutex_unlock(&sessaoTesteTrava);
+    { pthread_t outro; void *ret; struct timespec limite;
+      pthread_mutex_lock(&observadorTrava); observarSoltura = 1; soltouSessao = 0; pthread_mutex_unlock(&observadorTrava);
+      pthread_mutex_lock(&trava);
+      assert(pthread_create(&outro, NULL, testarGuardOcupado, &sc) == 0);
+      assert(clock_gettime(CLOCK_REALTIME, &limite) == 0); limite.tv_sec += 5;
+      pthread_mutex_lock(&observadorTrava);
+      while (!soltouSessao) assert(pthread_cond_timedwait(&observadorCond, &observadorTrava, &limite) == 0);
+      observarSoltura = 0;
+      pthread_mutex_unlock(&observadorTrava);
+      assert(pthread_mutex_trylock(&sessaoTesteTrava) == 0);
+      pthread_mutex_unlock(&sessaoTesteTrava);
+      pthread_mutex_unlock(&trava);
+      assert(pthread_join(outro, &ret) == 0 && (uintptr_t)ret == 1);
+    }
+    atomic_fetch_add(&sessaoTesteGeracao, 1);
+    assert(!mdblistauth_escopo_travar(&sc, nome, sizeof nome));
+    assert(mdblistauth_escopo(&sc));
+    donoFalso = "different-owner";
+    assert(!mdblistauth_escopo_travar(&sc, nome, sizeof nome));
+    donoFalso = "owner-k";
+    assert(mdblistauth_carregar_perfil(1));
+    assert(!mdblistauth_escopo_travar(&sc, nome, sizeof nome));
+  }
+  // Exact filename capacity and one byte short must not truncate or overflow.
+  { char owner[80], full[208], output[208]; size_t len;
+    memset(owner, 'x', sizeof owner - 1); owner[sizeof owner - 1] = 0;
+    assert(donoNome(full, sizeof full, 16, owner, "-retrato"));
+    len = strlen(full);
+    assert(donoNome(output, (unsigned)len + 1, 16, owner, "-retrato") && !strcmp(full, output));
+    assert(!donoNome(output, (unsigned)len, 16, owner, "-retrato") && !output[0]);
+    assert(!donoNome(output, 1, 16, owner, "-retrato") && !output[0]);
+  }
+  // No entropy: credential loads, but no durable cache binding is claimed.
+  donoFalso = "owner-entropy-failure";
+  assert(dados_gravar(TOKEN(1), "old-a\told-r\t4102444800\t42\tlegacy\n"));
+  falhaEntropia = 1;
+  assert(mdblistauth_carregar_perfil(1) && !vinculo[0]);
+  falhaEntropia = 0;
+  assert(mdblistauth_carregar_perfil(1) && vinculoValido(vinculo));
+  assert(colunaIgual(TOKEN(1), 5, vinculo));
+  // Legacy credential migration is fail-closed for cache and preserves the
+  // binding through later rotation, including late-profile writes.
+  donoFalso = "owner-legacy-marker";
+  assert(dados_gravar(TOKEN(1), "old-a\told-r\t4102444800\t42\tlegacy\n"));
+  falhaGravarToken = 1;
+  assert(mdblistauth_carregar_perfil(1));
+  assert(!vinculo[0] && !strcmp(mdblistauth_token(), "old-a"));
+  falhaGravarToken = 0;
+  assert(mdblistauth_carregar_perfil(1));
+  { char id[33];
+    assert(vinculoValido(vinculo)); snprintf(id, sizeof id, "%s", vinculo);
+    assert(colunaIgual(TOKEN(1), 5, id));
+    gravarLinhaPreservando(1, "rot-a", "rot-r", 4102444800L, donoFalso);
+    assert(colunaIgual(TOKEN(1), 4, "legacy"));
+    assert(colunaIgual(TOKEN(1), 5, id));
+    assert(mdblistauth_carregar_perfil(1) && !strcmp(vinculo, id));
+  }
   printf("PASS mdblistauth: fluxo de dispositivo, tokens, renovacao, revogacao e isolamento\n");
   return 0;
 }

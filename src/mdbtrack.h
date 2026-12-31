@@ -69,6 +69,10 @@ void mdbtrack_classificar_progresso(double posSeg, double durSeg, int progressPc
                                     int ehProviderPlayback,
                                     int *concluido, int *emAndamento);
 
+// Scrobble min_progress: non-finite marker means absent; mirrors the
+// reference's 80% minimum, eligible credits marker, truncation and clamp.
+int mdbtrack_completion_threshold(double selected, double contentEnd);
+
 // T077 guard (watchedItemsMdblistGuard): returns 1 to skip Supabase watched
 // pull/push/delete iff MDBList is selected AND has a connected account.
 int mdbtrack_deve_pular_supabase(int mdblistSelecionado, int mdblistConectado);

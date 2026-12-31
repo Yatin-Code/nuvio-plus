@@ -39,31 +39,63 @@ static const char *ajJsonEnd(const char *p, const char *end) {
   while (q < end && !strchr(",}] \r\n\t", *q)) q++;
   return q > p ? q : NULL;
 }
-static int ajJsonNext(const char **cursor, const char *end, char *key, size_t cap,
+static int ajJsonNextChecked(const char **cursor, const char *end, char *key, size_t cap,
                       const char **v, const char **f) {
   const char *p = ajJsonSpace(*cursor, end);
-  if (p < end && (*p == '{' || *p == ',')) p = ajJsonSpace(p + 1, end);
-  if (p >= end || *p != '"') return 0;
+  if (p >= end) return -1;
+  if (*p == '{') {
+    p = ajJsonSpace(p + 1, end);
+    if (p < end && *p == '}') return 0;
+  } else {
+    if (*p == '}') return 0;
+    if (*p != ',') return -1;
+    p = ajJsonSpace(p + 1, end);
+  }
+  if (p >= end || *p != '"') return -1;
   const char *ke = ajJsonEnd(p, end);
-  if (!ke) return 0;
+  if (!ke) return -1;
+  // A decoded NUL cannot be represented in our C-string keys. Reject it
+  // instead of matching or rewriting a different key with the same prefix.
+  for (const char *q = p + 1; q < ke - 1; q++) {
+    if (*q == '\\' && q + 1 < ke - 1) {
+      q++;
+      if (*q == 'u' && ke - q >= 6 && !memcmp(q + 1, "0000", 4)) return -1;
+    }
+  }
   // Decode only this key: js_cadeia also strlen-scans the remaining document.
   char *quoted = strndup(p, (size_t)(ke - p));
-  if (!quoted) return 0;
-  int ok = js_cadeia(quoted, key, cap); free(quoted);
-  if (!ok) return 0;
+  if (!quoted) return -1;
+  int ok = js_cadeia_exata(quoted, key, cap);
+  free(quoted);
+  if (!ok) return -1;
   p = ke;
-  if (!p || (p = ajJsonSpace(p, end)) >= end || *p != ':') return 0;
+  if (!p || (p = ajJsonSpace(p, end)) >= end || *p != ':') return -1;
   *v = ajJsonSpace(p + 1, end); *f = ajJsonEnd(*v, end);
-  if (!*f) return 0;
+  if (!*f) return -1;
+  p = ajJsonSpace(*f, end);
+  if (p >= end || (*p != ',' && *p != '}')) return -1;
   *cursor = *f; return 1;
 }
-static int ajJsonGet(const char *obj, const char *end, const char *key,
+static int ajJsonGetChecked(const char *obj, const char *end, const char *key,
                      const char **v, const char **f) {
   if (!obj || *obj != '{') return 0;
   const char *p = obj; size_t cap = (size_t)(end - obj) + 1;
-  char *k = malloc(cap); if (!k) return 0;
-  while (ajJsonNext(&p, end, k, cap, v, f)) if (!strcmp(k, key)) { free(k); return 1; }
-  free(k); return 0;
+  char *k = malloc(cap); if (!k) return -1;
+  const char *vi, *vf, *lastv = NULL, *lastf = NULL;
+  int status;
+  // JSON.parse uses the final value of duplicate keys. Scan all members so
+  // malformed input or allocation failure after a match cannot be hidden.
+  while ((status = ajJsonNextChecked(&p, end, k, cap, &vi, &vf)) == 1) {
+    if (!strcmp(k, key)) { lastv = vi; lastf = vf; }
+  }
+  free(k);
+  if (status < 0) return -1;
+  if (!lastv) return 0;
+  *v = lastv; *f = lastf; return 1;
+}
+static int ajJsonGet(const char *obj, const char *end, const char *key,
+                     const char **v, const char **f) {
+  return ajJsonGetChecked(obj, end, key, v, f) == 1;
 }
 
 // Web options never live in C snapshots. Keep those potentially huge hex
@@ -73,14 +105,17 @@ static char *ajustesWebBlob(const char *json) {
   char *key = malloc((size_t)(end - json) + 1);
   if (!key) return NULL;
   Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
-  while (ajJsonNext(&p, end, key, (size_t)(end - json) + 1, &v, &f)) {
+  int status;
+  while ((status = ajJsonNextChecked(&p, end, key, (size_t)(end - json) + 1, &v, &f)) == 1) {
     if (!strcmp(key, "c_settings_v1") || !strcmp(key, "c_devices_v1")) continue;
     jsw_chave(&w, key);
     char *raw = strndup(v, (size_t)(f - v));
     if (!raw) { free(key); jsw_livre(&w); return NULL; }
     jsw_bruto(&w, raw); free(raw);
   }
-  free(key); jsw_obj_fim(&w);
+  free(key);
+  if (status < 0) { jsw_livre(&w); return NULL; }
+  jsw_obj_fim(&w);
   const char *s = jsw_texto_final(&w);
   char *out = s ? strdup(s) : NULL; jsw_livre(&w); return out;
 }
@@ -92,9 +127,12 @@ static char *ajJsonMerge(const char *base, const char *be, const char *patch, co
   const char *p = base, *v, *f, *a, *b;
   size_t cap = (size_t)((be - base > pe - patch) ? be - base : pe - patch) + 1;
   char *key = malloc(cap); if (!key) { jsw_livre(&w); return NULL; }
-  while (ajJsonNext(&p, be, key, cap, &v, &f)) {
+  int status, found;
+  while ((status = ajJsonNextChecked(&p, be, key, cap, &v, &f)) == 1) {
     jsw_chave(&w, key);
-    if (ajJsonGet(patch, pe, key, &a, &b)) {
+    found = ajJsonGetChecked(patch, pe, key, &a, &b);
+    if (found < 0) { free(key); jsw_livre(&w); return NULL; }
+    if (found) {
       if (*v == '{' && *a == '{') {
         char *merged = ajJsonMerge(v, f, a, b);
         if (!merged) { free(key); jsw_livre(&w); return NULL; }
@@ -110,14 +148,18 @@ static char *ajJsonMerge(const char *base, const char *be, const char *patch, co
       jsw_bruto(&w, raw); free(raw);
     }
   }
+  if (status < 0) { free(key); jsw_livre(&w); return NULL; }
   p = patch;
-  while (ajJsonNext(&p, pe, key, cap, &v, &f)) {
-    if (ajJsonGet(base, be, key, &a, &b)) continue;
+  while ((status = ajJsonNextChecked(&p, pe, key, cap, &v, &f)) == 1) {
+    found = ajJsonGetChecked(base, be, key, &a, &b);
+    if (found < 0) { free(key); jsw_livre(&w); return NULL; }
+    if (found) continue;
     jsw_chave(&w, key);
     char *raw = strndup(v, (size_t)(f - v));
     if (!raw) { free(key); jsw_livre(&w); return NULL; }
     jsw_bruto(&w, raw); free(raw);
   }
+  if (status < 0) { free(key); jsw_livre(&w); return NULL; }
   jsw_obj_fim(&w); free(key);
   const char *s = jsw_texto_final(&w); char *out = s ? strdup(s) : NULL;
   jsw_livre(&w); return out;
@@ -187,11 +229,11 @@ static void ajusteHex(Jsw *w, const char *key, const char *text) {
   }
   hex[n * 2] = 0; jsw_cs(w, key, hex); free(hex);
 }
-static char *ajusteUnhex(const char *v, const char *f) {
+static char *ajusteUnhex(const char *v, const char *f, int *erro) {
   if (f - v < 2 || *v != '"' || f[-1] != '"') return NULL;
   size_t n = (size_t)(f - v - 2);
   if (n % 2) return NULL;
-  char *text = malloc(n / 2 + 1); if (!text) return NULL;
+  char *text = malloc(n / 2 + 1); if (!text) { if (erro) *erro = 1; return NULL; }
   for (size_t i = 0; i < n; i += 2) {
     if (!strchr("0123456789abcdef", v[1 + i]) || !strchr("0123456789abcdef", v[2 + i])) { free(text); return NULL; }
     // sscanf can scan the entire remaining string even with a field width.
@@ -221,8 +263,13 @@ static char *ajustesDeviceSnapshot(void) {
   jsw_chave(&w, "files"); jsw_obj_ini(&w);
   for (int i = 0; i < AJ_DEVICE_FILES; i++) {
     char name[128] = "", key[24]; ajusteDeviceFile(i, name, sizeof name);
-    char *s = i == 26 ? strdup(valor[AJ_PROVEDORES_ESCOPO] ? "1\n" : "0\n") :
-              (*name ? dados_ler(name) : NULL);
+    char *s = NULL;
+    if (i == 26) {
+      s = strdup(valor[AJ_PROVEDORES_ESCOPO] ? "1\n" : "0\n");
+      if (!s) { w.erro = 1; break; }
+    } else if (*name && dados_ler_verificado(name, &s) < 0) {
+      w.erro = 1; break;
+    }
     if (i == 8) ajusteFileirasCampos(s, 1);
     snprintf(key, sizeof key, "file%d", i); ajusteHex(&w, key, s); free(s);
   }
@@ -231,7 +278,7 @@ static char *ajustesDeviceSnapshot(void) {
   jsw_livre(&w); return out;
 }
 
-static void ajustesSnapshotAtual(void) {
+static int ajustesSnapshotAtual(void) {
   // These values already use today's schema. A fresh install has not passed
   // through the legacy-file migrations; do not run those over restored choices.
   static const char *const markers[] = {
@@ -241,23 +288,35 @@ static void ajustesSnapshotAtual(void) {
     "memoriaimagens-205.txt", "efeitos720-205.txt", "ampliarUi-206.txt"
   };
   for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
-    char *old = dados_ler(markers[i]);
-    if (!old || strcmp(old, "1\n")) dados_gravar(markers[i], "1\n");
+    char *old = NULL;
+    if (dados_ler_verificado(markers[i], &old) < 0) return -1;
+    int needWrite = !old || strcmp(old, "1\n");
     free(old);
+    if (needWrite && !dados_gravar(markers[i], "1\n")) return -1;
   }
+  return 0;
 }
 
 static int ajustesDeviceAplicar(const char *json) {
   const char *devices, *de, *dev, *end, *values, *ve, *v, *f;
   const char *id = dados_aparelho_id();
-  if (!*id || !ajJsonGet(json, json + strlen(json), "c_devices_v1", &devices, &de) ||
-      !ajJsonGet(devices, de, id, &dev, &end)) return 0;
-  int changed = 0;
-  ajustesSnapshotAtual();
-  if (ajJsonGet(dev, end, "values", &values, &ve)) {
+  if (!*id) return 0;
+  int found = ajJsonGetChecked(json, json + strlen(json), "c_devices_v1", &devices, &de);
+  if (found < 0) return -1;
+  if (!found) return 0;
+  found = ajJsonGetChecked(devices, de, id, &dev, &end);
+  if (found < 0) return -1;
+  if (!found) return 0;
+  int changed = 0, readError = 0;
+  if (ajustesSnapshotAtual() < 0) return -1;
+  found = ajJsonGetChecked(dev, end, "values", &values, &ve);
+  if (found < 0) return -1;
+  if (found) {
     for (int i = 0; i < AJ_N; i++) if (ajusteAparelho(i)) {
       char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
-      if (!ajJsonGet(values, ve, key, &v, &f)) continue;
+      found = ajJsonGetChecked(values, ve, key, &v, &f);
+      if (found < 0) return -1;
+      if (!found) continue;
       char *tail; long num = strtol(v, &tail, 10);
       if (tail != f || num < INT_MIN || num > INT_MAX) continue;
       int next = limita(i, (int)num);
@@ -270,7 +329,9 @@ static int ajustesDeviceAplicar(const char *json) {
       {"c_language_source", &idiomaFonteGravada, IDA_TMDB, IDA_PADRAO}
     };
     for (size_t i = 0; i < sizeof extra / sizeof *extra; i++) {
-      if (!ajJsonGet(values, ve, extra[i].key, &v, &f)) continue;
+      found = ajJsonGetChecked(values, ve, extra[i].key, &v, &f);
+      if (found < 0) return -1;
+      if (!found) continue;
       char *tail; long n = strtol(v, &tail, 10);
       if (tail == f && n >= extra[i].min && n <= extra[i].max && *extra[i].value != (int)n) {
         *extra[i].value = (int)n; changed++;
@@ -289,31 +350,41 @@ static int ajustesDeviceAplicar(const char *json) {
       memcpy(notaFontes, next, sizeof next); changed++;
     }
   }
-  if (ajJsonGet(dev, end, "files", &values, &ve)) {
+  found = ajJsonGetChecked(dev, end, "files", &values, &ve);
+  if (found < 0) return -1;
+  if (found) {
     for (int i = 0; i < AJ_DEVICE_FILES; i++) {
       char key[24], name[128] = "";
       snprintf(key, sizeof key, "file%d", i);
-      if (!ajJsonGet(values, ve, key, &v, &f)) continue;
+      found = ajJsonGetChecked(values, ve, key, &v, &f);
+      if (found < 0) return -1;
+      if (!found) continue;
       ajusteDeviceFile(i, name, sizeof name); if (!*name) continue;
       if (f - v == 4 && !strncmp(v, "null", 4)) {
-        char *old = dados_ler(name);
-        if (i != 8 && old) { dados_apagar(name); changed++; }
+        char *old = NULL;
+        if (dados_ler_verificado(name, &old) < 0) { readError = 1; continue; }
+        if (i != 8 && old) { if (dados_apagar(name)) changed++; else readError = 1; }
         free(old); continue;
       }
-      char *text = ajusteUnhex(v, f); if (!text) continue;
+      char *text = ajusteUnhex(v, f, &readError); if (!text) continue;
       if (i == 8) {
-        char *shared = dados_ler(name), *merged = ajusteFileirasMesclar(shared, text);
+        char *shared = NULL;
+        if (dados_ler_verificado(name, &shared) < 0) { free(text); readError = 1; continue; }
+        char *merged = ajusteFileirasMesclar(shared, text);
         free(shared); free(text); text = merged;
-        if (!text) continue;
+        if (!text) { readError = 1; continue; }
       }
-      char *old = dados_ler(name);
-      if ((!old || strcmp(old, text)) && debGravarArquivo(name, text)) changed++;
+      char *old = NULL;
+      if (dados_ler_verificado(name, &old) < 0) { free(text); readError = 1; continue; }
+      if (!old || strcmp(old, text)) {
+        if (debGravarArquivo(name, text)) changed++; else readError = 1;
+      }
       free(old);
       free(text);
     }
   }
   // Reload only when something changed; unchanged snapshots need no side effects.
-  if (!changed) return 0;
+  if (!changed) return readError ? -1 : 0;
   player_dir(dados_dir()); player_leg_estilo_carregar();
   ppCarregar(); fanartCarregar(); seekrCarregar(); p2pCarregar(); pstCarregar();
   ajustes_provedores_abrir_sessao();
@@ -327,10 +398,11 @@ static int ajustesDeviceAplicar(const char *json) {
   legmem_definir_perfil(0); legmem_definir_perfil(perfis_ativo());
   fontepref_definir_perfil(0); fontepref_definir_perfil(perfis_ativo());
   lst_iniciar(); sorg_recarregar(); discord_recarregar();
-  char *curated = dados_ler("curadoria.txt");
+  char *curated = NULL;
+  if (dados_ler_verificado("curadoria.txt", &curated) < 0) readError = 1;
   if (curated) { curadoria_definir_url(curated); free(curated); }
   gfx_escala_ui_definir(ajustes_tamanho_ui()); gfx_escala_txt_definir(ajustes_escala_texto());
   interfaceAplicar();
   if (changed) gravar();
-  return changed;
+  return readError ? -1 : changed;
 }

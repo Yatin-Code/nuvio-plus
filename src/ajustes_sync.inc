@@ -31,6 +31,118 @@ static int ajustePortavel(int op) {
 }
 
 #include "ajustes_device.inc"
+#include "jsraiz.h"
+#include <ctype.h>
+#include <strings.h>
+
+// ECMAScript String.trim whitespace, encoded as UTF-8 by js_cadeia.
+static size_t ratingsEspaco(const unsigned char *s) {
+  if (*s == 0x20 || (*s >= 0x09 && *s <= 0x0d)) return 1;
+  if (s[0] == 0xc2 && s[1] == 0xa0) return 2;
+  if (s[0] == 0xe1 && s[1] == 0x9a && s[2] == 0x80) return 3;
+  if (s[0] == 0xe2 && s[1] == 0x80 &&
+      ((s[2] >= 0x80 && s[2] <= 0x8a) || s[2] == 0xa8 || s[2] == 0xa9 || s[2] == 0xaf)) return 3;
+  if (s[0] == 0xe2 && s[1] == 0x81 && s[2] == 0x9f) return 3;
+  if (s[0] == 0xe3 && s[1] == 0x80 && s[2] == 0x80) return 3;
+  if (s[0] == 0xef && s[1] == 0xbb && s[2] == 0xbf) return 3;
+  return 0;
+}
+
+// Reference trakt_settings.rating_source is profile-scoped. An absent or
+// empty feature leaves the current value alone; a nonempty feature with no
+// valid source means Off. No allocation failure may invent a new choice.
+static int ratingsContaLer(const char *json, int *out) {
+  const char *end, *features, *featureEnd, *feature, *rootEnd, *value, *valueEnd, *type, *p, *ignored;
+  int found;
+  char *text, *first, *last; size_t size;
+  int source = 0;
+  if (!json || !out || *json != '{' || !(rootEnd = js_fim(json)) ||
+      rootEnd <= json || rootEnd[-1] != '}') return -1;
+  for (p = rootEnd; *p; p++) if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') return -1;
+  found = ajJsonGetChecked(json, rootEnd, "features", &features, &ignored);
+  if (found <= 0) return found;
+  if (!features || *features != '{' || !(end = js_fim(features)) || end > rootEnd || end[-1] != '}') return -1;
+  found = ajJsonGetChecked(features, end, "trakt_settings", &feature, &ignored);
+  if (found <= 0) return found;
+  if (!feature || *feature != '{' || !(featureEnd = js_fim(feature)) || featureEnd > end || featureEnd[-1] != '}') return -1;
+  p = feature + 1; while (p < featureEnd && (unsigned char)*p <= ' ') p++;
+  if (p < featureEnd && *p == '}') return 0; // empty feature
+  if (p >= featureEnd || *p != '"') return -1; // malformed feature
+  found = ajJsonGetChecked(feature, featureEnd, "rating_source", &value, &ignored);
+  if (found < 0) return -1;
+  if (!found) value = NULL;
+  if (value && *value == '{') {
+    valueEnd = js_fim(value);
+    if (!valueEnd || valueEnd > featureEnd || valueEnd[-1] != '}') return -1;
+    found = ajJsonGetChecked(value, valueEnd, "type", &type, &ignored);
+    if (found < 0) return -1;
+    if (!found) type = NULL;
+    found = ajJsonGetChecked(value, valueEnd, "value", &p, &ignored);
+    if (found < 0) return -1;
+    if (!found) p = NULL;
+    value = type && *type == '"' && p ? p : NULL;
+  }
+  if (value && *value == '"') {
+    valueEnd = depoisElemento(value);
+    if (!valueEnd || valueEnd > featureEnd) return -1;
+    // js_cadeia returns a C string; embedded JSON NUL must not truncate an
+    // invalid provider into a valid prefix.
+    for (p = value + 1; p + 1 < valueEnd; p++) {
+      if (*p == '\\' && p + 1 < valueEnd - 1) {
+        p++;
+        if (*p == 'u' && p + 4 < valueEnd && !memcmp(p + 1, "0000", 4)) { *out = 0; return 1; }
+      }
+    }
+    size = (size_t)(valueEnd - value) + 1;
+    text = malloc(size); if (!text) return -1;
+    text[0] = 0;
+    if (!js_cadeia_exata(value, text, size)) { free(text); return -1; }
+    first = text;
+    { size_t space; while ((space = ratingsEspaco((const unsigned char *)first)) != 0) first += space; }
+    last = first; p = first;
+    while (*p) {
+      size_t space = ratingsEspaco((const unsigned char *)p);
+      if (space) p += space;
+      else { p++; last = (char *)p; }
+    }
+    *last = 0;
+    if (!strcasecmp(first, "trakt")) source = 1;
+    else if (!strcasecmp(first, "simkl")) source = 2;
+    else if (!strcasecmp(first, "mdblist")) source = 3;
+    free(text);
+  }
+  *out = source;
+  return 1;
+}
+
+// Encode Off explicitly: the reference importer accepts an empty source, while
+// omitting it can revive an older provider from the account blob.
+static int ratingsContaMesclar(const char *base, int selected, char **out) {
+  static const char *const names[] = { "", "trakt", "simkl", "mdblist" };
+  const char *end, *features, *featureEnd, *feature, *ignored;
+  int found;
+  char patch[160], *merged;
+  if (out) *out = NULL;
+  if (!out || !base || *base != '{' || selected < 0 || selected > 3 ||
+      !(end = js_fim(base)) || end <= base || end[-1] != '}') return -1;
+  for (const char *p = end; *p; p++) if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') return -1;
+  found = ajJsonGetChecked(base, end, "features", &features, &ignored);
+  if (found < 0) return -1;
+  if (found) {
+    if (*features != '{' || !(featureEnd = js_fim(features)) || featureEnd > end || featureEnd[-1] != '}') return -1;
+    found = ajJsonGetChecked(features, featureEnd, "trakt_settings", &feature, &ignored);
+    if (found < 0) return -1;
+    if (found) {
+      const char *last;
+      if (*feature != '{' || !(last = js_fim(feature)) || last > featureEnd || last[-1] != '}') return -1;
+    }
+  }
+  snprintf(patch, sizeof patch, "{\"features\":{\"trakt_settings\":{\"rating_source\":{\"type\":\"string\",\"value\":\"%s\"}}}}", names[selected]);
+  merged = ajJsonMerge(base, end, patch, patch + strlen(patch));
+  if (!merged) return -1;
+  if (!strcmp(merged, base)) { free(merged); return 0; }
+  *out = merged; return 1;
+}
 
 static void ajustesArquivoSync(int k, char *nome, size_t tam) {
   if (k == 0) snprintf(nome, tam, "fonteregra.txt");
@@ -79,7 +191,8 @@ static char *ajustesExtras(void) {
   for (int k = 0; k < 3; k++) {
     char nome[128] = "", key[24];
     ajustesArquivoSync(k, nome, sizeof nome);
-    char *t = nome[0] ? dados_ler(nome) : NULL;
+    char *t = NULL;
+    if (nome[0] && dados_ler_verificado(nome, &t) < 0) { w.erro = 1; break; }
     snprintf(key, sizeof key, "store%d", k);
     if (k == 1 && t) {
       ajusteFileirasCampos(t, 0);
@@ -115,9 +228,10 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
   const char *webEnd = web + strlen(web);
   // Resolve device fields and provider scope before choosing shared filenames.
   int mudou = ajustesDeviceAplicar(json);
+  if (mudou < 0) return -1;
   if (!acharValor(json, json + strlen(json), "c_settings_v1", &a, &b) || *a != '{' ||
       !acharValor(a, b, "values", &v, &f) || *v != '{') return mudou;
-  ajustesSnapshotAtual();
+  if (ajustesSnapshotAtual() < 0) return -1;
   for (int i = 0; i < AJ_N; i++) if (ajustePortavel(i) && !ajusteAparelho(i)) {
     const char *p, *end;
     char key[96];
@@ -131,7 +245,9 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
       camelParaSnake(chaveConta(i), key, sizeof key);
 #ifdef NV_TPK_NUVIO_HOME
       if (i == AJ_AMOLED_MODE || i == AJ_AMOLED_SURFACES) {
-        if (amoledContaValor(web, webEnd, i, &p, &end)) continue;
+        int amoled = amoledContaValor(web, webEnd, i, &p, &end);
+        if (amoled < 0) return -1;
+        if (amoled) continue;
       } else
 #endif
       if (acharValor(web, webEnd, key, &p, &end) ||
@@ -145,19 +261,25 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
     char key[24], nome[128] = "";
     snprintf(key, sizeof key, "store%d", k);
     if (!acharValor(a, b, key, &v, &f) || *v != '"') continue;
-    char *t = ajusteUnhex(v, f);
+    int decodeError = 0;
+    char *t = ajusteUnhex(v, f, &decodeError);
+    if (decodeError) return -1;
     if (t) {
       ajustesArquivoSync(k, nome, sizeof nome);
       // Overlay only device fields, never replace newer shared rows.
       if (k == 1) {
-        char *device = dados_ler(nome), *merged = ajusteFileirasMesclar(t, device);
+        char *device = NULL;
+        if (dados_ler_verificado(nome, &device) < 0) { free(t); return -1; }
+        char *merged = ajusteFileirasMesclar(t, device);
         free(device); free(t); t = merged;
-        if (!t) continue;
+        if (!t) return -1;
       }
-      char *old = nome[0] ? dados_ler(nome) : NULL;
+      char *old = NULL;
+      if (nome[0] && dados_ler_verificado(nome, &old) < 0) { free(t); return -1; }
       int changed = !old || strcmp(old, t);
       free(old);
-      if (nome[0] && changed && dados_gravar(nome, t)) {
+      if (nome[0] && changed) {
+        if (!dados_gravar(nome, t)) { free(t); return -1; }
         if (k == 0) fonteregra_carregar();
         else if (k == 1) fil_recarregar();
         else fontefalha_config_ler();
@@ -179,6 +301,7 @@ int ajustes_mesclar_blob(const char *base, char **saida) {
   if (saida) *saida = NULL;
   if (!base || !*base || !saida || *base != '{') return 0;
   int n = ajustesMesclarWeb(base, &web);
+  if (n < 0) { free(web); return 0; }
 #ifdef NV_TPK_NUVIO_HOME
   // Export the two profile theme booleans even when an older account blob
   // lacks them. Never replace a non-object feature or an unknown value.
@@ -186,11 +309,20 @@ int ajustes_mesclar_blob(const char *base, char **saida) {
     const char *input = web ? web : base, *end = js_fim(input);
     const char *features = NULL, *featuresEnd = NULL, *theme = NULL, *themeEnd = NULL;
     const char *v, *f;
-    int haveFeatures = end && ajJsonGet(input, end, "features", &features, &featuresEnd);
-    int haveTheme = haveFeatures && *features == '{' && ajJsonGet(features, featuresEnd, "theme_settings", &theme, &themeEnd);
+    int haveFeatures = end ? ajJsonGetChecked(input, end, "features", &features, &featuresEnd) : -1;
+    int haveTheme = 0, haveMode = 0, haveSurfaces = 0;
+    if (haveFeatures < 0) { free(web); return 0; }
+    if (haveFeatures && *features == '{')
+      haveTheme = ajJsonGetChecked(features, featuresEnd, "theme_settings", &theme, &themeEnd);
+    if (haveTheme < 0) { free(web); return 0; }
     if (end && (!haveFeatures || *features == '{') && (!haveTheme || *theme == '{')) {
-      int missingMode = !haveTheme || !ajJsonGet(theme, themeEnd, "amoled_mode", &v, &f);
-      int missingSurfaces = !haveTheme || !ajJsonGet(theme, themeEnd, "amoled_surfaces_mode", &v, &f);
+      if (haveTheme) {
+        haveMode = ajJsonGetChecked(theme, themeEnd, "amoled_mode", &v, &f);
+        haveSurfaces = ajJsonGetChecked(theme, themeEnd, "amoled_surfaces_mode", &v, &f);
+        if (haveMode < 0 || haveSurfaces < 0) { free(web); return 0; }
+      }
+      int missingMode = !haveMode;
+      int missingSurfaces = !haveSurfaces;
       if (missingMode || missingSurfaces) {
         char patch[256];
         snprintf(patch, sizeof patch, "{\"features\":{\"theme_settings\":{%s%s%s%s%s}}}",
@@ -200,11 +332,17 @@ int ajustes_mesclar_blob(const char *base, char **saida) {
                  missingSurfaces ? "\"amoled_surfaces_mode\":{\"type\":\"boolean\",\"value\":" : "",
                  missingSurfaces ? (ajustes_amoled_surfaces_mode() ? "true}" : "false}") : "");
         char *added = ajJsonMerge(input, end, patch, patch + strlen(patch));
-        if (added) { free(web); web = added; n++; }
+        if (!added) { free(web); return 0; }
+        free(web); web = added; n++;
       }
     }
   }
 #endif
+  { char *ratings = NULL;
+    int changed = ratingsContaMesclar(web ? web : base, valor[AJ_RATINGS_FONTE], &ratings);
+    if (changed < 0) { free(web); return 0; }
+    if (changed && ratings) { free(web); web = ratings; n += changed; }
+  }
   const char *src = web ? web : base, *fim = js_fim(src);
   if (!fim || fim <= src + 1 || fim[-1] != '}' || !(ext = ajustesExtras())) { free(web); return 0; }
   Jsw patch; jsw_iniciar(&patch); jsw_obj_ini(&patch);

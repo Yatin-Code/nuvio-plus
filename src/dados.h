@@ -41,6 +41,9 @@ int dados_gravar_leve(const char *nome, const char *conteudo);
 
 // Le `nome` inteiro para um buffer novo terminado em NUL (free pelo chamador).
 char *dados_ler(const char *nome);
+// 1: read into *out; 0: file absent; -1: invalid path, I/O or allocation error.
+// Accepts a single file name; callers free successful output.
+int dados_ler_verificado(const char *nome, char **out);
 
 int dados_apagar(const char *nome);
 

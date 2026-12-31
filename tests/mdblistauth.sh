@@ -6,5 +6,5 @@ cd "$(dirname "$0")/.."
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc ${flags[@]+"${flags[@]}"} tests/mdblistauth.c src/js.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-mdblistauth-test \
-  -O1 -g -Wall -Wextra -Wno-deprecated-declarations -lpthread -lm
+  -O1 -g -Wall -Wextra -Wno-deprecated-declarations -Wl,--wrap=fopen -lpthread -lm
 ${TMPDIR:-/tmp}/nuvio-mdblistauth-test "$@"

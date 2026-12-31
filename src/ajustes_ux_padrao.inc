@@ -377,3 +377,5 @@
 #ifdef NV_TPK_NUVIO_HOME
   0, /* settings action: experience mode lives in experiencia-p<N>.txt */
 #endif
+  0, /* personal ratings source: Off */
+  0, /* MDBList watched threshold: 80% */

@@ -6,6 +6,8 @@
 #include "dados.h"
 #include "androidcache.h"
 #include <stdio.h>
+#include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -619,6 +621,37 @@ char *dados_ler(const char *nome) {
   NV_FS_LIBERAR();
   buf[n] = 0;
   return buf;
+}
+
+int dados_ler_verificado(const char *nome, char **out) {
+  char caminho[1024];
+  FILE *f = NULL;
+  struct stat st;
+  long length;
+  char *buf = NULL;
+  int result = -1;
+  if (out) *out = NULL;
+  if (!out || !nome || !*nome || strlen(nome) > 255 || strchr(nome, '/') ||
+      strchr(nome, '\\') || !strcmp(nome, ".") || !strcmp(nome, "..") ||
+      !dados_caminho(caminho, sizeof caminho, nome)) return -1;
+  NV_FS_TRAVAR();
+  errno = 0;
+  f = fopen(caminho, "rb");
+  if (!f) { result = errno == ENOENT ? 0 : -1; goto fim; }
+  if (fstat(fileno(f), &st) || !S_ISREG(st.st_mode) ||
+      fseek(f, 0, SEEK_END) || (length = ftell(f)) < 0 ||
+      (uintmax_t)length > SIZE_MAX - 1 || fseek(f, 0, SEEK_SET)) goto fim;
+  buf = malloc((size_t)length + 1);
+  if (!buf) goto fim;
+  if (fread(buf, 1, (size_t)length, f) != (size_t)length || ferror(f)) goto fim;
+  buf[length] = 0;
+  if (fclose(f)) { f = NULL; goto fim; }
+  f = NULL; *out = buf; buf = NULL; result = 1;
+fim:
+  if (f) fclose(f);
+  free(buf);
+  NV_FS_LIBERAR();
+  return result;
 }
 
 int dados_apagar(const char *nome) {

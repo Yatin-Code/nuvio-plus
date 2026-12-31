@@ -1922,13 +1922,17 @@ void sync_passo(unsigned agoraMs) {
   if (temAjustesBlob && ajustesBlob) {
     ajustesMudaram = ajustes_aplicar_blob(ajustesBlob);
     blobAplicado = 1;
-    // O BLOB NAO E LIBERADO AQUI (mudou em #85): ele e a base da costura que
-    // sobe no proximo ciclo. Quem o libera e o pull seguinte, que o substitui,
-    // e o logout.
-    temAjustesBlob = 0;
-    aplicarAjustes = 0;   // daqui para frente, o que a pessoa mudar na TV fica
-    __atomic_store_n(&ajustesRestaurando, 0, __ATOMIC_RELEASE);
-    ajustesDetectarMudancas();
+    // The blob remains the upload base. A failed local read must keep restore
+    // pending and the upload guard closed until a later scoped cycle retries.
+    if (ajustesMudaram < 0) {
+      ajustesMudaram = 0;
+      printf("[sync] ajustes: leitura local falhou; restauracao sera repetida\n");
+    } else {
+      temAjustesBlob = 0;
+      aplicarAjustes = 0;
+      __atomic_store_n(&ajustesRestaurando, 0, __ATOMIC_RELEASE);
+      ajustesDetectarMudancas();
+    }
   }
   // #187: uma linha por blob novo (aplicado ou protegido) dizendo qual idioma
   // a TV pede ao TMDB e o que a conta guarda. A geracao muda a cada blob.

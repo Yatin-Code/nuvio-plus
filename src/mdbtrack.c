@@ -547,6 +547,15 @@ void mdbtrack_classificar_progresso(double posSeg, double durSeg, int progressPc
                              concluido, emAndamento);
 }
 
+int mdbtrack_completion_threshold(double selected, double contentEnd) {
+  double threshold = isfinite(selected) && selected >= 80.0 ? selected : 80.0;
+  if (isfinite(contentEnd) && contentEnd >= 80.0) threshold = contentEnd;
+  threshold = trunc(threshold);
+  if (threshold < 50.0) threshold = 50.0;
+  if (threshold > 100.0) threshold = 100.0;
+  return (int)threshold;
+}
+
 int mdbtrack_deve_pular_supabase(int mdblistSelecionado, int mdblistConectado) {
   return (mdblistSelecionado && mdblistConectado) ? 1 : 0;
 }

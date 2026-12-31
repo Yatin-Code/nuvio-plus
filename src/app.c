@@ -56,6 +56,7 @@
 #include "sync.h"
 #include "traktauth.h"
 #include "mdblistauth.h"
+#include "mdblistciclo.h"
 #include "discord.h"
 #include "simklauth.h"
 #include "simkl.h"
@@ -3702,6 +3703,16 @@ static int telaDaRotaExperiencia(void) {
 }
 #endif
 
+static void mdblistPassoApp(unsigned agora) {
+  mdblistauth_passo(agora);
+  mdblistciclo_passo(agora);
+}
+
+static void mdblistPerfilApp(int perfil) {
+  mdblistauth_trocar_perfil(perfil);
+  mdblistciclo_perfil(perfil);
+}
+
 static void perfilAbrirSessao(int antes) {
   uint64_t sessao = perfis_sessao_geracao();
   // All hooks reset live state or reload profile-owned files. They neither
@@ -3711,7 +3722,7 @@ static void perfilAbrirSessao(int antes) {
   simkl_abrir_sessao();
   traktauth_trocar_perfil(perfis_ativo());
   simklauth_trocar_perfil(perfis_ativo());
-  mdblistauth_trocar_perfil(perfis_ativo());
+  mdblistPerfilApp(perfis_ativo());
   col_esquecer_perfil();
   // #488: a troca espera o ciclo da conta antes de montar a Home nova.
   if (antes > 0 && antes != perfis_ativo()) desc_esperar_conta();
@@ -5311,7 +5322,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // onde o vinculo e feito, "Aguardando a autorizacao" nunca saia do lugar
   // mesmo com a pessoa ja tendo autorizado no celular.
   traktauth_passo((unsigned)agora);
-  mdblistauth_passo((unsigned)agora);
+  mdblistPassoApp((unsigned)agora);
   discord_passo((unsigned)agora);
   // PERSONAL SERVERS (servidores.h: Jellyfin, Emby, Plex): the modules fetches on its own workers; the
   // Home is rebuilt when its row snapshot changes or the option flips. One
