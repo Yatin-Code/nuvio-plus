@@ -133,3 +133,152 @@ int legextras_url_remota(const char *url) {
     return 0;
   return 1;
 }
+
+static const char *acharCabecalho(const char *cab, const char *nome) {
+  size_t len = strlen(nome);
+  const char *p = cab;
+  while (p && *p) {
+    const char *fim = strchr(p, '\n');
+    size_t ln = fim ? (size_t)(fim - p) : strlen(p);
+    if (ln > len + 1 && !strncasecmp(p, nome, len) && p[len] == ':') {
+      const char *v = p + len + 1;
+      while (v < p + ln && (*v == ' ' || *v == '\t')) v++;
+      return v;
+    }
+    if (!fim) break;
+    p = fim + 1;
+  }
+  return NULL;
+}
+
+static void decodificarPct(const char *src, size_t len, char *dst, size_t cap) {
+  size_t i = 0, k = 0;
+  while (i < len && k + 1 < cap) {
+    if (src[i] == '%' && i + 2 < len && hexval(src[i + 1]) >= 0 && hexval(src[i + 2]) >= 0) {
+      dst[k++] = (char)(hexval(src[i + 1]) * 16 + hexval(src[i + 2]));
+      i += 3;
+    } else {
+      dst[k++] = src[i++];
+    }
+  }
+  dst[k] = 0;
+}
+
+int legextras_nome_disposicao(const char *cabecalhos, char *dst, size_t n) {
+  const char *v, *eol, *semi, *p, *raw = NULL;
+  size_t rawLen = 0, lineLen;
+  char tmp[512];
+  if (!dst || !n) return 0;
+  dst[0] = 0;
+  v = acharCabecalho(cabecalhos, "Content-Disposition");
+  if (!v) return 0;
+  eol = strpbrk(v, "\r\n");
+  lineLen = eol ? (size_t)(eol - v) : strlen(v);
+  const char *end = v + lineLen;
+
+  // Prefer RFC 5987 filename*=charset'lang'value over plain filename=
+  for (p = v; p < end; p++) {
+    if ((p == v || p[-1] == ';' || p[-1] == ' ' || p[-1] == '\t') &&
+        (size_t)(end - p) > 9 && !strncasecmp(p, "filename*", 9)) {
+      const char *q = p + 9;
+      while (q < end && (*q == ' ' || *q == '\t')) q++;
+      if (q < end && *q == '=') {
+        q++;
+        const char *q1 = memchr(q, '\'', (size_t)(end - q));
+        const char *q2 = q1 ? memchr(q1 + 1, '\'', (size_t)(end - (q1 + 1))) : NULL;
+        if (q2) {
+          q = q2 + 1;
+          semi = memchr(q, ';', (size_t)(end - q));
+          raw = q;
+          rawLen = (size_t)((semi ? semi : end) - q);
+          break;
+        }
+      }
+    }
+  }
+  if (!raw) {
+    for (p = v; p < end; p++) {
+      if ((p == v || p[-1] == ';' || p[-1] == ' ' || p[-1] == '\t') &&
+          (size_t)(end - p) > 8 && !strncasecmp(p, "filename", 8)) {
+        const char *q = p + 8;
+        while (q < end && (*q == ' ' || *q == '\t')) q++;
+        if (q < end && *q == '=') {
+          q++;
+          while (q < end && (*q == ' ' || *q == '\t')) q++;
+          if (q < end && *q == '"') {
+            q++;
+            const char *c = q;
+            while (c < end && *c != '"') {
+              if (*c == '\\' && c + 1 < end) c += 2;
+              else c++;
+            }
+            raw = q;
+            rawLen = (size_t)(c - q);
+          } else {
+            semi = memchr(q, ';', (size_t)(end - q));
+            raw = q;
+            rawLen = (size_t)((semi ? semi : end) - q);
+          }
+          break;
+        }
+      }
+    }
+  }
+  if (!raw || !rawLen) return 0;
+  while (rawLen && (raw[rawLen - 1] == ' ' || raw[rawLen - 1] == '\t')) rawLen--;
+  decodificarPct(raw, rawLen, tmp, sizeof tmp);
+  const char *base = tmp;
+  for (const char *s = tmp; *s; s++) {
+    if (*s == '/' || *s == '\\') base = s + 1;
+  }
+  while (*base == ' ' || *base == '\t') base++;
+  size_t bl = strlen(base);
+  while (bl && (base[bl - 1] == ' ' || base[bl - 1] == '\t')) bl--;
+  if (!bl || bl >= n) return 0;
+  for (size_t i = 0; i < bl; i++) {
+    if ((unsigned char)base[i] < 32) return 0;
+  }
+  memcpy(dst, base, bl);
+  dst[bl] = 0;
+  return 1;
+}
+
+uint64_t legextras_tamanho_range(const char *cabecalhos) {
+  const char *v = acharCabecalho(cabecalhos, "Content-Range");
+  const char *eol, *slash;
+  unsigned long long a = 0, b = 0, total = 0;
+  char extra = 0;
+  char buf[96];
+  size_t len;
+  if (!v) return 0;
+  eol = strpbrk(v, "\r\n");
+  len = eol ? (size_t)(eol - v) : strlen(v);
+  while (len && (v[len - 1] == ' ' || v[len - 1] == '\t')) len--;
+  if (!len || len >= sizeof buf) return 0;
+  memcpy(buf, v, len);
+  buf[len] = 0;
+  slash = strchr(buf, '/');
+  if (!slash || slash[1] == '*' || !slash[1]) return 0;
+  if (sscanf(buf, "bytes %llu-%llu/%llu%c", &a, &b, &total, &extra) != 3) return 0;
+  return total > 0 && b >= a ? (uint64_t)total : 0;
+}
+
+uint64_t legextras_tamanho_comprimento(const char *cabecalhos) {
+  const char *v = acharCabecalho(cabecalhos, "Content-Length");
+  const char *eol, *fim;
+  unsigned long long total;
+  char buf[32];
+  size_t len;
+  if (!v) return 0;
+  eol = strpbrk(v, "\r\n");
+  len = eol ? (size_t)(eol - v) : strlen(v);
+  while (len && (v[len - 1] == ' ' || v[len - 1] == '\t')) len--;
+  if (!len || len >= sizeof buf) return 0;
+  memcpy(buf, v, len);
+  buf[len] = 0;
+  // So digitos: "123abc" nao e comprimento (o JS number daria NaN).
+  for (fim = buf; *fim >= '0' && *fim <= '9'; fim++) {}
+  if (*fim || fim == buf) return 0;
+  total = strtoull(buf, NULL, 10);
+  return total > 0 ? (uint64_t)total : 0;
+}

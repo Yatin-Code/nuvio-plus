@@ -78,6 +78,59 @@ char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long l
   *tam = fim - ini + 1;
   return b;
 }
+// T046: HEAD/primeiro Range com cabecalhos, para o tamanho quando o addon
+// nao deu um. Controles por cenario; -1 = sem o cabecalho.
+static int headPedidos, rangePedidos;
+static int headFalha, rangeFalha, rangeStatus = 206;
+static long long headTamanho = -1, rangeTotal;
+static const char *headDisposicao, *rangeDisposicao;
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  char linha[128];
+  memset(r, 0, sizeof *r);
+  assert(p->url && !strncmp(p->url, "https://cdn.fixture.invalid/", 28));
+  assert(p->seguir == 1);
+  if (p->metodo && !strcmp(p->metodo, "HEAD")) {
+    char junto[512] = "";
+    headPedidos++;
+    if (headFalha) { r->erro = REDE_TRANSPORTE; return 0; }
+    if (headTamanho >= 0) {
+      snprintf(linha, sizeof linha, "Content-Length: %lld\r\n", headTamanho);
+      strncat(junto, linha, sizeof junto - strlen(junto) - 1);
+    }
+    if (headDisposicao) strncat(junto, headDisposicao, sizeof junto - strlen(junto) - 1);
+    r->status = 200; r->erro = REDE_OK;
+    r->cabecalhos = strdup(junto);
+    r->n_cabecalhos = strlen(junto);
+    return 1;
+  }
+  // Primeiro Range com cabecalhos (só quando o tamanho veio curto/ausente).
+  assert(p->cabecalhos && p->cabecalhos[0] && p->cabecalhos[1] &&
+         !strncmp(p->cabecalhos[1], "Range: bytes=0-", 15));
+  rangePedidos++;
+  if (prazoCenario) avancar(4000);
+  if (rangeFalha) { r->erro = REDE_TRANSPORTE; return 0; }
+  r->status = rangeStatus; r->erro = REDE_OK;
+  {
+    char junto[512] = "";
+    if (rangeTotal > 0)
+      snprintf(junto, sizeof junto, "Content-Range: bytes 0-%lld/%lld\r\n",
+               (long long)LEGEXTRAS_BLOCO - 1, rangeTotal);
+    if (rangeDisposicao) strncat(junto, rangeDisposicao, sizeof junto - strlen(junto) - 1);
+    r->cabecalhos = strdup(junto);
+    r->n_cabecalhos = strlen(junto);
+  }
+  if (r->status == 206) {
+    r->corpo = malloc(LEGEXTRAS_BLOCO + 1);
+    for (long i = 0; i < LEGEXTRAS_BLOCO; i++) ((char *)r->corpo)[i] = (char)(i % 251);
+    ((char *)r->corpo)[LEGEXTRAS_BLOCO] = 0;
+    r->n_corpo = LEGEXTRAS_BLOCO;
+  }
+  return 1;
+}
+void rede_resposta_limpar(RedeResposta *r) {
+  free(r->corpo); free(r->cabecalhos);
+  r->corpo = NULL; r->cabecalhos = NULL;
+}
 const char *i18n(const char *text) { return text; }
 static void run(int n, const char *id, const char *tipo) {
   const char *nomes[] = {"OpenSubtitles", "Subs.ro", "Community Subtitles"};
@@ -246,6 +299,49 @@ int main(void) {
       sprintf(q, ".srt\"},{\"lang\":\"ces\",\"url\":\"https://fixture.invalid/curto.srt\"}]}");
       responses[0] = longo; memset(&legExt, 0, sizeof legExt); run(1, "tt123", "movie");
       assert(nLegs == 1 && strstr(legs[0].url, "curto.srt")); }
+  }
+
+  // T046: addon sem tamanho — HEAD/Content-Range dao o tamanho (e o nome).
+  { char *corpo = fixture("extras");
+    responses[0] = corpo; status[0] = 200;
+    ling_local_legenda(""); ling_conta_legenda("cs"); ling_conta_legenda2("");
+    memset(&legExt, 0, sizeof legExt); hashMedido[0] = 0; hashTam = 0; hashDeUrl[0] = 0;
+    snprintf(legExt.id, sizeof legExt.id, "tt123");
+    snprintf(legExt.video, sizeof legExt.video, "https://cdn.fixture.invalid/x/v.mkv");
+    // 1) HEAD com Content-Length + Content-Disposition: hash e nome da rede.
+    headTamanho = 1000000; headDisposicao = "Content-Disposition: attachment; filename=\"Head.Nome.mkv\"\r\n";
+    rangeTotal = 0; rangeDisposicao = NULL;
+    trechos = 0; headPedidos = 0; rangePedidos = 0; run(1, "tt123", "movie");
+    assert(headPedidos == 1 && trechos == 2 && rangePedidos == 0);
+    assert(strstr(ultimaUrl[0], "videoHash=") && strstr(ultimaUrl[0], "videoSize=1000000"));
+    assert(strstr(ultimaUrl[0], "filename=Head.Nome.mkv"));
+    // 2) Cache do mesmo titulo sem tamanho: nem HEAD, nem Range.
+    trechos = 0; headPedidos = 0; rangePedidos = 0; run(1, "tt123", "movie");
+    assert(headPedidos == 0 && trechos == 0 && rangePedidos == 0 && strstr(ultimaUrl[0], "videoHash="));
+    // 3) HEAD sem Content-Length: o Content-Range do primeiro Range salva,
+    //    o bloco dele vale como primeiro (um Range de trecho a menos).
+    hashMedido[0] = 0; hashTam = 0; hashDeUrl[0] = 0;
+    headTamanho = -1; headDisposicao = NULL; rangeTotal = 2000000;
+    trechos = 0; headPedidos = 0; rangePedidos = 0; run(1, "tt123", "movie");
+    assert(headPedidos == 1 && rangePedidos == 1 && trechos == 1);
+    assert(strstr(ultimaUrl[0], "videoSize=2000000") && strstr(ultimaUrl[0], "videoHash="));
+    // 4) HEAD sem comprimento e Range sem total: sem hash, nunca um inventado.
+    hashMedido[0] = 0; hashTam = 0; hashDeUrl[0] = 0; rangeTotal = 0;
+    trechos = 0; headPedidos = 0; rangePedidos = 0; run(1, "tt123", "movie");
+    assert(headPedidos == 1 && rangePedidos == 1 && trechos == 0 && !strstr(ultimaUrl[0], "videoHash="));
+    // 5) HEAD com tamanho pequeno: sem hash e sem mais pedidos.
+    hashMedido[0] = 0; hashTam = 0; hashDeUrl[0] = 0; headTamanho = 1000;
+    trechos = 0; headPedidos = 0; rangePedidos = 0; run(1, "tt123", "movie");
+    assert(headPedidos == 1 && trechos == 0 && rangePedidos == 0 && !strstr(ultimaUrl[0], "videoHash="));
+    // 6) Debrid recusa HEAD (405): o primeiro Range ainda da o total.
+    hashMedido[0] = 0; hashTam = 0; hashDeUrl[0] = 0; headTamanho = -1;
+    headFalha = 1; rangeTotal = 1500000;
+    trechos = 0; headPedidos = 0; rangePedidos = 0; run(1, "tt123", "movie");
+    assert(headPedidos == 1 && rangePedidos == 1 && trechos == 1);
+    assert(strstr(ultimaUrl[0], "videoSize=1500000") && strstr(ultimaUrl[0], "videoHash="));
+    headFalha = 0; headTamanho = -1; rangeTotal = 0;
+    memset(&legExt, 0, sizeof legExt);
+    free(corpo);
   }
 
   // Desligado na conta: nenhuma requisicao de legenda ao addon (2.0.3).

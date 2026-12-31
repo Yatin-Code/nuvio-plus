@@ -1501,17 +1501,105 @@ static unsigned relogioMs(void) {
   return (unsigned)(t.tv_sec * 1000u + t.tv_nsec / 1000000u);
 }
 
+// TAMANHO PELA REDE quando o addon nao deu o tamanho (JS openSubtitlesHash):
+// HEAD (Content-Length + nome no Content-Disposition) e, sem comprimento, um
+// primeiro Range cujo Content-Range da o total. Debrid costuma recusar HEAD
+// (405) ou mentir nele — o Range com cabecalhos cobre esse caso, igual ao JS.
+// Devolve o bloco inicial quando o proprio Range o trouxe (nada a refazer);
+// NULL quando so o tamanho veio (ou nada).
+static char *tamanhoPelaRede(const char *url, unsigned long long *tam,
+                             char *nomeDisp, size_t nDisp,
+                             char *onde, size_t nOnde) {
+  RedePedido p;
+  RedeResposta r;
+  char *bloco = NULL;
+  unsigned long long total = 0;
+  static const char *aceita[] = {"Accept-Encoding: identity", NULL};
+  char linhaRange[48];
+  const char *cab[3];
+  onde[0] = 0;
+  memset(&p, 0, sizeof p);
+  memset(&r, 0, sizeof r);
+  p.metodo = "HEAD";
+  p.url = url;
+  p.cabecalhos = aceita;
+  p.prazo_ms = 4000;
+  p.max_cabecalhos = REDE_CAB_PADRAO;
+  p.seguir = 1;
+  if (rede_pedir(&p, &r) && r.erro == REDE_OK && r.status / 100 == 2) {
+    total = legextras_tamanho_comprimento(r.cabecalhos);
+    snprintf(onde, nOnde, "%s", total ? "head" : "head sem comprimento");
+    if (nomeDisp && nDisp) legextras_nome_disposicao(r.cabecalhos, nomeDisp, nDisp);
+  } else {
+    snprintf(onde, nOnde, "head falhou");
+  }
+  rede_resposta_limpar(&r);
+  if (total) {   // qualquer tamanho do HEAD decide; o minimo vale para os dois
+    *tam = total;
+    return NULL;
+  }
+  // Um so pedido, como o fetchRange partialOnly do JS: 206 com o bloco inteiro.
+  // Host que corta Range perde o fallback aqui; o caminho com tamanho conhecido
+  // continua no trecho com laco.
+  snprintf(linhaRange, sizeof linhaRange, "Range: bytes=0-%lld", (long long)LEGEXTRAS_BLOCO - 1);
+  cab[0] = aceita[0]; cab[1] = linhaRange; cab[2] = NULL;
+  memset(&p, 0, sizeof p);
+  memset(&r, 0, sizeof r);
+  p.url = url;
+  p.cabecalhos = cab;
+  p.prazo_ms = 4000;
+  p.max_cabecalhos = REDE_CAB_PADRAO;
+  p.seguir = 1;
+  if (rede_pedir(&p, &r) && r.erro == REDE_OK && r.status == 206 &&
+      r.n_corpo == LEGEXTRAS_BLOCO) {
+    unsigned long long peloRange = legextras_tamanho_range(r.cabecalhos);
+    if (nomeDisp && nDisp && !nomeDisp[0])
+      legextras_nome_disposicao(r.cabecalhos, nomeDisp, nDisp);
+    if (peloRange) {
+      total = peloRange;
+      snprintf(onde, nOnde, "content-range");
+      bloco = r.corpo; r.corpo = NULL;   // o corpo passa a ser nosso
+    } else {
+      snprintf(onde, nOnde, "range sem total");
+    }
+  } else {
+    snprintf(onde, nOnde, "primeiro range falhou");
+  }
+  rede_resposta_limpar(&r);
+  *tam = total;
+  return bloco;
+}
+
 // HASH DO OPENSUBTITLES PELA REDE (#201): dois Range de 64 KiB, comeco e fim.
 // So 206 com o trecho inteiro vale — servidor que ignora o Range devolve o
 // comeco do arquivo com 200, e somar isso como "o fim" daria um hash errado,
 // pior que nenhum (o addon casaria a legenda de OUTRO arquivo).
 static int medirHash(const char *url, unsigned long long tam, char out[17],
+                     unsigned long long *tamFora, char *nomeDisp, size_t nDisp,
                      char *motivo, size_t nMotivo) {
   long n1 = 0, n2 = 0;
   int st1 = 0, st2 = 0, e1 = 0, e2 = 0, ok = 0, tent = 0;
-  char *a, *b = NULL;
+  char *a = NULL, *b = NULL;
+  char ondeTamanho[48] = "";
   unsigned inicio = relogioMs();
-  a = rede_baixar_trecho_st(url, 6, 0, LEGEXTRAS_BLOCO - 1, &n1, &st1, &e1, NULL, 0);
+  if (tamFora) *tamFora = tam;
+  if (nomeDisp && nDisp) nomeDisp[0] = 0;
+  if (!tam) {
+    // Sem tamanho do addon: HEAD/Content-Range, com o nome de graca quando vier.
+    a = tamanhoPelaRede(url, &tam, nomeDisp, nDisp, ondeTamanho, sizeof ondeTamanho);
+    if (tamFora) *tamFora = tam;
+    if (tam < 2ull * LEGEXTRAS_BLOCO) {
+      snprintf(motivo, nMotivo, "%s%s", ondeTamanho[0] ? ondeTamanho : "sem tamanho",
+               tam ? ": pequeno demais" : "");
+      free(a);
+      return 0;
+    }
+    if (!a)
+      a = rede_baixar_trecho_st(url, 6, 0, LEGEXTRAS_BLOCO - 1, &n1, &st1, &e1, NULL, 0);
+    else { st1 = 206; n1 = LEGEXTRAS_BLOCO; }
+  } else {
+    a = rede_baixar_trecho_st(url, 6, 0, LEGEXTRAS_BLOCO - 1, &n1, &st1, &e1, NULL, 0);
+  }
   if (a && st1 == 206 && n1 == LEGEXTRAS_BLOCO) {
     // Seek frio no debrid: ate 8 s e UMA nova tentativa, mas os dois Range
     // juntos conservam o teto anterior de 12 s. O addon ainda precisa responder
@@ -1532,10 +1620,11 @@ static int medirHash(const char *url, unsigned long long tam, char out[17],
     ok = legextras_hash((const unsigned char *)a, (size_t)n1, (const unsigned char *)b,
                         (size_t)n2, tam, out);
   // So numeros: nunca o URL (leva o token do debrid).
-  snprintf(motivo, nMotivo, "%s st1=%d n1=%ld e1=%d st2=%d n2=%ld e2=%d tent=%d",
+  snprintf(motivo, nMotivo, "%s%s%s st1=%d n1=%ld e1=%d st2=%d n2=%ld e2=%d tent=%d",
            ok ? "measured" : !a ? "first range failed" : st1 != 206 ? "first range not 206"
            : n1 != LEGEXTRAS_BLOCO ? "first range short" : !b ? "tail range failed"
            : st2 != 206 ? "tail range not 206" : "tail range short",
+           ondeTamanho[0] ? " tamanho=" : "", ondeTamanho,
            st1, n1, e1, st2, n2, e2, tent);
   free(a); free(b);
   return ok;
@@ -1549,6 +1638,7 @@ static void prepararExtras(LegBusca *B) {
   char hash[20] = "", nome[256];
   const char *motivo = "no source";
   char motivoMedido[160];
+  unsigned long long tamFinal;
   pthread_mutex_lock(&legTrava);
   e = legExt;
   pthread_mutex_unlock(&legTrava);
@@ -1556,35 +1646,53 @@ static void prepararExtras(LegBusca *B) {
   if (!nv_perfil_sessao_atual(B->sessao) || !e.id[0] || strcmp(e.id, B->id)) return;
   snprintf(nome, sizeof nome, "%s", e.arquivo);
   if (!nome[0]) legextras_nome_da_url(e.video, nome, sizeof nome);
+  tamFinal = e.tamanho;
   if (e.hash[0]) { snprintf(hash, sizeof hash, "%s", e.hash); motivo = "from the addon"; }
   else if (!e.video[0] || !legextras_url_remota(e.video)) motivo = "local or P2P";
   else if (e.exigeCab) motivo = "source needs headers";
-  else if (e.tamanho < 2ull * LEGEXTRAS_BLOCO) motivo = "no exact size";
   else {
-    int cache;
-    pthread_mutex_lock(&legTrava);
-    cache = hashMedido[0] && hashTam == e.tamanho && !strcmp(hashDeUrl, e.video);
-    if (cache) snprintf(hash, sizeof hash, "%s", hashMedido);
-    pthread_mutex_unlock(&legTrava);
-    if (cache) motivo = "measured (cached)";
-    else {
-      int ok = medirHash(e.video, e.tamanho, hash, motivoMedido, sizeof motivoMedido);
-      motivo = motivoMedido;
-      if (ok && nv_perfil_sessao_travar(B->sessao)) {
+    unsigned long long tam = e.tamanho;
+    char nomeDisp[256] = "";
+    int cache = 0;
+    // Medida do MESMO titulo e URL (o addon sem tamanho reaproveita o hash
+    // ja medido, sem repetir HEAD nem Range).
+    if (!tam && hashMedido[0] && hashTam >= 2ull * LEGEXTRAS_BLOCO &&
+        !strcmp(hashDeUrl, e.video)) {
+      tam = hashTam;
+      snprintf(hash, sizeof hash, "%s", hashMedido);
+      cache = 1;
+    } else if (tam >= 2ull * LEGEXTRAS_BLOCO) {
       pthread_mutex_lock(&legTrava);
-      snprintf(hashDeUrl, sizeof hashDeUrl, "%s", e.video);
-      snprintf(hashMedido, sizeof hashMedido, "%s", hash);
-      hashTam = e.tamanho;
+      cache = hashMedido[0] && hashTam == tam && !strcmp(hashDeUrl, e.video);
+      if (cache) snprintf(hash, sizeof hash, "%s", hashMedido);
       pthread_mutex_unlock(&legTrava);
-      nv_perfil_sessao_destravar();
-      }
+    }
+    if (cache) motivo = "measured (cached)";
+    else if (tam && tam < 2ull * LEGEXTRAS_BLOCO) motivo = "no exact size";
+    else {
+      // tam 0: medirHash resolve o tamanho pela rede (HEAD/Content-Range) antes
+      // dos dois Range; nomeDisp traz o nome do Content-Disposition, se vier.
+      if (medirHash(e.video, tam, hash, &tam, nomeDisp, sizeof nomeDisp,
+                    motivoMedido, sizeof motivoMedido)) {
+        motivo = motivoMedido;
+        if (nomeDisp[0] && !e.arquivo[0]) snprintf(nome, sizeof nome, "%s", nomeDisp);
+        if (nv_perfil_sessao_travar(B->sessao)) {
+          pthread_mutex_lock(&legTrava);
+          snprintf(hashDeUrl, sizeof hashDeUrl, "%s", e.video);
+          snprintf(hashMedido, sizeof hashMedido, "%s", hash);
+          hashTam = tam;
+          pthread_mutex_unlock(&legTrava);
+          nv_perfil_sessao_destravar();
+        }
+      } else motivo = motivoMedido;
+      tamFinal = tam;
     }
   }
-  if (legextras_segmento(B->extras, sizeof B->extras, nome, e.tamanho, hash) < 0)
-    legextras_segmento(B->extras, sizeof B->extras, NULL, e.tamanho, hash);   // nome enorme: sem ele
+  if (legextras_segmento(B->extras, sizeof B->extras, nome, tamFinal, hash) < 0)
+    legextras_segmento(B->extras, sizeof B->extras, NULL, tamFinal, hash);   // nome enorme: sem ele
   // Sem valores no log: nome de arquivo e hash identificam o que a pessoa ve.
   printf("[legendas] extras: nome=%d tamanho=%d hash=%d (%s)\n", nome[0] != 0,
-         e.tamanho != 0, hash[0] != 0, motivo);
+         tamFinal != 0, hash[0] != 0, motivo);
   fflush(stdout);
 }
 

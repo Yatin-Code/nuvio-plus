@@ -20,6 +20,7 @@ const char *gpun_teste_upscale(int sw, int sh, int iw, int ih, int app);
 
 // --- dubles ------------------------------------------------------------------
 SDL_GLContext SDL_GL_GetCurrentContext(void) { return NULL; }
+int ajustes_efeitos_automaticos(void) { return 0; }   // ajustes.c fora do teste
 float gfx_tex_aspect_atual, gfx_opacidade_grupo = 1.0f;
 int gfx_hdr_output;
 static int leves = -1;
@@ -82,6 +83,41 @@ static void inicioFraco(void) {
   gpun_iniciar(1920, 1080);
   assert(gpun_nivel() == 0 && !gpun_teste_decidido());
   puts("ok  R2 GPU fraca: 32 -> 32 fps nao valida reducao no arranque");
+}
+
+// S012: o degrau restrito do Home (repeat 100 ms) segue a RAM da TV e o
+// automatico medido, como o tvPerformancePolicy (1 GB, coarse).
+static void restrito(void) {
+  gpun_log_perfil(2048, 0, 0, 0);
+  assert(!gpun_restrito());            // 2 GB, sem degradacao medida
+  gpun_log_perfil(1024, 0, 0, 0);
+  assert(gpun_restrito());             // 1 GB: restrito na fronteira
+  gpun_log_perfil(512, 0, 0, 0);
+  assert(gpun_restrito());
+  gpun_log_perfil(1025, 0, 0, 0);
+  assert(!gpun_restrito());
+  gpun_log_perfil(0, 0, 0, 0);         // sem relatorio de RAM
+  assert(!gpun_restrito());
+  // Degradacao medida restringe mesmo com RAM alta.
+  gravado[0] = 0;
+  gpun_iniciar(1920, 1080);
+  rodar(8, 31.25, 25, 4, 1, 1);
+  rodar(7, 31.25, 25, 4, 1, 1);
+  assert(gpun_nivel() == 0);
+  gpun_log_perfil(4096, 0, 0, 0);
+  assert(!gpun_restrito());            // nivel 0 cheio: nao restrito
+#ifdef __APPLE__
+  // 30 fps com espera alta: degradacao medida (nivel 1) restringe mesmo
+  // com RAM alta, como o isMeasuredSlow do tvRuntimePerformance. A regra
+  // adaptativa so roda com GL real (o script e macOS); no Linux ficam as
+  // fronteiras de RAM acima.
+  gpun_teste_reiniciar(); gravado[0] = 0;
+  gpun_iniciar(1920, 1080);
+  rodar(8, 1000.0 / 30, 90, 4, 1, 1);
+  assert(gpun_nivel() == 1);
+  assert(gpun_restrito());
+#endif
+  puts("ok  S012 restrito: RAM <= 1 GB e degradacao medida");
 }
 
 static void interrupcao(void) {
@@ -288,6 +324,7 @@ int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "interrupcao")) { interrupcao(); return 0; }
   if (argc == 2 && !strcmp(argv[1], "referencia")) { referenciaTravada(); return 0; }
   if (argc == 2 && !strcmp(argv[1], "legado")) { legadoInterrompido(); return 0; }
+  if (argc == 2 && !strcmp(argv[1], "restrito")) { restrito(); return 0; }
   // #410B: reduzir efeitos sem ganhar FPS deve devolver o visual anterior.
   gpun_teste_reiniciar(); gravado[0] = 0;
   rodar(8, 1000.0 / 43.0, 18.0, 4.0, 1, 1);
@@ -416,6 +453,7 @@ int main(int argc, char **argv) {
   referenciaAlternada();
   gpu1080(); combinations(); maliLight();
   upscaleEscolha();
+  restrito();
   puts("gpunivel: tudo ok");
   return 0;
 }

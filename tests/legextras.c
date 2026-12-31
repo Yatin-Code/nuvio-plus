@@ -65,6 +65,26 @@ int main(int argc, char **argv) {
   ok(legextras_url_remota("https://cdn.example/x") && !legextras_url_remota("http://127.0.0.1:11470/x") &&
      !legextras_url_remota("http://localhost:8080/x") && !legextras_url_remota("http://[::1]/x") &&
      !legextras_url_remota("file:///x") && !legextras_url_remota(""), "remota x local/P2P", NULL);
+  ok(legextras_nome_disposicao("Content-Disposition: attachment; filename=\"movie.mkv\"\r\n", nome, sizeof nome) &&
+     !strcmp(nome, "movie.mkv"), "disposicao simples", nome);
+  ok(legextras_nome_disposicao("content-disposition: attachment; filename*=UTF-8''My%20Movie.mkv\r\n", nome, sizeof nome) &&
+     !strcmp(nome, "My Movie.mkv"), "disposicao RFC 5987", nome);
+  ok(legextras_nome_disposicao("Content-Disposition: attachment; filename=\"../movie.mkv\"\r\n", nome, sizeof nome) &&
+     !strcmp(nome, "movie.mkv"), "disposicao sem path traversal", nome);
+  ok(!legextras_nome_disposicao("Content-Disposition: attachment; filename=\"bad\tname.mkv\"\r\n", nome, sizeof nome),
+     "disposicao rejeita controle", nome);
+  ok(!legextras_nome_disposicao("", nome, sizeof nome), "disposicao vazia", nome);
+  ok(legextras_tamanho_range("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-65535/200000\r\n") == 200000ULL &&
+     legextras_tamanho_range("Content-Range: bytes 0-65535/*\r\n") == 0 &&
+     legextras_tamanho_range("Content-Range: bytes 100-50/200\r\n") == 0 &&
+     legextras_tamanho_range("Content-Range: items 0-10/20\r\n") == 0,
+     "Content-Range total", NULL);
+  ok(legextras_tamanho_comprimento("HTTP/1.1 200 OK\r\nContent-Length: 123456\r\n") == 123456ULL &&
+     legextras_tamanho_comprimento("content-length:7\r\nX-Other: 1\r\n") == 7ULL &&
+     legextras_tamanho_comprimento("Content-Length: 12abc\r\n") == 0 &&
+     legextras_tamanho_comprimento("Content-Length: \r\n") == 0 &&
+     legextras_tamanho_comprimento("") == 0,
+     "Content-Length", NULL);
   free(ini); free(fim);
   printf(falhas ? "legextras: %d FALHA(S)\n" : "legextras: tudo ok\n", falhas);
   return falhas != 0;

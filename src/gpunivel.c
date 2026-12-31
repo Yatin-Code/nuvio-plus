@@ -449,10 +449,15 @@ void gpun_fosco_reiniciar(void) {
   if (adaptativo) aplicarEscada();
   gravar();
 }
+static long memMBConhecida;
 int gpun_efeitos_automaticos(void) { return adaptativo && nivel > 0; }
+int gpun_restrito(void) {
+  return (memMBConhecida > 0 && memMBConhecida <= 1024) || gpun_efeitos_automaticos();
+}
 void gpun_definir_nivel(int n) { aplicar(n, "definido por gpun_definir_nivel"); }
 
 void gpun_log_perfil(long memMB, int texMb, int fios, int heroi) {
+  if (memMB > 0) memMBConhecida = memMB;
 #ifdef NV_TPK
   printf("[perfil] tpk mem=%ldMB gpu=\"%s\"%s tizen=%s modelo=%s -> tex=%dMB fios=%d heroi=%d"
          " escala=%s efeitos=%s nivel=%d (%s)\n",

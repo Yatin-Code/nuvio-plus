@@ -3972,6 +3972,7 @@ static int home_dpad_repeat_pode(const SDL_Event *e) {
 #elif defined(NV_TPK)
   tizen = 1;
   tvLegada = home_tizen_legada(gpun_tizen_versao());
+  limitado = gpun_restrito();
 #endif
   intervalo = home_dpad_repeat_intervalo_ms(k,
       ajustes_navegacao_horizontal_rapida(), tvLegada, limitado, tizen);

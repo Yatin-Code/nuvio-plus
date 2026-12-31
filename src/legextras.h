@@ -51,4 +51,16 @@ int legextras_nome_da_url(const char *url, char *dst, size_t n);
 // o fim do arquivo antes da hora.
 int legextras_url_remota(const char *url);
 
+// Parses Content-Disposition filename (plain, quoted, or RFC 5987 filename*=).
+// Strips directory components and rejects control chars. Returns 1 when found.
+int legextras_nome_disposicao(const char *cabecalhos, char *dst, size_t n);
+
+// Parses total file size from Content-Range: bytes start-end/total.
+// Returns 0 when absent, "*", or invalid.
+uint64_t legextras_tamanho_range(const char *cabecalhos);
+
+// Parses Content-Length as a plain decimal size. Returns 0 when absent,
+// non-numeric, or zero.
+uint64_t legextras_tamanho_comprimento(const char *cabecalhos);
+
 #endif

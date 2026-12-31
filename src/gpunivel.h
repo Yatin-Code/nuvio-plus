@@ -83,6 +83,8 @@ int  gpun_fosco_vetado(void);
 int  gpun_nivel(void);
 // Efeitos reduzidos pelo automatico, para a ajuda dos Ajustes.
 int  gpun_efeitos_automaticos(void);
+// 1 when the device is memory-constrained (<= 1024 MB) or automatically degraded.
+int  gpun_restrito(void);
 // Troca o nivel na hora, sem medir nem gravar (captura de teste).
 void gpun_definir_nivel(int n);
 // Effects preference, all platforms: 0 automatic, 1 full, 2 light, 3 minimal.
