@@ -46,6 +46,7 @@
 #include <time.h>
 
 // Optional imports belong to consumers: public declarations keep producers strong.
+extern int mdblistauth_ligado(void) NV_PERFIL_OPCIONAL;
 extern int contapend_reenviar(void) NV_PERFIL_OPCIONAL;
 // Isolated legacy fixtures may omit this boundary: missing means DEFER,
 // never a fabricated empty/complete account list. Complete apps link addons.c.
@@ -3528,8 +3529,11 @@ static int montarContinuar(CatItem *saida, int max) {
   // primeira visita parte dele; ajustes-p<N>.txt antigo nao tem cwFonteLocal).
   // Na C9 do dono o perfil 2 ficava com a fileira vazia e o progresso da conta
   // aceito no disco. Sem vinculo nao ha Trakt a escolher: vale "Todas".
-  int fonte = ajustes_cw_fonte() == AJ_CWF_TRAKT && !trakt_ativo() ? AJ_CWF_AMBAS
-                                                                    : ajustes_cw_fonte();
+  int mdbLigado = mdblistauth_ligado ? mdblistauth_ligado() : 0;
+  int fonte = ajustes_cw_fonte();
+  if ((fonte == AJ_CWF_TRAKT && !trakt_ativo()) ||
+      (fonte == AJ_CWF_MDBLIST && !mdbLigado))
+    fonte = AJ_CWF_AMBAS;
   int querConta = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_CONTA;
   int querTrakt = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_TRAKT;
   int querSimkl = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_SIMKL) && simkl_ativo();
@@ -3571,6 +3575,8 @@ static int montarContinuar(CatItem *saida, int max) {
   }
   if (fonte == AJ_CWF_SIMKL && !simkl_ativo())
     printf("[desc] continuar assistindo: fonte Simkl sem vinculo; fileira vazia\n");
+  if (fonte == AJ_CWF_MDBLIST && mdbLigado)
+    printf("[desc] continuar assistindo: fonte MDBList ativa; leitor de fileira pendente\n");
 
   // TRAKT E SIMKL NA MESMA OBRA: progresso vence sugestao sem prova. Os dois
   // costumam concordar (muita gente sincroniza um no outro), e dois cards da

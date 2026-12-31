@@ -1072,7 +1072,10 @@ static const char *V_CW[]        = { "Card", "Largo", "P\xc3\xb4ster" };
 // tests/simkl_cw.sh confere rotulo por indice. O rotulo era "Ambas"
 // (ambas o que? #312); agora "Todas as fontes": o Simkl so entra com vinculo
 // feito, e a ajuda da linha diz a regra inteira. O valor gravado nao mudou.
-static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl" };
+static const char *V_CW_FONTE[]  = { "Todas as fontes", "Conta Nuvio", "Trakt", "Simkl", "MDBList" };
+_Static_assert(AJ_CWF_AMBAS == 0 && AJ_CWF_CONTA == 1 && AJ_CWF_TRAKT == 2 &&
+               AJ_CWF_SIMKL == 3 && AJ_CWF_MDBLIST == 4,
+               "AJ_CWF_* indices must stay append-only for contapend/persistence");
 // `continueWatchingSortMode`, normalizado em normalizeContinueWatchingSortMode.
 static const char *V_CW_ORDEM[]  = { "Padrão", "Estilo streaming", "Separar futuros" };
 static const char *V_RATINGS_FONTE[] = { "Off", "Trakt", "Simkl", "MDBList" };
@@ -1491,7 +1494,7 @@ static const Opcao OPCOES[AJ_N] = {
 
   ESC("Mostrar \"Continuar assistindo\"", V_LIGA, 2), // continueWatchingEnabled
   ESC("OK no card",                     V_CW_OK, 2),  // local, ver V_CW_OK
-  ESC("Fonte do \"Continuar assistindo\"", V_CW_FONTE, 4),   // local, ver V_CW_FONTE
+  ESC("Fonte do \"Continuar assistindo\"", V_CW_FONTE, 5),   // local, ver V_CW_FONTE
   ESC("Estilo do \"Continuar assistindo\"", V_CW, 3), // continueWatchingCardStyle
   ESC("Miniatura do episódio",      V_LIGA, 2),   // useEpisodeThumbnailsInCw
   ESC("Desfocar próximo episódio",  V_LIGA, 2),   // blurContinueWatchingNextUp
@@ -8662,6 +8665,8 @@ static const char *efeitoOpcao(int op) {
       // sem explicacao. Mesma frase de simkl.h, que as outras telas usam.
       if (valor[op] == AJ_CWF_SIMKL && !simklauth_token()[0])
         return "Vincule o Simkl em Ajustes: sem o vínculo, a fileira fica vazia.";
+      if (valor[op] == AJ_CWF_MDBLIST && !mdblistauth_ligado())
+        return "Vincule o MDBList em Ajustes: sem o vínculo, a conta Nuvio continua sendo usada.";
       return "Vale para este perfil. Ao mudar, a fileira é remontada na hora.";
     case AJ_IDIOMA:
       return "Ao mudar, as fileiras são remontadas para os títulos saírem no idioma novo.";
@@ -12447,6 +12452,7 @@ static int clone02TrackingOpcoes(int row, int ids[TRACK_MAX_CHOICES], const char
     ids[n] = AJ_CWF_CONTA; rotulos[n++] = "Nuvio Sync";
     if (trakt_ativo()) { ids[n] = AJ_CWF_TRAKT; rotulos[n++] = "Trakt"; }
     if (simkl_ativo()) { ids[n] = AJ_CWF_SIMKL; rotulos[n++] = "Simkl"; }
+    if (mdblistauth_ligado()) { ids[n] = AJ_CWF_MDBLIST; rotulos[n++] = "MDBList"; }
   }
   return n;
 }

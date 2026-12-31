@@ -1,6 +1,7 @@
 #include "arteurl.h"
 #include "contapend.h"
 #include "contacache.h"
+#include "mdblistauth.h"
 #define NV_DUBLE_SESSAO
 #define NV_CONTAPEND_PRODUCER
 #include "perfisessao.h"
@@ -1112,6 +1113,19 @@ int contapend_enviar(void) {
   return r;
 }
 
+// T077: keep contapend SDL-free (ajustes.h includes SDL.h). Index 4 is
+// checked by _Static_assert in ajustes.c.
+extern int ajustes_cw_fonte(void) NV_PERFIL_OPCIONAL;
+extern int mdblistauth_escopo(MbaEscopo *out) NV_PERFIL_OPCIONAL;
+extern int mdbtrack_deve_pular_supabase(int mdblistSelecionado, int mdblistConectado) NV_PERFIL_OPCIONAL;
+static int mdblistPularVistosSupabase(int perfil) {
+  if (perfil != perfis_ativo() || !ajustes_cw_fonte || !mdblistauth_escopo) return 0;
+  MbaEscopo scope = {0};
+  int sel = ajustes_cw_fonte() == 4; /* AJ_CWF_MDBLIST */
+  int con = mdblistauth_escopo(&scope) && scope.perfil == perfil;
+  return mdbtrack_deve_pular_supabase ? mdbtrack_deve_pular_supabase(sel, con) : (sel && con);
+}
+
 static int enviarJa(void) {
   Ent *snap;
   char usu[80];
@@ -1149,7 +1163,10 @@ static int enviarJa(void) {
       int o, g;
       // CADA GESTO NO PERFIL ONDE FOI FEITO. O ativo pode ter mudado depois;
       // a marca e de quem a fez.
-      for (o = 0; o < 2; o++) {
+      if (mdblistPularVistosSupabase(perfis[p])) {
+        printf("[sync] vistos perfil %d: MDBList selecionado e conectado; pulando push/delete Supabase\n",
+               perfis[p]);
+      } else for (o = 0; o < 2; o++) {
         g = 0;
         for (i = 0; i < n; i++)
           if (snap[i].sup == 'V' && (snap[i].destinos & VISTO_CONTA) &&

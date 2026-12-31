@@ -43,6 +43,8 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "catordemcache.h"
 #include "contacache.h"
 #include "descoberta.h"
+#include "mdblistauth.h"
+#include "mdbtrack.h"
 #include "simkl.h"
 #include "homeestado.h"
 #include "cachearte.h"
@@ -157,6 +159,17 @@ static int temDebridRem;
 // verdade em vez de "sincronizado" sem qualificar. Vistos e biblioteca deixaram
 // de ser SO contagem — ver a nota grande na secao "so leitura".
 static int cVistos, cBiblio, cColecoes, temAjustesPerfil, temCatHome;
+
+extern int ajustes_cw_fonte(void) NV_PERFIL_OPCIONAL;
+extern int mdblistauth_escopo(MbaEscopo *out) NV_PERFIL_OPCIONAL;
+extern int mdbtrack_deve_pular_supabase(int mdblistSelecionado, int mdblistConectado) NV_PERFIL_OPCIONAL;
+static int mdblistPularVistosSupabase(int perfil) {
+  if (perfil != perfis_ativo() || !ajustes_cw_fonte || !mdblistauth_escopo) return 0;
+  MbaEscopo scope = {0};
+  int sel = ajustes_cw_fonte() == AJ_CWF_MDBLIST;
+  int con = mdblistauth_escopo(&scope) && scope.perfil == perfil;
+  return mdbtrack_deve_pular_supabase ? mdbtrack_deve_pular_supabase(sel, con) : (sel && con);
+}
 
 // Blob de ajustes do perfil, cru, esperando ser aplicado no fio principal — e,
 // desde o push de ajustes (#85), GUARDADO depois disso: ele e a BASE da costura
@@ -1257,9 +1270,17 @@ static void puxarSoLeitura(void) {
   // not be negative" — a conta dele e (p_page - 1) * p_page_size.
   // 900 e o tamanho de pagina do web (WATCHED_ITEMS_PAGE_SIZE), nao um numero
   // escolhido aqui. Todas as paginas, como o web (puxarVistos, issue #199).
-  cVistos = puxarVistos(perfil, &vistosBlob);
-  cVistos = guardarOuCopia(CC_VISTOS, perfil, cVistos, &vistosBlob);
-  if (cVistos >= 0) temVistosBlob = 1;
+  // T077: skip Supabase watched-items pull when MDBList is selected and
+  // connected for this profile; fall back to Supabase otherwise.
+  if (mdblistPularVistosSupabase(perfil)) {
+    printf("[sync] vistos perfil %d: MDBList selecionado e conectado; pulando Supabase\n", perfil);
+    cVistos = -1;
+    temVistosBlob = 0;
+  } else {
+    cVistos = puxarVistos(perfil, &vistosBlob);
+    cVistos = guardarOuCopia(CC_VISTOS, perfil, cVistos, &vistosBlob);
+    if (cVistos >= 0) temVistosBlob = 1;
+  }
 
   snprintf(corpo, sizeof corpo,
            "{\"p_profile_id\":%d,\"p_platform\":\"tv\"}", perfil);
@@ -1282,8 +1303,13 @@ static void soLeituraDaCopia(int st) {
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
   cBiblio = copiaBlob(CC_BIBLIOTECA, perfil, st, &bibBlob);
   if (cBiblio >= 0) temBibBlob = 1;
-  cVistos = copiaBlob(CC_VISTOS, perfil, st, &vistosBlob);
-  if (cVistos >= 0) temVistosBlob = 1;
+  if (mdblistPularVistosSupabase(perfil)) {
+    cVistos = -1;
+    temVistosBlob = 0;
+  } else {
+    cVistos = copiaBlob(CC_VISTOS, perfil, st, &vistosBlob);
+    if (cVistos >= 0) temVistosBlob = 1;
+  }
   if (catordem_tem_ordem())
     printf("[sync] ordem de catalogos: fica a guardada neste aparelho\n");
 }
@@ -1878,14 +1904,13 @@ void sync_passo(unsigned agoraMs) {
   // ela nao existia: era a mesma queixa do issue por outro angulo.
   if (temVistosBlob && vistosBlob) {
     unsigned rev = contalib_vistos_revisao();
-    if (contalib_ler_vistos(vistosBlob) > 0 && !trakt_ativo())
-      contalib_aplicar_vistos();
+    if (!mdblistPularVistosSupabase(perfilDoCiclo)) {
+      if (contalib_ler_vistos(vistosBlob) > 0 && !trakt_ativo())
+        contalib_aplicar_vistos();
+      if (rev != contalib_vistos_revisao() && !trakt_ativo() && !simkl_ativo())
+        desc_refazer_continuar();
+    }
     free(vistosBlob); vistosBlob = NULL; temVistosBlob = 0;
-    // O "a seguir" da conta (issue #199) sai destes vistos. Vistos novos e
-    // sem Trakt/Simkl no ar: a fileira e refeita, senao so o ciclo seguinte
-    // (10 min) os veria.
-    if (rev != contalib_vistos_revisao() && !trakt_ativo() && !simkl_ativo())
-      desc_refazer_continuar();
   }
   // O JORNAL DA CONTA POR CIMA do que veio: o que a pessoa marcou/desmarcou
   // aqui e ainda nao esta (ou acabou de entrar) na conta continua valendo na
@@ -2601,8 +2626,10 @@ void sync_abrir_sessao(int antes) {
   // data. They remain useful while a cancelled older worker finishes HTTP.
   c = contacache_ler(CC_BIBLIOTECA, perfis_ativo(), sessao_usuario(), NULL);
   if (c) { contalib_ler_biblioteca(c); free(c); }
-  c = contacache_ler(CC_VISTOS, perfis_ativo(), sessao_usuario(), NULL);
-  if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
+  if (!mdblistPularVistosSupabase(perfis_ativo())) {
+    c = contacache_ler(CC_VISTOS, perfis_ativo(), sessao_usuario(), NULL);
+    if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
+  }
   c = contacache_ler(CC_COLECOES, perfis_ativo(), sessao_usuario(), NULL);
   if (c) { colfileiras_receber(c); free(c); }
   contapend_aplicar_local();
