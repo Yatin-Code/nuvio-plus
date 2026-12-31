@@ -42,6 +42,7 @@ static long long contaFio;                 // id da conta capturado no lancament
 static long long inicioFio;                // ms completos tambem em plataformas 32-bit
 static int transporteDado;                 // 1 = teste injetou
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cicloConcluido = PTHREAD_COND_INITIALIZER;
 static pthread_t fio;
 static int fioVivo, fioPronto, falhou;
 static long long proximoOkAbs;             // recuo pos-falha (ms de parede)
@@ -216,6 +217,116 @@ static int retratoGravar(const MdbSyncRetrato *r, const char *nome, const char *
   return ok;
 }
 
+static int trackMesmaChave(const MdbTrackLinha *a, const MdbTrackLinha *b) {
+  return a->tipo == b->tipo && a->season == b->season && a->episode == b->episode &&
+         mdbrecibo_casa(&a->ids, &b->ids);
+}
+
+int mdblistciclo_aplicar_scrobble(const MbaEscopo *escopo, const MdbTrackLinha *linha,
+                                  int acaoStart, int watched, long long updatedAtMs) {
+  char nome[208];
+  int ok = 0;
+  if (!escopo || !linha || !mdblistauth_escopo_atual(escopo)) return 0;
+  pthread_mutex_lock(&trava);
+  while (fioVivo && !fioPronto) pthread_cond_wait(&cicloConcluido, &trava);
+  if (!cic.escopoValido ||
+      cic.escopo.perfil != escopo->perfil ||
+      cic.escopo.geracao != escopo->geracao ||
+      cic.escopo.sessao != escopo->sessao ||
+      !mdblistauth_escopo_travar(escopo, nome, sizeof nome)) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  if (cic.contaId <= 0 || mdblistauth_usuario_id_travado() != cic.contaId) {
+    mdblistauth_escopo_destravar();
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  int np = 0;
+  MdbTrackLinha *pb = NULL;
+  size_t pbCap = (size_t)cic.retrato.nPlayback + (!acaoStart && !watched ? 1 : 0);
+  if (pbCap) {
+    pb = malloc(pbCap * sizeof *pb);
+    if (!pb) goto fail;
+    for (int i = 0; i < cic.retrato.nPlayback; i++) {
+      if (!trackMesmaChave(&cic.retrato.playback[i], linha))
+        pb[np++] = cic.retrato.playback[i];
+    }
+  }
+  if (!acaoStart && !watched) {
+    MdbTrackLinha item = *linha;
+    item.updatedAtMs = updatedAtMs;
+    pb[np++] = item;
+  }
+  if (!acaoStart && watched) {
+    int na = 0;
+    size_t waCap = (size_t)cic.retrato.nAssistidos + 1;
+    MdbTrackLinha *wa = malloc(waCap * sizeof *wa);
+    if (!wa) { free(pb); goto fail; }
+    for (int i = 0; i < cic.retrato.nAssistidos; i++) {
+      if (!trackMesmaChave(&cic.retrato.assistidos[i], linha))
+        wa[na++] = cic.retrato.assistidos[i];
+    }
+    MdbTrackLinha item = *linha;
+    item.progress = 100.0;
+    item.updatedAtMs = updatedAtMs;
+    wa[na++] = item;
+    MdbTrackLinha *normA = NULL, *normP = NULL;
+    int nNormA = 0, nNormP = 0;
+    if (mdblistsync_normalizar(wa, na, pb, np, &normA, &nNormA, &normP, &nNormP) < 0) {
+      free(wa); free(pb); goto fail;
+    }
+    free(wa); free(pb);
+    free(cic.retrato.assistidos); cic.retrato.assistidos = normA; cic.retrato.nAssistidos = nNormA;
+    free(cic.retrato.playback); cic.retrato.playback = normP; cic.retrato.nPlayback = nNormP;
+    idirmaos_limpar("mdblist");
+    mdbtrack_registrar_irmaos(cic.retrato.assistidos, cic.retrato.nAssistidos,
+                              cic.retrato.playback, cic.retrato.nPlayback);
+  } else {
+    free(cic.retrato.playback);
+    cic.retrato.playback = pb;
+    cic.retrato.nPlayback = np;
+  }
+  cic.carregou = 1;
+  cic.retrato.contaId = cic.contaId;
+  if (!retratoGravar(&cic.retrato, nome, mdblistauth_vinculo_travado()))
+    discoInvalidado = 1;
+  ok = 1;
+  goto done;
+fail:
+  cic.retrato.invalidado = 1;
+  cic.retrato.inicializado = 0;
+  falhou = 0;
+  proximoOkAbs = 0;
+  discoInvalidado = 1;
+done:
+  mdblistauth_escopo_destravar();
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+void mdblistciclo_invalidar(const MbaEscopo *escopo) {
+  char nome[208];
+  if (!escopo || !mdblistauth_escopo_atual(escopo)) return;
+  pthread_mutex_lock(&trava);
+  while (fioVivo && !fioPronto) pthread_cond_wait(&cicloConcluido, &trava);
+  if (cic.escopoValido &&
+      cic.escopo.perfil == escopo->perfil &&
+      cic.escopo.geracao == escopo->geracao &&
+      cic.escopo.sessao == escopo->sessao &&
+      mdblistauth_escopo_travar(escopo, nome, sizeof nome)) {
+    if (cic.contaId > 0 && mdblistauth_usuario_id_travado() == cic.contaId) {
+      cic.retrato.invalidado = 1;
+      cic.retrato.inicializado = 0;
+      falhou = 0;
+      proximoOkAbs = 0;
+      discoInvalidado = 1;
+    }
+    mdblistauth_escopo_destravar();
+  }
+  pthread_mutex_unlock(&trava);
+}
+
 // Devolve 0 se o arquivo do dono/perfil nao existe ou nao tem cabecalho.
 static int retratoCarregar(MdbSyncRetrato *r, const char *nome, const char *id) {
   char *texto, *p;
@@ -330,6 +441,7 @@ static void *fioCiclo(void *u) {
   MdbTrackLinha *ass = NULL, *pb = NULL;
   int nAss = 0, nPb = 0;
   memset(&anterior, 0, sizeof anterior);
+  memset(&novo, 0, sizeof novo); // sync may fail before publishing an output
   anterior.watermarkMs = -1;
   pthread_mutex_lock(&trava);
   agoraMs = inicioFio;
@@ -370,7 +482,8 @@ static void *fioCiclo(void *u) {
       falhou = 0;
       proximoOkAbs = 0;
       notasForcar = 0;
-      retratoGravar(&cic.retrato, nomeGuardado, mdblistauth_vinculo_travado());
+      if (!retratoGravar(&cic.retrato, nomeGuardado, mdblistauth_vinculo_travado()))
+        discoInvalidado = 1;
       publicou = 1;
     } else {
       falhou = 1;
@@ -392,6 +505,7 @@ static void *fioCiclo(void *u) {
   }
   if (guardado) mdblistauth_escopo_destravar();
   fioPronto = 1;
+  pthread_cond_broadcast(&cicloConcluido);
   pthread_mutex_unlock(&trava);
   return NULL;
 }
@@ -481,7 +595,7 @@ void mdblistciclo_passo(unsigned agoraMs) {
   if (atual.perfil <= 0 || fioVivo) { pthread_mutex_unlock(&trava); return; }
   agora = agoraMuro();
   if (falhou && proximoOkAbs && agora < proximoOkAbs) { pthread_mutex_unlock(&trava); return; }
-  if (ciclos && !notasForcar && !falhou && checado > 0 && agora - checado < MDBL_TTL_MS) {
+  if (ciclos && !cic.retrato.invalidado && !notasForcar && !falhou && checado > 0 && agora - checado < MDBL_TTL_MS) {
     pthread_mutex_unlock(&trava);
     return;
   }

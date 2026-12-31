@@ -86,6 +86,8 @@ static void avisarCascaAberto(int v) { (void)v; tex_pressao_reproducao(v); }
 #include "traktscrobble.h"
 #include "watchstate_envio.h"
 #include "perfisessao.h"
+extern int mdblistscrobble_evento(int evento, const char *id, double posSeg,
+                                  double durSeg, double contentEndPercent) NV_PERFIL_OPCIONAL;
 #include "sync.h"
 #include "parental.h"
 #include "plrguia.h"
@@ -2978,6 +2980,11 @@ static void fecharSessao(int manter) {
       // Simkl (#459): mesmo scrobble, independente de o Trakt estar ligado.
       // Sem vinculo, id fora do IMDb ou guarda recusando: SCR_NADA.
       simklScr = simkl_scrobble(SCR_EV_SAIU, id, pos, durG, assistidoSeg, assistiu);
+      if (mdblistscrobble_evento && !duracaoContradita && durG > 0.0) {
+        double c = credEfetivo();
+        double ce = (c > 1.0 && c - durG <= intro_creditos_janela(durG)) ? 100.0 * c / durG : NAN;
+        mdblistscrobble_evento(SCR_EV_SAIU, id, pos, durG, ce);
+      }
       // "ASSISTIU" para os amigos, so quando CONCLUIU e so se ela ligou a
       // atividade (ou os "vistos recentemente" do perfil). Largar aos 8% nao
       // assistiu nada — e nao chega a lugar nenhum.
@@ -3169,12 +3176,16 @@ static void gravarProgressoParcial(int conta, const char *porque) {
   if (conta) {
     sync_sujar_progresso();
     char id[64];
-    if (epT >= 0 && epE > 0) snprintf(id, sizeof id, "%.*s:%d:%d", (int)strcspn(ci->imdb, ":"), ci->imdb, epT, epE);
-    else snprintf(id, sizeof id, "%s", ci->imdb);
+    idTrakt(ci, id, sizeof id);
     double sp = posSeg, sd = duracaoSeg;
     partesVirt(&sp, &sd, NULL);
     trakt_scrobble(SCR_EV_PONTO, id, sp, sd, assistidoSeg, 0);
     simkl_scrobble(SCR_EV_PONTO, id, sp, sd, assistidoSeg, 0);
+    if (mdblistscrobble_evento && sd > 0.0) {
+      double c = credEfetivo();
+      double ce = (c > 1.0 && c - sd <= intro_creditos_janela(sd)) ? 100.0 * c / sd : NAN;
+      mdblistscrobble_evento(SCR_EV_PONTO, id, sp, sd, ce);
+    }
     parcialConta = 0;
   }
   parcialPos = posSeg;
@@ -5273,14 +5284,18 @@ void player_atualizar(float dt, Uint32 agora) {
     if (cs && (jfid_e(cs->imdb) || !identidadeValida())) cs = NULL;
     if (ok && cs && cs->imdb[0]) {
       char id[64];
-      if (epT >= 0 && epE > 0) snprintf(id, sizeof id, "%.*s:%d:%d", (int)strcspn(cs->imdb,":"), cs->imdb, epT, epE);
-      else snprintf(id, sizeof id, "%s", cs->imdb);
+      idTrakt(cs, id, sizeof id);
       tocouS += dt;
       if (tocouS >= PLR_SCR_TOCOU_S) {
         { double sp = posSeg, sd = duracaoSeg;
           partesVirt(&sp, &sd, NULL);
           trakt_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0);
-          simkl_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0); }
+          simkl_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0);
+          if (mdblistscrobble_evento && sd > 0.0) {
+            double c = credEfetivo();
+            double ce = (c > 1.0 && c - sd <= intro_creditos_janela(sd)) ? 100.0 * c / sd : NAN;
+            mdblistscrobble_evento(SCR_EV_TOCANDO, id, sp, sd, ce);
+          } }
         wsTocando();
       }
       parcialRelogio += dt;
@@ -5297,12 +5312,16 @@ void player_atualizar(float dt, Uint32 agora) {
           duracaoSeg >= 120.0f && !scrubbing &&
           (partesAtiva() || !player_duracao_suspeita((double)duracaoSeg, duracaoCatalogo()))) {
         char id[64];
-        if (epT >= 0 && epE > 0) snprintf(id, sizeof id, "%.*s:%d:%d", (int)strcspn(cs->imdb,":"), cs->imdb, epT, epE);
-        else snprintf(id, sizeof id, "%s", cs->imdb);
+        idTrakt(cs, id, sizeof id);
         { double sp = posSeg, sd = duracaoSeg;
           partesVirt(&sp, &sd, NULL);
           trakt_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0);
-          simkl_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0); }
+          simkl_scrobble(SCR_EV_PAUSOU, id, sp, sd, assistidoSeg, 0);
+          if (mdblistscrobble_evento && sd > 0.0) {
+            double c = credEfetivo();
+            double ce = (c > 1.0 && c - sd <= intro_creditos_janela(sd)) ? 100.0 * c / sd : NAN;
+            mdblistscrobble_evento(SCR_EV_PAUSOU, id, sp, sd, ce);
+          } }
         if (!saindo) wsPausou();
         parcialPausa = 1;
       }

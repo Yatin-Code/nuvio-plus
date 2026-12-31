@@ -1203,12 +1203,12 @@ int mdblistsync_sincronizar(const MdbSyncTransporte *t,
     MdbSyncVec v = { .elem = sizeof(MdbTrackLinha) };
     int nulo;
     rc = mdblistsync_paginar(t, "/sync/playback", NULL, 0, paginaPlayback, &v, &nulo);
-    if (rc) { mdblistsync_vec_soltar(&v); return rc == 1 ? -1 : rc; }
+    if (rc) { mdblistsync_vec_soltar(&v); mdblistsync_retrato_limpar(&r); return rc == 1 ? -1 : rc; }
     r.playback = v.dados; r.nPlayback = v.n;
   } else if (anterior && anterior->nPlayback) {
     r.playback = copiaLinhas(anterior->playback, anterior->nPlayback);
     r.nPlayback = anterior->nPlayback;
-    if (!r.playback) return -3;
+    if (!r.playback) { mdblistsync_retrato_limpar(&r); return -3; }
   }
   // ---- notas: so quando o MDBList e a fonte das notas; falha NAO e erro.
   if (incluirNotas) {
@@ -1252,10 +1252,12 @@ int mdblistsync_sincronizar(const MdbSyncTransporte *t,
     int nulo;
     if (mdblistsync_paginar(t, "/sync/dropped", NULL, 0, paginaDrops, &a, &nulo)) {
       mdblistsync_vec_soltar(&a); mdblistsync_vec_soltar(&b);
+      mdblistsync_retrato_limpar(&r);
       return -2;
     }
     if (mdblistsync_paginar(t, "/sync/seasons/dropped", NULL, 0, paginaDropsSeasons, &b, &nulo)) {
       mdblistsync_vec_soltar(&a); mdblistsync_vec_soltar(&b);
+      mdblistsync_retrato_limpar(&r);
       return -2;
     }
     r.nDrops = a.n + b.n;
