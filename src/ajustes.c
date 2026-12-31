@@ -6039,6 +6039,28 @@ int ajustes_aplicar_blob(const char *json) {
     // (heroCatalogKeys, versao, espaco) e nao vem do blob.
     if (OPCOES[i].tipo == OP_LEITURA || OPCOES[i].tipo == OP_ACAO) continue;
     if (!CHAVE[i] || CHAVE[i][0] == '-') continue;
+#ifdef NV_TPK_NUVIO_HOME
+    // A ABERTURA (startup_splash_enabled, layout-settings.js:91/358-363): a
+    // conta so conhece um booleano e o valor e DESTE APARELHO guardado no
+    // perfil ativo. false desliga (Desligado); true volta ao Padrão so se a
+    // TV estiver desligada — "So esmaece"/"Direto" desta TV ficam, que o
+    // booleano nao os conhece.
+    if (i == AJ_ABERTURA) {
+      char emb[200], val[160];
+      int ligado;
+      if (!js_bruto(json, fim, "startup_splash_enabled", emb, sizeof emb)) continue;
+      if (emb[0] == '{' &&
+          !js_bruto(emb, emb + strlen(emb), "value", val, sizeof val)) continue;
+      if (emb[0] != '{') snprintf(val, sizeof val, "%s", emb);
+      if (!strcmp(val, "false")) ligado = 0;
+      else if (!strcmp(val, "true")) ligado = 1;
+      else continue;
+      reconhecidas++;
+      novo = ligado ? (valor[i] == 3 ? 0 : valor[i]) : 3;
+      if (novo != valor[i]) { valor[i] = novo; mudou++; }
+      continue;
+    }
+#endif
     if (somenteDesteAparelho(i)) continue;
     // MEDIDO na TV, com uma conta de verdade: o blob NAO e um mapa plano de
     // camelCase. Ele e
@@ -6693,6 +6715,7 @@ static int experienciaAplicarBlob(const char *json) {
 // export oficial da layout_settings carrega ~50 chaves; a nativa so gerencia
 // as duas dela, e uma feature criada aqui nasce so com elas.
 typedef struct { const char *vi, *vf; char texto[320]; } ExpTroca;
+#define EXP_TROCA_N 6
 
 // Objeto sem membro nenhum (so espaco entre as chaves)?
 static int expObjetoVazio(const char *fa, const char *fb) {
@@ -6704,9 +6727,9 @@ static int expObjetoVazio(const char *fa, const char *fb) {
 
 static int experienciaMesclar(const char *base, char **saida) {
   static const char *const FEATURES[2] = { "experience_settings", "layout_settings" };
-  struct { const char *chave; char nu[32]; char embrulhado[96]; int eTexto; } exp[2][2];
+  struct { const char *chave; char nu[32]; char embrulhado[96]; int eTexto; } exp[2][3];
   int ne[2] = { 0, 0 };
-  ExpTroca troca[4];
+  ExpTroca troca[EXP_TROCA_N];
   const char *fim, *p, *vi, *vf, *fea, *feb;
   char *out;
   size_t cap, w = 0;
@@ -6754,6 +6777,16 @@ static int experienciaMesclar(const char *base, char **saida) {
       snprintf(exp[f][ne[f]].embrulhado, sizeof exp[f][ne[f]].embrulhado,
                "\"has_chosen_layout\":{\"type\":\"boolean\",\"value\":%s}", exp[f][ne[f]].nu);
       ne[f]++;
+      // startup_splash_enabled (layout-settings.js:91): a conta so conhece o
+      // booleano; "So esmaece"/"Direto" desta TV nao cabem nele e continuam
+      // locais. O splash roda antes do perfil, e um valor DESTE APARELHO que
+      // o Android guarda no perfil ativo.
+      exp[f][ne[f]].chave = "startup_splash_enabled"; exp[f][ne[f]].eTexto = 0;
+      snprintf(exp[f][ne[f]].nu, sizeof exp[f][ne[f]].nu, "%s",
+               ajustes_abertura() != 3 ? "true" : "false");
+      snprintf(exp[f][ne[f]].embrulhado, sizeof exp[f][ne[f]].embrulhado,
+               "\"startup_splash_enabled\":{\"type\":\"boolean\",\"value\":%s}", exp[f][ne[f]].nu);
+      ne[f]++;
     }
   }
 
@@ -6767,9 +6800,9 @@ static int experienciaMesclar(const char *base, char **saida) {
     // (profileSettingsSyncServiceHelpers-01-pull-rpc.js:145) — entao uma
     // unica insercao cria o objeto com as duas features inteiras, sem
     // inventar payload alem do formato medido.
-    char objeto[300];
+    char objeto[700];
     int virgula, k;
-    if (*base != '{' || fim <= base + 1 || fim[-1] != '}' || n >= 4) return 0;
+    if (*base != '{' || fim <= base + 1 || fim[-1] != '}' || n >= EXP_TROCA_N) return 0;
     objeto[0] = 0;
     for (f = 0; f < 2; f++) {
       if (f) strncat(objeto, ",", sizeof objeto - strlen(objeto) - 1);
@@ -6794,7 +6827,7 @@ static int experienciaMesclar(const char *base, char **saida) {
         // Feature presente: reescreve a chave que existe (so o interior, o
         // embrulho do blob fica) e preenche a que falta.
         for (j = 0; j < ne[f]; j++) {
-          if (n >= 4) break;
+          if (n >= EXP_TROCA_N) break;
           if (experienciaChave(fa, fb2, exp[f][j].chave, &vi, &vf)) {
             int forma = (vf - vi == 4 && !strncmp(vi, "true", 4)) ||
                         (vf - vi == 5 && !strncmp(vi, "false", 5));
@@ -6813,9 +6846,9 @@ static int experienciaMesclar(const char *base, char **saida) {
         }
       } else {
         // Feature ausente: criada dentro de "features" com o export inteiro.
-        char objeto[220];
+        char objeto[400];
         int virgula, k;
-        if (n >= 4) continue;
+        if (n >= EXP_TROCA_N) continue;
         objeto[0] = 0;
         for (k = 0; k < ne[f]; k++) {
           if (k) strncat(objeto, ",", sizeof objeto - strlen(objeto) - 1);

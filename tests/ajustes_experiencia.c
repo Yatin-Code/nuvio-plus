@@ -115,6 +115,23 @@ int main(void) {
   assert(strstr(uxAviso, "Could not save"));
   assert(rmdir(failPath) == 0);
 
+  // The account-apply path rolls back too: a blob write that cannot persist
+  // leaves the profile state as it was and reports nothing applied, exactly
+  // like experiencia_layout_definir_settings. Once the disk accepts the
+  // write, the same keys apply and survive a reload.
+  experiencia_perfil_carregar(7);
+  assert(experiencia_modo() == EXP_MODO_ESSENCIAL);
+  snprintf(failPath, sizeof failPath, "%s/experiencia-p7.txt.tmp", dados_dir());
+  assert(mkdir(failPath, 0700) == 0);
+  assert(experiencia_conta_aplicar(EXP_MODO_AVANCADO, 1, 0, 1, EXP_ESCOLHA_MODERNO, 1, 1, 1) == 0);
+  assert(experiencia_modo() == EXP_MODO_ESSENCIAL &&
+         experiencia_layout_oficial() == EXP_ESCOLHA_GRADE && experiencia_addon_desprezado());
+  assert(rmdir(failPath) == 0);
+  assert(experiencia_conta_aplicar(EXP_MODO_AVANCADO, 1, 0, 1, EXP_ESCOLHA_MODERNO, 1, 1, 1) == 3);
+  experiencia_perfil_carregar(7);
+  assert(experiencia_modo() == EXP_MODO_AVANCADO &&
+         experiencia_layout_oficial() == EXP_ESCOLHA_MODERNO && !experiencia_addon_desprezado());
+
   remove_tree(dir);
   SDL_Quit();
   puts("ajustes_experiencia: clone02 + native scenarios OK");

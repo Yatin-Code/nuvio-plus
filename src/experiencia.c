@@ -222,9 +222,12 @@ int experiencia_layout_gravado(void) {
 int experiencia_conta_aplicar(int modo, int temModo, int desprezado, int temDesprezado,
                               int layout, int temLayout, int gravado, int temGravado) {
   int mudou = 0;
+  int antesModo, antesDes, antesLayout, antesGravado;
   pthread_mutex_lock(&travaPerfil);
   // Cada chave presente muda so a si mesma (mesma regra do laco das ~40
   // opcoes); valores invalidos sao ignorados, como o normalize do web.
+  antesModo = modoPerfil; antesDes = addonDesprezado;
+  antesLayout = layoutPerfil; antesGravado = layoutGravado;
   if (temModo && (modo == EXP_MODO_ESSENCIAL || modo == EXP_MODO_AVANCADO) &&
       modo != modoPerfil) { modoPerfil = modo; mudou++; }
   if (temDesprezado && (desprezado == 0 || desprezado == 1) &&
@@ -234,7 +237,15 @@ int experiencia_conta_aplicar(int modo, int temModo, int desprezado, int temDesp
   if (temGravado && (gravado == 0 || gravado == 1) && gravado != layoutGravado) {
     layoutGravado = gravado; mudou++;
   }
-  if (mudou) expGravarPerfil();
+  // Mesmo contrato das definicoes locais (experiencia_layout_definir_settings):
+  // disco primeiro na verdade — se a gravacao falha, o estado em memoria volta,
+  // para o blob da conta nao "aplicar" uma escolha que o arranque seguinte
+  // desfaz. Sem perfil carregado nada e escrito: tambem volta.
+  if (mudou && !expGravarPerfil()) {
+    modoPerfil = antesModo; addonDesprezado = antesDes;
+    layoutPerfil = antesLayout; layoutGravado = antesGravado;
+    mudou = 0;
+  }
   pthread_mutex_unlock(&travaPerfil);
   return mudou;
 }

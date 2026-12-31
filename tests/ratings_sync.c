@@ -248,6 +248,15 @@ int main(void) {
   valor[AJ_RATINGS_FONTE] = 0;
   assert(ajustes_mesclar_blob("{\"features\":{\"trakt_settings\":{\"rating_source\":\"mdblist\"}}}", &out) > 0);
   assert(out && ratingsContaLer(out, &v) && v == 0);
+  /* S016 export: the device splash state rides layout_settings as the
+   * reference boolean; disabling locally rewrites it, and a matching blob
+   * is not rewritten again. */
+  assert(strstr(out, "\"startup_splash_enabled\":{\"type\":\"boolean\",\"value\":true}"));
+  valor[AJ_ABERTURA] = 3;
+  { char *flipped; assert(ajustes_mesclar_blob(out, &flipped) > 0 && flipped);
+    assert(strstr(flipped, "\"startup_splash_enabled\":{\"type\":\"boolean\",\"value\":false}"));
+    { char *same; assert(ajustes_mesclar_blob(flipped, &same) == 0 && !same); }
+    free(flipped); }
   valor[AJ_RATINGS_FONTE] = 3;
   ajustes_aplicar_blob(out);
   assert(valor[AJ_RATINGS_FONTE] == 0); free(out); out = NULL;
@@ -319,6 +328,22 @@ int main(void) {
       else { assert(rc >= 0 && valor[AJ_RATINGS_FONTE] == 3); break; }
       assert(i < 199);
     }
+  }
+  /* startup_splash_enabled (S016): the account boolean drives the device
+   * splash. false disables (Desligado); true restores Padrao only from 3,
+   * and never stomps the native "So esmaece"/"Direto" refinements. */
+  {
+    const char *des = "{\"features\":{\"layout_settings\":{\"startup_splash_enabled\":{\"type\":\"boolean\",\"value\":false}}}}";
+    const char *lig = "{\"features\":{\"layout_settings\":{\"startup_splash_enabled\":{\"type\":\"boolean\",\"value\":true}}}}";
+    valor[AJ_ABERTURA] = 0;
+    assert(ajustes_aplicar_blob(des) >= 0 && valor[AJ_ABERTURA] == 3);
+    assert(ajustes_aplicar_blob(lig) >= 0 && valor[AJ_ABERTURA] == 0);
+    valor[AJ_ABERTURA] = 2;   /* Direto: true keeps the native refinement */
+    assert(ajustes_aplicar_blob(lig) >= 0 && valor[AJ_ABERTURA] == 2);
+    assert(ajustes_aplicar_blob(des) >= 0 && valor[AJ_ABERTURA] == 3);
+    valor[AJ_ABERTURA] = 0;
+    /* Wrapped shape comes from layout_settings only; a bare boolean works too. */
+    assert(ajustes_aplicar_blob("{\"startup_splash_enabled\":false}") >= 0 && valor[AJ_ABERTURA] == 3);
   }
   /* Unique sizes target only decoding/merging, not unrelated allocator sites. */
   char hex[1024], blob[1400], shared[256], device[256], original[600];
