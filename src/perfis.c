@@ -26,6 +26,7 @@ int ajustes_addons_do_principal(void);
 #include <string.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <time.h>
 
 // The full app links the alias cache; isolated profile fixtures may omit it.
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
@@ -252,17 +253,29 @@ static void lerCache(void) {
 // Buscado UMA VEZ por sessao e guardado inteiro: sao ~4 KB de JSON, e pedir por
 // perfil faria a mesma chamada ate oito vezes no arranque.
 #define AV_MAX 64
+#define AV_CAT_REFRESH_S (15 * 60)
 typedef struct { char id[64], caminho[128]; } AvatarCat;
 static AvatarCat avCat[AV_MAX];
 static int nAvCat, avCatTentado;
+static time_t avCatUltimaTentativa;
 
 static void avatarCatalogoCarregar(void) {
   char *r;
   int st = 0;
   const char *p;
-  if (avCatTentado) return;
-#ifndef NV_TPK_NUVIO_HOME
+  time_t agora = time(NULL);
+  if (avCatTentado && (agora >= avCatUltimaTentativa && agora - avCatUltimaTentativa < AV_CAT_REFRESH_S))
+    return;
+  // Throttle refreshes once a catalog exists (or non-clone first attempt),
+  // while letting a first clone failure retry on the next load (T122).
+#ifdef NV_TPK_NUVIO_HOME
+  if (nAvCat > 0) {
+    avCatTentado = 1;
+    avCatUltimaTentativa = agora;
+  }
+#else
   avCatTentado = 1;
+  avCatUltimaTentativa = agora;
 #endif
   r = nuvem_rpc_com("get_avatar_catalog", "{}", NULL, &st);
   if (!r || st < 200 || st >= 300) {
@@ -270,22 +283,33 @@ static void avatarCatalogoCarregar(void) {
     free(r);
     return;
   }
-  for (p = js_raiz_array(r); p && nAvCat < AV_MAX; p = js_prox(js_fim(p))) {
-    const char *f = js_fim(p);
-    AvatarCat *a = &avCat[nAvCat];
-    a->id[0] = a->caminho[0] = 0;
-    js_texto(p, f, "id", a->id, sizeof a->id);
+  {
+    AvatarCat tmp[AV_MAX];
+    int novos = 0;
+    for (p = js_raiz_array(r); p && novos < AV_MAX; p = js_prox(js_fim(p))) {
+      const char *f = js_fim(p);
+      AvatarCat *a = &tmp[novos];
+      a->id[0] = a->caminho[0] = 0;
+      js_texto(p, f, "id", a->id, sizeof a->id);
 #ifdef NV_TPK_NUVIO_HOME
-    if (!js_texto(p, f, "storage_path", a->caminho, sizeof a->caminho))
-      js_texto(p, f, "storagePath", a->caminho, sizeof a->caminho);
+      if (!js_texto(p, f, "storage_path", a->caminho, sizeof a->caminho))
+        js_texto(p, f, "storagePath", a->caminho, sizeof a->caminho);
 #else
-    js_texto(p, f, "storage_path", a->caminho, sizeof a->caminho);
+      js_texto(p, f, "storage_path", a->caminho, sizeof a->caminho);
 #endif
-    if (a->id[0] && a->caminho[0]) nAvCat++;
+      if (a->id[0] && a->caminho[0]) novos++;
+    }
+    if (novos > 0) {
+      memcpy(avCat, tmp, (size_t)novos * sizeof *avCat);
+      nAvCat = novos;
+    }
   }
   free(r);
 #ifdef NV_TPK_NUVIO_HOME
-  avCatTentado = 1;
+  if (nAvCat > 0) {
+    avCatTentado = 1;
+    avCatUltimaTentativa = agora;
+  }
 #endif
   printf("[perfis] %d avatares oficiais no catalogo\n", nAvCat);
   fflush(stdout);

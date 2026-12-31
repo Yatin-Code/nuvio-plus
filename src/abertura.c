@@ -69,6 +69,11 @@ void abertura_iniciar(const char *dirArte) {
   estado = 0;
   arteCheia = 0;
   estiloAb = ajustes_abertura();
+  if (estiloAb == 3) {
+    // Desligado (S016): skip startup splash texture load and go straight to Home.
+    estado = 3;
+    return;
+  }
   marcaW = AB_MARCA_W;
   s = NULL;
   logoapp_iniciar(dirArte);
@@ -173,6 +178,7 @@ int abertura_desenhar(Uint32 agora, float dt, int pendentes) {
 // estilo, esticada a 900 ms para dar para ver), sai (a do estilo) e descansa
 // 900 ms com a home a mostra.
 void abertura_previa(GfxRect r, float raio, int estilo, int logo, Uint32 agora, float alfa) {
+  if (estilo == 3) return;
   const AbEstilo es = abEstilo(estilo, 0);
   const float entra = 200.0f, para = es.minMs ? 900.0f : 120.0f, descansa = 900.0f;
   const float ciclo = entra + para + es.saidaMs + descansa;
