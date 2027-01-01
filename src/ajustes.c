@@ -5984,7 +5984,7 @@ void ajustes_idioma_auto_tick(void) { sistemaRecolher(); }
 // sem aspas; "" para null. 0 se a chave nao existe (dst intocado).
 static int textoCruDoBlob(const char *json, const char *fim, const char *chave,
                           char *dst, size_t tam) {
-  char bruto[80], texto[80];
+  char bruto[256], texto[256];   // listas (S129: as telas dos pôsteres) caberem
   size_t n;
   if (!js_bruto(json, fim, chave, bruto, sizeof bruto)) return 0;
   if (bruto[0] == '{' &&
@@ -6001,6 +6001,64 @@ static int textoCruDoBlob(const char *json, const char *fim, const char *chave,
 static void idiomaContaDoBlob(const char *json, const char *fim) {
   textoCruDoBlob(json, fim, "tmdb_language", contaTmdbLing, sizeof contaTmdbLing);
   textoCruDoBlob(json, fim, "subtitle_preferred_language", contaLegLing, sizeof contaLegLing);
+}
+
+// S129: custom_poster_enabled_screens (layout_settings, uma lista em CANONICA:
+// home,continue_watching,collections,library,search,details,tv_recommendations;
+// "none" = nenhuma; AUSENTE = todas) -> os sete interruptores locais. Ordem do
+// bit = PosterTela no posterprov.h.
+static const char *const PP_TELA_CHAVES[] = {
+  "home", "continue_watching", "collections", "library",
+  "search", "details", "tv_recommendations"
+};
+
+int ajustes_poster_telas_da_conta(const char *lista) {
+  int mascara = 0, tem = 0, bit;
+  char copia[256];
+  char *p, *item;
+  if (!lista) return -1;
+  snprintf(copia, sizeof copia, "%s", lista);
+  p = copia;
+  while (*p && *p == ' ') p++;
+  if (!*p || !strcmp(p, "none")) return 0;   // none = nenhuma tela
+  item = p;
+  for (bit = 0; bit < 7; bit++) {
+    if (strstr(p, PP_TELA_CHAVES[bit])) mascara |= 1 << bit;
+  }
+  // Chaves desconhecidas nao contam: um valor que nao menciona nenhuma
+  // conhecida e uma lista que o native nao entende — mantem TUDO (o web so
+  // manda as sete), igual ao import do web que filtra pela lista canonica.
+  for (item = p; *item; ) {
+    char *fim = strchr(item, ',');
+    char nome[32];
+    size_t n;
+    if (!fim) fim = item + strlen(item);
+    n = (size_t)(fim - item);
+    if (n < sizeof nome) {
+      memcpy(nome, item, n); nome[n] = 0;
+      for (bit = 0; bit < 7; bit++)
+        if (!strcasecmp(nome, PP_TELA_CHAVES[bit])) { tem = 1; break; }
+    }
+    if (!*fim) break;
+    item = fim + 1;
+  }
+  if (!tem) return -1;   // nada reconhecido: mantem o que a TV tem
+  return mascara;
+}
+
+// O inverso: os sete interruptores -> a lista canonica do web. `mascara` em
+// bits na ordem do PosterTela. Escreve "none" quando nenhuma fica.
+void ajustes_poster_telas_texto(int mascara, char *dst, size_t tam) {
+  static const int BITS[] = { 0, 1, 2, 3, 4, 5, 6 };
+  size_t w = 0;
+  int bit;
+  dst[0] = 0;
+  for (bit = 0; bit < 7; bit++) {
+    if (!(mascara & (1 << BITS[bit]))) continue;
+    if (w) { w += (size_t)snprintf(dst + w, tam - w, ","); }
+    w += (size_t)snprintf(dst + w, tam - w, "%s", PP_TELA_CHAVES[bit]);
+  }
+  if (!w) snprintf(dst, tam, "none");
 }
 
 // #187: o registro dizia so "tmdb language=ko-KR" no Guia, e nada dizia DE
@@ -6271,6 +6329,27 @@ int ajustes_aplicar_blob(const char *json) {
     if (novo != valor[i]) { valor[i] = novo; mudou++; }
   }
 
+  // S129: a lista de telas dos pôsteres (a chave unica do web) -> os sete
+  // interruptores locais. Ausente mantem o que a TV tem (o import do web
+  // tambem so aplica chaves presentes).
+  {
+    char lista[256];
+    if (textoCruDoBlob(web, web + strlen(web), "custom_poster_enabled_screens",
+                       lista, sizeof lista)) {
+      int telas = ajustes_poster_telas_da_conta(lista);
+      if (telas >= 0 && telas != ajustes_poster_telas()) {
+        int bit;
+        static const int OPS[] = { AJ_PP_TELA_HOME, AJ_PP_TELA_CW, AJ_PP_TELA_COLECOES,
+                                   AJ_PP_TELA_BIBLIOTECA, AJ_PP_TELA_BUSCA,
+                                   AJ_PP_TELA_DETALHE, AJ_PP_TELA_RECOMENDA };
+        for (bit = 0; bit < 7; bit++)
+          valor[OPS[bit]] = (telas & (1 << bit)) ? 0 : 1;   // V_LIGA: 0 = Ligado
+        posterprov_telas(telas);
+        mudou++;
+        reconhecidas++;
+      }
+    }
+  }
   if (mudou) gravar();   // o que veio da conta tem de sobreviver ao arranque
   // Registra SEMPRE, inclusive zero. "Nenhuma linha no log" tem duas leituras
   // opostas — o blob nao foi aplicado, ou foi aplicado e ja estava tudo igual —
@@ -7075,7 +7154,7 @@ static int textoDoValor(int op, const char *vi, const char *vf,
 typedef struct { const char *vi, *vf; char texto[160]; } Troca;
 
 static int ajustesMesclarWeb(const char *base, char **saida) {
-  Troca troca[AJ_N];
+  Troca troca[AJ_N + 1];
   int n = 0, i, j;
   const char *fim, *p;
   char *out;
@@ -7134,6 +7213,32 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
         !strncmp(vi, troca[n].texto, strlen(troca[n].texto))) continue;
     troca[n].vi = vi; troca[n].vf = vf;
     n++;
+  }
+  // S129: custom_poster_enabled_screens e UMA chave do web para as sete
+  // telas locais. Se o blob a traz, a escolha da TV sobe para ela (em ordem
+  // canonica, "none" quando nenhuma fica). Ausente: chave nem sempre existe
+  // em contas antigas, e a costura so reescreve o que ja esta la.
+  {
+    char atual[256], novoT[256];
+    if (textoCruDoBlob(base, fim, "custom_poster_enabled_screens", atual, sizeof atual) &&
+        atual[0]) {
+      char aliasK[80];
+      const char *alias = "custom_poster_enabled_screens";
+      const char *vi, *vf, *ei, *ef;
+      ajustes_poster_telas_texto(ajustes_poster_telas(), novoT, sizeof novoT);
+      if (strcmp(atual, novoT) &&
+          (acharValor(base, fim, alias, &vi, &vf) ||
+           acharValor(base, fim, "customPosterEnabledScreens", &vi, &vf)) &&
+          n < AJ_N) {
+        if (*vi == '{' && acharValor(vi, vf, "value", &ei, &ef)) { vi = ei; vf = ef; }
+        if ((size_t)(vf - vi) != strlen(novoT) || strncmp(vi, novoT, strlen(novoT))) {
+          snprintf(troca[n].texto, sizeof troca[n].texto, "%s", novoT);
+          troca[n].vi = vi; troca[n].vf = vf;
+          n++;
+        }
+      }
+      (void)aliasK;
+    }
   }
 #ifdef NV_TPK_NUVIO_HOME
   if (!n) {

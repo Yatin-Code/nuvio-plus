@@ -189,6 +189,22 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"trailer_settings\":{"
       "\"trailer_delay_seconds\":{\"type\":\"number\",\"value\":12}}}}");
     check(valor[AJ_DET_TRAILER_ESPERA] == 12, "trailer_delay_seconds 12 reaches the detail wait");
+    // S129: a lista de telas dos pôsteres (uma chave do web) desce para os
+    // sete interruptores; "none" desliga todos.
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"custom_poster_enabled_screens\":{\"type\":\"string\",\"value\":\"home,search\"}}}}");
+    check(valor[AJ_PP_TELA_HOME] == 0 && valor[AJ_PP_TELA_BUSCA] == 0 &&
+          valor[AJ_PP_TELA_CW] == 1 && valor[AJ_PP_TELA_DETALHE] == 1,
+          "custom_poster_enabled_screens drives the seven screen toggles");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"custom_poster_enabled_screens\":{\"type\":\"string\",\"value\":\"none\"}}}}");
+    check(valor[AJ_PP_TELA_HOME] == 1 && valor[AJ_PP_TELA_BUSCA] == 1,
+          "\"none\" turns every poster screen off");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"custom_poster_enabled_screens\":{\"type\":\"string\",\"value\":"
+      "\"continue_watching,collections,library,search,details,tv_recommendations\"}}}}");
+    check(valor[AJ_PP_TELA_CW] == 0 && valor[AJ_PP_TELA_HOME] == 1,
+          "a missing screen in the list stays off");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"
