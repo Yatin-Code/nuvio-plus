@@ -13,7 +13,11 @@ typedef struct { uint8_t b[512]; size_t n; } Buf;
 static void u8(Buf *o, int v) { o->b[o->n++] = (uint8_t)v; }
 static void u16(Buf *o, int v) { u8(o, v >> 8); u8(o, v); }
 static void seg(Buf *o, int tipo, const uint8_t *d, size_t n) {
-  u8(o, tipo); u16(o, (int)n); memcpy(o->b + o->n, d, n); o->n += n;
+  u8(o, tipo); u16(o, (int)n);
+  // Os segmentos de fim de PCS vem com d=NULL, n=0: memcpy com fonte nula e
+  // UB mesmo com n 0 (UBSan aponta). Nada a copiar, nada a fazer.
+  if (n) memcpy(o->b + o->n, d, n);
+  o->n += n;
 }
 
 // PCS: tela 1920x1080, estado de composicao `estado`, `n` objetos (0 ou 1).

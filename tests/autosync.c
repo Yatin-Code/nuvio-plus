@@ -376,5 +376,6 @@ int main(void) {
   legenda_documento_liberar(sparse);legenda_documento_liberar(stale);legenda_documento_liberar(far);
   legenda_documento_liberar(p);legenda_documento_liberar(q);
   legenda_documento_liberar(noise);
+  legenda_documento_liberar(ruido);
   printf("autosync: %d corpus/state/parser checks passed\n",casos);return 0;
 }

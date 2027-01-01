@@ -172,6 +172,11 @@ static void montar(void) {
   { Buf t = {0}; tam8(&t, f.n - segIniL); memcpy(f.b + lenPos, t.b, 8); free(t.b); }
   arq = f.b; arqN = f.n;
   free(enche);
+  // Os Bufs auxiliares ja foram todos copiados para `f` (mestre/bytes acima);
+  // solta-los aqui fecha o relatorio do LeakSanitizer (o arquivo montado fica
+  // em `arq`, dono = main, que solta no fim da prova).
+  free(ebml.b); free(info.b); free(seekHead.b); free(tracks.b);
+  free(v.b); free(s.b); free(cues.b); free(lista.b); free(clusters.b);
 }
 
 // --- rede local --------------------------------------------------------------
@@ -550,5 +555,6 @@ int main(int argc, char **argv) {
   dados_iniciar(".");
   r = janela ? provaJanela() : ritmo ? provaRitmo() : provaPadrao();
   puts(r ? "mkvass_alem_teto: FALHOU" : "mkvass_alem_teto: ok");
+  free(arq);
   return r;
 }

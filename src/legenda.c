@@ -5,6 +5,7 @@
 #include "rede.h"
 #include "idioma.h"
 #include "ajustes.h"
+#include "perfisessao.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -18,6 +19,18 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static LegendaCue *cues;
 static int nCues, ligada;
 static unsigned geracao;
+
+// Vinculos opcionais para os fixtures isolados de legenda (autosync*, mkvass*,
+// legenda*): eles compilam legenda.c sem a familia legzip/legsdh/ajustes. O
+// app (src/*.c juntos) tem os quatro fortes; sem o modulo, o caminho salta —
+// zip nao extraido, filtro SDH desligado (o padrao do web). Mesmo padrao do
+// desc_loc_apagar fraco em ajustes.c.
+extern int legzip_extrair(const unsigned char *dados, size_t n, int temporada, int episodio,
+                          unsigned char **saida, size_t *nSaida,
+                          char *nome, size_t tamNome, LegZipResultado *motivo) NV_PERFIL_OPCIONAL;
+extern char *legsdh_texto(const char *entrada) NV_PERFIL_OPCIONAL;
+extern char *legsdh_ass(const char *entrada) NV_PERFIL_OPCIONAL;
+extern int ajustes_leg_sdh(void) NV_PERFIL_OPCIONAL;
 // O EPISODIO EM REPRODUCAO, para o zip de legendas escolher a entrada certa
 // (legenda_episodio; -1 = filme/desconhecido, cai na maior entrada).
 static int epTempCtx = -1, epEpCtx = -1;
@@ -787,7 +800,7 @@ static void *baixar(void *u) {
   // legenda do EPISODIO EM REPRODUCAO vence (ou a maior). Nao e arquivo: o
   // corpo segue como veio; e arquivo sem legenda utilizavel: cai no caminho de
   // falha de sempre.
-  if (bruto && nb > 4) {
+  if (bruto && nb > 4 && legzip_extrair) {
     unsigned char *zipSaida = NULL; size_t zipN = 0;
     char zipNome[200]; LegZipResultado motivo = LEGZIP_NAO_ARQUIVO;
     int rz = legzip_extrair((const unsigned char *)bruto, (size_t)nb, legTemp, legEp,
@@ -809,7 +822,7 @@ static void *baixar(void *u) {
   // no web — o ARQUIVO ASS e reescrito inteiro (so o campo Text) e as legendas
   // de cue levam o filtro por texto. O ajuste desligado (padrao do web) não
   // toca em nada.
-  if (bruto && ajustes_leg_sdh()) {
+  if (bruto && ajustes_leg_sdh && legsdh_ass && ajustes_leg_sdh()) {
     if (legenda_eh_ass(bruto)) {
       char *limpo = legsdh_ass(bruto);
       free(bruto);
@@ -827,7 +840,7 @@ static void *baixar(void *u) {
   // S230: nas legendas de CUE (o caminho nativo do web), o filtro sai por
   // texto de cue e os cues que ficarem vazios caem fora — o mesmo
   // activeCues.map(...).filter(...) do web. O ASS ja foi reescrito acima.
-  if (!ass && n > 0 && ajustes_leg_sdh()) {
+  if (!ass && n > 0 && ajustes_leg_sdh && legsdh_texto && ajustes_leg_sdh()) {
     int w = 0, k;
     for (k = 0; k < n; k++) {
       char *limpo = legsdh_texto(v[k].texto);
