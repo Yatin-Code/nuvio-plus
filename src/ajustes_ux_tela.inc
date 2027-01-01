@@ -248,7 +248,7 @@ static const Item TELA[] = {
       OPC(AJ_PP_TELA_BIBLIOTECA), OPC(AJ_PP_TELA_BUSCA), OPC(AJ_PP_TELA_DETALHE),
       OPC(AJ_PP_TELA_RECOMENDA), OPC(AJ_PP_LIMPAR),
     ROT("Trailers"),
-      OPC(AJ_HERO_TRAILER_ESPERA), OPC(AJ_TRAILER_QUAL), OPC(AJ_TRAILER_ASPECTO),
+      OPC(AJ_HERO_TRAILER_ESPERA), OPC(AJ_DET_TRAILER_ESPERA), OPC(AJ_TRAILER_QUAL), OPC(AJ_TRAILER_ASPECTO),
 
   // ---- CONTA E SISTEMA -----------------------------------------------------------
   SEC("Conta e serviços", "Perfil, sincronização, Trakt, Simkl e avisos", "aj_user-round"),

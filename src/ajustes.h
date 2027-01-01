@@ -509,7 +509,10 @@ int   ajustes_col_arte_conta(void);
 // Selos da folha de fontes em peca colorida por tipo (#198). Padrao ligado.
 int   ajustes_selos_coloridos(void);
 int   ajustes_trailer_som(void);         // UM ajuste de som para todo trailer que toca sozinho (Samsung .wgt sempre mudo)
-Uint32 ajustes_trailer_hero_espera_ms(void); // repouso no titulo antes do trailer do destaque
+Uint32 ajustes_trailer_hero_espera_ms(void);
+// S139: a espera do trailer na pagina de titulo, em ms (trailerDelaySeconds
+// do web, 3-15 s, padrao 7).
+Uint32 ajustes_det_trailer_espera_ms(void); // S139: repouso na pagina do titulo antes do trailer autoplay
 int   ajustes_trailer_qualidade(void); // teto em linhas (1080/720/480); 0 = a maior
 const char *ajustes_trailer_audio(void);  // "" auto (idioma da UI), "~" original, ou codigo ISO
 int   ajustes_trailer_fonte(void);     // TRF_* de trailerfonte.h; 0 = automatico

@@ -4555,7 +4555,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     artehero_logo_sessao_iniciar(cat_item(idx));
   }
   // TRAILER AUTOMATICO, mudo, no lugar da arte (dono, 20/09/2026: "trailer
-  // autoplay direto na interface"). Comeca NV_TRAILER_ESPERA_MS depois de a
+  // autoplay direto na interface"). Comeca ajustes_det_trailer_espera_ms() depois de a
   // pagina assentar, uma vez por abertura, e so enquanto a pagina esta no
   // topo com o heroi a mostra: rolar, abrir uma ficha, um menu ou sair fecha
   // o video e a arte volta. Em tela cheia (botao) a regra e outra: so o
@@ -4580,7 +4580,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     if (trailer_aberto() && !trailer_cheia() && !topo) trailer_fechar();
     if (saindo && trailer_aberto()) trailer_fechar();
     if (!trailer_aberto() && !trailerTentado && trailerDesde && topo &&
-        agora - trailerDesde >= NV_TRAILER_ESPERA_MS &&
+        agora - trailerDesde >= ajustes_det_trailer_espera_ms() &&
         ajustes_trailer_auto()) {
       int qual = 0;
       const char *u = trailerFonte(0, &qual, 0);

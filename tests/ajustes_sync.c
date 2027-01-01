@@ -178,6 +178,25 @@ int main(int argc, char **argv) {
     check(pushes == 0 && !strcmp(saved, cloud), "fresh/default login cannot overwrite populated cloud");
     if (failPull) { failPull = 0; cycle(); }
     check(valor[AJ_HERO] == 1 && pushes == 0, "cloud applies before any push, including retry");
+    // T071 + S139: os nomes das secoes layout/trailer chegam pelos mesmos
+    // caminhos (a busca corre o documento inteiro, o valor vem embrulhado).
+    // V_LIGA: blob false = Desligado = 1.
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"modern_sidebar_enabled\":{\"type\":\"boolean\",\"value\":false},"
+      "\"sidebar_collapsed_by_default\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(valor[AJ_RAIL_MODERNA] == 1, "modern_sidebar_enabled false reaches the rail toggle");
+    check(valor[AJ_RAIL] == 0, "sidebar_collapsed_by_default true collapses the rail");
+    ajustes_aplicar_blob("{\"features\":{\"trailer_settings\":{"
+      "\"trailer_delay_seconds\":{\"type\":\"number\",\"value\":12}}}}");
+    check(valor[AJ_DET_TRAILER_ESPERA] == 12, "trailer_delay_seconds 12 reaches the detail wait");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"
+            "\"trailer_delay_seconds\":{\"type\":\"number\",\"value\":12}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"trailer_delay_seconds\":{\"type\":\"number\",\"value\":12}") &&
+            !strstr(subido, "\"value\":70"),
+            "the TV uploads trailer_delay_seconds in seconds, not deciseconds");
+      free(subido); }
     free(saved);
   }
   if (!strcmp(argv[2], "roundtrip")) {

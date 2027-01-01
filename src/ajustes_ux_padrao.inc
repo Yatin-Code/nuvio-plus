@@ -384,3 +384,4 @@
   0, 0, 0, 0, 0, 0, 0,
   0, /* S127: acao Limpar, sem valor proprio */
   1, /* S230: stripSdh padrao falso do web (V_LIGA: 1 = Desligado) */
+  7, /* S139: trailerDelaySeconds padrao 7 s do web (valor em SEGUNDOS) */

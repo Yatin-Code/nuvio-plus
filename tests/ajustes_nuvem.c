@@ -151,16 +151,7 @@ static int recoveryStage(const char *dir, const char *stage) {
       // Partial blobs never reset missing shared/device keys or stores.
       ajustes_aplicar_blob("{\"features\":{\"hero_section_enabled\":true}}");
       check(valor[AJ_RESOLUCAO] == RES_4K && valor[AJ_IDIOMA] == 4, "partial blob preserves absent keys");
-      // T071: os apelidos da secao layout_settings — os nomes do web que o
-      // camelParaSnake da TV nao produz. V_LIGA: blob false = Desligado = 1.
-      ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
-        "\"modern_sidebar_enabled\":{\"type\":\"boolean\",\"value\":false},"
-        "\"sidebar_collapsed_by_default\":{\"type\":\"boolean\",\"value\":true},"
-        "\"modern_sidebar_blur_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
-      check(valor[AJ_RAIL_MODERNA] == 1, "modern_sidebar_enabled false reaches the rail toggle");
-      check(valor[AJ_RAIL] == 0, "sidebar_collapsed_by_default true collapses the rail");
-      // AJ_RAIL_BLUR nao participa: o custo do blur e da GPU desta TV
-      // (somenteDesteAparelho), o blob nunca o toca.
+
       sessao_sair(); sync_esquecer_usuario();
       memcpy(valor, valorPadrao, sizeof valor); login(); cycle();
       check(valor[AJ_RESOLUCAO] == RES_4K && valor[AJ_IDIOMA] == 4, "logout/login restores same TV");

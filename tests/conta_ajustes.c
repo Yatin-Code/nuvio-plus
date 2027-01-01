@@ -133,7 +133,7 @@ int main(void) {
       "\"poster_card_width_dp\":{\"type\":\"int\",\"value\":132},"
       "\"continue_watching_card_style\":{\"type\":\"string\",\"value\":\"WIDE\"}}}}");
     n = ajustes_mesclar_blob(BASE, &saida);
-    confere("three web keys plus portable section", n, 4);
+    confere("three web keys plus portable section", n, 5);
     if (saida) {
       confere("booleano local sobe",
               strstr(saida, "\"hero_section_enabled\":{\"type\":\"boolean\",\"value\":true}") != NULL, 1);
@@ -161,7 +161,7 @@ int main(void) {
     n = ajustes_mesclar_blob(
       "{\"features\":{\"layout_settings\":{"
       "\"hero_section_enabled\":{\"type\":\"boolean\",\"value\":true}}}}", &saida);
-    confere("portable section seeded", n, 1);
+    confere("portable section seeded", n, 2);
     char *same = NULL;
     confere("same complete snapshot needs no push", ajustes_mesclar_blob(saida, &same), 0);
     confere("no duplicate output", same == NULL, 1);
@@ -178,7 +178,7 @@ int main(void) {
       "{\"features\":{\"layout_settings\":{"
       "\"resolucaoUi\":{\"type\":\"int\",\"value\":0},"
       "\"texturas_mb\":{\"type\":\"int\",\"value\":0}}}}", &saida);
-    confere("only portable section added", n, 1);
+    confere("only portable section added", n, 2);
     confere("device value untouched", saida && strstr(saida, "\"resolucaoUi\":{\"type\":\"int\",\"value\":0}") != NULL, 1);
     free(saida); }
 
@@ -217,14 +217,14 @@ int main(void) {
     // O ultimo caso deixou No card: true da conta mantem o modo; sobe true.
     ajustes_aplicar_blob(CONTA_LIGADO);
     confere("conta true mantem No card", ajustes_trailer_cartaz(), AJ_TRAILER_CARTAZ_CARD);
-    confere("card mode plus portable section", ajustes_mesclar_blob(CONTA_DESLIGADO, &saida), 2);
+    confere("card mode plus portable section", ajustes_mesclar_blob(CONTA_DESLIGADO, &saida), 3);
     confere("  e o valor e true", saida && strstr(saida, "\"value\":true") != NULL, 1);
     free(saida); saida = NULL;
     ajustes_aplicar_blob(CONTA_DESLIGADO);
     confere("conta false -> Desligado", ajustes_trailer_cartaz(), AJ_TRAILER_CARTAZ_DESLIGADO);
     ajustes_aplicar_blob(CONTA_LIGADO);
     confere("conta true sobre Desligado -> Tela cheia", ajustes_trailer_cartaz(), AJ_TRAILER_CARTAZ_CHEIA);
-    confere("same web trailer seeds portable section", ajustes_mesclar_blob(CONTA_LIGADO, &saida), 1);
+    confere("same web trailer seeds portable section", ajustes_mesclar_blob(CONTA_LIGADO, &saida), 2);
     free(saida);
     unlink(cam); rmdir(dir); }
 
@@ -251,7 +251,7 @@ int main(void) {
     ajustes_aplicar_blob(CONTA_JADE);
     confere("JADE da conta nao desfaz o dinamico", ajustes_cor_viva(), 1);
     n = ajustes_mesclar_blob(CONTA_JADE, &saida);
-    confere("dynamic theme stored in C section", n, 1);
+    confere("dynamic theme stored in C section", n, 2);
     confere("web JADE preserved", saida && strstr(saida, "\"value\":\"JADE\"") != NULL, 1);
     free(saida); saida = NULL;
     // Tema FIXO aqui: a conta volta a mandar, e a subida volta a valer.
@@ -266,7 +266,7 @@ int main(void) {
     n = ajustes_mesclar_blob(
       "{\"features\":{\"theme_settings\":{"
       "\"selected_theme\":{\"type\":\"string\",\"value\":\"OCEAN\"}}}}", &saida);
-    confere("fixed web theme plus portable section", n, 2);
+    confere("fixed web theme plus portable section", n, 3);
     confere("...como JADE", saida && strstr(saida, "\"value\":\"JADE\"") != NULL, 1);
     free(saida);
     snprintf(cam, sizeof cam, "rm -rf '%s'", dir);

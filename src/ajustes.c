@@ -769,6 +769,12 @@ typedef enum {
   // roda na legenda baixada. LOCAL: a ponte com a secao player do blob fica
   // para o lote de sincronizacao (T071). Append-only.
   AJ_LEG_SDH,
+  // S139: a espera do trailer na PAGINA DE TITULO (o web:
+  // PlayerSettingsStore.trailerDelaySeconds, 3-15 s, padrao 7 — o slider e de
+  // segundos inteiros, entao o valor nativo tambem e). Portavel: a CHAVE
+  // "trailerDelaySeconds" converte para trailer_delay_seconds, a chave exata
+  // da secao trailer do blob. Append-only.
+  AJ_DET_TRAILER_ESPERA,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1977,6 +1983,7 @@ static const Opcao OPCOES[AJ_N] = {
   // S230: remover as marcas SDH do texto da legenda (o web traz no estilo da
   // legenda; aqui o filtro roda na legenda baixada, em legsdh.c).
   ESC("Legendas sem marcas de surdos", V_LIGA, 2),
+  NUM("Espera do trailer na página do título", 3, 15, 1, " s"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2326,6 +2333,7 @@ static const char *CHAVE[] = {
   // S230: LOCAL e SEM o "-" (sobrevive ao fechamento); a ponte com a secao
   // player do blob fica para o lote de sincronizacao (T071).
   "legSdhLocal",
+  "trailerDelaySeconds",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3789,6 +3797,15 @@ void ajustes_definir_ocultar_nao_lancados(int ligado) {
 int ajustes_ratings_fonte(void) { return valor[AJ_RATINGS_FONTE]; }
 // S230: tirar as marcas de surdos da legenda (legsdh.c). Padrao do web: OFF.
 int ajustes_leg_sdh(void) { return lig(AJ_LEG_SDH); }
+// S139: a espera do trailer na pagina de titulo, em ms (o web:
+// trailerDelaySeconds 3-15 s, padrao 7 — valor nativo em SEGUNDOS).
+Uint32 ajustes_det_trailer_espera_ms(void) {
+  const Opcao *o = &OPCOES[AJ_DET_TRAILER_ESPERA];
+  int v = valor[AJ_DET_TRAILER_ESPERA];
+  if (v < o->min) v = o->min;
+  if (v > o->max) v = o->max;
+  return (Uint32)v * 1000u;
+}
 
 // T065: o bitmask das telas em que o pôster do provedor vale, na ordem do
 // PosterTela do posterprov.h. V_LIGA: valor 0 = Ligado.
@@ -6309,6 +6326,9 @@ static int somenteDesteAparelho(int op) {
   // como o classico (modern_poster_labels_enabled, profileSettingsSyncFeature-
   // layout-settings.js), entao sobe e desce como AJ_ROTULOS, nao como local.
   if (op == AJ_ROTULOS_MODERNO) return 0;
+  // S139: a espera do trailer da pagina de titulo e escolha do web
+  // (trailer_delay_seconds), nao desta TV.
+  if (op == AJ_DET_TRAILER_ESPERA) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
