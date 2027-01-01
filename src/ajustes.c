@@ -761,6 +761,9 @@ typedef enum {
   AJ_PP_TELA_BUSCA,      // search (e o spotlight do microfone)
   AJ_PP_TELA_DETALHE,    // details
   AJ_PP_TELA_RECOMENDA,  // tv_recommendations (descobrir)
+  // S127: o "Limpar" do web (layout:customPosterClear) — um clique esvazia a
+  // secao e volta as telas ao padrao. ACAO, nada grava de valor proprio.
+  AJ_PP_LIMPAR,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1965,6 +1968,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Pôsteres: na busca",           V_LIGA, 2),
   ESC("Pôsteres: na página do título", V_LIGA, 2),
   ESC("Pôsteres: nas recomendações",  V_LIGA, 2),
+  ACAO("Limpar pôsteres personalizados"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2310,6 +2314,7 @@ static const char *CHAVE[] = {
   "ppTelaHomeLocal", "ppTelaCwLocal", "ppTelaColecoesLocal",
   "ppTelaBibliotecaLocal", "ppTelaBuscaLocal", "ppTelaDetalheLocal",
   "ppTelaRecomendaLocal",
+  "-ppLimpar",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -5725,6 +5730,19 @@ static void pstAtivar(int op) {
     case AJ_POSTER_TESTAR:
       pstTesteIniciar();
       break;
+    case AJ_PP_LIMPAR:
+      // S127 (layout:customPosterClear do web): um clique volta a secao ao
+      // estado de fabrica — os cinco campos vazios (pstSalvar apaga o
+      // posteres.txt), o provedor DESLIGADO e as sete telas LIGADAS.
+      pstInst[0] = pstToken[0] = pstExtra[0] = pstChave[0] = pstModelo[0] = 0;
+      valor[AJ_POSTER_PROV] = PP_DESLIGADO;
+      valor[AJ_PP_TELA_HOME] = valor[AJ_PP_TELA_CW] = valor[AJ_PP_TELA_COLECOES] = 0;
+      valor[AJ_PP_TELA_BIBLIOTECA] = valor[AJ_PP_TELA_BUSCA] = 0;
+      valor[AJ_PP_TELA_DETALHE] = valor[AJ_PP_TELA_RECOMENDA] = 0;
+      pstSalvar();
+      pstAplicar();
+      AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+      break;
   }
 }
 #ifdef AJUSTES_TESTE
@@ -5737,6 +5755,8 @@ const char *ajustes_teste_poster_aviso(void) { return uxAviso; }
 void ajustes_teste_poster_definir(int campo, const char *texto) {
   pstDefinir(AJ_POSTER_INST + campo, texto);
 }
+// S127: o Limpar pelo caminho de verdade (pstAtivar e estatico).
+void ajustes_teste_poster_limpar(void) { pstAtivar(AJ_PP_LIMPAR); }
 int ajustes_teste_poster_modelo(const char *colado, char *lido, size_t n) {
   valor[AJ_POSTER_PROV] = PP_MODELO;
   pstAtivar(AJ_POSTER_MODELO);

@@ -83,6 +83,28 @@ int main(int argc,char **argv) {
     clicar(ajIptvToqueEscolher,0);assert(!uxCategorias[0].oculta);quadro();clicar(ajToqueCancelar,0);
     assert(!uxEditor && fixture[0].oculta && saves==1);fixture[0].oculta=0;saves=0;
   }
+  // S127 (layout:customPosterClear): um clique volta a secao de pôsteres ao
+  // estado de fabrica — campos vazios (posteres.txt apagado), provedor
+  // DESLIGADO e as sete telas LIGADAS (o padrao do web).
+  {
+    #include "posterprov.h"
+    pstDefinir(AJ_POSTER_CHAVE, "FAKE");
+    pstDefinir(AJ_POSTER_MODELO, "https://p.invalid/{type}/{imdb}.jpg");
+    valor[AJ_POSTER_PROV] = PP_MODELO;
+    pstAplicar();
+    valor[AJ_PP_TELA_HOME] = 1;            // V_LIGA: 1 = Desligado
+    pstAplicar();
+    assert(posterprov_cfg()->prov == PP_MODELO && posterprov_cfg()->chave[0]);
+    assert(!(posterprov_telas_ligadas() & (1 << PP_T_HOME)));
+    pstAtivar(AJ_PP_LIMPAR);
+    assert(posterprov_cfg()->prov == PP_DESLIGADO);
+    assert(!posterprov_cfg()->chave[0] && !posterprov_cfg()->modelo[0]);
+    assert(posterprov_telas_ligadas() == ((1 << PP_T_HOME) | (1 << PP_T_CW) |
+        (1 << PP_T_COLECOES) | (1 << PP_T_BIBLIOTECA) | (1 << PP_T_BUSCA) |
+        (1 << PP_T_DETALHE) | (1 << PP_T_RECOMENDA)));
+    assert(!dados_ler("posteres.txt"));
+    puts("ok   limpar posteres: campos vazios, provedor desligado, telas de volta");
+  }
   tex_encerrar();txt_encerrar();gfx_encerrar();SDL_GL_DeleteContext(gl);SDL_DestroyWindow(win);SDL_Quit();
   puts("PASS: actual renderer/pointer targets in portrait and TV layout, 100/150% Settings scale; row/Confirm/Cancel and footer separation");
 }

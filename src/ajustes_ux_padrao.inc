@@ -382,3 +382,4 @@
   /* T065: as sete telas dos pôsteres personalizados. V_LIGA: 0 = Ligado —
    * e o padrao do web (customPosterEnabledScreens com TODAS). */
   0, 0, 0, 0, 0, 0, 0,
+  0, /* S127: acao Limpar, sem valor proprio */
