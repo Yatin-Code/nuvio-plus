@@ -248,6 +248,13 @@ static int menuNuvioCompacto(void) {
 }
 int menu_nuvio_sidebar(void) { return menu_nuvio_home() || menuNuvioCompacto(); }
 
+// T192: "Hide Floating Pill" — com a rail moderna e collapseSidebar, a pilula
+// fechada some e o painel fica (o shell do web nasce sem .modern-sidebar-pill
+// e com os itens). O Left na home continua abrindo o painel.
+int menu_nuvio_pilula_escondida(void) {
+  return menuNuvioCompacto() && ajustes_pilula_escondida();
+}
+
 // ROOT_SIDEBAR_ITEMS de sidebarNavigationHelpers-01, com Descobrir opcional.
 static const int nuvioRotas[] = {
   MENU_INICIO, MENU_EXPLORAR, MENU_BUSCAR, MENU_BIBLIOTECA, MENU_AGENDA, MENU_AJUSTES
@@ -502,7 +509,7 @@ static void desenhaMenuNuvioCompacto(void) {
   const GfxRect perfil = { NV_NUVIO(68), NV_NUVIO(89), NV_NUVIO(336), NV_NUVIO(108) };
   const ContaPerfil *ativo = perfis_item_ativo();
 
-  if (e < 0.999f) {
+  if (e < 0.999f && !menu_nuvio_pilula_escondida()) {
     GfxRect chip = { botao.x + NV_NUVIO(12), botao.y + NV_NUVIO(10),
                      NV_NUVIO(68), NV_NUVIO(68) };
     GfxRect desenho = { chip.x + NV_NUVIO(16), chip.y + NV_NUVIO(16),

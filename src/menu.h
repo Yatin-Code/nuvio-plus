@@ -149,6 +149,9 @@ void menu_evento(const SDL_Event *e);
 #ifdef NV_TPK_NUVIO_HOME
 int menu_nuvio_home(void);
 int menu_nuvio_sidebar(void);
+// T192: 1 quando a pilula fechada da rail moderna esta escondida ("Hide
+// Floating Pill" — collapseSidebar com a rail moderna). O painel continua.
+int menu_nuvio_pilula_escondida(void);
 void menu_abrir_por_voltar(void);
 int menu_pediu_sair_home(void);
 #endif

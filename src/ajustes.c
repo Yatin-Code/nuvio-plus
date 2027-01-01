@@ -3660,6 +3660,13 @@ int ajustes_rail_recolhida(void) {
   if (ajRetrato()) return 1;
   return ajustes_rail_moderna() ? 0 : lig(AJ_RAIL);
 }
+// T192: com a rail moderna o MESMO ajuste vira "Hide Floating Pill" — some so
+// a pilula fechada, o painel continua (o web renderiza o shell sem a pilula e
+// com os itens). A rail fixa legada nao tem pilula: fica o recolhimento de
+// cima.
+int ajustes_pilula_escondida(void) {
+  return ajustes_rail_moderna() && lig(AJ_RAIL);
+}
 int ajustes_rail_moderna_blur(void)   { return lig(AJ_RAIL_BLUR); }
 int ajustes_hero_ligado(void)         { return lig(AJ_HERO); }
 int ajustes_hero_genero(void) { return lig(AJ_HERO_GENERO); }

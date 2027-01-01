@@ -8,6 +8,7 @@
 #define ajustes_menu_topo nuvio_test_topo
 #define ajustes_rail_recolhida nuvio_test_recolhida
 #define ajustes_rail_moderna nuvio_test_modern_sidebar
+#define ajustes_pilula_escondida nuvio_test_pilula
 #define ajustes_home_layout_classico_oficial nuvio_test_classico
 #define ajustes_home_layout_grid_oficial nuvio_test_grid
 #define perfis_item_ativo nuvio_test_perfil
@@ -31,6 +32,8 @@ static int layoutTeste = HOME_LAYOUT_MODERNA, topoTeste, recolhidaTeste, naHomeT
 int nuvio_test_layout(void) { return layoutTeste; }
 int nuvio_test_topo(void) { return topoTeste; }
 static int compactaTeste, classicoTeste, gridTeste, discoverTeste, agendaTeste;
+static int pilulaTeste;
+int nuvio_test_pilula(void) { return pilulaTeste; }
 int nuvio_test_agenda(void) { return agendaTeste; }
 int nuvio_test_discover(void) { return discoverTeste; }
 int nuvio_test_recolhida(void) { return recolhidaTeste; }
@@ -217,6 +220,19 @@ int main(void) {
   naHomeTeste = 0;
   agendaTeste = 1;
   assert(!menu_nuvio_home() && mostra(MENU_AGENDA));
+
+  // T192 (sidebarHideFloatingPill.test.mjs): com a rail moderna o ajuste vira
+  // "Hide Floating Pill" — some so a pilula fechada, o painel fica; fora da
+  // rail moderna o ajuste segue recolhendo a rail fixa legada.
+  naHomeTeste = 1; agendaTeste = 0;
+  compactaTeste = 1; pilulaTeste = 0;
+  assert(menuNuvioCompacto() && !menu_nuvio_pilula_escondida());  // pilula mostrada
+  pilulaTeste = 1;
+  assert(menu_nuvio_pilula_escondida());    // pilula removida, painel segue
+  compactaTeste = 0;
+  assert(!menu_nuvio_pilula_escondida());   // rail legada: nunca e a pilula
+  compactaTeste = 1; pilulaTeste = 0;
+  puts("ok hide floating pill: pilula some com a rail moderna, painel fica");
 
   puts("PASS nuvio sidebar: stock order, 144/392px rail, Right and Back return, OK selects");
   return 0;

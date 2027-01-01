@@ -330,7 +330,11 @@ void  ajustes_livetv_aplicar_proxy(int ligado);   // proxy de TS da Live TV (pro
 void  ajustes_livetv_aplicar_modo(int modo);
 
 // --- LAYOUT: estrutura da home ----------------------------------------------
-int   ajustes_rail_recolhida(void);     // collapseSidebar
+int   ajustes_rail_recolhida(void);     // collapseSidebar (rail fixa: recolhe)
+// collapseSidebar COM a rail moderna: o "Hide Floating Pill" do web — some so
+// a pilula, o painel fica (e o ajuste continua valendo, normalizeLayout do
+// web nao zera mais). Fora da rail moderna nao tem pilula flutuante.
+int   ajustes_pilula_escondida(void);
 // #461: 1 = o menu e uma barra no topo (menu.c), sem rail na esquerda. 0 no
 // layout Dinamica e no telefone em retrato.
 int   ajustes_menu_topo(void);
