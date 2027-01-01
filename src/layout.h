@@ -783,7 +783,7 @@ extern float nv_cor_superficie_viva[3];
 #define NV_MOLA_SCROLL    8.0f
 // Quanto a pagina de titulo espera, assentada e no topo, antes de trocar a
 // arte pelo trailer mudo (trailer.h). Tempo de ler o titulo e a sinopse.
-#define NV_TRAILER_ESPERA_MS 2500
+#define NV_TRAILER_ESPERA_MS 2500   // S139: substituido por ajustes_det_trailer_espera_ms(); mantido para quem ainda compila com ele
 // Prazo para o trailer automatico da pagina de titulo produzir `playing` antes
 // de a pagina desistir da fonte e tentar a proxima (Apple -> YouTube). Medido
 // no emulador Tizen 10: a playlist de midia de uma variante da Apple toca em
