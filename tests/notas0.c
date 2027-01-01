@@ -4,6 +4,8 @@
 // ainda tem de encher notas[EX_TRAKT] (era 0/11 com so "so uma fonte tem nota"
 // no cartao). Rede falsa por macro (NV_EXTRAS_TESTE), sem libcurl.
 #include "../src/extras.h"
+#include "../src/rede.h"
+#include "../src/catalogo.h"
 #include "../src/vistoep.h"
 #include "../src/streams.h"
 #include <assert.h>
@@ -104,6 +106,17 @@ static char *dupstr(const char *s) {
   return r;
 }
 static int mdbOk = 1, traktOk = 1;
+static char urlsMdb[16][160];
+static int nUrlsMdb;
+static void anotaMdb(const char *url) {
+  if (nUrlsMdb < 16) snprintf(urlsMdb[nUrlsMdb++], sizeof urlsMdb[0], "%s", url);
+}
+static int pediuKitsu(void) {
+  int i;
+  for (i = 0; i < nUrlsMdb; i++)
+    if (strstr(urlsMdb[i], "kitsu")) return 1;
+  return 0;
+}
 char *rede_baixar_com_teste(const char *url, int seg, const char *const *cab) {
   (void)seg; (void)cab;
   if (strstr(url, "api.trakt.tv")) {
@@ -117,12 +130,24 @@ char *rede_baixar_com_teste(const char *url, int seg, const char *const *cab) {
 char *rede_baixar_teste(const char *url, int seg) { (void)url; (void)seg; return NULL; }
 char *rede_baixar_st_teste(const char *url, int seg, const char *const *cab,
                            int *status) {
-  (void)url; (void)seg; (void)cab; if (status) *status = 0; return NULL;
+  (void)seg; (void)cab;
+  if (strstr(url, "api.mdblist.com")) {
+    anotaMdb(url);
+    if (mdbOk && strstr(url, "/imdb/show/tt5550001")) {
+      if (status) *status = 200;
+      return dupstr("{\"ratings\":[{\"source\":\"imdb\",\"value\":7.5}]}");
+    }
+    if (status) *status = 0;
+    return NULL;
+  }
+  if (status) *status = 0;
+  return NULL;
 }
 char *rede_postar_teste(const char *url, int seg, const char *const *cab,
                         const char *corpo) {
   (void)seg; (void)cab; (void)corpo;
   if (strstr(url, "api.mdblist.com")) {
+    anotaMdb(url);
     if (!mdbOk) return NULL;
     if (strstr(url, "/imdb"))       return dupstr("{\"rating\":6.2}");
     if (strstr(url, "/trakt"))      return dupstr("{\"rating\":66}");
@@ -132,6 +157,34 @@ char *rede_postar_teste(const char *url, int seg, const char *const *cab,
     return dupstr("{}");                     // demais fontes: sem nota
   }
   return NULL;
+}
+
+// A ficha do catalogo (metaprov_meta): so o anime kitsu tem imdb_id mapeado
+// (mapMeta do catalogRepository guarda meta.imdbId || meta.imdb_id — #5075).
+char *metaprov_meta(const char *tipo, const char *id, int seg_cine, int *prov) {
+  (void)tipo; (void)seg_cine;
+  if (prov) *prov = 0;
+  if (id && !strcmp(id, "kitsu:41370"))
+    return dupstr("{\"id\":\"kitsu:41370\",\"imdb_id\":\"tt5550001\","
+                  "\"name\":\"Teste\"}");
+  return NULL;
+}
+
+// Stubs que extras.c referencia e este binario nao liga (o teste so olha as
+// notas e os pedidos, nao a fila de arte nem o transporte pesado).
+uint64_t rede_grupo_avancar(RedeGrupo *g) { (void)g; return 0; }
+RedeGrupo *rede_grupo_criar(void) { return NULL; }
+RedeJob *rede_job_criar(RedeGrupo *g) { (void)g; return NULL; }
+void rede_job_soltar(RedeJob *j) { (void)j; }
+int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
+const CatItem *cat_item(int i) { (void)i; return NULL; }
+RedeErro rede_job_estado(RedeJob *j) { (void)j; return REDE_TRANSPORTE; }
+int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; (void)r; return -1; }
+void rede_resposta_limpar(RedeResposta *r) { (void)r; }
+const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
+                            const char *orig) {
+  (void)imdb; (void)tmdb; (void)tipo; (void)orig;
+  return "";
 }
 const char *rede_url_log(const char *url, char *dst, unsigned tam) {
   if (dst && tam) { dst[0] = 0; if (url) snprintf(dst, tam, "%.40s", url); }
@@ -177,6 +230,17 @@ int main(void) {
   usleep(500 * 1000);
   assert(!extras_nota(EX_TRAKT) && !extras_nota(EX_IMDB));
   puts("ok trakt mudo + mdblist mudo = 0 fontes, sem travar");
+
+  // 4) Item de anime (kitsu:) : a busca sai pelo imdb_id da ficha do catalogo
+  //    (resolveMediaRef do mdbListRepository.js com meta.imdbId do #5075), e
+  //    o id kitsu: nunca chega ao mdblist.
+  mdbOk = 1; traktOk = 1;
+  nUrlsMdb = 0;
+  extras_pedir("kitsu:41370", 1, 0);
+  esperarFio();
+  assert(extras_nota(EX_IMDB) == 75);      // ratings[] do GET pelo tt5550001
+  assert(!pediuKitsu());
+  puts("ok kitsu: busca pelo imdb_id da ficha, id do addon nao vai ao mdblist");
   puts("PASS notas0");
   return 0;
 }

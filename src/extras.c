@@ -20,6 +20,7 @@
 #include "linguas.h"
 extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 #include <pthread.h>
+#include <ctype.h>
 #include <stdint.h>
 #include <string.h>
 #include <strings.h>
@@ -648,12 +649,45 @@ static int publicarMdbNota(const char *id, int fonte, int cru, long tmdbId,
   return 1;
 }
 
-static int mdblistPostProvedor(const char *id, int fonte, long tmdbId, int serie) {
+// resolveMediaRef do mdbListRepository.js: o id tt vai direto; para os ids de
+// add-on de anime (kitsu:, mal:, anilist:) a ficha do catalogo traz o imdb_id
+// (mapMeta guarda meta.imdbId || meta.imdb_id — #5075) e e POR ELE que o
+// mdblist responde. Producao: metaprov_meta (com cache proprio); testes trocam
+// o simbolo.
+extern char *metaprov_meta(const char *tipo, const char *id, int seg_cine, int *prov) __attribute__((weak));
+
+static int ttPuro(const char *s) {
+  size_t i, n;
+  if (!s || s[0] != 't' || s[1] != 't') return 0;
+  n = strlen(s);
+  if (n < 3) return 0;
+  for (i = 2; i < n; i++)
+    if (!isdigit((unsigned char)s[i])) return 0;
+  return 1;
+}
+
+// O id que o mdblist entende para este titulo. `id` do catalogo continua
+// sendo a chave da publicacao; so a BUSCA troca.
+static void refMdblist(const char *id, int serie, char *dst, size_t tam) {
+  char *corpo;
+  char imdb[24] = "";
+  if (ttPuro(id)) { snprintf(dst, tam, "%s", id); return; }
+  snprintf(dst, tam, "%s", id ? id : "");   // sem mapa: mantem (como o web sem imdbId)
+  if (!id || !id[0] || !metaprov_meta) return;
+  corpo = metaprov_meta(serie ? "series" : "movie", id, 8, NULL);
+  if (!corpo) return;
+  js_texto_raiz_em(corpo, NULL, "imdb_id", imdb, sizeof imdb);
+  free(corpo);
+  if (ttPuro(imdb)) snprintf(dst, tam, "%s", imdb);
+}
+
+static int mdblistPostProvedor(const char *id, const char *refId, int fonte,
+                               long tmdbId, int serie) {
   const char *cabJ[2] = { "content-type: application/json", NULL };
   char u[300], corpoPost[80], *rp;
   double v;
   snprintf(corpoPost, sizeof corpoPost,
-           "{\"ids\":[\"%s\"],\"provider\":\"imdb\"}", id);
+           "{\"ids\":[\"%s\"],\"provider\":\"imdb\"}", refId);
   snprintf(u, sizeof u, "https://api.mdblist.com/rating/%s/%s?apikey=%s",
            serie ? "show" : "movie", FONTE[fonte], mdbChave);
   rp = rede_postar(u, 12, cabJ, corpoPost);
@@ -940,10 +974,11 @@ static void *buscar(void *arg) {
   // mdblist_enabled corta a CONSULTA — as notas que o app tem por conta
   // propria (Trakt direto, IMDb do catalogo) nao dependem desta chave.
   if (parte != 0 && mdbChave[0] && ajustes_mdblist_ligado()) {
-    char u[300], amostra[128];
+    char u[300], amostra[128], refId[24];
     int status = 0, pedidas = 0, comNota = 0;
+    refMdblist(id, serie, refId, sizeof refId);
     snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
-             serie ? "show" : "movie", id, mdbChave);
+             serie ? "show" : "movie", refId, mdbChave);
     corpo = rede_baixar_st(u, 12, NULL, &status);
     if (corpo) {
       comNota = aplicarMdblist(id, corpo, tmdbId, serie, &pedidas);
@@ -961,7 +996,7 @@ static void *buscar(void *arg) {
       for (k = 0; k < EX_NFONTES; k++) {
         if (k >= EX_METAUSER && !ajustes_nota_titulo(k)) continue;
         pedidas++;
-        if (mdblistPostProvedor(id, k, tmdbId, serie)) comNota++;
+        if (mdblistPostProvedor(id, refId, k, tmdbId, serie)) comNota++;
       }
     }
     printf("[extras] %s: mdblist pediu %d fontes, %d com nota\n",
@@ -1728,7 +1763,10 @@ static void esquecerPedido(void) {
 void extras_pedir(const char *imdb, int serie, long tmdbId) {
   char id[24];
   const char *dp;
-  if (!imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5)) { esquecerPedido(); return; }
+  // Ids de add-on com prefixo ("kitsu:41370") entram: a ficha deles traz o
+  // imdb_id que o mdblist e o Trakt entendem (refMdblist). "tmdb:" segue de
+  // fora — a colecao ja tem o caminho proprio por tmdbId.
+  if (!imdb || !imdb[0] || !strncmp(imdb, "tmdb:", 5)) { esquecerPedido(); return; }
   // Sem nenhuma fonte online nao ha o que buscar: o Trakt alimenta vistos,
   // nota, comentarios e related de sobra; a chave TMDB alimenta ficha,
   // produtoras e "Mais como este"; o MDBList alimenta as notas por fonte.
@@ -1739,7 +1777,9 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   // O campo do catalogo pode vir com episodio ("tt9737326:2:1"), que e o
   // formato que os addons de fonte usam. O Trakt so conhece o id do TITULO —
   // com o sufixo ele responde 404 e as tres abas ficavam vazias em toda serie.
-  dp = strchr(imdb, ':');
+  // Nos ids com prefixo de add-on o ':' e estrutural ("kitsu:41370"): ficam
+  // inteiros.
+  dp = imdb[0] == 't' && imdb[1] == 't' ? strchr(imdb, ':') : NULL;
   if (dp) { size_t n = (size_t)(dp - imdb);
             if (n >= sizeof id) n = sizeof id - 1;
             memcpy(id, imdb, n); id[n] = 0; }
