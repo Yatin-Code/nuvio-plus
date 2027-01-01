@@ -163,7 +163,11 @@ int p2p_escolher_lista(const char *const *nomes, const double *tams, int n,
   // SxxEyy so entra quando o addon nao disse, ou disse um que nao e video.
   if (doAddon >= 0) return doAddon;
   if (porPadrao >= 0) return porPadrao;
-  if (temporada == 0 && episodio > 0) return -1; // especial nao e o maior episodio regular
+  // T035 (selectDebridFile do web): com episodio pedido e NENHUM casamento, o
+  // web devolve null e o stream e rejeitado ("The episode was not found in
+  // this torrent") — tocar o maior video seria tocar o EPISODIO ERRADO. O
+  // fallback do maior vale so sem pedido de episodio (filme/pacote inteiro).
+  if (pad1[0]) return -1;
   return melhor;
 }
 

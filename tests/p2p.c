@@ -146,7 +146,8 @@ int main(void) {
     assert(p2p_escolher_arquivo(pack, -1, 1, 2) == 1);         // sem fileIdx: SxxEyy
     assert(p2p_escolher_arquivo(pack, 3, 1, 2) == 1);          // fileIdx e .nfo: cai no SxxEyy
     assert(p2p_escolher_arquivo(pack, -1, 0, 0) == 2);         // filme/sem padrao: o maior
-    assert(p2p_escolher_arquivo(pack, -1, 9, 9) == 2); }       // padrao que nao existe: o maior
+    // T035: padrao que nao existe no pacote rejeita (nao toca o episodio errado).
+    assert(p2p_escolher_arquivo(pack, -1, 9, 9) == -1); }
   assert(p2p_escolher_arquivo("{\"files\":[{\"path\":\"a.nfo\",\"length\":5},{\"path\":\"b.jpg\",\"length\":9}]}", -1, 0, 0) == -1);
   assert(p2p_escolher_arquivo("{\"files\":[]}", -1, 0, 0) == -1);
   assert(p2p_escolher_arquivo("{}", -1, 0, 0) == -1);
@@ -197,6 +198,10 @@ int main(void) {
   puts("p2p: parse de infoHash/fileIdx/sources ok");
 
   // ---------------------------------------------------------- resolver
+  // Contexto de FILME (sem episodio): o BBB nao tem padrao SxxEyy, e o web
+  // REJEITA o stream quando um episodio pedido nao esta no torrent (T035) —
+  // os testes de filme rodam sem pedido de episodio.
+  episodioId = "tt1";
   // 1) caminho feliz
   cenario(1, "http://192.168.1.5:11470", SETTINGS, 200, BBB, 200, 1, 0);
   assert(p2p_resolver(HASH, -1, "tracker:udp://t.example:1\ndht:x", url, sizeof url) == P2P_OK);
@@ -243,6 +248,7 @@ int main(void) {
   cenario(1, "http://h:11470", SETTINGS, 200, BBB, 200, 0, 404);
   assert(p2p_resolver(HASH, -1, NULL, url, sizeof url) == P2P_ERR_RECUSOU && !url[0]);
   // 10) o fileIdx do addon vence; episodio de pacote
+  episodioId = "tt1:1:2";   // o bloco foi escrito para o contexto T1E2
   cenario(1, "http://h:11470", SETTINGS, 200,
           "{\"files\":[{\"path\":\"S.S01E01.mkv\",\"length\":9},{\"path\":\"S.S01E02.mkv\",\"length\":8}]}", 200, 1, 0);
   assert(p2p_resolver(HASH, 0, NULL, url, sizeof url) == P2P_OK && strstr(url, "/0"));
@@ -302,11 +308,15 @@ int main(void) {
     const char *nomes[] = { "Serie/S01E01.srt", "Serie/Serie.S01E01.mkv", "Serie/Serie.S01E02.mkv",
                             NULL, "Serie/sample.mkv" };
     double tam[] = { 10, 900e6, 950e6, 0, 5e6 };
-    assert(p2p_escolher_lista(nomes, tam, 5, -1, 0, 0) == 2);    // maior video
+    assert(p2p_escolher_lista(nomes, tam, 5, -1, 0, 0) == 2);    // maior video (sem pedido de episodio)
     assert(p2p_escolher_lista(nomes, tam, 5, -1, 1, 1) == 1);    // SxxEyy
     assert(p2p_escolher_lista(nomes, tam, 5, 4, 1, 1) == 4);     // fileIdx do addon vence
     assert(p2p_escolher_lista(nomes, tam, 5, 0, 1, 2) == 2);     // fileIdx de legenda: cai no SxxEyy
     assert(p2p_escolher_lista(nomes, tam, 0, -1, 0, 0) == -1);
+    // T035 (selectDebridFile): episodio pedido e ausente no torrent = rejeita,
+    // NAO cai no maior video (o maior seria o episodio errado).
+    assert(p2p_escolher_lista(nomes, tam, 5, -1, 1, 3) == -1);
+    assert(p2p_escolher_lista(nomes, tam, 5, -1, 2, 1) == -1);
   }
   {
     const char *nomes[] = {"Show.S01E01.mkv", "Show.S00E01.mkv", "Show.S00E02.mkv"};
@@ -314,6 +324,8 @@ int main(void) {
     assert(p2p_escolher_lista(nomes, tam, 3, -1, 0, 2) == 2);
     assert(p2p_escolher_lista(nomes, tam, 3, 1, 0, 2) == 1); // indice explicito vence
     assert(p2p_escolher_lista(nomes, tam, 1, -1, 0, 2) == -1); // nao tocar S01 por engano
+    // Especial (S00) pedido e ausente: rejeita tambem (a mesma regra do web).
+    assert(p2p_escolher_lista(nomes, tam, 3, -1, 0, 9) == -1);
   }
   puts("p2p: motor (cotos, magnet, escolha) ok");
 
