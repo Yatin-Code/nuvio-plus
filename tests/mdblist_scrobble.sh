@@ -10,5 +10,5 @@ if [ "${SANITIZE:-0}" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all -fno-pie)
   link+=(-no-pie)
 fi
-cc "${flags[@]}" src/mdblistscrobble.c src/mdblistciclo.c src/mdblistsync.c src/mdbtrack.c src/mdbrecibo.c src/idirmaos.c src/js.c src/jsw.c tests/mdblist_scrobble.c "${link[@]}" -o "$dir/test" -lm
+cc "${flags[@]}" src/mdblistscrobble.c src/mdblistciclo.c src/mdblistsync.c src/mdbtrack.c src/mdbrecibo.c src/idirmaos.c src/js.c src/jsw.c src/mdbmapea.c src/epmapa.c tests/mdblist_scrobble.c "${link[@]}" -o "$dir/test" -lm
 "$dir/test"

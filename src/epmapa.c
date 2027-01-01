@@ -134,12 +134,21 @@ static int comparar(const void *x, const void *y) {
   return a->episodio - b->episodio;
 }
 
-// Copia ordenada (sortEpisodes); devolve o numero de entradas validas.
-static int ordenar(const EmapaEp *lista, int n, EmapaEp *dst, int max) {
+// Copia ordenada (sortEpisodes) em bloco proprio (dono libera); devolve o
+// numero de entradas validas, ou -1 sem memoria. Listas de novelas passam de
+// mil episodios: sem teto.
+static int ordenar(const EmapaEp *lista, int n, EmapaEp **dst) {
+  EmapaEp *v;
   int i, m = 0;
-  for (i = 0; i < n && m < max; i++)
-    if (entradaValida(&lista[i])) dst[m++] = lista[i];
-  qsort(dst, (size_t)m, sizeof *dst, comparar);
+  *dst = NULL;
+  if (n <= 0) return 0;
+  v = (EmapaEp *)malloc(sizeof *v * (size_t)n);
+  if (!v) return -1;
+  for (i = 0; i < n; i++)
+    if (entradaValida(&lista[i])) v[m++] = lista[i];
+  if (m <= 0) { free(v); return 0; }
+  qsort(v, (size_t)m, sizeof *v, comparar);
+  *dst = v;
   return m;
 }
 
@@ -199,14 +208,19 @@ typedef struct {
 } ArOrd;
 
 typedef struct {
-  ArOrd ord[512];
+  ArOrd *ord;
   int n;
 } ArIndice;
 
-static void arIndice(const EmapaEp *l, int n, ArIndice *ix) {
+// Devolve 0 ok, -1 sem memoria.
+static int arIndice(const EmapaEp *l, int n, ArIndice *ix) {
   int i;
+  ix->ord = NULL;
   ix->n = 0;
-  for (i = 0; i < n && ix->n < 512; i++)
+  if (n <= 0) return 0;
+  ix->ord = (ArOrd *)malloc(sizeof *ix->ord * (size_t)n);
+  if (!ix->ord) return -1;
+  for (i = 0; i < n; i++)
     if (l[i].arMs > 0) { ix->ord[ix->n].ar = l[i].arMs; ix->ord[ix->n].indice = i; ix->n++; }
   // Ordena por arMs (as entradas de cada lista ja vem ordenadas por T/E; o
   // desempate pelo indice de lista preserva a ordem estavel do JS).
@@ -215,6 +229,7 @@ static void arIndice(const EmapaEp *l, int n, ArIndice *ix) {
     while (j >= 0 && ix->ord[j].ar > v.ar) { ix->ord[j + 1] = ix->ord[j]; j--; }
     ix->ord[j + 1] = v;
   }
+  return 0;
 }
 
 // Os indices das entradas da lista exibidas dentro da janela de 60 h.
@@ -274,13 +289,17 @@ static int epmapaMotor(int temporadaPedida, int episodioPedida, const char *vide
                        const char *titulo, const EmapaEp *fonteL, int nFonte,
                        const EmapaEp *alvoL, int nAlvo, int prefereMesmoNumero,
                        EmapaEp *fora) {
-  EmapaEp fonte[512], alvo[512];
-  int nF, nA, i, fonteIndice = -1, indiceAlvo = -1;
+  EmapaEp *fonte = NULL, *alvo = NULL;
+  ArCasador c;
+  int nF, nA, i, fonteIndice = -1, rc = 0;
   char norm[160];
+  memset(&c, 0, sizeof c);
   if (nFonte <= 0 || nAlvo <= 0 || !fora) return 0;
-  nF = ordenar(fonteL, nFonte, fonte, 512);
-  nA = ordenar(alvoL, nAlvo, alvo, 512);
-  if (!nF || !nA) return 0;
+  nF = ordenar(fonteL, nFonte, &fonte);
+  if (nF < 0) return 0;
+  nA = ordenar(alvoL, nAlvo, &alvo);
+  if (nA < 0) goto fim;
+  if (!nF || !nA) goto fim;
 
   // O episodio atual na FONTE: videoId primeiro, senao temporada/episodio.
   if (videoId && *videoId)
@@ -291,7 +310,7 @@ static int epmapaMotor(int temporadaPedida, int episodioPedida, const char *vide
       if (fonte[i].temporada == temporadaPedida && fonte[i].episodio == episodioPedida) {
         fonteIndice = i; break;
       }
-  if (fonteIndice < 0) return 0;
+  if (fonteIndice < 0) goto fim;
 
   // TITULO UNICO na alvo (o pedido manda; senao o titulo do episodio da fonte).
   epmapa_titulo_norm(titulo && *titulo ? titulo : fonte[fonteIndice].titulo,
@@ -303,18 +322,14 @@ static int epmapaMotor(int temporadaPedida, int episodioPedida, const char *vide
       epmapa_titulo_norm(alvo[i].titulo, alvoNorm, sizeof alvoNorm);
       if (!strcmp(alvoNorm, norm)) { unicos++; casamentos = i; if (unicos > 1) break; }
     }
-    if (unicos == 1) { *fora = alvo[casamentos]; return 1; }
+    if (unicos == 1) { *fora = alvo[casamentos]; rc = 1; goto fim; }
   }
 
   // DATA DE EXIBICAO confirmada, com vizinho de apoio.
-  {
-    ArCasador c;
-    int alvoPorAr;
-    c.fonte = fonte; c.alvo = alvo; c.nFonte = nF; c.nAlvo = nA;
-    arIndice(alvo, nA, &c.ixAlvo);
-    arIndice(fonte, nF, &c.ixFonte);
-    alvoPorAr = arConfirmado(&c, fonteIndice);
-    if (alvoPorAr >= 0) { *fora = alvo[alvoPorAr]; return 1; }
+  c.fonte = fonte; c.alvo = alvo; c.nFonte = nF; c.nAlvo = nA;
+  if (arIndice(alvo, nA, &c.ixAlvo) == 0 && arIndice(fonte, nF, &c.ixFonte) == 0) {
+    int alvoPorAr = arConfirmado(&c, fonteIndice);
+    if (alvoPorAr >= 0) { *fora = alvo[alvoPorAr]; rc = 1; goto fim; }
 
     // Indice global desloca quando a contagem de uma temporada anterior
     // difere; numa ESCRITA mantem o numero se o alvo tem esse episodio.
@@ -322,17 +337,20 @@ static int epmapaMotor(int temporadaPedida, int episodioPedida, const char *vide
       for (i = 0; i < nA; i++)
         if (alvo[i].temporada == fonte[fonteIndice].temporada &&
             alvo[i].episodio == fonte[fonteIndice].episodio) {
-          *fora = alvo[i]; return 1;
+          *fora = alvo[i]; rc = 1; goto fim;
         }
     }
 
     alvoPorAr = arAncorado(&c, fonteIndice);
-    if (alvoPorAr >= 0 && alvoPorAr < nA) { *fora = alvo[alvoPorAr]; return 1; }
+    if (alvoPorAr >= 0 && alvoPorAr < nA) { *fora = alvo[alvoPorAr]; rc = 1; goto fim; }
   }
 
   // POSICAO: o i-esimo da fonte e o i-esimo da alvo.
-  if (fonteIndice < nA) { *fora = alvo[fonteIndice]; indiceAlvo = 1; }
-  return indiceAlvo;
+  if (fonteIndice < nA) { *fora = alvo[fonteIndice]; rc = 1; }
+fim:
+  free(fonte); free(alvo);
+  free(c.ixFonte.ord); free(c.ixAlvo.ord);
+  return rc;
 }
 
 int epmapa_remap(int temporadaPedida, int episodioPedida, const char *videoId,

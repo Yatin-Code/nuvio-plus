@@ -7,6 +7,7 @@
 #include "ajustes.h"
 #include "mdblistauth.h"
 #include "mdblistacoes.h"
+#include "mdbmapea.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,26 @@ static int alvosEpisodios(MdbAlvo *alvos, int max, const char *imdb,
   return m;
 }
 
+// O gesto fala a numeracao do add-on; o MDBList guarda a do TMDB
+// (mdbListEpisodeMappingService.remapItemsToMdbList no writeHistory). Linhas de
+// filme e de serie inteira nao tem episodio: seguem como estao. O id do TMDB
+// do show entra na linha quando falta — o remapItemsToMdbList do web preenche
+// o tmdbId, e o recibo casa por qualquer id em comum.
+static void mapearAlvos(MdbAlvo *alvos, int nAlvos) {
+  int i;
+  for (i = 0; i < nAlvos; i++) {
+    EmapaEp fora;
+    long tmdbId = 0;
+    if (!alvos[i].episodio || alvos[i].serie) continue;
+    if (!mdbmapea_para_provedor(alvos[i].ids.imdb, &alvos[i].ids, alvos[i].season,
+                                alvos[i].episode, NULL, NULL, &fora, &tmdbId))
+      continue;
+    alvos[i].season = fora.temporada;
+    alvos[i].episode = fora.episodio;
+    if (alvos[i].ids.tmdb <= 0 && tmdbId > 0) alvos[i].ids.tmdb = tmdbId;
+  }
+}
+
 // 1 quando o POST saiu (0 e -2 contam: linhas confirmadas, balde invalidado),
 // 0 quando nao (-1: rede, recibo ou corpo).
 static int mdbEnviarHistorico(const MbaEscopo *escopo, const char *imdb,
@@ -77,6 +98,7 @@ static int mdbEnviarHistorico(const MbaEscopo *escopo, const char *imdb,
   int nAlvos = titulo ? alvoTitulo(alvos, imdb, tipo)
                       : alvosEpisodios(alvos, VT_LOTE + 1, imdb, pares, n);
   if (nAlvos < 1) return 0;
+  if (!titulo) mapearAlvos(alvos, nAlvos);
   return mdblistacoes_historico(escopo, alvos, nAlvos, !visto, ms) != -1;
 }
 
@@ -213,8 +235,10 @@ static void *fio(void *u) {
            : simkl_episodios_marcar(e->imdb, e->pares, e->n, e->visto);
     if (ok) enviados |= VISTO_SIMKL;
   }
-  if (e->destinos & VISTO_MDBLIST)
+  if (e->destinos & VISTO_MDBLIST) {
+    mapearAlvos(e->alvos, e->nAlvos);
     (void)mdblistacoes_historico(&e->mdb, e->alvos, e->nAlvos, !e->visto, e->ms);
+  }
   contapend_confirmar_gesto(e->imdb, e->pares, e->n, e->ms, enviados);
   if (e->titulo && enviados) contapend_reenviar_overrides(e->imdb, e->ms);
   nv_perfil_sessao_destravar();

@@ -179,6 +179,52 @@ int mdblistciclo_remover_playback(const MbaEscopo *e, const MdbIds *ids,
                                   int season, int episode) {
   (void)e; (void)ids; (void)season; (void)episode; return 0;
 }
+
+// ---- numeracao do MDBList injetada (mdbmapea) ------------------------------
+// Padrao: MESMOS numeros do lado de la (os cenarios de cima seguem mandando a
+// numeracao do add-on). O show tt999123 ve duas temporadas no add-on e uma no
+// TMDB: S2E5 sai como S1E13 do TMDB, com o id do show junto.
+#include "../src/mdbmapea.h"
+static char *metaMapea(const char *showId) {
+  if (showId && !strcmp(showId, "tt999123"))
+    return strdup("{\"videos\":["
+                  "{\"id\":\"v1\",\"season\":1,\"episode\":1,\"released\":\"2013-04-14\"},"
+                  "{\"id\":\"v2\",\"season\":1,\"episode\":2,\"released\":\"2013-04-21\"},"
+                  "{\"id\":\"v3\",\"season\":1,\"episode\":3,\"released\":\"2013-04-28\"},"
+                  "{\"id\":\"v4\",\"season\":1,\"episode\":4,\"released\":\"2013-05-05\"},"
+                  "{\"id\":\"v5\",\"season\":1,\"episode\":5,\"released\":\"2013-05-12\"},"
+                  "{\"id\":\"v6\",\"season\":1,\"episode\":6,\"released\":\"2013-05-19\"},"
+                  "{\"id\":\"v7\",\"season\":1,\"episode\":7,\"released\":\"2013-05-26\"},"
+                  "{\"id\":\"v8\",\"season\":1,\"episode\":8,\"released\":\"2013-06-02\"},"
+                  "{\"id\":\"v9\",\"season\":2,\"episode\":1,\"released\":\"2013-06-09\"},"
+                  "{\"id\":\"v10\",\"season\":2,\"episode\":2,\"released\":\"2013-06-16\"},"
+                  "{\"id\":\"v11\",\"season\":2,\"episode\":3,\"released\":\"2013-06-23\"},"
+                  "{\"id\":\"v12\",\"season\":2,\"episode\":4,\"released\":\"2013-06-30\"},"
+                  "{\"id\":\"v13\",\"season\":2,\"episode\":5,\"released\":\"2013-07-07\"}]}");
+  return strdup("{\"videos\":[{\"id\":\"x1\",\"season\":1,\"episode\":1,"
+                "\"released\":\"2013-04-14\"}]}");
+}
+static char *buscaMapea(const char *url, int *status) {
+  if (status) *status = 200;
+  if (strstr(url, "/find/")) return strdup("{\"tv_results\":[{\"id\":42}]}");
+  if (strstr(url, "/season/")) {
+    // 13 episodios na unica temporada do TMDB (a lista inteira do split).
+    char *corpo = (char *)malloc(1024);
+    int i;
+    size_t n = 0;
+    strcpy(corpo, "{\"episodes\":[");
+    n = strlen(corpo);
+    for (i = 1; i <= 13; i++)
+      n += (size_t)snprintf(corpo + n, 64, "%s{\"episode_number\":%d,\"name\":\"N%d\"}",
+                            i > 1 ? "," : "", i, i);
+    strcat(corpo + n, "]}");
+    return corpo;
+  }
+  if (strstr(url, "/tv/42"))
+    return strdup("{\"seasons\":[{\"season_number\":1,\"episode_count\":13}]}");
+  return strdup("{\"seasons\":[{\"season_number\":1,\"episode_count\":1}]}");
+}
+static const char *chaveMapea(void) { return "chave-de-teste"; }
 int ajustes_cw_fonte(void) { return fonteCw; }
 int ajustes_tmdb_cw(void) { return 0; }
 const char *ajustes_tmdb_idioma(void) { return "en-US"; }
@@ -265,6 +311,8 @@ int main(void) {
   int fd = mkstemp(tmpl), salvo = dup(1);
   VistoPar tres[3] = { {1, 1}, {1, 2}, {1, 3} };
   assert(fd >= 0);
+  mdbmapea_definir_fontes(metaMapea, buscaMapea);
+  mdbmapea_definir_chave(chaveMapea);
   fflush(stdout);
   dup2(fd, 1);
 
@@ -452,6 +500,17 @@ int main(void) {
   workers[0].run(workers[0].arg);
   assert(nMdbPost == 1 && strstr(corpoMdb, "\"movies\""));
   OK("(e) fio do gesto: writeHistory MDBList sai no mesmo envio");
+
+  // Numeracao remapeada: o add-on ve T1+T2, o TMDB ve T1 so. O gesto fala a
+  // numeracao do add-on (S2E5) e a linha sai na do TMDB (S1E13), com o id do
+  // TMDB do show junto (remapItemsToMdbList preenche tmdbId).
+  { VistoPar par = {2, 5};
+    zerar(); nMdbPost = 0;
+    assert(visto_episodios_ja("tt999123", "series", &par, 1, 1, VISTO_MDBLIST));
+    assert(nMdbPost == 1);
+    assert(strstr(corpoMdb, "\"number\":13") && !strstr(corpoMdb, "\"number\":5,"));
+    assert(strstr(corpoMdb, "\"tmdb\":42"));
+    OK("(e) numeracao remapeada: S2E5 do add-on sai S1E13 do TMDB com tmdbId"); }
 
   // Sem vinculo: nem o bit em destinos, nem POST.
   mdbLigado = 0;

@@ -4,6 +4,7 @@
 #include "mdblistscrobble.h"
 #include "mdblistciclo.h"
 #include "mdblistrede.h"
+#include "mdbmapea.h"
 #include "traktscrobble.h"
 #include <assert.h>
 #include <math.h>
@@ -23,6 +24,47 @@ static int fakeThreshold = 90;
 
 int ajustes_ratings_fonte(void) { return 0; }
 int ajustes_mdblist_threshold(void) { return fakeThreshold; }
+
+// ---- numeracao do MDBList injetada (mdbmapea) ------------------------------
+// Padrao: MESMOS numeros (os cenarios de cima mantem as coordenadas). O show
+// tt999123 ve T1+T2 no add-on e T1 so no TMDB: o fio manda S1E13, nao S2E5.
+static char *metaMapea(const char *showId) {
+  if (showId && !strcmp(showId, "tt999123")) {
+    char *corpo = (char *)malloc(2048);
+    int i;
+    size_t n = 0;
+    strcpy(corpo, "{\"videos\":[");
+    n = strlen(corpo);
+    for (i = 1; i <= 13; i++)
+      n += (size_t)snprintf(corpo + n, 96, "%s{\"id\":\"v%d\",\"season\":%d,\"episode\":%d,"
+                            "\"released\":\"2013-04-14\"}",
+                            i > 1 ? "," : "", i, i <= 8 ? 1 : 2, i <= 8 ? i : i - 8);
+    strcat(corpo + n, "]}");
+    return corpo;
+  }
+  return strdup("{\"videos\":[{\"id\":\"x1\",\"season\":1,\"episode\":1,"
+                "\"released\":\"2013-04-14\"}]}");
+}
+static char *buscaMapea(const char *url, int *status) {
+  if (status) *status = 200;
+  if (strstr(url, "/find/")) return strdup("{\"tv_results\":[{\"id\":42}]}");
+  if (strstr(url, "/season/")) {
+    char *corpo = (char *)malloc(1024);
+    int i;
+    size_t n = 0;
+    strcpy(corpo, "{\"episodes\":[");
+    n = strlen(corpo);
+    for (i = 1; i <= 13; i++)
+      n += (size_t)snprintf(corpo + n, 64, "%s{\"episode_number\":%d,\"name\":\"N%d\"}",
+                            i > 1 ? "," : "", i, i);
+    strcat(corpo + n, "]}");
+    return corpo;
+  }
+  if (strstr(url, "/tv/42"))
+    return strdup("{\"seasons\":[{\"season_number\":1,\"episode_count\":13}]}");
+  return strdup("{\"seasons\":[{\"season_number\":1,\"episode_count\":1}]}");
+}
+static const char *chaveMapea(void) { return "chave-de-teste"; }
 
 int mdblistauth_escopo(MbaEscopo *out) {
   if (!out || !fakeLigado) return 0;
@@ -114,6 +156,8 @@ static void esperarCiclo(void) {
 }
 
 int main(void) {
+  mdbmapea_definir_fontes(metaMapea, buscaMapea);
+  mdbmapea_definir_chave(chaveMapea);
   // 1) Body formatting: floor to 2 decimals, clamp 0..100, app_name/app_version.
   char body[512];
   MdbScrAlvo movie = { .tipo = MDBT_MOVIE, .season = -1, .episode = -1,
@@ -274,6 +318,17 @@ int main(void) {
   assert(mdblistscrobble_evento(SCR_EV_TOCANDO, "tmdb:t42:2:5", 10, 100, NAN) == 1);
   for (int i = 0; i < 500 && !mdblistscrobble_ocioso(); i++) usleep(2000);
   assert(mdblistscrobble_ocioso() && postCalls == 1 && strstr(lastBody, "\"season\":2") && strstr(lastBody, "\"episode\":5"));
+
+  // 4) Worker mapping: the player speaks the add-on numbering, MDBList reads
+  //    the TMDB's — the queued START travels as S1E13, not S2E5.
+  postCalls = 0;
+  nextStatus = 200;
+  nextResp = "{\"action\":\"start\",\"progress\":10,\"show\":{\"ids\":{\"imdb\":\"tt999123\"}},\"episode\":{\"season\":1,\"number\":13}}";
+  assert(mdblistscrobble_evento(SCR_EV_TOCANDO, "tt999123:2:5", 10, 100, NAN) == 1);
+  for (int i = 0; i < 500 && !mdblistscrobble_ocioso(); i++) usleep(2000);
+  assert(mdblistscrobble_ocioso() && postCalls == 1);
+  assert(strstr(lastBody, "\"season\":1") && strstr(lastBody, "\"episode\":13"));
+  mdbmapea_limpar();
 
   free(savedText);
   puts("PASS T135/T136/S256 MDBList v2 scrobble, threshold, receipt validation and scoped snapshot");

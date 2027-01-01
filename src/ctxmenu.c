@@ -10,6 +10,7 @@
 #include "mdblistauth.h"
 #include "mdblistacoes.h"
 #include "mdblistciclo.h"
+#include "mdbmapea.h"
 #include "ajustes.h"
 #include "trakt.h"
 #include "cwordem.h"
@@ -378,7 +379,21 @@ static int idPuroTt(const char *src, char *dst, size_t tam) {
 
 static void *fioMdbLimpar(void *u) {
   MdbLimpar *m = (MdbLimpar *)u;
-  int ok = mdblistacoes_limpar_progresso(&m->escopo, &m->ids, m->temporada, m->episodio);
+  int ok;
+  // O web so apaga a sessao do retrato cujas coordenadas CASAM o videoId
+  // pedido (clearProgress filtra snapshot.playback por videoId). Com numeracao
+  // remapeada as coordenadas do add-on nunca casam as linhas do TMDB e o POST
+  // nao sai — o ponto de pausa fica la, como no web.
+  if (m->temporada >= 0 && m->episodio > 0 &&
+      !mdbmapea_numeros_casam(m->ids.imdb, &m->ids)) {
+    printf("[ctx] mdblist limpar %s: numeracao remapeada, sessao nao casa, nada enviado\n",
+           m->ids.imdb);
+    fflush(stdout);
+    memset(m, 0, sizeof *m);
+    free(m);
+    return NULL;
+  }
+  ok = mdblistacoes_limpar_progresso(&m->escopo, &m->ids, m->temporada, m->episodio);
   printf("[ctx] mdblist limpar progresso %s: %s\n", m->ids.imdb,
          ok == 0 ? "ok" : "falhou");
   fflush(stdout);

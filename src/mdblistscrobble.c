@@ -2,6 +2,7 @@
 #include "mdblistscrobble.h"
 #include "mdblistciclo.h"
 #include "mdblistrede.h"
+#include "mdbmapea.h"
 #include "traktscrobble.h"
 #include "ajustes.h"
 #include "js.h"
@@ -427,7 +428,21 @@ static void *worker(void *arg) {
       skip = 1;
     pthread_mutex_unlock(&qTrava);
     if (!skip && mdblistauth_escopo_atual(&it.escopo)) {
-      int rc = mdblistscrobble_enviar(&it.escopo, it.acao, &it.alvo, it.threshold, it.ms, NULL);
+      MdbScrAlvo alvo = it.alvo;
+      // O player fala a numeracao do add-on; o MDBList le e escreve a do TMDB
+      // (mdbListTracking.scrobble resolveToTmdb). O id de sessao segue o do
+      // add-on; so as coordenadas do episodio viajam.
+      if (alvo.tipo == MDBT_EPISODE && alvo.season > 0 && alvo.episode > 0) {
+        EmapaEp fora;
+        long tmdbId = 0;
+        const char *showId = alvo.ids.imdb[0] ? alvo.ids.imdb : NULL;
+        if (mdbmapea_para_provedor(showId, &alvo.ids, alvo.season, alvo.episode,
+                                   it.id, NULL, &fora, &tmdbId)) {
+          alvo.season = fora.temporada;
+          alvo.episode = fora.episodio;
+        }
+      }
+      int rc = mdblistscrobble_enviar(&it.escopo, it.acao, &alvo, it.threshold, it.ms, NULL);
       pthread_mutex_lock(&qTrava);
       if (sessionAtiva && mesmoEscopo(&sessionEscopo, &it.escopo) && !strcmp(sessionId, it.id)) {
         if (rc == 0) sessionFalhas = 0;

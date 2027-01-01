@@ -41,6 +41,31 @@ void __wrap_mdblistciclo_invalidar_balde(const MbaEscopo *e, int a, int p, int n
 
 #define CHECA(c, msg) do { if (!(c)) { printf("FALHOU: %s (linha %d)\n", msg, __LINE__); falhas++; } } while (0)
 
+// ---- numeracao injetada (mdbmapea): o gate do clearProgress precisa do mapa.
+// Sem isso o resolve chamaria o metaprov e a rede de verdade.
+// Padrao: MESMOS numeros do lado de la (os cenarios de POST seguem valendo).
+#include "../src/mdbmapea.h"
+static int numeracaoSplit;
+static char *metaNumeracao(const char *showId) {
+  (void)showId;
+  // O add-on ve duas temporadas; o split troca so o LADO DO TMDB (busca).
+  return strdup("{\"videos\":["
+                "{\"id\":\"x:s1e1\",\"season\":1,\"episode\":1,\"title\":\"A\",\"released\":\"2013-04-14\"},"
+                "{\"id\":\"x:s2e1\",\"season\":2,\"episode\":1,\"title\":\"B\",\"released\":\"2013-06-09\"}]}");
+}
+static char *buscaNumeracao(const char *url, int *status) {
+  if (status) *status = 200;
+  if (strstr(url, "/find/"))
+    return strdup("{\"tv_results\":[{\"id\":42}]}");
+  if (strstr(url, "/season/"))
+    return strdup("{\"episodes\":[{\"episode_number\":1,\"name\":\"N1\"}]}");
+  if (numeracaoSplit)
+    return strdup("{\"seasons\":[{\"season_number\":1,\"episode_count\":2}]}");
+  return strdup("{\"seasons\":[{\"season_number\":1,\"episode_count\":1},"
+                "{\"season_number\":2,\"episode_count\":1}]}");
+}
+static const char *chaveNumeracao(void) { return "chave-de-teste"; }
+
 // O tirarremoto fica de fora da liga (como no semfio); o dobro so nao deixa o
 // linker reclamar — nenhum cenario deste teste passa por ele.
 void tirarremoto_executar(const char *imdb, const char *chave, int ocultar) {
@@ -49,6 +74,8 @@ void tirarremoto_executar(const char *imdb, const char *chave, int ocultar) {
 
 int main(void) {
   int falhas = 0;
+  mdbmapea_definir_fontes(metaNumeracao, buscaNumeracao);
+  mdbmapea_definir_chave(chaveNumeracao);
   // 1) Sem o MDBList na fonte do "Continuar assistindo": nem o vinculo e olhado.
   fonteFake = 0; nEscopo = nPost = 0;
   mdblistLimparEmFio("tt0000111", "movie", 0, 0);
@@ -84,6 +111,23 @@ int main(void) {
   statusFake = 404; nPost = 0;
   mdblistLimparEmFio("tt0000111", "movie", 0, 0);
   CHECA(nPost == 1, "404 e aceite (nada a limpar la)");
+  // 9) NUMERACAO remapeada: as coordenadas do add-on nunca casam as linhas do
+  //    TMDB no retrato, e o web nao manda POST nenhum (clearProgress filtra
+  //    snapshot.playback por videoId). O ponto de pausa fica la.
+  numeracaoSplit = 1;
+  mdbmapea_limpar();
+  nPost = 0;
+  mdblistLimparEmFio("tt0000999", "series", 2, 5);
+  CHECA(nPost == 0, "numeracao remapeada: episodio nao manda POST");
+  // 10) O filme NAO passa pelo gate (a sessao inteira do filme casa pelo id).
+  mdblistLimparEmFio("tt0000999", "movie", 0, 0);
+  CHECA(nPost == 1, "numeracao remapeada: filme continua limpando");
+  // 11) De volta aos numeros iguais: o episodio limpa de novo.
+  numeracaoSplit = 0;
+  mdbmapea_limpar();
+  mdblistLimparEmFio("tt0000999", "series", 1, 1);
+  CHECA(nPost == 2, "numeros iguais: episodio limpa como sempre");
+  mdbmapea_limpar();
   printf(falhas ? "ctxmenu_mdblist: %d falha(s)\n" : "ctxmenu_mdblist: ok\n", falhas);
   return falhas ? 1 : 0;
 }
