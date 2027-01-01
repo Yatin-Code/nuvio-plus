@@ -62,6 +62,14 @@ void desc_manifesto_cache_guardar(const char *url, unsigned versao, const char *
 // Dispara a montagem do catalogo num fio proprio. Volta na hora.
 void desc_iniciar(void);
 
+// Cache de respostas de catalogo (catalogRepository.js: LRU 96, janela de 15
+// min, pagina vazia nunca fica). Limpar quando o lote de addons muda — as
+// paginas guardadas podem nao valer mais. Testes tambem usam para recomecar.
+void desc_colecao_cache_limpar(void);
+
+// Teste: o relogio do cache e injetavel (a janela de frescor do #1905).
+void desc_colecao_cache_teste_agora(long long (*agora)(void));
+
 // Remonta o catalogo porque uma CREDENCIAL mudou. Diferente de desc_iniciar():
 // se um ciclo ja estiver no ar, o pedido fica guardado e roda ao fim dele, em
 // vez de ser descartado. Chamar do fio principal.

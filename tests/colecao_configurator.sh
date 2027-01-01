@@ -2,8 +2,8 @@
 # #414: parser + collection navigation + actual catalog loader, no network/window.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export TMPDIR=/Volumes/ExternalSSD/tmp/jobtmp
-work="$(mktemp -d "$TMPDIR/col414.XXXXXXXX")"
+export TMPDIR="${TMPDIR:-/tmp}"
+work="$(mktemp -d "${TMPDIR:-/tmp}/col414.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
 flags=(-O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
        -Wno-deprecated-declarations -Wno-macro-redefined)
@@ -17,7 +17,8 @@ for source in src/*.c src/dts/*.c; do
     *) sources+=("$source");;
   esac
 done
-cc "${flags[@]}" "${sources[@]}" tests/colecao_configurator.c -o "$work/test" \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+ldlibs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -lm)
+if [[ "$(uname -s)" == Darwin ]]; then ldlibs+=(-framework OpenGL); else ldlibs+=(-lGL); fi
+cc "${flags[@]}" "${sources[@]}" tests/colecao_configurator.c -o "$work/test" "${ldlibs[@]}"
 mkdir "$work/dados"
 "$work/test" "$work/dados"

@@ -19,6 +19,7 @@
 #include "rede.h"
 #include "nuvem.h"
 #include "cwordem.h"
+#include "gpunivel.h"
 #include "js.h"
 #include "discover_extras.h"
 #include "recomenda.h"
@@ -5755,6 +5756,9 @@ static int descIniciarTravado(int conferirVoltas, unsigned voltasAoAgendar,
   }
   buscando = 1;
   listaLidaNaVolta = 0;
+  // O lote de addons (ou a geracao dele) mudou: as paginas de catalogo
+  // guardadas podem nao valer mais (clearCache do web na troca de fonte).
+  desc_colecao_cache_limpar();
   nv_desc_iniciou(&descDeb, agora);
   descVoltas++;
   descPedidoPessoa = 0;   // esta volta atende o pedido da pessoa
@@ -9284,9 +9288,161 @@ static void colecaoLog(const char *nome, const char *base, const char *tipo, con
          colecaoLogCampo(id), colecaoLogCampo(genre), skip, status, itens, motivo);
   fflush(stdout);
 }
+// --- cache de respostas de catalogo (catalogRepository.js) --------------------
+//
+// O web guarda as paginas de catalogo num LRU de 96 entradas com janela de
+// frescor de 15 min (#1905): resposta vazia NUNCA fica (a proxima pedida refaz,
+// cobre o soluco transitorio), pagina com itens responde do cache, refresh
+// forçado nao existe aqui porque quem chama nao tem o pedido (a native refaz
+// quando a geracao troca), e pedidos IGUAIS em voo compartilham uma viagem so.
+// Aqui o ponto unico e o colecaoBaixar: os dois caminhos de catalogo (a fileira
+// e o vertudo) passam por ele.
+#define COLECAO_CACHE 96
+#define COLECAO_TTL_MS (15LL * 60 * 1000)
+
+typedef struct {
+  char url[NV_ADDON_PEDIDO_MAX];
+  char *corpo;
+  int status;
+  long long expiraMs, usadoMs;
+  int emVoo;                // 1 = um fio esta buscando; os outros esperam
+} ColecaoCacheEntrada;
+
+static ColecaoCacheEntrada colecaoCache[COLECAO_CACHE];
+static int colecaoCacheN;
+static pthread_mutex_t colecaoCacheTrava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t colecaoCachePronto = PTHREAD_COND_INITIALIZER;
+
+static long long colecaoAgoraMs(void) {
+  struct timespec ts;
+#ifdef CLOCK_MONOTONIC
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+#else
+  return (long long)time(NULL) * 1000LL;
+#endif
+}
+
+// O relogio e injetavel para o teste da janela de frescor.
+static long long (*colecaoAgora)(void) = colecaoAgoraMs;
+void desc_colecao_cache_teste_agora(long long (*agora)(void)) { colecaoAgora = agora; }
+
+// clearCache do web: o lote de addons mudou (ou o teste recomeca) e as paginas
+// guardadas podem nao valer mais.
+void desc_colecao_cache_limpar(void) {
+  int i;
+  pthread_mutex_lock(&colecaoCacheTrava);
+  for (i = 0; i < colecaoCacheN; i++) free(colecaoCache[i].corpo);
+  colecaoCacheN = 0;
+  pthread_cond_broadcast(&colecaoCachePronto);
+  pthread_mutex_unlock(&colecaoCacheTrava);
+}
+
+// Resposta que vale o cache: a pagina com itens (o web so guarda
+// status success com metas; a vazia fica de fora e a proxima pedida refaz).
+// Aparelhos no tier restrito (RAM apertada, gpun_restrito) nao guardam nada: as
+// paginas somam megas e la a memoria vale mais que a viagem evitada.
+static char *dupColecaoCorpo(const char *s) {
+  size_t n;
+  char *r;
+  if (!s) return NULL;
+  n = strlen(s) + 1;
+  r = (char *)malloc(n);
+  if (r) memcpy(r, s, n);
+  return r;
+}
+
+static int colecaoCacheAtivo(void) {
+  return !gpun_restrito();
+}
+
+static int colecaoCacheGuarda(const char *corpo, int status) {
+  const char *p;
+  if (status < 200 || status >= 300 || !corpo) return 0;
+  p = js_array(corpo, NULL, "metas");
+  if (!p) p = js_array(corpo, NULL, "results");
+  return p != NULL;
+}
+
+static ColecaoCacheEntrada *colecaoCacheVaga(const char *url) {
+  ColecaoCacheEntrada *en, *velha = colecaoCache;
+  int i;
+  if (colecaoCacheN < COLECAO_CACHE) en = colecaoCache + colecaoCacheN++;
+  else {
+    for (i = 1; i < COLECAO_CACHE; i++)
+      if (colecaoCache[i].usadoMs < velha->usadoMs) velha = colecaoCache + i;
+    free(velha->corpo);
+    en = velha;
+  }
+  memset(en, 0, sizeof *en);
+  snprintf(en->url, sizeof en->url, "%s", url);
+  return en;
+}
+
 static char *colecaoBaixar(const char *url, int *status) {
-  char *corpo = rede_baixar_st(url, 10, NULL, status);
-  if (*status < 200 || *status >= 300) { free(corpo); return NULL; }
+  char *corpo;
+  int st = 0, i;
+  long long agora;
+  if (!colecaoCacheAtivo()) {
+    corpo = rede_baixar_st(url, 10, NULL, &st);
+    if (st < 200 || st >= 300) { free(corpo); corpo = NULL; }
+    if (status) *status = st;
+    return corpo;
+  }
+  pthread_mutex_lock(&colecaoCacheTrava);
+  for (;;) {
+    ColecaoCacheEntrada *en = NULL;
+    agora = colecaoAgora();
+    for (i = 0; i < colecaoCacheN; i++)
+      if (!strcmp(colecaoCache[i].url, url)) { en = colecaoCache + i; break; }
+    if (en) {
+      if (en->emVoo) {                       // pedido igual em voo: espera
+        pthread_cond_wait(&colecaoCachePronto, &colecaoCacheTrava);
+        continue;
+      }
+      if (en->expiraMs > agora) {            // pagina com itens, dentro da janela
+        en->usadoMs = agora;
+        if (status) *status = en->status;
+        corpo = dupColecaoCorpo(en->corpo);
+        pthread_mutex_unlock(&colecaoCacheTrava);
+        return corpo;
+      }
+      // Expirou: a entrada vira o lugar da nova busca.
+    } else {
+      en = colecaoCacheVaga(url);
+    }
+    en->emVoo = 1;
+    break;
+  }
+  pthread_mutex_unlock(&colecaoCacheTrava);
+
+  corpo = rede_baixar_st(url, 10, NULL, &st);
+  if (st < 200 || st >= 300) { free(corpo); corpo = NULL; st = st ? st : -1; }
+
+  pthread_mutex_lock(&colecaoCacheTrava);
+  for (i = 0; i < colecaoCacheN; i++)
+    if (!strcmp(colecaoCache[i].url, url)) break;
+  if (i >= colecaoCacheN) {                  // a entrada saiu do teto enquanto voava
+    if (colecaoCacheGuarda(corpo, st)) { (void)0; }
+    if (status) *status = st;
+    pthread_cond_broadcast(&colecaoCachePronto);
+    pthread_mutex_unlock(&colecaoCacheTrava);
+    return corpo;
+  }
+  colecaoCache[i].emVoo = 0;
+  if (colecaoCacheGuarda(corpo, st)) {
+    free(colecaoCache[i].corpo);
+    colecaoCache[i].corpo = corpo;           // o cache vira o dono
+    colecaoCache[i].status = st;
+    colecaoCache[i].expiraMs = colecaoAgora() + COLECAO_TTL_MS;
+    corpo = dupColecaoCorpo(corpo);          // quem chama recebe a copia
+  } else {
+    colecaoCache[i].status = st;
+    colecaoCache[i].expiraMs = 0;            // vazia: fica fora do cache
+  }
+  if (status) *status = colecaoCache[i].status;
+  pthread_cond_broadcast(&colecaoCachePronto);
+  pthread_mutex_unlock(&colecaoCacheTrava);
   return corpo;
 }
 
