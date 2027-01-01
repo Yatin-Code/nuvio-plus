@@ -34,6 +34,12 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/video.c|src/trakt.c|src/visto.c|src/ajustes.c|src/trailer.c|src/player.c|src/descoberta.c|src/rede.c) continue;; esac
   sources+=("$source")
 done
+ldlibs=(-lSDL2 -lSDL2_image -lSDL2_ttf -lz)
+if [[ "$(uname -s)" == Darwin ]]; then
+  ldlibs=(-L/opt/homebrew/lib "${ldlibs[@]}" -framework OpenGL)
+else
+  ldlibs+=(-lGL -lm)
+fi
 cc "${flags[@]}" -DNV_SHOT_HOOKS "${sources[@]}" "${1:-tests/player_scrobble_trailer.c}" "$dir/video.o" "$dir/trakt.o" "$dir/visto.o" "$dir/ajustes.o" "$dir/descoberta.o" "$dir/player.o" "$dir/rede.o" \
-  -o "$dir/test" -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+  -o "$dir/test" "${ldlibs[@]}"
 "$dir/test"

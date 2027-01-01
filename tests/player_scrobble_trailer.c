@@ -6,7 +6,10 @@
 #include "player_visto_trailer.c"
 #undef main
 #include "traktscrobble.h"   // SCR_EV_TOCANDO / SCR_EV_PAUSOU / SCR_EV_SAIU
-static int nTk[4], nSk[4];   // [SCR_EV_TOCANDO, SCR_EV_PAUSOU, SCR_EV_SAIU]
+// [SCR_EV_TOCANDO=1, SCR_EV_PAUSOU=2, SCR_EV_SAIU=3, SCR_EV_PONTO=4]: o PONTO
+// do progresso tambem passa aqui (gravarProgressoParcial), e o indice 4 estoura
+// um vetor de 4 — ASan global-buffer-overflow no lote longo.
+static int nTk[5], nSk[5];
 static void zera(void) { memset(nTk, 0, sizeof nTk); memset(nSk, 0, sizeof nSk); }
 int nv_cnt_trakt_scrobble(int ev, const char *id, double p, double d, double a, int x) {
   (void)id; (void)p; (void)d; (void)a; (void)x; nTk[ev]++; return 0;
@@ -22,16 +25,17 @@ static void ao_vivo(const char *imdb, double d) {
   cat_definir(&c, 1); dur = d; zera();
   player_abrir(0, NULL); player_definir_fonte(fonte); quadro();
 }
-// `seg` SEGUNDOS DE DT (16 ms por quadro): >= 5 s cruza o limiar do start —
-// 60 quadros so acumulam 0,96 s e nao provam nada do ramo de start.
+// `seg` SEGUNDOS DE DT (16 ms por quadro): >= 15 s cruza o limiar do start
+// (PLR_SCR_TOCOU_S = START_DEBOUNCE_MS do web) — 60 quadros so acumulam
+// 0,96 s e nao provam nada do ramo de start.
 static void tocar_dt(double seg) {
   for (int i = 0, n = (int)(seg / .016) + 1; i < n; i++) { agoraMono += 1; pos += .05; quadro(); }
 }
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0); dados_iniciar(""); ling_local_legenda("none");
 
-  // (1) TRAILER: PRONTO de 129 s num titulo de 1 h 46, mais de 5 s de dt.
-  // Sem a guarda de START o /scrobble/start disparava aqui mesmo.
+  // (1) TRAILER: PRONTO de 129 s num titulo de 1 h 46, ABAIXO do limiar de
+  // 15 s do start. Sem a guarda o /scrobble/start disparava aqui mesmo.
   ao_vivo("tt22687801", 129.036);
   tocar_dt(5.2);
   assert(nTk[SCR_EV_TOCANDO] == 0 && nSk[SCR_EV_TOCANDO] == 0);
@@ -43,7 +47,7 @@ int main(void) {
 
   // (2) CONTROLE: titulo real (6357 s) scrobbla start e pause nos dois servicos.
   ao_vivo("tt22687802", 6357.0);
-  tocar_dt(5.2);
+  tocar_dt(15.2);
   assert(nTk[SCR_EV_TOCANDO] >= 1 && nSk[SCR_EV_TOCANDO] >= 1);
   pausado = 1; quadro(); quadro();
   assert(nTk[SCR_EV_PAUSOU] >= 1 && nSk[SCR_EV_PAUSOU] >= 1);
@@ -53,7 +57,7 @@ int main(void) {
   // trailer com o start em pe (tocouS > 0). Nenhum start novo, nenhum pause —
   // e o primeiro quadro suspeito so nao vira pause por causa da guarda.
   ao_vivo("tt22687803", 6357.0);
-  tocar_dt(5.2);
+  tocar_dt(15.2);
   assert(nTk[SCR_EV_TOCANDO] >= 1 && nSk[SCR_EV_TOCANDO] >= 1);
   { int t1 = nTk[SCR_EV_TOCANDO], s1 = nSk[SCR_EV_TOCANDO];
     dur = 129.036;                 // a pipeline troca a duracao pela do trailer

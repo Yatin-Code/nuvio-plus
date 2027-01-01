@@ -282,7 +282,9 @@ static int   idx = 0;
 // UI-thread ownership of this exact player source/session.
 static unsigned fonteAcaoGeracao;
 static void fonteAcaoInvalidar(void) { if (!++fonteAcaoGeracao) ++fonteAcaoGeracao; }
-#define PLR_SCR_TOCOU_S 5.0f   // #179: reproducao continua antes do /scrobble/start
+#define PLR_SCR_TOCOU_S 15.0f  // #179: START_DEBOUNCE_MS = 15000 do web (traktScrobbleService.js:4,
+                               // simklScrobbleService.js:13, mdbListScrobbleService.js:61) — evita
+                               // mandar start a cada troca de fonte nos tres servicos.
 // Reproducao real minima para a SAIDA gravar o ponto (ver `prova`). Nao e o
 // limiar do start: um seek logo depois de abrir nao pode custar o ponto.
 #define PLR_PROVA_MIN_S 1.0
