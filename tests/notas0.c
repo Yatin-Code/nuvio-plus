@@ -217,9 +217,9 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   return 0;
 }
 void rede_resposta_limpar(RedeResposta *r) { (void)r; }
-const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
+const char *posterprov_card(int tela, const char *imdb, long tmdb, const char *tipo,
                             const char *orig) {
-  (void)imdb; (void)tmdb; (void)tipo; (void)orig;
+  (void)tela; (void)imdb; (void)tmdb; (void)tipo; (void)orig;
   return "";
 }
 const char *rede_url_log(const char *url, char *dst, unsigned tam) {

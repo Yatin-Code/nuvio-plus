@@ -117,7 +117,27 @@ void posterprov_hook_relogio(long (*fn)(void));
 // A URL a desenhar. NUNCA devolve NULL se `orig` nao for NULL; o ponteiro vale
 // enquanto a mesma identidade nao colidir no cache interno (256 posicoes), o
 // bastante para "pedir a textura e o aspecto no mesmo trecho".
-const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
+//
+// T065: EM QUE TELA o cartaz vai aparecer (customPosterScreens do web — o
+// customPosterForItem recusa o item fora da lista). `tela` e sempre o primeiro
+// parametro; PP_T_N = tela em que o provedor nao se aplica de jeito nenhum
+// (as recomendacoes do pos-play do web montam o pôster delas direto do Trakt).
+typedef enum {
+  PP_T_HOME = 0,        // a home e o destaque
+  PP_T_CW,              // "Continuar assistindo"
+  PP_T_COLECOES,        // colecoes e o navegador de catalogo
+  PP_T_BIBLIOTECA,
+  PP_T_BUSCA,           // a tela de busca e o spotlight do microfone
+  PP_T_DETALHE,         // a pagina do titulo (cartaz, relacionados, creditos)
+  PP_T_RECOMENDA,       // descobrir / recomendacoes da TV
+  PP_T_N
+} PosterTela;
+
+// O bitmask (1 << tela) das telas ligadas; TODAS por padrao, como o web.
+void posterprov_telas(int ligadas);
+int  posterprov_telas_ligadas(void);
+
+const char *posterprov_card(int tela, const char *imdb, long tmdb, const char *tipo,
                             const char *orig);
 // PRECEDENCIA COM A ARTE DO ADDON (ajuste "Pôsteres do addon", desligado de
 // fabrica). Ligado, o cartaz que o proprio addon mandou vence o provedor:
@@ -128,11 +148,12 @@ const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
 // o ajuste desligado, e posterprov_card() sem mudanca nenhuma.
 void posterprov_preferir_addon(int sim);
 int  posterprov_addon_vence(const char *origem, const char *orig);
-const char *posterprov_card_addon(const char *origem, const char *imdb, long tmdb,
-                                  const char *tipo, const char *orig);
+const char *posterprov_card_addon(int tela, const char *origem, const char *imdb,
+                                  long tmdb, const char *tipo, const char *orig);
 
-const char *posterprov_card_formato(const char *origem, const char *imdb, long tmdb,
-                                    const char *tipo, const char *orig, int landscape);
+const char *posterprov_card_formato(int tela, const char *origem, const char *imdb,
+                                    long tmdb, const char *tipo, const char *orig,
+                                    int landscape);
 
 // 1 quando `url` e uma URL montada pelo provedor ativo (para o portao de
 // concorrencia e para redigir o log).

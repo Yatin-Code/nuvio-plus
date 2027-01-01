@@ -236,33 +236,33 @@ int main(void) {
   posterprov_configurar(&c);
   assert(posterprov_ativo());
   estadoFalso = 0; nConsultas = 0;
-  { const char *a = posterprov_card("tt0111161", 0, "movie", "https://normal/p.jpg");
+  { const char *a = posterprov_card(PP_T_HOME, "tt0111161", 0, "movie", "https://normal/p.jpg");
     IGUAL(a, "https://p.exemplo.com/api/poster/movie/tt0111161?fmt=jpeg&config=TOK");
     assert(posterprov_e_provedor(a));
     assert(!posterprov_e_provedor("https://normal/p.jpg"));
     assert(!posterprov_e_provedor("https://p.exemplo.com.evil.io/api/poster/x"));
     assert(posterprov_e_provedor("https://p.exemplo.com/api/poster/movie/tt1"));
     // item que o provedor nao entende: cartaz normal, sem consultar nada
-    IGUAL(posterprov_card("cs:channel:x", 0, "channel", "https://normal/c.jpg"), "https://normal/c.jpg");
-    assert(posterprov_card("cs:channel:x", 0, "channel", NULL) == NULL);
+    IGUAL(posterprov_card(PP_T_HOME, "cs:channel:x", 0, "channel", "https://normal/c.jpg"), "https://normal/c.jpg");
+    assert(posterprov_card(PP_T_HOME, "cs:channel:x", 0, "channel", NULL) == NULL);
     // pronta uma vez: nao consulta de novo a cada quadro
     estadoFalso = 1; nConsultas = 0;
-    IGUAL(posterprov_card("tt0068646", 0, "movie", "n"), "https://p.exemplo.com/api/poster/movie/tt0068646?fmt=jpeg&config=TOK");
-    posterprov_card("tt0068646", 0, "movie", "n"); posterprov_card("tt0068646", 0, "movie", "n");
+    IGUAL(posterprov_card(PP_T_HOME, "tt0068646", 0, "movie", "n"), "https://p.exemplo.com/api/poster/movie/tt0068646?fmt=jpeg&config=TOK");
+    posterprov_card(PP_T_HOME, "tt0068646", 0, "movie", "n"); posterprov_card(PP_T_HOME, "tt0068646", 0, "movie", "n");
     assert(nConsultas == 1);
     // falha: volta ao normal e LEMBRA (nao consulta mais)
     estadoFalso = -1; nConsultas = 0;
-    IGUAL(posterprov_card("tt0108052", 0, "movie", "https://normal/l.jpg"), "https://normal/l.jpg");
+    IGUAL(posterprov_card(PP_T_HOME, "tt0108052", 0, "movie", "https://normal/l.jpg"), "https://normal/l.jpg");
     assert(nConsultas == 1);
     estadoFalso = 1;   // mesmo que o tex_cache mude de ideia, a sessao lembra
-    IGUAL(posterprov_card("tt0108052", 0, "movie", "https://normal/l.jpg"), "https://normal/l.jpg");
-    IGUAL(posterprov_card("tt0108052", 0, "movie", "https://normal/l.jpg"), "https://normal/l.jpg");
+    IGUAL(posterprov_card(PP_T_HOME, "tt0108052", 0, "movie", "https://normal/l.jpg"), "https://normal/l.jpg");
+    IGUAL(posterprov_card(PP_T_HOME, "tt0108052", 0, "movie", "https://normal/l.jpg"), "https://normal/l.jpg");
     assert(nConsultas == 1);
     // sem cartaz normal e provedor falhou: vazio (sem arte), nunca a URL falha
-    IGUAL(posterprov_card("tt0108052", 0, "movie", ""), "");
+    IGUAL(posterprov_card(PP_T_HOME, "tt0108052", 0, "movie", ""), "");
     // trocar a configuracao zera a memoria
     posterprov_configurar(&c);
-    assert(posterprov_e_provedor(posterprov_card("tt0108052", 0, "movie", "n"))); }
+    assert(posterprov_e_provedor(posterprov_card(PP_T_HOME, "tt0108052", 0, "movie", "n"))); }
   ok("card: cartaz normal quando falha/nao entende, lembra a falha, config zera");
 
   // ---------------------------------------------------------- poster do addon
@@ -272,15 +272,15 @@ int main(void) {
   estadoFalso = 1;
   { const char *prov = "https://p.exemplo.com/api/poster/movie/tt0111161?fmt=jpeg&config=TOK";
     posterprov_preferir_addon(0);
-    IGUAL(posterprov_card_addon("aiometadata", "tt0111161", 0, "movie", "https://addon/p.jpg"), prov);
+    IGUAL(posterprov_card_addon(PP_T_HOME, "aiometadata", "tt0111161", 0, "movie", "https://addon/p.jpg"), prov);
     posterprov_preferir_addon(1);
-    IGUAL(posterprov_card_addon("aiometadata", "tt0111161", 0, "movie", "https://addon/p.jpg"), "https://addon/p.jpg");
-    IGUAL(posterprov_card_addon("", "tt0111161", 0, "movie", "https://addon/p.jpg"), prov);
-    IGUAL(posterprov_card_addon(NULL, "tt0111161", 0, "movie", "https://addon/p.jpg"), prov);
-    IGUAL(posterprov_card_addon("cinemeta", "tt0111161", 0, "movie",
+    IGUAL(posterprov_card_addon(PP_T_HOME, "aiometadata", "tt0111161", 0, "movie", "https://addon/p.jpg"), "https://addon/p.jpg");
+    IGUAL(posterprov_card_addon(PP_T_HOME, "", "tt0111161", 0, "movie", "https://addon/p.jpg"), prov);
+    IGUAL(posterprov_card_addon(PP_T_HOME, NULL, "tt0111161", 0, "movie", "https://addon/p.jpg"), prov);
+    IGUAL(posterprov_card_addon(PP_T_HOME, "cinemeta", "tt0111161", 0, "movie",
           "https://images.metahub.space/poster/medium/tt0111161/img"), prov);
     // addon sem poster: o provedor, que e melhor que nada
-    IGUAL(posterprov_card_addon("aiometadata", "tt0111161", 0, "movie", ""), prov);
+    IGUAL(posterprov_card_addon(PP_T_HOME, "aiometadata", "tt0111161", 0, "movie", ""), prov);
     posterprov_preferir_addon(0); }
   ok("poster do addon: desligado o provedor; ligado o do addon, menos metahub e sem origem");
 
@@ -288,12 +288,12 @@ int main(void) {
   memset(&c, 0, sizeof c);
   posterprov_configurar(&c);
   assert(!posterprov_ativo());
-  IGUAL(posterprov_card("tt0111161", 0, "movie", "https://normal/p.jpg"), "https://normal/p.jpg");
+  IGUAL(posterprov_card(PP_T_HOME, "tt0111161", 0, "movie", "https://normal/p.jpg"), "https://normal/p.jpg");
   // ligado mas sem o dado que o provedor exige = inativo (nao quebra o app)
   c.prov = PP_RPDB;
   posterprov_configurar(&c);
   assert(!posterprov_ativo());
-  IGUAL(posterprov_card("tt0111161", 0, "movie", "https://normal/p.jpg"), "https://normal/p.jpg");
+  IGUAL(posterprov_card(PP_T_HOME, "tt0111161", 0, "movie", "https://normal/p.jpg"), "https://normal/p.jpg");
   ok("desligado ou incompleto: nada muda");
 
   // ---------------------------------------------------------- disjuntor
@@ -303,33 +303,33 @@ int main(void) {
   { int i; char id[24]; PosterProvStat st;
     for (i = 0; i < 6; i++) {
       snprintf(id, sizeof id, "tt%07d", 100 + i);
-      IGUAL(posterprov_card(id, 0, "movie", "n"), "n");
+      IGUAL(posterprov_card(PP_T_HOME, id, 0, "movie", "n"), "n");
     }
     posterprov_stat(&st);
     assert(st.falhas == 6 && st.disjuntor_aberto);
     // aberto: nem consulta, mesmo item novo, mesmo com o tex_cache dizendo pronto
     estadoFalso = 1; nConsultas = 0;
-    IGUAL(posterprov_card("tt0999999", 0, "movie", "n"), "n");
+    IGUAL(posterprov_card(PP_T_HOME, "tt0999999", 0, "movie", "n"), "n");
     assert(nConsultas == 0);
     // depois de 5 min tenta de novo
     relogio = 1000 + 301;
-    assert(posterprov_e_provedor(posterprov_card("tt0999999", 0, "movie", "n")));
+    assert(posterprov_e_provedor(posterprov_card(PP_T_HOME, "tt0999999", 0, "movie", "n")));
     posterprov_stat(&st);
     assert(!st.disjuntor_aberto && st.seguidas == 0);
     // sucesso zerou a conta: 5 falhas nao abrem, a 6a abre
     estadoFalso = -1;
     for (i = 0; i < 5; i++) {
       snprintf(id, sizeof id, "tt%07d", 200 + i);
-      posterprov_card(id, 0, "movie", "n");
+      posterprov_card(PP_T_HOME, id, 0, "movie", "n");
     }
     posterprov_stat(&st);
     assert(!st.disjuntor_aberto && st.seguidas == 5);
-    posterprov_card("tt0300000", 0, "movie", "n");
+    posterprov_card(PP_T_HOME, "tt0300000", 0, "movie", "n");
     posterprov_stat(&st);
     assert(st.disjuntor_aberto);
     // meia-abertura sem sucesso: UMA falha reabre
     relogio += 301;
-    posterprov_card("tt0300001", 0, "movie", "n");
+    posterprov_card(PP_T_HOME, "tt0300001", 0, "movie", "n");
     posterprov_stat(&st);
     assert(st.disjuntor_aberto); }
   ok("disjuntor: 6 falhas seguidas pausam 5 min, meia-abertura, sucesso zera");

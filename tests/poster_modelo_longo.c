@@ -54,7 +54,7 @@ int main(void) {
      strstr(u, "movie_weights=imdb%3A1.00") && strstr(u, "logo_language=ru&") &&
      strstr(u, "&badge_display_mode=0") && !strchr(u, '{'),
      "Posters Plus URL expands IDs, preserves key case, encoding and final settings");
-  OK(strlen(u) > 700 && !strcmp(posterprov_card("tt0903747", 1396, "series", "fallback"), u) &&
+  OK(strlen(u) > 700 && !strcmp(posterprov_card(PP_T_HOME, "tt0903747", 1396, "series", "fallback"), u) &&
      posterprov_e_provedor(u), "complete Posters Plus URL reaches the card and provider download path");
   { char evento[NV_ARTE_URL_MAX + 1];
     st_teste_ligar(1);

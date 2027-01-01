@@ -1185,7 +1185,7 @@ static int menuNoResultado(void) {
   if (!ci) return 0;
   // "Melhor resultado" mostra o backdrop deitado; o cartaz em pe usa o poster.
   arte = itemFoco.rect.w > itemFoco.rect.h ? itemFoco.arte
-       : posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
+       : posterprov_card_addon(PP_T_BUSCA, ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
   if (!arte || !arte[0]) arte = itemFoco.arte;
   registrarConsulta();
   return ctxlista_abrir(itemFoco.indice, itemFoco.rect, arte);
@@ -2130,7 +2130,7 @@ static void desenhaResultados(Uint32 agora) {
         float tx, ty, bloco;
         if (!ci->backdrop[0]) art.w = art.h * 2.0f / 3.0f;
         if (buTelefone()) art.w = fminf(art.w, fmaxf(1.0f, (t.w - 68.0f) * 0.45f));
-        buArte(art, posterprov_card_formato(ci->origem, ci->imdb, ci->tmdb, ci->tipo, url, ci->backdrop[0] != 0),
+        buArte(art, posterprov_card_formato(PP_T_BUSCA, ci->origem, ci->imdb, ci->tmdb, ci->tipo, url, ci->backdrop[0] != 0),
                14.0f, 1.0f);
         tx = art.x + art.w + 28.0f;
         { float tw = t.x + t.w - tx - 26.0f;
@@ -2197,7 +2197,7 @@ static void desenhaResultados(Uint32 agora) {
             txt_desenhar_alpha(label, p.x + (p.w-label.w)/2, p.y + (p.h-label.h)/2, 1);
             continue;
           }
-          { const char *arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
+          { const char *arte = posterprov_card_addon(PP_T_BUSCA, ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
             if (!arte[0]) arte = ci->backdrop[0] ? ci->backdrop : NULL;
             GLuint tex = arte ? tex_obter_larg(arte, p.w) : 0;
             float aArte = revela_arte(&revRes[r][c], tex != 0, agora);

@@ -1906,12 +1906,12 @@ static const char *arte_por_formato(const CatItem *item, int deitado) {
     if (b) { float ap = tex_aspecto(b);
       if (ap > 0.0f && ap < 1.0f) { const char *m = artehero_url_metahub_fundo(item);
         if (m) return m; } }
-    return posterprov_card_formato(item->origem, item->imdb, item->tmdb, item->tipo,
+    return posterprov_card_formato(PP_T_HOME, item->origem, item->imdb, item->tmdb, item->tipo,
                                    b ? b : (item->poster[0] ? item->poster : NULL), 1);
   }
   // POSTER PERSONALIZADO (posterprov.h): so o cartaz retrato de card. Desligado
   // (padrao) ou sem id que o provedor entenda, devolve item->poster como veio.
-  { const char *p = posterprov_card_addon(item->origem, item->imdb, item->tmdb, item->tipo, item->poster);
+  { const char *p = posterprov_card_addon(PP_T_HOME, item->origem, item->imdb, item->tmdb, item->tipo, item->poster);
     if (p && p[0]) return p; }
   return item->backdrop[0] ? item->backdrop : NULL;
 }
@@ -1972,7 +1972,7 @@ static const char *arte_card_retomada(const CatItem *item) {
   if (item && ajustes_cw_thumb_episodio() && !strcmp(item->tipo, "series")) {
     const char *ep = artehero_url_episodio(item);
     if (ep && !tex_falhou(ep))
-      return posterprov_card_formato(item->origem, item->imdb, item->tmdb, item->tipo, ep, 1);
+      return posterprov_card_formato(PP_T_CW, item->origem, item->imdb, item->tmdb, item->tipo, ep, 1);
   }
   return arte_por_formato(item, 1);
 }
@@ -3796,7 +3796,7 @@ static void homeAtualizarReferenciasArte(void) {
       int idx = fileiraItemIndice(&fileiras[r], i);
       const CatItem *it = cat_item(idx);
       if (!it) continue;
-      homeMarcarURL(posterprov_card_addon(it->origem, it->imdb, it->tmdb, it->tipo, it->poster), largura);
+      homeMarcarURL(posterprov_card_addon(PP_T_HOME, it->origem, it->imdb, it->tmdb, it->tipo, it->poster), largura);
       homeMarcarURL(it->logo, largura * 0.65f);
       homeMarcarURL(it->backdrop, largura);
     }

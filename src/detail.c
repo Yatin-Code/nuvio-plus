@@ -7547,7 +7547,7 @@ static void desenhaRelacionados(float x, float y, float a, int primeiro, int lim
     int aceso = naLista && i == foc;
     // POSTER PERSONALIZADO (posterprov.h): o relacionado so tem o id (tt ou
     // tmdb:N); o tipo e o do titulo aberto (o Trakt e o TMDB devolvem o mesmo).
-    const char *po = posterprov_card(extras_relacionado_imdb(i), 0,
+    const char *po = posterprov_card(PP_T_DETALHE, extras_relacionado_imdb(i), 0,
                                      ehSerie() ? "series" : "movie",
                                      extras_relacionado_poster(i));
     const char *ano = extras_relacionado_ano(i);
@@ -8967,7 +8967,7 @@ static void desenhaPessoa(float a) {
         if (x + cardW < 0.0f || x > NV_TELA_W) { shown++; continue; }
         GfxRect card = { x, rowY, cardW, cardH };
         const char *art = landscape ? pessoa_credito_backdrop(i) : pessoa_credito_poster(i);
-        const char *po = posterprov_card_formato(NULL, pessoa_credito_imdb(i),
+        const char *po = posterprov_card_formato(PP_T_DETALHE, NULL, pessoa_credito_imdb(i),
                     pessoa_credito_tmdb(i), pessoa_credito_tipo(i), art, landscape);
         GLuint poster = po[0] ? tex_obter_larg(po, cardW) : 0;
         int focused = pessoaZona == 1 && shown == pessoaFoco;
@@ -9053,7 +9053,7 @@ static void desenhaPessoa(float a) {
 #endif
       if (lin < pessoaLinha) continue;
       GfxRect r = { x, y, PES_CARD_W, PES_CARD_H };
-      const char *po = posterprov_card(pessoa_credito_imdb(i), pessoa_credito_tmdb(i),
+      const char *po = posterprov_card(PP_T_DETALHE, pessoa_credito_imdb(i), pessoa_credito_tmdb(i),
                                         pessoa_credito_tipo(i), pessoa_credito_poster(i));
       GLuint t = po[0] ? tex_obter_larg(po, PES_CARD_W) : 0;
 #ifdef NV_TOUCH_UI

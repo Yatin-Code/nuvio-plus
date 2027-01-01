@@ -456,28 +456,41 @@ static void falhou_poe(uint32_t k) {
 
 // "POSTERES DO ADDON" (Ajustes, desligado de fabrica). Ver posterprov.h.
 static int preferirAddon;
-void posterprov_preferir_addon(int sim) { preferirAddon = sim ? 1 : 0; }
+// T065: as telas em que o provedor vale (bitmask 1 << PosterTela). TODAS por
+// padrao, como a lista do web.
+static unsigned telasLigadas = (1u << PP_T_HOME) | (1u << PP_T_CW) |
+                               (1u << PP_T_COLECOES) | (1u << PP_T_BIBLIOTECA) |
+                               (1u << PP_T_BUSCA) | (1u << PP_T_DETALHE) |
+                               (1u << PP_T_RECOMENDA);
+void posterprov_telas(int ligadas) { telasLigadas = (unsigned)ligadas; }
+int posterprov_telas_ligadas(void) { return (int)telasLigadas; }
+static int telaLigada(int tela) {
+  return tela >= 0 && tela < PP_T_N && (telasLigadas & (1u << tela));
+}
 int posterprov_addon_vence(const char *origem, const char *orig) {
   return preferirAddon && origem && origem[0] && orig && orig[0] &&
          !strstr(orig, "images.metahub.space/");
 }
-const char *posterprov_card_addon(const char *origem, const char *imdb, long tmdb,
-                                  const char *tipo, const char *orig) {
+void posterprov_preferir_addon(int sim) { preferirAddon = sim ? 1 : 0; }
+const char *posterprov_card_addon(int tela, const char *origem, const char *imdb,
+                                  long tmdb, const char *tipo, const char *orig) {
   if (posterprov_addon_vence(origem, orig)) return orig;
-  return posterprov_card(imdb, tmdb, tipo, orig);
+  return posterprov_card(tela, imdb, tmdb, tipo, orig);
 }
 
-const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
+const char *posterprov_card(int tela, const char *imdb, long tmdb, const char *tipo,
                             const char *orig) {
-  return posterprov_card_formato(NULL, imdb, tmdb, tipo, orig, 0);
+  return posterprov_card_formato(tela, NULL, imdb, tmdb, tipo, orig, 0);
 }
 
-const char *posterprov_card_formato(const char *origem, const char *imdb, long tmdb,
-                                    const char *tipo, const char *orig, int landscape) {
+const char *posterprov_card_formato(int tela, const char *origem, const char *imdb,
+                                    long tmdb, const char *tipo, const char *orig,
+                                    int landscape) {
   uint32_t k;
   Slot *s;
   const char *r = orig;
-  if (cfg.prov == PP_DESLIGADO || posterprov_addon_vence(origem, orig)) return orig;
+  if (cfg.prov == PP_DESLIGADO || !telaLigada(tela) ||
+      posterprov_addon_vence(origem, orig)) return orig;
   if (landscape && (cfg.prov != PP_MODELO ||
       (!strstr(cfg.modelo, "{shape}") && !strstr(cfg.modelo, "{shape?}")))) return orig;
   pthread_mutex_lock(&trava);

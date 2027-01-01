@@ -749,6 +749,18 @@ typedef enum {
 #endif
   AJ_RATINGS_FONTE,  // Personal ratings provider, per profile; 0 is Off.
   AJ_MDB_THRESHOLD,  // MDBList watched threshold: index 0..20 = 80..100%.
+  // T065: em quais telas o pôster do provedor vale (o web guarda
+  // customPosterEnabledScreens com TODAS por padrao e o customPosterForItem
+  // recusa o item fora delas). Sete interruptores LOCAIS (CHAVE "-"), todos
+  // LIGADOS de fabrica — ligar/desligar um nao muda os outros. Append-only:
+  // valor[]/CHAVE[] posicionais.
+  AJ_PP_TELA_HOME,       // customPosterScreens: home (a home e o destaque)
+  AJ_PP_TELA_CW,         // continue_watching
+  AJ_PP_TELA_COLECOES,   // collections (e o navegador de catalogo)
+  AJ_PP_TELA_BIBLIOTECA, // library
+  AJ_PP_TELA_BUSCA,      // search (e o spotlight do microfone)
+  AJ_PP_TELA_DETALHE,    // details
+  AJ_PP_TELA_RECOMENDA,  // tv_recommendations (descobrir)
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1942,6 +1954,17 @@ static const Opcao OPCOES[AJ_N] = {
 #endif
   ESC("Personal ratings source", V_RATINGS_FONTE, 4),
   ESC("MDBList watched threshold", V_MDB_THRESHOLD, 21),
+  // T065: as telas dos pôsteres personalizados (o grupo de toggles do web).
+  // Na secao deles ficaria no meio da tabela e deslocaria valores gravados;
+  // append-only entra aqui, com a familia de previa e o aviso apontando para
+  // os pôsteres.
+  ESC("Pôsteres: na home",            V_LIGA, 2),
+  ESC("Pôsteres: no Continuar assistindo", V_LIGA, 2),
+  ESC("Pôsteres: nas coleções",       V_LIGA, 2),
+  ESC("Pôsteres: na biblioteca",      V_LIGA, 2),
+  ESC("Pôsteres: na busca",           V_LIGA, 2),
+  ESC("Pôsteres: na página do título", V_LIGA, 2),
+  ESC("Pôsteres: nas recomendações",  V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2280,6 +2303,13 @@ static const char *CHAVE[] = {
 #endif
   "trackingRatingsSourceLocal",
   "trackingMdblistThresholdLocal",
+  // T065: as sete telas dos pôsteres personalizados. LOCAIS e SEM o "-":
+  // o web guarda UMA lista (customPosterEnabledScreens) e a secao de
+  // pôsteres do native e por aparelho; a ponte com a lista da conta fica
+  // para o lote de sincronizacao (S129).
+  "ppTelaHomeLocal", "ppTelaCwLocal", "ppTelaColecoesLocal",
+  "ppTelaBibliotecaLocal", "ppTelaBuscaLocal", "ppTelaDetalheLocal",
+  "ppTelaRecomendaLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3741,6 +3771,19 @@ void ajustes_definir_ocultar_nao_lancados(int ligado) {
 // 1 = o "+" tambem publica na watchlist do Trakt. A lista LOCAL e escrita nos
 // dois casos; ver a nota de V_SALVOS e a de abertura de salvos.h.
 int ajustes_ratings_fonte(void) { return valor[AJ_RATINGS_FONTE]; }
+
+// T065: o bitmask das telas em que o pôster do provedor vale, na ordem do
+// PosterTela do posterprov.h. V_LIGA: valor 0 = Ligado.
+static int ppTelaBit(int op) { return lig(op) ? 1 : 0; }
+int ajustes_poster_telas(void) {
+  return (ppTelaBit(AJ_PP_TELA_HOME) << 0) |
+         (ppTelaBit(AJ_PP_TELA_CW) << 1) |
+         (ppTelaBit(AJ_PP_TELA_COLECOES) << 2) |
+         (ppTelaBit(AJ_PP_TELA_BIBLIOTECA) << 3) |
+         (ppTelaBit(AJ_PP_TELA_BUSCA) << 4) |
+         (ppTelaBit(AJ_PP_TELA_DETALHE) << 5) |
+         (ppTelaBit(AJ_PP_TELA_RECOMENDA) << 6);
+}
 int ajustes_mdblist_threshold(void) {
   int v = valor[AJ_MDB_THRESHOLD]; return v >= 0 && v <= 20 ? v + 80 : 80;
 }
@@ -5448,6 +5491,8 @@ static void pstAplicar(void) {
   pstCopia(c.modelo, sizeof c.modelo, pstModelo);
   pstCopia(c.lang, sizeof c.lang, pstCodigoLingua());
   if (memcmp(&c, posterprov_cfg(), sizeof c)) posterprov_configurar(&c);
+  // T065: as telas em que o provedor vale viajam junto com a configuracao.
+  posterprov_telas(ajustes_poster_telas());
 }
 static void pstSalvar(void) {
   char b[PP_INSTANCIA_MAX + PP_TOKEN_MAX + PP_EXTRA_MAX + PP_CHAVE_MAX + PP_MODELO_MAX + 64];
@@ -7922,6 +7967,11 @@ static int inativa(int op) {
     case AJ_POSTER_CHAVE:  return valor[AJ_POSTER_PROV] != PP_RPDB;
     case AJ_POSTER_MODELO: return valor[AJ_POSTER_PROV] != PP_MODELO;
     case AJ_POSTER_TESTAR: return valor[AJ_POSTER_PROV] == PP_DESLIGADO;
+    // T065: as telas valem so com o provedor ligado.
+    case AJ_PP_TELA_HOME: case AJ_PP_TELA_CW: case AJ_PP_TELA_COLECOES:
+    case AJ_PP_TELA_BIBLIOTECA: case AJ_PP_TELA_BUSCA: case AJ_PP_TELA_DETALHE:
+    case AJ_PP_TELA_RECOMENDA:
+      return valor[AJ_POSTER_PROV] == PP_DESLIGADO;
     // Sem servico de posteres o cartaz ja e o do addon: nao ha o que escolher.
     case AJ_ADDON_POSTER:  return valor[AJ_POSTER_PROV] == PP_DESLIGADO;
     // A unica troca do logo do addon e a "Arte localizada" do TMDB.
@@ -8429,6 +8479,14 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_POSTER_CHAVE: return "Sua chave do RPDB (ratingposterdb.com). Fica só nesta TV e nunca aparece nos registros.";
     case AJ_POSTER_MODELO: return "Endereço com {imdb}, {tmdb}, {type} (movie ou series) e {tipo_tmdb} (movie ou tv), por exemplo https://meu.servidor/{type}/{imdb}.jpg. Quem não tiver o dado que o modelo pede fica com o cartaz normal.";
     case AJ_POSTER_TESTAR: return "Baixa o cartaz de um filme conhecido com a configuração atual e mostra se deu certo. O primeiro cartaz de cada título é montado no servidor e pode levar alguns segundos.";
+    // T065: o grupo de telas (o web tem um toggle por tela; todas ligadas).
+    case AJ_PP_TELA_HOME: return "O pôster personalizado vale na home e no destaque. Desligado, estas telas ficam com o cartaz do catálogo.";
+    case AJ_PP_TELA_CW: return "O pôster personalizado vale no Continuar assistindo. Desligado, a fileira fica com o cartaz do catálogo.";
+    case AJ_PP_TELA_COLECOES: return "O pôster personalizado vale nas coleções e no navegador de catálogo. Desligado, ficam com o cartaz do catálogo.";
+    case AJ_PP_TELA_BIBLIOTECA: return "O pôster personalizado vale na biblioteca. Desligada, fica com o cartaz do catálogo.";
+    case AJ_PP_TELA_BUSCA: return "O pôster personalizado vale na busca (e na caixa do microfone). Desligada, fica com o cartaz do catálogo.";
+    case AJ_PP_TELA_DETALHE: return "O pôster personalizado vale na página do título. Desligada, fica com o cartaz do catálogo.";
+    case AJ_PP_TELA_RECOMENDA: return "O pôster personalizado vale nas recomendações da TV. Desligadas, ficam com o cartaz do catálogo.";
     case AJ_COLECAO_EXIBICAO: return "Vale para coleções sem escolha própria neste perfil. Automático mantém a exibição original. Em Exibição, escolha Padrão para seguir este ajuste novamente.";
     case AJ_MURAL_TITULOS: return "Ligado (padrão): cada ladrilho do Mural mostra o nome do título. Desligado: o nome fica só no painel da direita. Vale só nesta TV.";
     case AJ_HOME_LAYOUT: return "Moderna: destaque atrás das fileiras. Padrão: destaque num banner no topo. Dinâmica: estilo Apple TV, com destaques grandes e Top 10.";
@@ -11355,6 +11413,11 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PROF_EPS: case AJ_PROF_ELENCO: case AJ_PROF_TRAILERS:
       return AJPV_PROFUNDIDADE;
     case AJ_LARGURA_DP: case AJ_RAIO_DP:
+      return AJPV_CARTAZ;
+    // T065: as telas dos pôsteres personalizados mostram a previa do cartaz.
+    case AJ_PP_TELA_HOME: case AJ_PP_TELA_CW: case AJ_PP_TELA_COLECOES:
+    case AJ_PP_TELA_BIBLIOTECA: case AJ_PP_TELA_BUSCA: case AJ_PP_TELA_DETALHE:
+    case AJ_PP_TELA_RECOMENDA:
       return AJPV_CARTAZ;
     case AJ_IDIOMA: case AJ_ANIM: case AJ_TEMA: case AJ_ARTE_TOM:
     case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO:

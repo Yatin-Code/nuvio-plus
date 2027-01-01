@@ -872,7 +872,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
 #endif
     gfx_recorte(ilha.x, ilha.y - 40.0f, ilha.w, ilha.h + 40.0f);
     for (i = 0; i < n; i++) {
-      const char *po = posterprov_card(extras_relacionado_imdb(i), 0, "movie",
+      const char *po = posterprov_card(PP_T_N, extras_relacionado_imdb(i), 0, "movie",
                                       extras_relacionado_poster(i));
       GLuint t = po[0] ? tex_obter_larg(po, 200.0f) : 0;
       int sel = (i == foco);

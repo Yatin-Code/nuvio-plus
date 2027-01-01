@@ -368,7 +368,7 @@ static const char *arteDe(const CatItem *ci, int paisagem) {
   // A busca preserva a arte do resultado; provedor por ID so sem nenhuma.
   if (ci->poster[0]) return ci->poster;
   if (ci->backdrop[0]) return ci->backdrop;
-  a = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, "");
+  a = posterprov_card_addon(PP_T_BUSCA, ci->origem, ci->imdb, ci->tmdb, ci->tipo, "");
   return a && a[0] ? a : "";
 }
 

@@ -578,7 +578,7 @@ static void discDesenhar(Uint32 agora) {
         gfx_cor((GfxRect){x - 2.0f, y - 2.0f, r.w + 4.0f, r.h + 4.0f},
                 14.0f / (r.h + 4.0f), acR, acG, acB, 1);
       gfx_cor(r, 12.0f / r.h, 34.0f / 255.0f, 34.0f / 255.0f, 34.0f / 255.0f, 1);
-      const char *art = posterprov_card_addon(it.origem, it.imdb, it.tmdb, it.tipo, it.poster);
+      const char *art = posterprov_card_addon(PP_T_RECOMENDA, it.origem, it.imdb, it.tmdb, it.tipo, it.poster);
       GLuint tex = art && art[0] ? tex_obter_larg(art, 248) : 0;
       if (tex)
         gfx_rect((GfxRect){x + 2.0f, y + 2.0f, r.w - 4.0f, r.h - 4.0f}, tex,
@@ -707,7 +707,7 @@ static GfxRect crescer(GfxRect r, float s) {
 
 // Cartaz com esqueleto enquanto a arte nao chega; `f` e o foco (0..1).
 static void cartaz(const MapaObra *obra, GfxRect r, float f, float a) {
-  const char *url = posterprov_card(obra->imdb, obra->tmdb, obra->tipo, obra->poster);
+  const char *url = posterprov_card(PP_T_RECOMENDA, obra->imdb, obra->tmdb, obra->tipo, obra->poster);
   float largura=EX_TEX_LARG;
 #ifdef NV_TOUCH_UI
   if(telefoneui_ativo())largura=fmaxf(largura,r.w*gfx_escala());

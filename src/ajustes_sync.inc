@@ -20,6 +20,11 @@ static int ajustePortavel(int op) {
     case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME:
     case AJ_P2P_LIGADO: case AJ_P2P_LIMITE: case AJ_P2P_DESTINO:
     case AJ_JF_LIGADO: case AJ_POSTER_PROV:
+    // T065: as telas dos pôsteres sao desta TV (o web guarda UMA lista;
+    // a ponte com customPosterEnabledScreens fica para o lote S129).
+    case AJ_PP_TELA_HOME: case AJ_PP_TELA_CW: case AJ_PP_TELA_COLECOES:
+    case AJ_PP_TELA_BIBLIOTECA: case AJ_PP_TELA_BUSCA: case AJ_PP_TELA_DETALHE:
+    case AJ_PP_TELA_RECOMENDA:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR:
     case AJ_EPG_MEMORIA:
