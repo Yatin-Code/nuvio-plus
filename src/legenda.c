@@ -1,5 +1,6 @@
 #include "legenda.h"
 #include "assrender.h"
+#include "legzip.h"
 #include "rede.h"
 #include "idioma.h"
 #include <pthread.h>
@@ -15,6 +16,9 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static LegendaCue *cues;
 static int nCues, ligada;
 static unsigned geracao;
+// O EPISODIO EM REPRODUCAO, para o zip de legendas escolher a entrada certa
+// (legenda_episodio; -1 = filme/desconhecido, cai na maior entrada).
+static int epTempCtx = -1, epEpCtx = -1;
 // A MAIOR DURACAO DO ARQUIVO, e o motivo dela existir esta em legenda_cues:
 // com os blocos ordenados por INICIO, achar os que estao vivos num instante
 // exige olhar para tras — e sem saber ate onde, "para tras" e o arquivo
@@ -760,7 +764,9 @@ static void *baixar(void *u) {
   char host[128]; double t0=msAgora();
   hostDoLink(p->url,host,sizeof host);
   char *bruto;
+  int legTemp, legEp;
   int reaproveitado = p->pre != NULL;
+  pthread_mutex_lock(&trava); legTemp = epTempCtx; legEp = epEpCtx; pthread_mutex_unlock(&trava);
   if (p->pre) {
     pthread_mutex_lock(&trava);
     while (!p->pre->terminou) pthread_cond_wait(&prePronto, &trava);
@@ -773,6 +779,29 @@ static void *baixar(void *u) {
   if (!reaproveitado) {
     printf("[legenda] download: host=%s %ld bytes em %.0f ms%s\n",host,bruto?nb:0L,msAgora()-t0,bruto?"":" (falhou)");
     fflush(stdout);
+  }
+  // ALGUNS ADDONS SERVEM UM ZIP (o pacote da temporada inteira). T054, como no
+  // web (subtitleArchive.js): o arquivo e lido pela assinatura, na memoria, e a
+  // legenda do EPISODIO EM REPRODUCAO vence (ou a maior). Nao e arquivo: o
+  // corpo segue como veio; e arquivo sem legenda utilizavel: cai no caminho de
+  // falha de sempre.
+  if (bruto && nb > 4) {
+    unsigned char *zipSaida = NULL; size_t zipN = 0;
+    char zipNome[200]; LegZipResultado motivo = LEGZIP_NAO_ARQUIVO;
+    int rz = legzip_extrair((const unsigned char *)bruto, (size_t)nb, legTemp, legEp,
+                            &zipSaida, &zipN, zipNome, sizeof zipNome, &motivo);
+    if (rz == LEGZIP_OK) {
+      printf("[legenda] zip: %s (%zu bytes) extraido do arquivo\n", zipNome, zipN);
+      fflush(stdout);
+      free(bruto);
+      bruto = (char *)zipSaida;
+      nb = (long)zipN;
+    } else if (rz != LEGZIP_NAO_ARQUIVO) {
+      printf("[legenda] zip: arquivo sem legenda utilizavel (motivo %d)\n", (int)motivo);
+      fflush(stdout);
+      free(bruto);
+      bruto = NULL; nb = 0;
+    }
   }
   char *corpo=bruto && !legenda_arquivo_nao_suportado(bruto,nb) ? legenda_utf8(bruto,nb,&cs) : NULL; LegendaCue *v=NULL;
   free(bruto);
@@ -815,6 +844,15 @@ static void *baixar(void *u) {
 }
 
 void legenda_carregar(const char *url) { legenda_carregar_com(url, NULL, NULL); }
+
+// O episodio que vai tocar (T054): o zip de legendas do pacote da temporada
+// escolhe a entrada deste episodio. Filme/desconhecido: -1 em ambos.
+void legenda_episodio(int temporada, int episodio) {
+  pthread_mutex_lock(&trava);
+  epTempCtx = temporada >= 0 && episodio > 0 ? temporada : -1;
+  epEpCtx = temporada >= 0 && episodio > 0 ? episodio : -1;
+  pthread_mutex_unlock(&trava);
+}
 unsigned legenda_carregar_com(const char *url, LegendaBaixada pronto, void *u) {
   Pedido *p; pthread_t fio; unsigned g;
   if(!url||!*url){ if(pronto)pronto(NULL,0,0,u); return 0; }

@@ -49,6 +49,10 @@ typedef struct {
 
 /* OpenSubtitles e desenhado pela UI, acima do plano de video. */
 void legenda_carregar(const char *url);
+/* O episodio em reproducao (T054): um ZIP de legendas do pacote da temporada
+ * escolhe a entrada deste episodio (subtitleArchive.js); filme = -1/-1 e a
+ * maior entrada do arquivo vence. Chame quando o episodio do player muda. */
+void legenda_episodio(int temporada, int episodio);
 /* O mesmo, avisando `pronto` no fio do download (corpo UTF-8 ou NULL, a
  * geracao do pedido e se ela ainda e a dona do overlay). `pronto` e chamado
  * exatamente uma vez, inclusive em falha, e nao pode tocar a UI. */

@@ -1401,6 +1401,9 @@ void player_definir_episodio(int t, int e) {
   const CatItem *c = item();
   if (t != epT || e != epE) retomarFonteSeg = -1.0;
   epT = t; epE = e; linhaEp[0] = 0;
+  // T054: o zip de legendas do pacote da temporada escolhe a entrada do
+  // episodio que vai tocar (subtitleArchive.js); filme cai na maior.
+  legenda_episodio(t >= 0 && e > 0 ? t : -1, e > 0 ? e : -1);
   audioTitulo();
   retomarPct = 0;
   // !canalSessao: canal nao tem retomada, e se o indice ja foi remapeado o
