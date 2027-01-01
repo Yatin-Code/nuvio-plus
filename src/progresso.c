@@ -17,10 +17,26 @@
 
 // O sync converte segundos em milissegundos inteiros. NaN, infinito e valores
 // fora dessa faixa nao sao progresso e nao podem chegar ao arquivo ou ao cast.
-static int temposValidos(double pos, double dur) {
+static int temposValidosBase(double pos, double dur) {
   const double limite = (double)LLONG_MAX / 1000.0;
-  return isfinite(pos) && isfinite(dur) && dur > 1.0 &&
+  return isfinite(pos) && isfinite(dur) && dur > 0.0 &&
          pos < limite && dur < limite;
+}
+
+// A escrita do player segue exigindo duracao maior que 1 s (o web tambem nao
+// grava flush de duracao curta: isShortPlaceholderDuration derruba tudo abaixo
+// de 121 s). A excecao e o marcador concluido que chega de fora, ver abaixo.
+static int temposValidos(double pos, double dur) {
+  return temposValidosBase(pos, dur) && dur > 1.0;
+}
+
+// "Concluido" do web (watchProgress.js: fracao >= 0.9, e nao so o fim exato).
+// O pull do conta pode trazer marcador concluido de clipe curtissimo — o teste
+// de referencia manda 100ms/100ms — e isSyncableProgressItem o guarda qualquer
+// que seja a duracao. Ele entra pelo pull e pela regravacao do arquivo; a
+// escrita do player nao muda (temposValidos acima).
+int prog_fracao_concluido(double posSeg, double durSeg) {
+  return temposValidosBase(posSeg, durSeg) && posSeg / durSeg >= 0.9;
 }
 
 // Dois fios tocam aqui: o principal (player fechando, olho, pos-play, catalogo
@@ -118,8 +134,11 @@ static int lerLinhaNova(const char *linha, ProgRegistro *r) {
              &r->temporada, &r->episodio, &r->posSeg, &r->durSeg,
              &r->lastWatchedMs, &r->pendente, &r->tocou);
   if (n != 11 || r->tocou < -1 || r->tocou > 1) r->tocou = -1;
+  // Marcador concluido curtissimo puxado do conta precisa sobreviver ao
+  // reinicio, senao o pull o guarda e a regravacao o joga fora.
   if (n < 10 || !r->chave[0] || !r->contentId[0] ||
-      !temposValidos(r->posSeg, r->durSeg)) return 0;
+      !(temposValidos(r->posSeg, r->durSeg) ||
+        prog_fracao_concluido(r->posSeg, r->durSeg))) return 0;
   if (r->posSeg < 0) r->posSeg = 0;
   return 1;
 }
@@ -326,7 +345,9 @@ int prog_gravar_local(const char *imdb, int temporada, int episodio,
 int prog_aplicar_remoto(const ProgRegistro *rem) {
   ProgRegistro r;
   int i;
-  if (!rem || !rem->contentId[0] || !temposValidos(rem->posSeg, rem->durSeg) ||
+  if (!rem || !rem->contentId[0] ||
+      !(temposValidos(rem->posSeg, rem->durSeg) ||
+        prog_fracao_concluido(rem->posSeg, rem->durSeg)) ||
       !memchr(rem->contentId, 0, sizeof rem->contentId) ||
       !memchr(rem->chave, 0, sizeof rem->chave) ||
       !memchr(rem->tipo, 0, sizeof rem->tipo)) return 0;

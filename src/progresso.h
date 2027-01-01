@@ -95,6 +95,11 @@ int  prog_tocou(const char *imdb);
 // perfil ativo. Devolve 1 quando aplicou (o chamador entao atualiza o catalogo).
 int  prog_aplicar_remoto(const ProgRegistro *r);
 
+// "Concluido" com a barra do web (>= 90% da duracao, watchProgress.js; as
+// linhas locais nao carregam fonte, entao a barra de 80% do mdblist nao se
+// aplica). Vai de marcador concluido curtissimo no pull e no push.
+int  prog_fracao_concluido(double posSeg, double durSeg);
+
 // Pendentes do perfil ativo, para o push. Devolve quantos.
 int  prog_pendentes(ProgRegistro *saida, int max);
 

@@ -271,6 +271,30 @@ static void limiteEscolheOsMaisNovos(void) {
   puts("ok  leitura limitada inclui os mais novos antes de truncar");
 }
 
+// T074: o pull pode trazer marcador concluido curtissimo (100ms/100ms do
+// teste de referencia). Ele atravessa o aplicar remoto e a regravacao do
+// arquivo; o curto NAO concluido continua de fora, e a escrita do player
+// segue exigindo dur > 1 s.
+static void puxadoConcluidoCurtoEntra(void) {
+  ProgRegistro rem, r[8];
+  ProgRegistro *s;
+  zerar("#nvprog2\n1\ttt2223333\ttt2223333\tmovie\t0\t0\t0.1\t0.1\t1757000000000\t0\n"
+        "1\ttt4445555\ttt4445555\tmovie\t0\t0\t0.05\t0.3\t1757000001000\t0\n");
+  assert(prog_ler(r, 8) == 1);
+  assert(!strcmp(r[0].chave, "tt2223333") && r[0].posSeg == 0.1 && r[0].durSeg == 0.1);
+  zerar(NULL);
+  memset(&rem, 0, sizeof rem);
+  snprintf(rem.contentId, sizeof rem.contentId, "tt5556666");
+  rem.posSeg = 0.1; rem.durSeg = 0.1; rem.lastWatchedMs = agora;
+  assert(prog_aplicar_remoto(&rem) == 1);
+  s = porChave("tt5556666");
+  assert(s && s->posSeg == 0.1 && s->durSeg == 0.1);
+  rem.posSeg = 0.05; rem.durSeg = 0.3; rem.lastWatchedMs = agora + 1;
+  assert(!prog_aplicar_remoto(&rem));
+  assert(prog_ler(r, 8) == 1);
+  puts("ok  pull: marcador concluido curtissimo entra no arquivo e no aplicar");
+}
+
 int main(void) {
   prog_definir_relogio(relogio);
   chaveIgualAoWeb();
@@ -282,6 +306,7 @@ int main(void) {
   ordemMaisNovoPrimeiro();
   sobreviveAoDisco();
   temposInvalidosNaoEntram();
+  puxadoConcluidoCurtoEntra();
   limiteEscolheOsMaisNovos();
   puts("progresso: tudo ok");
   return 0;

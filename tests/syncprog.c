@@ -290,11 +290,47 @@ static void pullDoPerfilAnteriorNaoSeMistura(void) {
   puts("ok  pull do perfil anterior e descartado depois da troca de perfil");
 }
 
+// T074: o pull guarda o marcador concluido curtissimo do teste de referencia
+// (100ms/100ms) e descarta o curto nao concluido — isSyncableProgressItem.
+static void pullGuardaMarcadorConcluidoCurto(void) {
+  ProgRegistro s;
+  zerar();
+  agora = 1757000250000LL;
+  proximaResposta =
+    "[{\"content_id\":\"tt2223333\",\"content_type\":\"movie\","
+    "  \"position\":100,\"duration\":100,\"last_watched\":1757000200000},"
+    " {\"content_id\":\"tt4445555\",\"content_type\":\"movie\","
+    "  \"position\":50,\"duration\":300,\"last_watched\":1757000201000}]";
+  assert(syncprog_puxar() == 1);            // 50/300 (17%) fica de fora
+  assert(syncprog_aplicar(NULL) == 1);
+  s = porChave("tt2223333");
+  assert(s.chave[0] && s.posSeg == 0.1 && s.durSeg == 0.1);
+  assert(!porChave("tt4445555").chave[0]);
+  puts("ok  pull: marcador concluido de 100ms entra; curto nao concluido nao");
+}
+
+// T074: a barra de concluido do push e a fracao do web (>= 90%), e nao o fim
+// exato: 28.5s de 30s (95%) vai como marcador concluido; 15s de 30s fica.
+static void pushUsaFracaoDoWeb(void) {
+  ProgRegistro r[8];
+  zerar();
+  assert(prog_gravar_local("tt8889999", 0, 0, 28.5, 30, -1));
+  assert(prog_gravar_local("tt7778888", 0, 0, 15, 30, -1));
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"content_id\":\"tt8889999\"") && tem("\"position\":28500") &&
+         tem("\"duration\":30000"));
+  assert(!tem("tt7778888"));
+  assert(prog_pendentes(r, 8) == 1 && !strcmp(r[0].chave, "tt7778888"));
+  puts("ok  push: 95% de clipe curto conta como concluido (fracao 0.9 do web)");
+}
+
 int main(void) {
   prog_definir_relogio(relogio);
   pushNoFormatoDoWeb();
   pushFalhoMantemPendente();
   pullAceitaOsFormatosDoServidor();
+  pullGuardaMarcadorConcluidoCurto();
+  pushUsaFracaoDoWeb();
   rollbackNaoAcontece();
   migradoSobeComChaveCerta();
   confirmacaoPreservaEscritaNovaEPerfil();

@@ -112,7 +112,10 @@ int syncprog_puxar_sessao(int perfil, uint64_t sessao) {
     if (dur < 0 && !lerNumero(p, f, "duration", 0, &dur)) continue;
     pos /= 1000.0;
     dur /= 1000.0;
-    if (!isfinite(pos) || !isfinite(dur) || dur <= 1.0 ||
+    // Curto nao concluido nao vale (o web exige dur >= 60 s ou desconhecida);
+    // marcador concluido entra qualquer que seja a duracao (T074: 100ms/100ms).
+    if (!isfinite(pos) || !isfinite(dur) || dur <= 0.0 ||
+        (dur <= 1.0 && !prog_fracao_concluido(pos, dur)) ||
         pos >= (double)LLONG_MAX / 1000.0 || dur >= (double)LLONG_MAX / 1000.0) continue;
     memset(d, 0, sizeof *d);
     d->perfil = perfil;
@@ -176,7 +179,7 @@ int syncprog_empurrar_sessao(int perfil, uint64_t sessao) {
     const ProgRegistro *p = &pend[i];
     char video[64];
     if (p->perfil != dono.perfil) continue;
-    int marcadorConcluido = p->durSeg > 0.0 && p->posSeg >= p->durSeg;
+    int marcadorConcluido = prog_fracao_concluido(p->posSeg, p->durSeg);
     if (p->durSeg < DUR_MINIMA_SEG && !marcadorConcluido) continue;   // ruido: o web tambem nao manda
     if (p->episodio > 0) snprintf(video, sizeof video, PREFIXO_EPISODIO "%d:%d", p->temporada, p->episodio);
     else                 snprintf(video, sizeof video, "%s", p->contentId);
