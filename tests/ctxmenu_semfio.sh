@@ -19,10 +19,17 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/ctxmenu.c|src/tirarremoto.c) continue;; esac
   sources+=("$source")
 done
+read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+ldflags=(-lSDL2 -lSDL2_image -lSDL2_ttf -lz)
+if [[ "$(uname -s)" == Darwin ]]; then
+  sdlCflags+=(-I/opt/homebrew/include/SDL2)
+  ldflags=(-L/opt/homebrew/lib "${ldflags[@]}" -framework OpenGL)
+else
+  ldflags+=(-lGL -lm)
+fi
 cc "${sources[@]}" tests/ctxmenu_semfio.c -Isrc -o "$tmp/teste" \
   -DNV_TRAKT_CLIENT_ID='"chave-de-teste"' \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -O1 -g "${sdlCflags[@]}" "${ldflags[@]}" \
   -w
 NUVIO_DADOS="$tmp/dados" "$tmp/teste" || falhou=1
 if [ "$falhou" != 0 ]; then echo "ctxmenu_semfio: FALHOU"; exit 1; fi

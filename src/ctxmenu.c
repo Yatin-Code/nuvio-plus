@@ -7,6 +7,10 @@
 #include "sync.h"
 #include "tirarremoto.h"
 #include "visto.h"
+#include "mdblistauth.h"
+#include "mdblistacoes.h"
+#include "mdblistciclo.h"
+#include "ajustes.h"
 #include "trakt.h"
 #include "cwordem.h"
 #include "simkl.h"
@@ -351,6 +355,63 @@ static void tirarRemotoEmFio(TirarRemoto *tr) {
   printf("[ctx] sem fio para tirar %s do Trakt/conta: so o efeito local vale\n", tr->imdb);
   fflush(stdout);
   free(tr);
+}
+
+// O MDBList tambem guarda o pausado (watchProgressRepository.removeProgress:
+// clearProgress QUANDO a fonte do "Continuar assistindo" e o MDBList). Em fio
+// proprio, como o DELETE do Trakt e o Simkl; sem vinculo ou fonte, nada sai.
+// Filme sai inteiro; episodio conhecido sai por temporada/episodio; serie sem
+// episodio NAO sai (o web limpa sessao por sessao do retrato, e aqui nao ha
+// enumeracao) — o balde de playback invalidado faz o ciclo reconciliar.
+typedef struct { MbaEscopo escopo; MdbIds ids; int temporada, episodio; } MdbLimpar;
+
+static int idPuroTt(const char *src, char *dst, size_t tam) {
+  const char *d;
+  size_t n;
+  if (!src) return 0;
+  n = strcspn(src, ":");
+  if (n + 1 >= tam || n < 3 || src[0] != 't' || src[1] != 't') return 0;
+  memcpy(dst, src, n); dst[n] = 0;
+  for (d = dst + 2; *d >= '0' && *d <= '9'; d++) {}
+  return !*d && d > dst + 2;
+}
+
+static void *fioMdbLimpar(void *u) {
+  MdbLimpar *m = (MdbLimpar *)u;
+  int ok = mdblistacoes_limpar_progresso(&m->escopo, &m->ids, m->temporada, m->episodio);
+  printf("[ctx] mdblist limpar progresso %s: %s\n", m->ids.imdb,
+         ok == 0 ? "ok" : "falhou");
+  fflush(stdout);
+  memset(m, 0, sizeof *m);
+  free(m);
+  return NULL;
+}
+
+static void mdblistLimparEmFio(const char *imdb, const char *tipo,
+                               int temporada, int episodio) {
+  MdbLimpar *m;
+  pthread_t t;
+  char puro[24];
+  MbaEscopo escopo;
+  if (ajustes_cw_fonte() != 4) return;   // so a fonte autoritativa limpa la
+  if (!idPuroTt(imdb, puro, sizeof puro)) return;
+  if (!mdblistauth_escopo(&escopo)) return;
+  m = (MdbLimpar *)calloc(1, sizeof *m);
+  if (!m) return;
+  m->escopo = escopo;
+  snprintf(m->ids.imdb, sizeof m->ids.imdb, "%s", puro);
+  m->temporada = temporada;
+  m->episodio = episodio;
+  if (m->temporada >= 0 && m->episodio > 0) {          // episodio conhecido
+    if (pthread_create(&t, NULL, fioMdbLimpar, m) == 0) { pthread_detach(t); return; }
+  } else if (tipo && !strcmp(tipo, "movie")) {         // filme inteiro
+    m->temporada = -1; m->episodio = -1;
+    if (pthread_create(&t, NULL, fioMdbLimpar, m) == 0) { pthread_detach(t); return; }
+  } else {                                             // serie sem episodio
+    mdblistciclo_invalidar_balde(&escopo, 0, 1, 0);
+    memset(m, 0, sizeof *m);
+  }
+  free(m);
 }
 
 static int indiceAtual(void) {
@@ -871,6 +932,8 @@ static void espelharAssistido(int atual, const CatItem *ci, int intencao) {
         tirarRemotoEmFio(tr);
       } }
     simkl_playback_remover(ci->imdb);
+    // E o MDBList (quando e a fonte do "Continuar assistindo"), na sua vez.
+    mdblistLimparEmFio(ci->imdb, ci->tipo, ci->temporada, ci->episodio);
     // O CARIMBO DE "TIRAR DE CONTINUAR" (#244). Sem ele a proxima passada
     // readmitia o item pelo /sync/playback que o servidor ainda devolvia (ou
     // por uma pausa que o DELETE nao alcancou), so sem a barra.
@@ -1385,9 +1448,10 @@ static void aplicar(void) {
       TirarRemoto *tr = (TirarRemoto *)calloc(1, sizeof *tr);
       char imdb[sizeof ci->imdb];
       int temp = ci->temporada, ep = ci->episodio;
-      char tit[sizeof ci->titulo];
+      char tit[sizeof ci->titulo], tipo[sizeof ci->tipo];
       snprintf(imdb, sizeof imdb, "%s", ci->imdb);
       snprintf(tit, sizeof tit, "%s", ci->titulo);
+      snprintf(tipo, sizeof tipo, "%s", ci->tipo);
       // Efeito local e imediato, ANTES da rede: zera o que a legenda desenha
       // neste indice (o card pode estar numa fileira de catalogo com barra) e
       // desc_tirar_continuar apaga o registro, carimba a remocao e tira o card
@@ -1421,6 +1485,9 @@ static void aplicar(void) {
       // O Simkl tambem guarda o pausado (issue #110). Ja sai em fio proprio;
       // sem id conhecido (item que nao veio do Simkl) nao faz nada.
       simkl_playback_remover(imdb);
+      // O MDBList na sua vez (fonte do "Continuar assistindo" = MDBList):
+      // episodio conhecido sai por temporada/episodio, filme inteiro.
+      mdblistLimparEmFio(imdb, tipo, temp, ep);
       // SEM DESFAZER: o ponto de retomada foi apagado aqui e nas contas, e nao
       // ha como restaura-lo; por isso a confirmacao do menu continua.
       { IlhaAcao a;
