@@ -383,3 +383,4 @@
    * e o padrao do web (customPosterEnabledScreens com TODAS). */
   0, 0, 0, 0, 0, 0, 0,
   0, /* S127: acao Limpar, sem valor proprio */
+  1, /* S230: stripSdh padrao falso do web (V_LIGA: 1 = Desligado) */

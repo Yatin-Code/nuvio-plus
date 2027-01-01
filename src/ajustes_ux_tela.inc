@@ -73,7 +73,7 @@ static const Item TELA[] = {
   SEC("Idiomas e legendas", "Idioma da interface, áudio, legenda e metadados", "aj_languages"),
     ROT("Idiomas"),
       OPC(AJ_IDIOMA), OPC(AJ_AUD_LINGUA), OPC(AJ_AUD_LINGUA2), OPC(AJ_LEG_LINGUA), OPC(AJ_LEG_FORCADA),
-      OPC(AJ_LEG_MOSTRAR), OPC(AJ_LEG_SYNC_AUTO),
+      OPC(AJ_LEG_MOSTRAR), OPC(AJ_LEG_SYNC_AUTO), OPC(AJ_LEG_SDH),
 #ifdef NV_ANDROID
       // Sincronia pelo audio (F06): so o player do Android entrega o PCM. Na LG e
       // na Samsung a linha so diria "indisponivel nesta plataforma" (decisao do
@@ -243,6 +243,10 @@ static const Item TELA[] = {
       OPC(AJ_COL_ARTE_CONTA), OPC(AJ_POSTER_INST), OPC(AJ_POSTER_TOKEN),
       OPC(AJ_POSTER_EXTRA), OPC(AJ_POSTER_CHAVE), OPC(AJ_POSTER_MODELO),
       OPC(AJ_POSTER_TESTAR),
+      // T065/S127: as telas dos pôsteres e o Limpar (o grupo do web).
+      OPC(AJ_PP_TELA_HOME), OPC(AJ_PP_TELA_CW), OPC(AJ_PP_TELA_COLECOES),
+      OPC(AJ_PP_TELA_BIBLIOTECA), OPC(AJ_PP_TELA_BUSCA), OPC(AJ_PP_TELA_DETALHE),
+      OPC(AJ_PP_TELA_RECOMENDA), OPC(AJ_PP_LIMPAR),
     ROT("Trailers"),
       OPC(AJ_HERO_TRAILER_ESPERA), OPC(AJ_TRAILER_QUAL), OPC(AJ_TRAILER_ASPECTO),
 

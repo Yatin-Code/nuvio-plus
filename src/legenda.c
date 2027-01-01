@@ -1,8 +1,10 @@
 #include "legenda.h"
 #include "assrender.h"
 #include "legzip.h"
+#include "legsdh.h"
 #include "rede.h"
 #include "idioma.h"
+#include "ajustes.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -803,11 +805,42 @@ static void *baixar(void *u) {
       bruto = NULL; nb = 0;
     }
   }
+  // S230: as marcas de surdos (SDH) saem do texto quando o ajuste liga, como
+  // no web — o ARQUIVO ASS e reescrito inteiro (so o campo Text) e as legendas
+  // de cue levam o filtro por texto. O ajuste desligado (padrao do web) não
+  // toca em nada.
+  if (bruto && ajustes_leg_sdh()) {
+    if (legenda_eh_ass(bruto)) {
+      char *limpo = legsdh_ass(bruto);
+      free(bruto);
+      bruto = limpo;
+      nb = (long)strlen(bruto);
+      printf("[legenda] sdh: marcas removidas do ASS\n");
+      fflush(stdout);
+    }
+  }
   char *corpo=bruto && !legenda_arquivo_nao_suportado(bruto,nb) ? legenda_utf8(bruto,nb,&cs) : NULL; LegendaCue *v=NULL;
   free(bruto);
   if (corpo && strcmp(cs,"utf-8")) { printf("[legenda] texto em %s, convertido para UTF-8\n",cs); fflush(stdout); }
   int ass=corpo?legenda_eh_ass(corpo):0;
   int n=corpo?legenda_extrair(corpo,&v):0;
+  // S230: nas legendas de CUE (o caminho nativo do web), o filtro sai por
+  // texto de cue e os cues que ficarem vazios caem fora — o mesmo
+  // activeCues.map(...).filter(...) do web. O ASS ja foi reescrito acima.
+  if (!ass && n > 0 && ajustes_leg_sdh()) {
+    int w = 0, k;
+    for (k = 0; k < n; k++) {
+      char *limpo = legsdh_texto(v[k].texto);
+      if (limpo[0] && strspn(limpo, " \t\n")) {
+        LegendaCue cue = v[k];
+        snprintf(cue.texto, sizeof cue.texto, "%s", limpo);
+        v[w++] = cue;
+      }
+      free(limpo);
+    }
+    if (w != n) { printf("[legenda] sdh: %d de %d cues com marca removida\n", n - w, n); fflush(stdout); }
+    n = w;
+  }
   char *plain = !ass ? documentoTexto(v, n) : NULL;
   double dur=0;
   int aceitarAss=0, mesmaGer=0;

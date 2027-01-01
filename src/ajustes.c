@@ -764,6 +764,11 @@ typedef enum {
   // S127: o "Limpar" do web (layout:customPosterClear) — um clique esvazia a
   // secao e volta as telas ao padrao. ACAO, nada grava de valor proprio.
   AJ_PP_LIMPAR,
+  // S230: tirar as marcas de surdos (SDH) das legendas, como o
+  // subtitleStyle.stripSdh do web (padrao falso). O filtro mora em legsdh.c e
+  // roda na legenda baixada. LOCAL: a ponte com a secao player do blob fica
+  // para o lote de sincronizacao (T071). Append-only.
+  AJ_LEG_SDH,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1969,6 +1974,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Pôsteres: na página do título", V_LIGA, 2),
   ESC("Pôsteres: nas recomendações",  V_LIGA, 2),
   ACAO("Limpar pôsteres personalizados"),
+  // S230: remover as marcas SDH do texto da legenda (o web traz no estilo da
+  // legenda; aqui o filtro roda na legenda baixada, em legsdh.c).
+  ESC("Legendas sem marcas de surdos", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2315,6 +2323,9 @@ static const char *CHAVE[] = {
   "ppTelaBibliotecaLocal", "ppTelaBuscaLocal", "ppTelaDetalheLocal",
   "ppTelaRecomendaLocal",
   "-ppLimpar",
+  // S230: LOCAL e SEM o "-" (sobrevive ao fechamento); a ponte com a secao
+  // player do blob fica para o lote de sincronizacao (T071).
+  "legSdhLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3776,6 +3787,8 @@ void ajustes_definir_ocultar_nao_lancados(int ligado) {
 // 1 = o "+" tambem publica na watchlist do Trakt. A lista LOCAL e escrita nos
 // dois casos; ver a nota de V_SALVOS e a de abertura de salvos.h.
 int ajustes_ratings_fonte(void) { return valor[AJ_RATINGS_FONTE]; }
+// S230: tirar as marcas de surdos da legenda (legsdh.c). Padrao do web: OFF.
+int ajustes_leg_sdh(void) { return lig(AJ_LEG_SDH); }
 
 // T065: o bitmask das telas em que o pôster do provedor vale, na ordem do
 // PosterTela do posterprov.h. V_LIGA: valor 0 = Ligado.

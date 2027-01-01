@@ -25,6 +25,9 @@ static int ajustePortavel(int op) {
     case AJ_PP_TELA_HOME: case AJ_PP_TELA_CW: case AJ_PP_TELA_COLECOES:
     case AJ_PP_TELA_BIBLIOTECA: case AJ_PP_TELA_BUSCA: case AJ_PP_TELA_DETALHE:
     case AJ_PP_TELA_RECOMENDA:
+    // S230: a ponte com subtitle_strip_sdh (secao player do blob) fica para
+    // o lote T071; por ora a escolha e desta TV.
+    case AJ_LEG_SDH:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR:
     case AJ_EPG_MEMORIA:
