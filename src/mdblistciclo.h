@@ -27,6 +27,12 @@ int  mdblistciclo_aplicar_historico(const MbaEscopo *escopo, const MdbAlvo *alvo
                                     const MdbAlvo *confirmados, int nConf,
                                     int remove, int completo, int precisaSnapshot);
 
+// Copia profunda do retrato em vigor (o consumidor da fileira CW); ponteiros
+// malloc liberados pelo chamador. 0 sem retrato valido desta conta.
+int  mdblistciclo_retrato_copiar(MdbTrackLinha **assistidos, int *nAssistidos,
+                                 MdbTrackLinha **playback, int *nPlayback,
+                                 MdbTrackDrop **drops, int *nDrops);
+
 // Testes injetam o transporte (e o relogio); producao usa o mdblistrede.
 void mdblistciclo_definir_transporte(const MdbSyncTransporte *t);
 

@@ -106,6 +106,49 @@ int mdblistciclo_inicializado(void) {
   pthread_mutex_unlock(&trava);
   return r;
 }
+// Copia profunda do retrato em vigor para o leitor da fileira CW
+// (mdblistcw.c), sob a trava do ciclo. Os ponteiros sao malloc e liberados
+// pelo chamador. 0 quando nao ha retrato valido desta conta (nunca
+// sincronizou, vinculo/perfil/sessao mudou) ou sem memoria — o consumidor
+// trata como fileira vazia, como o web trata um snapshot nunca carregado.
+int mdblistciclo_retrato_copiar(MdbTrackLinha **assistidos, int *nAssistidos,
+                                MdbTrackLinha **playback, int *nPlayback,
+                                MdbTrackDrop **drops, int *nDrops) {
+  MdbTrackLinha *a = NULL, *p = NULL;
+  MdbTrackDrop *d = NULL;
+  int ok = 0;
+  if (!assistidos || !nAssistidos || !playback || !nPlayback || !drops || !nDrops) return 0;
+  *assistidos = NULL; *nAssistidos = 0;
+  *playback = NULL; *nPlayback = 0;
+  *drops = NULL; *nDrops = 0;
+  pthread_mutex_lock(&trava);
+  if (retratoAtualTravado() && cic.retrato.inicializado) {
+    if (cic.retrato.nAssistidos > 0) {
+      a = malloc((size_t)cic.retrato.nAssistidos * sizeof *a);
+      if (!a) goto feito;
+      memcpy(a, cic.retrato.assistidos, (size_t)cic.retrato.nAssistidos * sizeof *a);
+    }
+    if (cic.retrato.nPlayback > 0) {
+      p = malloc((size_t)cic.retrato.nPlayback * sizeof *p);
+      if (!p) goto feito;
+      memcpy(p, cic.retrato.playback, (size_t)cic.retrato.nPlayback * sizeof *p);
+    }
+    if (cic.retrato.nDrops > 0) {
+      d = malloc((size_t)cic.retrato.nDrops * sizeof *d);
+      if (!d) goto feito;
+      memcpy(d, cic.retrato.drops, (size_t)cic.retrato.nDrops * sizeof *d);
+    }
+    *assistidos = a; *nAssistidos = cic.retrato.nAssistidos;
+    *playback = p; *nPlayback = cic.retrato.nPlayback;
+    *drops = d; *nDrops = cic.retrato.nDrops;
+    a = p = NULL; d = NULL;
+    ok = 1;
+  }
+feito:
+  pthread_mutex_unlock(&trava);
+  if (!ok) { free(a); free(p); free(d); }
+  return ok;
+}
 long long mdblistciclo_checado_em(void) {
   pthread_mutex_lock(&trava);
   long long r = retratoAtualTravado() ? cic.retrato.checadoEmMs : 0;

@@ -5,12 +5,18 @@
 // validacao de escopo antes de publicar e a troca de perfil.
 #include "../src/mdblistciclo.c"
 #include "idirmaos.h"
+#include "mdblistcw.h"
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+// Portoes da fileira para o leitor CW (fixos; o ajustes.c real nao entra
+// neste teste offline).
+int ajustes_cw_minimo(void) { return 1; }
+int ajustes_cw_concluido(void) { return 90; }
 
 // Inject only the snapshot parser allocation failure in this offline fixture.
 static int falharRealloc;
@@ -349,6 +355,20 @@ int main(void) {
   assert(chamadas == 18);
   assert(temIrmaoTvdb());
   assert(mdblistciclo_inicializado() && mdblistciclo_checado_em() > 0);
+
+  // T135/T136: o leitor da fileira CW (mdblistcw.c) le o retrato em vigor —
+  // a pausa do filme tmdb:11 vira cartao a 42%; o historico (100%) nao entra.
+  {
+    CatItem cw[4];
+    int n = mdblist_continuar(cw, 4);
+    assert(n == 1);
+    assert(!strcmp(cw[0].imdb, "tmdb:11") && !strcmp(cw[0].tipo, "movie"));
+    assert(cw[0].progresso == 42 && cw[0].tmdb == 11 && cw[0].retomadoMs > 0);
+    // Sem vinculo (logout), a copia do retrato e recusada: fileira vazia.
+    ligado = 0;
+    assert(mdblist_continuar(cw, 4) == 0);
+    ligado = 1;
+  }
 
   // Falha no meio: o retrato EMPRESTADO volta para a memoria (consumidores
   // nao perdem o retrato), sem publicacao e sem irmao.

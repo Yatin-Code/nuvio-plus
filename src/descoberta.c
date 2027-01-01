@@ -48,6 +48,10 @@
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int mdblistauth_ligado(void) NV_PERFIL_OPCIONAL;
+// O leitor de Continuar da fonte MDBList (mdblistcw.c) entra fraco como o
+// vinculo: os testes que compilam a descoberta sozinha nao pagam a familia
+// mdblist, e o consumidor responde 0 (fileira vazia) quando ela nao esta.
+extern int mdblist_continuar(CatItem *saida, int max) NV_PERFIL_OPCIONAL;
 extern int contapend_reenviar(void) NV_PERFIL_OPCIONAL;
 // Isolated legacy fixtures may omit this boundary: missing means DEFER,
 // never a fabricated empty/complete account list. Complete apps link addons.c.
@@ -3135,6 +3139,12 @@ static int continuarLocal(CatItem *saida, int max) {
 // outra.
 static int emAndamento(int pct) { return pct >= ajustes_cw_minimo() && pct < ajustes_cw_concluido(); }
 
+// A fonte MDBList nao tem "a seguir" (o historico nao entra no Continuar do
+// web; ver mdblistcw.h): o filtro de remotos roda com a resposta negativa
+// fixa, aplicando so os portoes da fileira e a reconciliacao com o registro
+// local mais novo (#38).
+static int mdbNaoEASeguir(const char *id) { (void)id; return 0; }
+
 // QUANDO este item foi visto por ultimo, em ms. 0 = nao se sabe.
 //
 // Tres fontes, na ordem de confianca:
@@ -3506,15 +3516,19 @@ static int montarContinuar(CatItem *saida, int max) {
   static CatItem doTrakt[CONT_MAX], daConta[CONT_MAX];
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
   static Cand juntos[CONT_MAX * 3];
-  // Os REMOTOS numa lista so (Trakt e Simkl), por ponteiro. E ela que a conta
-  // enfrenta abaixo: para a regra "a mesma obra entra uma vez, a mais recente
-  // ganha", Trakt e Simkl sao a mesma pergunta feita a dois servicos.
-  static CatItem *remotos[CONT_MAX * 2];
+  // Os REMOTOS numa lista so (Trakt, Simkl e MDBList), por ponteiro. E ela
+  // que a conta enfrenta abaixo: para a regra "a mesma obra entra uma vez, a
+  // mais recente ganha", os tres sao a mesma pergunta feita a tres servicos.
+  // Tres fontes desde o leitor do MDBList (T135/T136): 3 x CONT_MAX vagas.
+  static CatItem *remotos[CONT_MAX * 3];
   // O lote do Simkl vai no HEAP e so quando e pedido: 12 CatItem sao ~190 KB,
   // e na Samsung (teto de 128 MiB do WebAssembly) nao se paga isso em BSS para
   // quem nunca vinculou o Simkl.
   CatItem *doSimkl = NULL;
-  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
+  // O lote do MDBList tambem vai no HEAP so quando e pedido (mesma razao do
+  // Simkl: 40 CatItem nao se pagam em BSS para quem nao vinculou o MDBList).
+  CatItem *doMdb = NULL;
+  int nT, nS = 0, nM = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
 
   // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
   // 2 = so o Trakt, 3 = so o Simkl. Existe porque quem usa a conta Nuvio e
@@ -3538,6 +3552,10 @@ static int montarContinuar(CatItem *saida, int max) {
   int querConta = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_CONTA;
   int querTrakt = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_TRAKT;
   int querSimkl = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_SIMKL) && simkl_ativo();
+  // A mesma regra do Simkl (#110/#5): uma fonte VINCULADA nao pode ficar de
+  // fora do padrao em silencio. Em "so o MDBList" sem vinculo, fonte volta
+  // para AMBAS acima, como no Trakt.
+  int querMdb = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_MDBLIST) && mdbLigado;
   int diasTrakt = querTrakt ? ajustes_cw_janela_dias() : 0;
 
   if (max > CONT_MAX) max = CONT_MAX;
@@ -3576,8 +3594,17 @@ static int montarContinuar(CatItem *saida, int max) {
   }
   if (fonte == AJ_CWF_SIMKL && !simkl_ativo())
     printf("[desc] continuar assistindo: fonte Simkl sem vinculo; fileira vazia\n");
-  if (fonte == AJ_CWF_MDBLIST && mdbLigado)
-    printf("[desc] continuar assistindo: fonte MDBList ativa; leitor de fileira pendente\n");
+  // T135/T136: as pausas do retrato do ciclo viram cartoes (mdblistcw.c). Nao
+  // ha "a seguir" nesta fonte — o historico (100%) nao entra no Continuar do
+  // web, e o aSeguir do filtro fica em 0 de proposito.
+  if (querMdb) {
+    doMdb = (CatItem *)malloc(sizeof(CatItem) * CONT_MAX);
+    if (doMdb) {
+      nM = mdblist_continuar ? mdblist_continuar(doMdb, CONT_MAX) : 0;
+      nM = filtrarRemoto(doMdb, nM, mdbNaoEASeguir, &fora);
+    } else
+      printf("[desc] continuar assistindo: sem memoria para o lote do MDBList\n");
+  }
 
   // TRAKT E SIMKL NA MESMA OBRA: progresso vence sugestao sem prova. Os dois
   // costumam concordar (muita gente sincroniza um no outro), e dois cards da
@@ -3602,6 +3629,15 @@ static int montarContinuar(CatItem *saida, int max) {
     repetidos++;
     if (candidatoVence(&doSimkl[i], remotos[achou]))
       remotos[achou] = &doSimkl[i];
+  }
+  for (i = 0; i < nM; i++) {
+    int k, achou = -1;
+    for (k = 0; k < nR && achou < 0; k++)
+      if (mesmaObra(remotos[k], &doMdb[i])) achou = k;
+    if (achou < 0) { remotos[nR++] = &doMdb[i]; continue; }
+    repetidos++;
+    if (candidatoVence(&doMdb[i], remotos[achou]))
+      remotos[achou] = &doMdb[i];
   }
   nL = querConta ? continuarLocal(daConta, CONT_MAX) : 0;
   // Fonte "Conta" escolhida: a conta da o "a seguir" mesmo com Trakt/Simkl
@@ -3821,6 +3857,7 @@ static int montarContinuar(CatItem *saida, int max) {
              "mantidos os %d card(s) da tela\n", k);
       fflush(stdout);
       free(doSimkl);
+      free(doMdb);
       return k;
     }
   }
@@ -3831,18 +3868,21 @@ static int montarContinuar(CatItem *saida, int max) {
              saida[i].episodio, saida[i].progresso, juntos[i].ms,
              juntos[i].item >= daConta && juntos[i].item < daConta + CONT_MAX ? "conta"
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
+             : doMdb && juntos[i].item >= doMdb && juntos[i].item < doMdb + CONT_MAX ? "mdblist"
              : "trakt");
   }
   // O que ja foi localizado antes entra AQUI, sem rede: a fileira nao pisca em
   // ingles a cada refazagem. O que falta e buscado depois de publicada
   // (localizarContinuarPublicado), para o texto novo nunca atrasar a fileira.
   aplicarLocCache(saida, nJ);
-  printf("[desc] continuar assistindo: %d do Trakt, %d do Simkl (%d fora de 1-90%%), "
-         "%d da conta, %d repetido(s); %d na fileira\n",
-         nT, nS, fora, nL, repetidos, nJ);
+  printf("[desc] continuar assistindo: %d do Trakt, %d do Simkl, %d do MDBList "
+         "(%d fora de 1-90%%), %d da conta, %d repetido(s); %d na fileira\n",
+         nT, nS, nM, fora, nL, repetidos, nJ);
   fflush(stdout);
-  // O lote do Simkl ja foi COPIADO para `saida` acima; nada mais aponta nele.
+  // Os lotes do Simkl e do MDBList ja foram COPIADOS para `saida` acima;
+  // nada mais aponta neles.
   free(doSimkl);
+  free(doMdb);
   return nJ;
 }
 

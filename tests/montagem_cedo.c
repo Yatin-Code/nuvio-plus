@@ -368,7 +368,9 @@ int   ajustes_cw_minimo(void)             { return 1; }
 int   ajustes_itens_fileira(void)          { return 12; }   // padrao (#163)
 int   ajustes_cw_mostrar_nao_exibidos(void) { return 1; }
 int   ajustes_cw_proximo(void) { return 1; }
+int   ajustes_cw_janela_dias(void)         { return 0; }   // T259: sem teto no teste
 int   ajustes_cw_ligado(void)              { return 1; }
+int   gpun_restrito(void)                  { return 0; }   // sem perfil de GPU no teste
 int   ajustes_cw_estilo(void)              { return 0; }
 int   ajustes_posteres_deitados(void)      { return 0; }
 float ajustes_espaco_fileiras(void) { return 1.0f; }
