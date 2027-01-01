@@ -6063,6 +6063,22 @@ static const char *chaveConta(int i) {
   return i == AJ_FOCO_TRAILER ? "focusedPosterBackdropTrailerEnabled" : CHAVE[i];
 }
 
+// T071: o nome que a secao layout_settings do web usa quando o
+// camelParaSnake da chave da TV NAO bate (o web nao e consistente: algumas
+// chaves ganham "_enabled", outras tem nome proprio). Consultado DEPOIS da
+// chave principal, na subida e na descida. NULL = sem apelido.
+static const char *chaveContaAlias(int i, char *dst, size_t tam) {
+  switch (i) {
+    case AJ_RAIL:         return "sidebar_collapsed_by_default";
+    case AJ_RAIL_MODERNA: snprintf(dst, tam, "modern_sidebar_enabled"); return dst;
+    // AJ_RAIL_BLUR fica de fora de proposito: o custo do blur e da GPU desta
+    // TV (somenteDesteAparelho), o blob nunca o toca.
+    case AJ_HERO_CHEIO:   snprintf(dst, tam, "modern_hero_full_screen_backdrop"); return dst;
+  }
+  (void)dst; (void)tam;
+  return NULL;
+}
+
 #ifdef NV_TPK_NUVIO_HOME
 static int ajJsonGet(const char *obj, const char *end, const char *key,
                      const char **v, const char **f);
@@ -6168,8 +6184,11 @@ int ajustes_aplicar_blob(const char *json) {
     } else
 #endif
     {
-    if (!js_bruto(json, fim, snake, embrulho, sizeof embrulho) &&
-        !js_bruto(json, fim, chaveConta(i), embrulho, sizeof embrulho)) continue;
+    { char aliasK[80];
+      const char *alias = chaveContaAlias(i, aliasK, sizeof aliasK);
+      if (!js_bruto(json, fim, snake, embrulho, sizeof embrulho) &&
+          !js_bruto(json, fim, chaveConta(i), embrulho, sizeof embrulho) &&
+          (!alias || !js_bruto(json, fim, alias, embrulho, sizeof embrulho))) continue; }
     if (embrulho[0] == '{') {
       // Desembrulha {"type":...,"value":X}. O `type` vem antes do `value` no
       // codificador do web, entao a primeira chave "value" e a certa.
@@ -7067,8 +7086,11 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
       if (!got || !amoledBoolean(vi, vf)) continue;
     } else
 #endif
-    if (!acharValor(base, fim, snake, &vi, &vf) &&
-        !acharValor(base, fim, chaveConta(i), &vi, &vf)) continue;
+    { char aliasK[80];
+      const char *alias = chaveContaAlias(i, aliasK, sizeof aliasK);
+      if (!acharValor(base, fim, snake, &vi, &vf) &&
+          !acharValor(base, fim, chaveConta(i), &vi, &vf) &&
+          (!alias || !acharValor(base, fim, alias, &vi, &vf))) continue; }
     // Valor embrulhado em {"type":...,"value":X}: o que se reescreve e o X.
 #ifdef NV_TPK_NUVIO_HOME
     if (i != AJ_AMOLED_MODE && i != AJ_AMOLED_SURFACES)

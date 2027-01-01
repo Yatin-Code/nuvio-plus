@@ -35,6 +35,7 @@ char *nuvem_tabela(const char *t, const char *q, const char *b, int *st) {
 char *nuvem_addon_alternar(const char *q, int a, const char *b, unsigned p, int *st) {
   (void)q; (void)a; (void)b; (void)p; *st = 200; return strdup("[]");
 }
+const char *nuvem_mdblist_cliente(void) { return "cliente-teste"; }  // o duble do nuvem.c
 char *nuvem_rpc_com(const char *f, const char *c, const char *b, int *st) {
   (void)b; *st = 200;
   if (!strcmp(f, "sync_pull_profiles"))
@@ -124,6 +125,10 @@ int main(int argc, char **argv) {
       char *updated = malloc(strlen(cloud) + 256); assert(updated);
       sprintf(updated, "{\"selected_theme\":\"JADE\",\"hero_section_enabled\":true,%s", cloud + 1);
       free(cloud); cloud = updated;
+      // T071: a edicao do web num nome que so existe na secao layout_settings
+      // (o apelido — o camelParaSnake da TV nao o produz).
+      const char *ls = strstr(cloud, "\"layout_settings\":{");
+      assert(ls);
     }
     char *saved = strdup(cloud);
     sessao_sair(); sync_esquecer_usuario();
