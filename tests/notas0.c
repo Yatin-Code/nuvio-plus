@@ -191,12 +191,31 @@ char *metaprov_meta(const char *tipo, const char *id, int seg_cine, int *prov) {
 // notas e os pedidos, nao a fila de arte nem o transporte pesado).
 uint64_t rede_grupo_avancar(RedeGrupo *g) { (void)g; return 0; }
 RedeGrupo *rede_grupo_criar(void) { return NULL; }
-RedeJob *rede_job_criar(RedeGrupo *g) { (void)g; return NULL; }
+static char jobFalsoMem[16];
+RedeJob *rede_job_criar(RedeGrupo *g) { (void)g; return (RedeJob *)jobFalsoMem; }
 void rede_job_soltar(RedeJob *j) { (void)j; }
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
-RedeErro rede_job_estado(RedeJob *j) { (void)j; return REDE_TRANSPORTE; }
-int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; (void)r; return -1; }
+RedeErro rede_job_estado(RedeJob *j) { (void)j; return REDE_OK; }
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  memset(r, 0, sizeof *r);
+  if (!p || !p->url) { r->erro = REDE_TRANSPORTE; return 0; }
+  if (strstr(p->url, "api.trakt.tv")) anotaTrakt(p->url);
+  // Comentarios/notas do EPISODIO: so as URLs do episodio 3 da temporada 1.
+  if (strstr(p->url, "/seasons/1/episodes/3/") && strstr(p->url, "tt5550001")) {
+    if (strstr(p->url, "/ratings")) {
+      r->corpo = dupstr("{\"rating\":8.4,\"votes\":1284,\"distribution\":{\"10\":600}}");
+    } else if (strstr(p->url, "/comments/")) {
+      r->corpo = dupstr("[{\"comment\":\"Episodio que muda o tom da temporada.\","
+                        "\"user\":{\"username\":\"Marina R.\"},"
+                        "\"created_at\":\"2026-01-01T00:00:00Z\",\"likes\":212,"
+                        "\"replies\":18,\"user_rating\":9,\"spoiler\":false}]");
+    }
+  }
+  if (r->corpo) { r->erro = REDE_OK; r->status = 200; return 1; }
+  r->erro = REDE_TRANSPORTE; r->status = 0;
+  return 0;
+}
 void rede_resposta_limpar(RedeResposta *r) { (void)r; }
 const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
                             const char *orig) {
@@ -285,6 +304,22 @@ int main(void) {
       assert(viu); }
   }
   puts("ok kitsu resumo: tres viagens pelo imdb mapeado, cache pelo id do addon");
+
+  // 6) Comentarios/notas do EPISODIO (T137): item kitsu puxa pelo imdb mapeado
+  //    da ficha e publica preso ao id do catalogo; o id do addon nunca sai.
+  nUrlsMdb = 0; nUrlsTrakt = 0;
+  extras_pedir_comentarios_ep("kitsu:41370", 1, 3);
+  { int i, pronto = 0;
+    for (i = 0; i < 200 && !pronto; i++) {
+      if (!extras_comentarios_ep_carregando() &&
+          extras_comentarios_ep_do("kitsu:41370", 1, 3)) pronto = 1;
+      else usleep(50 * 1000);
+    }
+    assert(pronto);
+    assert(extras_n_comentarios_ep() == 1);
+    assert(traktFoiMapeado() && !pediuKitsu());
+  }
+  puts("ok kitsu episodio: comentarios/notas pelo imdb mapeado, chave = id do addon");
   puts("PASS notas0");
   return 0;
 }

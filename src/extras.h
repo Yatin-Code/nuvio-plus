@@ -182,6 +182,10 @@ int  extras_ep_visto(int temporada, int episodio);
 // que todos os episodios estao por assistir.
 int extras_progresso_pronto(void);
 void extras_teste_progresso(const char *id, int vistos, int exibidos, int pt, int pe);
+// Costura de teste: a fonte da ficha que resolve o ref imdb de um id de
+// add-on (refMdblist). NULL volta a producao (metaprov_meta).
+void extras_teste_ref_meta(char *(*fonte)(const char *tipo, const char *id,
+                                          int seg_cine, int *prov));
 int extras_proximo_episodio(int *temporada, int *episodio);
 // QUANTO DA SERIE JA FOI VISTO. Os dois contadores vem do TOPO da mesma
 // resposta de /progress/watched que ja e baixada — zero pedido a mais. Devolve

@@ -79,6 +79,7 @@ int extras_n_comentarios_ep(void);
 #include "epcoment.h"
 #include "rede.h"
 static int epRequests, epRatings, epEmpty, epImdbLabels, epImdbScores, epPaged;
+static int epViuRef, epViuAddon;   // T137: URLs do Trakt/TMDB pelo imdb mapeado
 static int epBarsCheck, epColoredBars, epBarRows;
 void epreview_color(GfxRect rect,float radius,float r,float g,float b,float a) {
   if (epBarsCheck && rect.h==12 && a>0) {
@@ -130,8 +131,15 @@ static char *epFixture(const char *url) {
   }
   strcat(out,"]"); return strdup(out);
 }
-int epcoment_pedir(const RedePedido *p,RedeResposta *r) {
-  memset(r,0,sizeof *r);
+// A ficha do catalogo para o ref de ids de add-on (o metaprov de producao).
+static char *kitsuMeta(const char *tipo, const char *id, int seg, int *prov) {
+  (void)tipo; (void)seg;
+  if (prov) *prov = 0;
+  if (id && !strcmp(id, "kitsu:41370"))
+    return strdup("{\"id\":\"kitsu:41370\",\"imdb_id\":\"tt5550001\",\"name\":\"Ensaio\"}");
+  return NULL;
+}
+int epcoment_pedir(const RedePedido *p,RedeResposta *r) {  memset(r,0,sizeof *r);
   if (rede_job_estado(p->job)!=REDE_OK) { r->erro=REDE_CANCELADO; return 0; }
   r->corpo=epFixture(p->url); r->status=r->corpo?200:503;
   if (rede_job_estado(p->job)!=REDE_OK) { free(r->corpo); r->corpo=NULL; r->erro=REDE_CANCELADO; return 0; }
@@ -145,6 +153,10 @@ int epcoment_publicos(const char **cab, char *chave, size_t nc) {
 }
 char *epcoment_baixar(const char *url, int segundos, const char *const *cab) {
   (void)segundos; (void)cab;
+  if (strstr(url, "trakt") || strstr(url, "themoviedb")) {
+    if (strstr(url, "tt5550001")) epViuRef = 1;
+    if (strstr(url, "kitsu")) epViuAddon = 1;
+  }
   if (!strstr(url, "/seasons/1/episodes/")) return NULL;
   if (strstr(url, "/ratings")) {
     epRatings++;
@@ -608,6 +620,20 @@ int main(int argc, char **argv) {
   for (int wait=0;extras_comentarios_ep_carregando() && wait<1000;wait++) SDL_Delay(2);
   quadros(20);
   CONFERE(extras_comentarios_ep_do(IMDB_SERIE,1,9) && extras_n_comentarios_ep()==8,"cancelled worker cannot replace new episode feed");
+  voltar(); quadros(20);
+  // T137 (mdbListRepository resolveMediaRef): um item de add-on ("kitsu:41370")
+  // puxa os comentarios/notas do episodio pelo imdb_id da ficha do catalogo —
+  // o id do addon nunca sai para o Trakt/TMDB, e a publicacao fica presa ao id
+  // do catalogo.
+  epMode = 0; epEmpty = 0;
+  extras_teste_ref_meta(kitsuMeta);
+  extras_pedir_comentarios_ep("kitsu:41370", 1, 3);
+  for (int wait=0;extras_comentarios_ep_carregando() && wait<1000;wait++) SDL_Delay(2);
+  quadros(5);
+  CONFERE(epViuRef && !epViuAddon, "kitsu episode comments resolve through the mapped imdb");
+  CONFERE(extras_comentarios_ep_do("kitsu:41370",1,3) && extras_n_comentarios_ep()==2,
+          "kitsu episode comments publish under the catalog id");
+  extras_teste_ref_meta(NULL);
   char grouped[32]; idioma_inteiro(IDIOMA_PT,3948,grouped,sizeof grouped);
   CONFERE(!strcmp(grouped,"3.948"),"Portuguese thousands grouping");
   idioma_inteiro(IDIOMA_EN,3948,grouped,sizeof grouped);

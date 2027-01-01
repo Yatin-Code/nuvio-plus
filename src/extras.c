@@ -653,8 +653,12 @@ static int publicarMdbNota(const char *id, int fonte, int cru, long tmdbId,
 // add-on de anime (kitsu:, mal:, anilist:) a ficha do catalogo traz o imdb_id
 // (mapMeta guarda meta.imdbId || meta.imdb_id — #5075) e e POR ELE que o
 // mdblist responde. Producao: metaprov_meta (com cache proprio); testes trocam
-// o simbolo.
+// o simbolo ou injetam a ficha com extras_teste_ref_meta.
 extern char *metaprov_meta(const char *tipo, const char *id, int seg_cine, int *prov) __attribute__((weak));
+static char *(*refMetaFonte)(const char *tipo, const char *id, int seg_cine, int *prov);
+void extras_teste_ref_meta(char *(*fonte)(const char *, const char *, int, int *)) {
+  refMetaFonte = fonte;
+}
 
 static int ttPuro(const char *s) {
   size_t i, n;
@@ -673,8 +677,10 @@ static void refMdblist(const char *id, int serie, char *dst, size_t tam) {
   char imdb[24] = "";
   if (ttPuro(id)) { snprintf(dst, tam, "%s", id); return; }
   snprintf(dst, tam, "%s", id ? id : "");   // sem mapa: mantem (como o web sem imdbId)
-  if (!id || !id[0] || !metaprov_meta) return;
-  corpo = metaprov_meta(serie ? "series" : "movie", id, 8, NULL);
+  if (!id || !id[0]) return;
+  if (refMetaFonte) corpo = refMetaFonte(serie ? "series" : "movie", id, 8, NULL);
+  else if (metaprov_meta) corpo = metaprov_meta(serie ? "series" : "movie", id, 8, NULL);
+  else return;
   if (!corpo) return;
   js_texto_raiz_em(corpo, NULL, "imdb_id", imdb, sizeof imdb);
   free(corpo);
@@ -1888,13 +1894,18 @@ static char *epBaixar(EpPedido *p, const char *url, const char *const *cab) {
 static void *buscarEpComent(void *arg) {
   EpPedido *p = arg;
   const char *cab[4] = {0}; char chave[140], url[600];
+  // O id que o Trakt/TMDB entendem (T137): tt e o proprio show; id de add-on
+  // sai da ficha do catalogo. `p->show` segue sendo o id do CATALOGO (epAtual
+  // compara com epShow); so as URLs mudam.
+  char refShow[24];
+  refMdblist(p->show, p->serie, refShow, sizeof refShow);
   char *corpo = NULL;
   int n = 0, total = 0, raw = 0, source = p->tmdb, more = 0;
   ComentAchado achado[20] = {0};
   if (!source && trakt_cabecalhos_publicos(cab, chave, sizeof chave)) {
     snprintf(url, sizeof url,
       "https://api.trakt.tv/shows/%s/seasons/%d/episodes/%d/comments/likes?page=%d&limit=%d",
-      p->show, p->t, p->e, p->pagina, EP_PAGINA);
+      refShow, p->t, p->e, p->pagina, EP_PAGINA);
     corpo = epBaixar(p, url, cab);
     const char *v = corpo ? strchr(corpo, '[') : NULL;
     v = v ? v + 1 : NULL;
@@ -1908,7 +1919,7 @@ static void *buscarEpComent(void *arg) {
     free(corpo); corpo = NULL;
   }
   if (!source && p->pagina == 1 && rede_job_estado(p->job) == REDE_OK) {
-    snprintf(url, sizeof url, "https://api.trakt.tv/shows/%s/seasons/%d/episodes/%d/ratings", p->show, p->t, p->e);
+    snprintf(url, sizeof url, "https://api.trakt.tv/shows/%s/seasons/%d/episodes/%d/ratings", refShow, p->t, p->e);
     corpo = cab[0] ? epBaixar(p, url, cab) : NULL;
     ExEpNotas notas = {0};
     if (corpo) {
@@ -1929,7 +1940,7 @@ static void *buscarEpComent(void *arg) {
   if ((source || (p->pagina == 1 && n == 0)) && p->chaveTmdb[0] && rede_job_estado(p->job) == REDE_OK) {
     source = 1;
     if (p->idTmdb <= 0) {
-      snprintf(url, sizeof url, "https://api.themoviedb.org/3/find/%s?api_key=%s&external_source=imdb_id", p->show, p->chaveTmdb);
+      snprintf(url, sizeof url, "https://api.themoviedb.org/3/find/%s?api_key=%s&external_source=imdb_id", refShow, p->chaveTmdb);
       corpo = epBaixar(p, url, NULL);
       const char *v = corpo ? js_array(corpo, NULL, p->serie ? "tv_results" : "movie_results") : NULL;
       if (v) p->idTmdb = (long)js_num(v, js_fim(v), "id", 0);
@@ -2013,7 +2024,10 @@ void extras_comentarios_ep_cancelar(void) {
 void extras_pedir_comentarios_ep(const char *imdbSerie,int t,int e) {
   if (!imdbSerie || !*imdbSerie || t<0 || e<=0) return;
   char show[24]; snprintf(show,sizeof show,"%s",imdbSerie);
-  char *dp=strchr(show,':'); if (dp) *dp=0;
+  // O id do CATALOGO inteiro (cat_indice_por_imdb procura por ele). So o tt
+  // perde o sufixo de episodio; ids de add-on ("kitsu:41370") entram inteiros
+  // e o ref do Trakt/TMDB sai da ficha no fio (T137).
+  if (show[0]=='t' && show[1]=='t') { char *dp=strchr(show,':'); if (dp) *dp=0; }
   pthread_mutex_lock(&trava);
   if (!strcmp(show,epShow) && t==epPedTemp && e==epPedNum &&
       nv_perfil_sessao_atual(epComentSessao) && (epFioVivo || (t==epTempAtual && e==epNumAtual))) {
@@ -2039,7 +2053,9 @@ int extras_comentarios_ep_tmdb(void) { pthread_mutex_lock(&trava); int n=epTmdb;
 int extras_comentarios_ep_do(const char *imdb, int t, int e) {
   char show[24]; int ok;
   snprintf(show, sizeof show, "%s", imdb ? imdb : "");
-  { char *dp = strchr(show, ':'); if (dp) *dp = 0; }
+  // O MESMO corte do pedir (T137): so o tt perde o sufixo de episodio; id de
+  // add-on ("kitsu:41370") e a chave inteira.
+  if (show[0]=='t' && show[1]=='t') { char *dp = strchr(show, ':'); if (dp) *dp = 0; }
   pthread_mutex_lock(&trava);
   ok = !strcmp(show, epShow) && t == epPedTemp && e == epPedNum && nv_perfil_sessao_atual(epComentSessao);
   pthread_mutex_unlock(&trava);
