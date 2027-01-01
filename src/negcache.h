@@ -10,8 +10,10 @@
 //     TMDB: 1 h na primeira falha, dobrando ate 24 h.
 //   - timeout/DNS/conexao: o HOST recua (30 s, dobra a cada falha seguida, teto
 //     10 min) e o primeiro sucesso zera. Nada vai para o disco.
-// A chave nunca guarda o endereco: so um hash 64 bits (a URL do TMDB leva a
-// api_key na query, e ela sai da chave antes do hash).
+// A chave nunca guarda o endereco: so um hash 64 bits do caminho com os
+// parametros ordenados pelo nome (igual ao requestKey do web) e sem os de
+// credencial — a api_key do TMDB, a ordem dos parametros e a posicao dela nao
+// mudam a chave.
 #ifndef NV_NEGCACHE_H
 #define NV_NEGCACHE_H
 

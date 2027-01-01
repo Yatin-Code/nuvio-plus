@@ -70,21 +70,77 @@ static int politica(const char *url, char *host, size_t n) {
   return -1;
 }
 
-// FNV-1a 64 do endereco SEM os parametros de credencial.
+// FNV-1a 64 do endereco normalizado: caminho + parametros ordenados pelo
+// nome, sem os de credencial. E o requestKey do web (tmdbNegativeCache.js):
+// a ordem dos parametros e a posicao do api_key nao criam entradas diferentes
+// para o mesmo pedido, e o segredo nunca entra no hash (nem no disco).
+#define NEG_PARAM_MAX 16
+#define NEG_NORM_MAX 1024
+
+// Nome do parametro (ate '='), cortado como o URLSearchParams do web.
+static int paramCredencial(const char *p, size_t l) {
+  size_t n = 0;
+  while (n < l && p[n] != '=') n++;
+  return (n == 7 && !strncasecmp(p, "api_key", 7)) ||
+         (n == 6 && !strncasecmp(p, "apikey", 6)) ||
+         (n == 5 && !strncasecmp(p, "token", 5));
+}
+
+// Ordem do web: comparacao de strings pelo NOME, minuscula/maiuscula conta.
+static int paramNomeMaior(const char *a, size_t la, const char *b, size_t lb) {
+  size_t na = 0, nb = 0, n, i;
+  while (na < la && a[na] != '=') na++;
+  while (nb < lb && b[nb] != '=') nb++;
+  n = na < nb ? na : nb;
+  for (i = 0; i < n; i++)
+    if (a[i] != b[i]) return (unsigned char)a[i] > (unsigned char)b[i];
+  return na > nb;   // empate: nome mais longo ordena depois (sort estavel)
+}
+
 static uint64_t chave(const char *url) {
   uint64_t h = 1469598103934665603ULL;
-  const char *p = url;
-  while (*p) {
-    if ((p == url || p[-1] == '?' || p[-1] == '&') &&
-        (!strncasecmp(p, "api_key=", 8) || !strncasecmp(p, "apikey=", 7) ||
-         !strncasecmp(p, "token=", 6))) {
-      while (*p && *p != '&') p++;
-      if (*p == '&') p++;
-      continue;
+  char norm[NEG_NORM_MAX];
+  const char *q, *s;
+  const char *par[NEG_PARAM_MAX];
+  size_t len[NEG_PARAM_MAX];
+  size_t k, l, n = 0;
+  int np = 0, i;
+  if (!url) return 1;
+  q = strchr(url, '?');
+  k = q ? (size_t)(q - url) : strlen(url);
+  if (k >= sizeof norm - 2) k = sizeof norm - 2;
+  memcpy(norm, url, k);
+  n = k;
+  norm[n++] = '?';
+  if (q) {
+    s = q + 1;
+    while (*s && np < NEG_PARAM_MAX) {
+      const char *e = strchr(s, '&');
+      l = e ? (size_t)(e - s) : strlen(s);
+      if (l && !paramCredencial(s, l) && n + l + 2 < sizeof norm) {
+        par[np] = s; len[np] = l; np++;
+      }
+      if (!e) break;
+      s = e + 1;
     }
-    h ^= (unsigned char)*p++;
-    h *= 1099511628211ULL;
+    // Insercao estavel: nomes iguais ficam na ordem em que chegaram.
+    for (i = 1; i < np; i++) {
+      const char *pv = par[i];
+      size_t lv = len[i];
+      int j = i - 1;
+      while (j >= 0 && paramNomeMaior(par[j], len[j], pv, lv)) {
+        par[j+1] = par[j]; len[j+1] = len[j]; j--;
+      }
+      par[j+1] = pv; len[j+1] = lv;
+    }
+    for (i = 0; i < np; i++) {
+      if (i) norm[n++] = '&';
+      memcpy(norm + n, par[i], len[i]);
+      n += len[i];
+    }
   }
+  norm[n] = 0;
+  for (s = norm; *s; s++) { h ^= (unsigned char)*s; h *= 1099511628211ULL; }
   return h ? h : 1;
 }
 

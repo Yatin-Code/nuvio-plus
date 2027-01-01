@@ -38,6 +38,12 @@ int main(void) {
   negcache_nota(tmdb, 0, 404, t0);
   confere("tmdb 404 barra", negcache_barra(tmdb, t0 + 1));
   confere("api_key fora da chave (outra chave, mesmo pedido)", negcache_barra(tmdb2, t0 + 1));
+  // T033 (requestKey do web): a ORDEM dos parametros nao cria outra entrada.
+  confere("parametros trocados de ordem batem na mesma entrada",
+          negcache_barra("https://api.themoviedb.org/3/find/tt9?language=pt&api_key=OUTRA", t0 + 1));
+  negcache_nota("https://api.themoviedb.org/3/find/tt8?language=pt&x=1", 0, 404, t0);
+  confere("ordem invertida dos mesmos parametros barra",
+          negcache_barra("https://api.themoviedb.org/3/find/tt8?x=1&language=pt", t0 + 1));
   negcache_serializar(buf, sizeof buf);
   confere("nada de segredo ou endereco no que vai ao disco",
           !strstr(buf, "SEGREDO") && !strstr(buf, "themoviedb") && !strstr(buf, "tt9"));
