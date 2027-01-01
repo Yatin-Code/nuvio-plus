@@ -205,6 +205,27 @@ int main(int argc, char **argv) {
       "\"continue_watching,collections,library,search,details,tv_recommendations\"}}}}");
     check(valor[AJ_PP_TELA_CW] == 0 && valor[AJ_PP_TELA_HOME] == 1,
           "a missing screen in the list stays off");
+    // T071 RT: o blob de 15 chaves V_LIGA — o apply liga/desliga cada uma e o
+    // dump mostra o que o ajustesWebBlob produziu (a causa raiz da perda).
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"use_episode_thumbnails_in_cw\":{\"type\":\"boolean\",\"value\":false},"
+      "\"blur_continue_watching_next_up\":{\"type\":\"boolean\",\"value\":true},"
+      "\"next_up_from_furthest_episode\":{\"type\":\"boolean\",\"value\":false},"
+      "\"show_unaired_next_up\":{\"type\":\"boolean\",\"value\":false},"
+      "\"blur_unwatched_episodes\":{\"type\":\"boolean\",\"value\":true},"
+      "\"detail_page_trailer_button_enabled\":{\"type\":\"boolean\",\"value\":false},"
+      "\"prefer_external_meta_addon_detail\":{\"type\":\"boolean\",\"value\":false},"
+      "\"show_full_release_date\":{\"type\":\"boolean\",\"value\":false},"
+      "\"catalog_addon_name_enabled\":{\"type\":\"boolean\",\"value\":false},"
+      "\"catalog_type_suffix_enabled\":{\"type\":\"boolean\",\"value\":false},"
+      "\"classic_focus_gradient_enabled\":{\"type\":\"boolean\",\"value\":false},"
+      "\"hide_unreleased_content\":{\"type\":\"boolean\",\"value\":true},"
+      "\"random_episode_enabled\":{\"type\":\"boolean\",\"value\":true},"
+      "\"hero_section_enabled\":{\"type\":\"boolean\",\"value\":false},"
+      "\"poster_labels_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(valor[AJ_CW_THUMB] == 1 && valor[AJ_CW_BLUR_PROX] == 0 &&
+          valor[AJ_HERO] == 1 && valor[AJ_ROTULOS] == 0,
+          "RT 15 chaves: as V_LIGA viram com o blob");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"
