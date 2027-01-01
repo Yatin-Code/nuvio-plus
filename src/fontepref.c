@@ -5,6 +5,7 @@
 #include "fontepref.h"
 #include "idbase.h"
 #include "dados.h"
+#include "nextarq.h"
 #include <ctype.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1244,12 +1245,15 @@ int fontepref_escolher_lista(const char *id, const Stream *fontes, int total,
 // --- NEXT: A FONTE QUE ESTA TOCANDO (dono, 16/10, como o Nuvio) -----------
 // So na RAM: o bingeGroup e o add-on da fonte que tocou de verdade agora.
 // Lido tambem pelo worker do proximo episodio, dai a trava.
-void fontepref_tocando(const char *id, const Stream *s) {
+void fontepref_tocando(const char *id, const Stream *s, int temporada, int episodio) {
   char base[24];
   if (!id || !s) return;
   fontepref_id_base(id, base, sizeof base);
   pthread_mutex_lock(&travaTocando);
   montar(base, s, &tocandoPref);
+  snprintf(tocandoPref.bruto, sizeof tocandoPref.bruto, "%s", s->arquivo);
+  tocandoPref.tTocando = temporada;
+  tocandoPref.eTocando = episodio;
   pthread_mutex_unlock(&travaTocando);
 }
 
@@ -1267,16 +1271,49 @@ int fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char 
 }
 
 static int bingeTocando(const char *id, int total, const Stream *(*item)(int, void *), void *ctx,
-                        int (*podeTocar)(int, int, void *), void *ctxPode) {
+                        int (*podeTocar)(int, int, void *), void *ctxPode,
+                        int tAlvo, int eAlvo) {
   char base[24];
   FontePref p;
   int i, melhor = -1, melhorPts = -1;
-  if (!id || !cfgBinge) return -1;
+  if (!id) return -1;
   fontepref_id_base(id, base, sizeof base);
   pthread_mutex_lock(&travaTocando);
   p = tocandoPref;
   pthread_mutex_unlock(&travaTocando);
-  if (!base[0] || !p.bingeGroup[0] || strcmp(base, p.id)) return -1;
+  if (!base[0] || strcmp(base, p.id)) return -1;
+  // T081 (filenameOnlyFallback do selectAutoPlayStream): antes do bingeGroup,
+  // o candidato cujo arquivo e o lancamento que toca com o token do episodio
+  // avancado para o alvo — de qualquer addon — vem primeiro. O web monta esse
+  // nome com o filenameEpisodeMatcher e o passa como preferredFilename; ele
+  // vale INDEPENDENTE do ajuste "preferir o grupo", que so manda no grupo.
+  if (p.bruto[0] && p.tTocando >= 0 && p.eTocando > 0 && tAlvo >= 0 && eAlvo > 0 &&
+      (p.tTocando != tAlvo || p.eTocando != eAlvo)) {
+    char esperado[176];
+    if (nextarq_construir(p.bruto, p.tTocando, p.eTocando, tAlvo, eAlvo,
+                          esperado, sizeof esperado)) {
+      // -2: o piso do casar e -1 (nada casou), e o primeiro casado entra.
+      int achou = -1, achouPts = -2;
+      for (i = 0; i < total; i++) {
+        const Stream *s = item(i, ctx);
+        int pts;
+        if (!s || !s->arquivo[0] || (podeTocar && !podeTocar(i, 1, ctxPode))) continue;
+        if (!nextarq_igual(s->arquivo, esperado)) continue;
+        // O .find() do web leva o primeiro; aqui candidatos de MESMO nome (o
+        // mesmo lancamento dublado/legendado) se desempatam pelo audio que
+        // toca, como no grupo largo. Mesmo lancamento: pts empatam e o
+        // primeiro leva; audio igual ao que toca: ganha.
+        pts = casar(&p, s, NULL);
+        if (pts > achouPts) { achouPts = pts; achou = i; }
+      }
+      if (achou >= 0) {
+        printf("[fonte] next: mesmo lancamento avancado (%s), posicao %d\n", esperado, achou);
+        fflush(stdout);
+        return achou;
+      }
+    }
+  }
+  if (!cfgBinge || !p.bingeGroup[0]) return -1;
   // Broad groups share releases: use the playing release/audio to break ties.
   for (i = 0; i < total; i++) {
     const Stream *s = item(i, ctx);
@@ -1287,17 +1324,17 @@ static int bingeTocando(const char *id, int total, const Stream *(*item)(int, vo
   return melhor;
 }
 
-int fontepref_binge_tocando(const char *id) {
-  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, NULL);
+int fontepref_binge_tocando(const char *id, int tAlvo, int eAlvo) {
+  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, NULL, tAlvo, eAlvo);
   if (i >= 0) { printf("[fonte] next: mesmo bingeGroup da fonte que tocava, posicao %d\n", i); fflush(stdout); }
   return i;
 }
 
-int fontepref_escolher_lista_next(const char *id, const Stream *fontes, int total,
+int fontepref_escolher_lista_next(const char *id, int tAlvo, int eAlvo, const Stream *fontes, int total,
                                   int (*semPerda)(int, int, void *), void *ctx) {
   int i;
   if (!fontes || total < 1) return -1;
-  i = bingeTocando(id, total, itemVetor, (void *)fontes, semPerda, ctx);
+  i = bingeTocando(id, total, itemVetor, (void *)fontes, semPerda, ctx, tAlvo, eAlvo);
   if (i >= 0) { printf("[fonte] next (preparado): mesmo bingeGroup da fonte que tocava, posicao %d\n", i); fflush(stdout); return i; }
   return fontepref_escolher_lista(id, fontes, total, semPerda, ctx);
 }

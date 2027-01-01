@@ -260,47 +260,53 @@ int main(void) {
   fonte(&v[2], "Torrentio", "tio|SPARKS", "The.Show.S01E01.1080p.BluRay.x264-SPARKS.mkv", 1080);
   stream_definir_lista(v, 3);
   CONFERE(fontepref_guardar("tt4000009:1:1", &v[1]) == 1, "next: FLUX picked by hand on E1");
-  fontepref_tocando("tt4000009:1:1", &v[2]);   // a fallback played SPARKS instead
+  fontepref_tocando("tt4000009:1:1", &v[2], 1, 1);   // a fallback played SPARKS instead
   fonte(&v[0], "AIOStreams", "aio|FLUX", "The.Show.S01E02.1080p.WEB-DL.DDP5.1.H.265-FLUX.mkv", 1080);
   fonte(&v[1], "Torrentio", "tio|SPARKS", "The.Show.S01E02.1080p.BluRay.x264-SPARKS.mkv", 1080);
   fonte(&v[2], "Torrentio", "tio|SPARKS", "The.Show.S01E02.720p.BluRay.x264-SPARKS.mkv", 720);
   CONFERE(fontepref_escolher_lista("tt4000009:1:2", v, 3, NULL, NULL) == 0, "next: title memory alone = FLUX");
-  k = fontepref_escolher_lista_next("tt4000009:1:2", v, 3, NULL, NULL);
+  k = fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 3, NULL, NULL);
   CONFERE(k == 1, "next: the playing source's bingeGroup wins, first in addon order (%d)", k);
-  k = fontepref_escolher_lista_next("tt4000009:1:2", v, 3, soForte, NULL);
+  k = fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 3, soForte, NULL);
   CONFERE(k == 1, "next: a bingeGroup match is passed as forte to semPerda (%d)", k);
   stream_definir_lista(v, 3);
-  CONFERE(fontepref_binge_tocando("tt4000009:1:2") == 1, "next: same on the installed list");
-  CONFERE(fontepref_binge_tocando("tt4000010:1:2") == -1, "next: another title never follows it");
+  CONFERE(fontepref_binge_tocando("tt4000009:1:2", 1, 2) == 1, "next: same on the installed list");
+  CONFERE(fontepref_binge_tocando("tt4000010:1:2", 1, 2) == -1, "next: another title never follows it");
   fontepref_configurar(1, 0, 0, 1);
-  k = fontepref_escolher_lista_next("tt4000009:1:2", v, 3, NULL, NULL);
-  CONFERE(k != 1, "next: Prefer binge group off ignores the playing source (%d)", k);
+  k = fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 3, NULL, NULL);
+  // T081: o nome avancado do lancamento que toca vale INDEPENDENTE do ajuste
+  // "preferir o grupo" (o filenameOnlyFallback do web roda antes do grupo).
+  CONFERE(k == 1, "next: Prefer binge group off keeps the advanced filename (%d)", k);
   fontepref_configurar(1, 0, 1, 1);
   v[1].bingeGroup[0] = 0; v[2].bingeGroup[0] = 0;
-  k = fontepref_escolher_lista_next("tt4000009:1:2", v, 3, NULL, NULL);
-  CONFERE(k == 0, "next: no source with that bingeGroup falls back to the title memory (%d)", k);
+  k = fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 3, NULL, NULL);
+  CONFERE(k == 1, "next: the advanced filename wins with no bingeGroup either (%d)", k);
+  // Sem lancamento que case com o nome esperado, cai na memoria do titulo.
+  snprintf(v[1].arquivo, sizeof v[1].arquivo, "The.Show.S01E02.1080p.WEBRip.x264-OTHER.mkv");
+  k = fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 3, NULL, NULL);
+  CONFERE(k == 0, "next: no advanced filename and no bingeGroup falls back to memory (%d)", k);
   // Shared groups must follow the playing release, independently of title memory.
   n = lista(v, 1, ORDENS[0]);
-  fontepref_tocando("tt4000009:1:1", &v[1]); // FLUX plays; title memory below becomes NTb.
+  fontepref_tocando("tt4000009:1:1", &v[1], 1, 1); // FLUX plays; title memory below becomes NTb.
   fontepref_guardar("tt4000009:1:1", &v[0]);
   for (ep = 2; ep <= 4; ep++) {
     n = lista(v, ep, ORDENS[ep - 1]);
-    k = fontepref_escolher_lista_next("tt4000009:1:2", v, n, soForte, NULL);
+    k = fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, n, soForte, NULL);
     CONFERE(k == posDe(v, n, "FLUX"), "next: shared group keeps playing FLUX on E%d (%d)", ep, k);
     stream_definir_lista(v, n);
-    CONFERE(fontepref_binge_tocando("tt4000009:1:2") == posDe(v, n, "FLUX"),
+    CONFERE(fontepref_binge_tocando("tt4000009:1:2", 1, 2) == posDe(v, n, "FLUX"),
             "next: installed shared group keeps FLUX on E%d", ep);
   }
   // Same release, different audio: the playing audio breaks the group tie.
   fonte(&v[0], "AIOStreams", "aio|1080p", "The.Show.S01E01.1080p.WEB-DL.H.265-FLUX.mkv", 1080);
   strcpy(v[0].descricao, "DUBLADO");
-  fontepref_tocando("tt4000009:1:1", &v[0]);
+  fontepref_tocando("tt4000009:1:1", &v[0], 1, 1);
   fonte(&v[0], "AIOStreams", "aio|1080p", "The.Show.S01E02.1080p.WEB-DL.H.265-FLUX.mkv", 1080);
   v[1] = v[0]; strcpy(v[1].descricao, "DUBLADO");
-  CONFERE(fontepref_escolher_lista_next("tt4000009:1:2", v, 2, NULL, NULL) == 1,
+  CONFERE(fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 2, NULL, NULL) == 1,
           "next: shared release keeps playing audio");
   v[1] = v[0];
-  CONFERE(fontepref_escolher_lista_next("tt4000009:1:2", v, 2, NULL, NULL) == 0,
+  CONFERE(fontepref_escolher_lista_next("tt4000009:1:2", 1, 2, v, 2, NULL, NULL) == 0,
           "next: equal identity keeps addon order");
 
   // the automatic memory: a bingeGroup match ignores the evidence rule (forte)
@@ -311,6 +317,24 @@ int main(void) {
   CONFERE(fontepref_auto_guardar("tt4000011:1:1", &v[1]) == 1, "auto: FLUX played on E1");
   k = fontepref_escolher_lista("tt4000011:1:2", v, 2, soForte, NULL);
   CONFERE(k == 1, "auto memory: the bingeGroup match reaches semPerda as forte (%d)", k);
+
+  // ---- T081: o MESMO lancamento avancado, vindo de OUTRO addon, vem primeiro
+  // (o filenameOnlyFallback do web roda antes do bingeGroup).
+  fontepref_definir_perfil(8);
+  fontepref_configurar(1, 0, 1, 1);
+  fonte(&v[0], "AIOStreams", "aio|NTb", "The.Show.S01E01.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv", 1080);
+  stream_definir_lista(v, 1);
+  fontepref_tocando("tt4000012:1:1", &v[0], 1, 1);
+  // Lista do E02: o primeiro do addon e outro lancamento no MESMO grupo; o
+  // NTb exato do E01 chegou por outro addon, com OUTRO bingeGroup.
+  fonte(&v[0], "AIOStreams", "aio|NTb", "The.Show.S01E02.1080p.WEBRip.x264-GRP.mkv", 1080);
+  fonte(&v[1], "Torrentio", "tio|x", "The.Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv", 1080);
+  k = fontepref_escolher_lista_next("tt4000012:1:2", 1, 2, v, 2, NULL, NULL);
+  CONFERE(k == 1, "next: the same release advanced from another addon wins (%d)", k);
+  // Lancamento diferente nao rouba a escolha: volta a mandar o grupo.
+  fonte(&v[1], "Torrentio", "tio|x", "The.Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-OTHER.mkv", 1080);
+  k = fontepref_escolher_lista_next("tt4000012:1:2", 1, 2, v, 2, NULL, NULL);
+  CONFERE(k == 0, "next: a different release stays behind the group rule (%d)", k);
 
   printf(falhas ? "fontepref_lancamento: %d falha(s)\n" : "fontepref_lancamento: tudo ok\n", falhas);
   return falhas ? 1 : 0;

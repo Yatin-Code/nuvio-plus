@@ -31,8 +31,10 @@ done
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 
+ldflags=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2
+         -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz)
+if [ "$(uname)" = Darwin ]; then ldflags+=(-framework OpenGL); else ldflags+=(-lGL -lm); fi
 cc ${flags[@]+"${flags[@]}"} "${sources[@]}" tests/fontepref.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-fontepref \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -O1 -g "${ldflags[@]}" \
   -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
-${TMPDIR:-/tmp}/nuvio-fontepref "$@"
+SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy} ${TMPDIR:-/tmp}/nuvio-fontepref "$@"

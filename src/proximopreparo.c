@@ -215,7 +215,8 @@ void proximopreparo_passo(const char *atual) {
     // cache pode recusá-la pelo teto; o snapshot abaixo conserva TODA a lista.
     fontecache_vod_guardar(j->alvo, "series", "", &j->escopo,
                            j->metadados, j->n, j->metadadosEm);
-    j->fontes = stream_preparo_criar_alvo(j->metadados, j->n, -1, j->alvo);
+    j->fontes = stream_preparo_criar_alvo(j->metadados, j->n, -1, j->alvo,
+                                          j->temporada, j->episodio);
     free(j->metadados); j->metadados = NULL;
     // A fronteira de conta pode ocorrer durante a captura do resolvedor.
     // A metadata pertence ao ator original, mesmo se o novo snapshot for atual.

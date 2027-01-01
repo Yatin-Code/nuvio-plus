@@ -10,8 +10,10 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/streams.c) continue;; esac
   sources+=("$source")
 done
+ldlibs=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2
+        -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz)
+if [ "$(uname)" = Darwin ]; then ldlibs+=(-framework OpenGL); else ldlibs+=(-lGL -lm); fi
 cc "${sources[@]}" tests/fontenota_preparo.c -Isrc -o "$dir/teste" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -O1 -g "${ldlibs[@]}" \
   -Wno-deprecated-declarations -Wno-macro-redefined
-"$dir/teste"
+SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-dummy} "$dir/teste"

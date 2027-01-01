@@ -180,6 +180,11 @@ typedef struct {
   char nivel[FONTEPREF_NIVEL];      // fontepref_nivel(): SeaDex / tier label
   int  altura;
   long long quandoS;                // time(NULL) da escolha
+  // SO A FONTE QUE TOCA AGORA (fontepref_tocando, RAM): o nome de arquivo
+  // BRUTO e o episodio em que tocou, para o Next achar o MESMO lancamento no
+  // episodio seguinte (o nome esperado do web, filenameEpisodeMatcher.js).
+  char bruto[160];
+  int  tTocando, eTocando;
 } FontePref;
 
 // --- A MEMORIA DO AUTOMATICO (2.0.4, #310; dono, 16/10/2026) -------------
@@ -306,19 +311,24 @@ int fontepref_escolher_lista(const char *id, const Stream *fontes, int n,
                              int (*semPerda)(int indice, int forte, void *ctx), void *ctx);
 
 // --- NEXT: A FONTE QUE ESTA TOCANDO (dono, 16/10, como o Nuvio) -----------
-// No Next, a PRIMEIRA prioridade e uma fonte com o bingeGroup EXATO da fonte
-// que esta tocando agora (mesmo que ela tenha vindo de um recuo do automatico);
-// so sem ela entram as regras acima (escolha a mao / memoria do automatico).
+// No Next, a PRIMEIRA prioridade (T081, como o filenameOnlyFallback do web) e
+// a fonte cujo arquivo e o lancamento que toca com o token do episodio
+// avancado para o ALVO (tAlvo/eAlvo) — de qualquer addon; vem depois o
+// bingeGroup EXATO da fonte que esta tocando agora (mesmo que ela tenha vindo
+// de um recuo do automatico); so sem ela entram as regras acima (escolha a mao
+// / memoria do automatico).
 // So na RAM. fontepref_tocando: chamado quando uma fonte de episodio tocou de
-// verdade. _tocando_de: 1 se ha uma, com bingeGroup, para este titulo.
-// _binge_tocando: indice na lista atual (stream_item) ou -1.
+// verdade, com o episodio (temporada/episodio) em que tocou. _tocando_de: 1 se
+// ha uma, com bingeGroup, para este titulo.
+// _binge_tocando: indice na lista atual (stream_item) ou -1. tAlvo/eAlvo sao o
+// episodio da lista que vai tocar; <1 ignora a prioridade do nome.
 // _escolher_lista_next: o mesmo numa lista propria, e sem casar cai em
-// fontepref_escolher_lista. `forte` em semPerda = casou pelo bingeGroup: so
-// precisa poder tocar (a regra de evidencia nao vale).
-void fontepref_tocando(const char *id, const Stream *s);
+// fontepref_escolher_lista. `forte` em semPerda = casou pelo nome ou pelo
+// bingeGroup: so precisa poder tocar (a regra de evidencia nao vale).
+void fontepref_tocando(const char *id, const Stream *s, int temporada, int episodio);
 int  fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char *binge, unsigned tamBinge);
-int  fontepref_binge_tocando(const char *id);
-int  fontepref_escolher_lista_next(const char *id, const Stream *fontes, int total,
+int  fontepref_binge_tocando(const char *id, int tAlvo, int eAlvo);
+int  fontepref_escolher_lista_next(const char *id, int tAlvo, int eAlvo, const Stream *fontes, int total,
                                    int (*semPerda)(int indice, int forte, void *ctx), void *ctx);
 
 #endif

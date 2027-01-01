@@ -264,8 +264,10 @@ static int autoParcialPronto(void) {
     if (escolhaDoNext(base, provNext, sizeof provNext)) {
       static unsigned ultGerNext; static int ultNNext = -1, ultNext = -1;
       if (stream_n() != ultNNext || stream_lista_geracao() != ultGerNext) {
+        int tAlvo = -1, eAlvo = -1;
+        player_episodio_atual(&tAlvo, &eAlvo);
         ultNNext = stream_n(); ultGerNext = stream_lista_geracao();
-        ultNext = fontepref_binge_tocando(base);
+        ultNext = fontepref_binge_tocando(base, tAlvo, eAlvo);
       }
       if (ultNext >= 0) {
         addons_definir_espera_decisao(prazo > 0 ? prazo : 0);
@@ -3280,7 +3282,7 @@ static void lembrarTocando(void) {
   ultS = s; ultGer = stream_lista_geracao();
   snprintf(ultAlvo, sizeof ultAlvo, "%s", alvo);
   idBaseDoTitulo(base, sizeof base);
-  if (base[0]) fontepref_tocando(base, s);
+  if (base[0]) fontepref_tocando(base, s, t, e);
 }
 static void guardarPosicaoFonteFalha(void) {
   // Keep the last valid position for both manual and automatic VOD. A
@@ -6562,9 +6564,13 @@ void app_atualizar(float dt, Uint32 agora) {
       // Com "escolher a fonte ao reproduzir" ligado so vale a escolha da PESSOA:
       // a memoria do automatico (bingeGroup) nao pode tocar sozinha aqui nem
       // aparecer como "Sua escolha anterior" na folha que vai abrir.
-      // NEXT: o bingeGroup exato da fonte que tocava vem antes de tudo (o Nuvio
-      // faz o mesmo, tambem com a escolha manual ligada).
-      lembrada = escolhaDoNext(base, NULL, 0) ? fontepref_binge_tocando(base) : -1;
+      // NEXT: o nome do proximo lancamento e o bingeGroup exato da fonte que
+      // tocava vem antes de tudo (o Nuvio faz o mesmo, tambem com a escolha
+      // manual ligada). O episodio da lista e o que o player ja abriu.
+      { int tAlvo = -1, eAlvo = -1;
+        player_episodio_atual(&tAlvo, &eAlvo);
+        lembrada = escolhaDoNext(base, NULL, 0) ? fontepref_binge_tocando(base, tAlvo, eAlvo) : -1;
+      }
       if (lembrada < 0)
         lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
                                                      : fontepref_escolher(base)) : -1;

@@ -13,7 +13,8 @@ for source in src/*.c src/dts/*.c; do
 done
 flags=(-O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
   -Wno-deprecated-declarations -Wno-macro-redefined)
-libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz)
+if [ "$(uname)" = Darwin ]; then libs+=(-framework OpenGL); else libs+=(-lGL -lm); fi
 mkdir -p "$dir/obj"
 for s in "${sources[@]}"; do
   o="$dir/obj/$(echo "$s" | tr / _).o"

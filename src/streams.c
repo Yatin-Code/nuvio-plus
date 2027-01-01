@@ -2563,7 +2563,8 @@ static int preparoGrupoSemPerda(int i, int forte, void *u) {
 void stream_preparo_definir_episodio(StreamPreparo *p, int t, int e) {
   if (p) { p->debrid.temporada = t; p->debrid.episodio = e; }
 }
-StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int preferidaNext, const char *alvo) {
+StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int preferidaNext, const char *alvo,
+                                         int tAlvo, int eAlvo) {
   if (!fontes || total <= 0) return NULL;
   if (ordemDoAddon()) preferidaNext = -1;
   StreamPreparo *p = calloc(1, sizeof *p);
@@ -2623,9 +2624,11 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
   if (!ordemDoAddon() && preferidaNext < 0 && alvo && alvo[0]) {
     PreparoQualidade qualidade = {fontes, ordem, grupo, excl, total,
                                  nc > 0 ? ordem[fila[0]] : -1, lgMp4Primeiro()};
-    // O preparo e sempre do PROXIMO episodio: primeiro o bingeGroup da fonte
-    // que esta tocando (fontepref.h, Next), depois a memoria do titulo.
-    int lembrada = fontepref_escolher_lista_next(alvo, fontes, total, preparoGrupoSemPerda, &qualidade);
+    // O preparo e sempre do PROXIMO episodio: primeiro o lancamento avancado e
+    // o bingeGroup da fonte que esta tocando (fontepref.h, Next), depois a
+    // memoria do titulo. As coordenadas do alvo chegam do preparo.
+    int lembrada = fontepref_escolher_lista_next(alvo, tAlvo, eAlvo, fontes, total,
+                                                 preparoGrupoSemPerda, &qualidade);
     if (lembrada >= 0 && fonteregra_no_escopo(&escopo, ehPlugin(&fontes[lembrada]))) {
       for (int q = 0; q < total; q++) if (ordem[q] == lembrada) { pref = q; break; }
       // A politica de providers tambem recebe a preferida da lista propria.
@@ -2657,7 +2660,9 @@ erro:
   stream_preparo_liberar(p); return NULL;
 }
 StreamPreparo *stream_preparo_criar(const Stream *fontes, int total, int preferidaNext) {
-  return stream_preparo_criar_alvo(fontes, total, preferidaNext, "");
+  // Sem alvo de episodio (a lista em foreground): a prioridade do nome do
+  // proximo lancamento nao se aplica, so o bingeGroup da fonte que toca.
+  return stream_preparo_criar_alvo(fontes, total, preferidaNext, "", -1, -1);
 }
 int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ctx,
                             Stream *fonte, int *indice, FonteFalhaSessao **politica) {
