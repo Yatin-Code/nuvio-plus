@@ -324,7 +324,10 @@ static int montarCorpoHistorico(const MdbAlvo *lote, int n, int remove,
   jsw_iniciar(w);
   for (i = 0; i < n; i++) {
     if (!temAlgumId(&lote[i].ids)) return 0;
-    if (!lote[i].episodio) temMovies = 1;
+    // Serie inteira (writeHistory com season/episode nulos) divide com os
+    // episodios o MESMO grupo shows do web; filme segue em movies.
+    if (!lote[i].episodio && lote[i].serie) temShows = 1;
+    else if (!lote[i].episodio) temMovies = 1;
     else if (lote[i].epTmdb > 0 || lote[i].epTvdb > 0) temEpisodes = 1;
     else temShows = 1;
   }
@@ -369,26 +372,36 @@ static int montarCorpoHistorico(const MdbAlvo *lote, int n, int remove,
     jsw_chave(w, "shows");
     jsw_arr_ini(w);
     for (i = 0; i < n; i++) {
-      if (!lote[i].episodio || lote[i].epTmdb > 0 || lote[i].epTvdb > 0) continue;
+      // Filmes ficam no grupo movies; episodios com id direto, no episodes.
+      if ((!lote[i].episodio && !lote[i].serie) || lote[i].epTmdb > 0 || lote[i].epTvdb > 0)
+        continue;
       jsw_obj_ini(w);
       escreverIds(w, &lote[i].ids);
-      jsw_chave(w, "seasons");
-      jsw_arr_ini(w);
-      jsw_obj_ini(w);
-      jsw_ci(w, "number", lote[i].season);
-      jsw_chave(w, "episodes");
-      jsw_arr_ini(w);
-      jsw_obj_ini(w);
-      jsw_ci(w, "number", lote[i].episode);
-      if (!remove) {
+      if (lote[i].episodio) {
+        jsw_chave(w, "seasons");
+        jsw_arr_ini(w);
+        jsw_obj_ini(w);
+        jsw_ci(w, "number", lote[i].season);
+        jsw_chave(w, "episodes");
+        jsw_arr_ini(w);
+        jsw_obj_ini(w);
+        jsw_ci(w, "number", lote[i].episode);
+        if (!remove) {
+          char ts[32];
+          formatarIsoUtc(lote[i].watchedAtMs > 0 ? lote[i].watchedAtMs : agoraMs, ts, sizeof ts);
+          jsw_cs(w, "watched_at", ts);
+        }
+        jsw_obj_fim(w);
+        jsw_arr_fim(w);
+        jsw_obj_fim(w);
+        jsw_arr_fim(w);
+      } else if (!remove) {
+        // Serie inteira: so a linha do show com watched_at (o web manda
+        // {ids, watched_at} sem seasons no mdbMutationTarget wholeSeries).
         char ts[32];
         formatarIsoUtc(lote[i].watchedAtMs > 0 ? lote[i].watchedAtMs : agoraMs, ts, sizeof ts);
         jsw_cs(w, "watched_at", ts);
       }
-      jsw_obj_fim(w);
-      jsw_arr_fim(w);
-      jsw_obj_fim(w);
-      jsw_arr_fim(w);
       jsw_obj_fim(w);
     }
     jsw_arr_fim(w);

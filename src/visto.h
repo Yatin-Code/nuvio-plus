@@ -28,7 +28,11 @@ void visto_iniciar(void);
 enum { VISTO_TRAKT = 1, VISTO_SIMKL = 2, VISTO_CONTA = 4,
        // Interno: o gesto ja entrou no jornal da conta (contapend.h); o fio so
        // envia. Quem chama nunca passa este bit.
-       VISTO_CONTA_JORNAL = 8 };
+       VISTO_CONTA_JORNAL = 8,
+       // MDBList vinculado (writeHistory de watchedItemsRepository.js): a conta
+       // recebe o gesto quando existe; o jornal da conta NAO guarda este bit —
+       // a reintegracao dela e o balde de assistidos invalidado, e o ciclo.
+       VISTO_MDBLIST = 16 };
 
 // Bits do que esta vinculado AGORA.
 int visto_destinos(void);

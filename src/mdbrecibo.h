@@ -24,7 +24,10 @@ typedef struct {
 } MdbIds;
 
 typedef struct {
-  int episodio;              // 1 = episodio de serie, 0 = filme
+  int episodio;              // 1 = episodio de serie, 0 = filme ou serie inteira
+  int serie;                 // 1 = linha de SERIE INTEIRA (shows[{ids,watched_at}],
+                             //     mdbMutationTarget com allowWholeSeries); so com
+                             //     episodio 0. 0 = filme (array movies).
   MdbIds ids;
   int season, episode;       // -1 nos filmes
   long epTmdb, epTvdb;       // ids do episodio (fallback de casamento)

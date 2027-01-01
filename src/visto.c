@@ -5,6 +5,8 @@
 #include "contapend.h"
 #include "sessao.h"
 #include "ajustes.h"
+#include "mdblistauth.h"
+#include "mdblistacoes.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,11 +25,59 @@ extern int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const
 #define VT_TEMPS 64
 
 int visto_destinos(void) {
+  MbaEscopo mdb;
   return (trakt_ativo() ? VISTO_TRAKT : 0) |
          (simkl_ativo() ? VISTO_SIMKL : 0) |
+         (mdblistauth_escopo(&mdb) ? VISTO_MDBLIST : 0) |
          // "Enviar histórico para a conta Nuvio" (por perfil): desligado, o visto
          // deste perfil so vai para o Trakt e o Simkl que ele tiver vinculados.
          (sessao_logada() && ajustes_hist_conta() ? VISTO_CONTA : 0);
+}
+
+// ---- MDBList (writeHistory de watchedItemsRepository.js) ---------------------
+//
+// O gesto vai para a conta sempre que ela esta vinculada (mdbScope), e a falha
+// so derruba o gesto quando o MDBList e a FONTE do "Continuar assistindo"
+// (autoral) ou numa remocao — igual ao web. Sem jornal proprio: o balde de
+// assistidos que a acao invalida faz o proximo ciclo reconciliar (o web
+// tambem nao re-tem writeHistory; ele re-sincroniza).
+#define CW_FONTE_MDBLIST 4   // V_CW_FONTE: Todas, Conta Nuvio, Trakt, Simkl, MDBList
+
+// Titulo inteiro: o web manda UMA linha {contentId, season:null, episode:null}
+// (mdbMutationTarget com allowWholeSeries) — filme em movies, serie em shows.
+static int alvoTitulo(MdbAlvo *a, const char *imdb, const char *tipo) {
+  memset(a, 0, sizeof *a);
+  a->serie = !tipo || strcmp(tipo, "movie") != 0;
+  a->season = a->episode = -1;
+  snprintf(a->ids.imdb, sizeof a->ids.imdb, "%s", imdb ? imdb : "");
+  return a->ids.imdb[0] ? 1 : 0;
+}
+
+static int alvosEpisodios(MdbAlvo *alvos, int max, const char *imdb,
+                          const VistoPar *pares, int n) {
+  int i, m = 0;
+  for (i = 0; i < n && m < max; i++) {
+    memset(&alvos[m], 0, sizeof alvos[m]);
+    alvos[m].episodio = 1;
+    alvos[m].season = pares[i].temporada;
+    alvos[m].episode = pares[i].episodio;
+    snprintf(alvos[m].ids.imdb, sizeof alvos[m].ids.imdb, "%s", imdb ? imdb : "");
+    if (!alvos[m].ids.imdb[0]) return m;
+    m++;
+  }
+  return m;
+}
+
+// 1 quando o POST saiu (0 e -2 contam: linhas confirmadas, balde invalidado),
+// 0 quando nao (-1: rede, recibo ou corpo).
+static int mdbEnviarHistorico(const MbaEscopo *escopo, const char *imdb,
+                              const char *tipo, const VistoPar *pares, int n,
+                              int visto, int titulo, long long ms) {
+  MdbAlvo alvos[VT_LOTE + 1];
+  int nAlvos = titulo ? alvoTitulo(alvos, imdb, tipo)
+                      : alvosEpisodios(alvos, VT_LOTE + 1, imdb, pares, n);
+  if (nAlvos < 1) return 0;
+  return mdblistacoes_historico(escopo, alvos, nAlvos, !visto, ms) != -1;
 }
 
 // Retry uses the same synchronous service writers as the first attempt.
@@ -45,6 +95,12 @@ int visto_reenviar(const char *imdb, const char *tipo, const VistoPar *pares, in
     if (simkl_destino_capturar && simkl_destino_capturar(&d) &&
         (n ? simkl_episodios_marcar_destino(&d, imdb, pares, n, visto)
            : simkl_titulo_marcar_destino(&d, imdb, tipo, temps, nt, visto))) ok |= VISTO_SIMKL;
+  }
+  if (destinos & VISTO_MDBLIST) {
+    MbaEscopo esc;
+    if (mdblistauth_escopo(&esc) &&
+        mdbEnviarHistorico(&esc, imdb, tipo, pares, n, visto, n ? 0 : 1, 0))
+      ok |= VISTO_MDBLIST;
   }
   return ok;
 }
@@ -65,6 +121,13 @@ int visto_episodios_ja(const char *imdb, const char *tipo, const VistoPar *pares
   int enviados = visto_reenviar(imdb, tipo, pares, n, visto, trackers, NULL, 0);
   contapend_confirmar_gesto(imdb, pares, n, ms, enviados);
   ok &= enviados == trackers;
+  if (destinos & VISTO_MDBLIST) {
+    MbaEscopo esc;
+    if (!(mdblistauth_escopo(&esc) &&
+          mdbEnviarHistorico(&esc, imdb, tipo, pares, n, visto, 0, ms)) &&
+        (!visto || ajustes_cw_fonte() == CW_FONTE_MDBLIST))
+      ok = 0;
+  }
   nv_perfil_sessao_destravar();
   // A CONTA PASSA PELO JORNAL (contapend.c): o gesto fica em disco antes da
   // rede e so sai de la com 2xx. Era uma RPC solta — sem rede, a marca se
@@ -87,6 +150,13 @@ int visto_titulo_ja(const char *imdb, const char *tipo, const int *temporadas,
   contapend_confirmar_gesto(imdb, NULL, 0, ms, enviados);
   if (enviados) ok &= contapend_reenviar_overrides(imdb, ms) >= 0;
   ok &= enviados == trackers;
+  if (destinos & VISTO_MDBLIST) {
+    MbaEscopo esc;
+    if (!(mdblistauth_escopo(&esc) &&
+          mdbEnviarHistorico(&esc, imdb, tipo, NULL, 0, visto, 1, ms)) &&
+        (!visto || ajustes_cw_fonte() == CW_FONTE_MDBLIST))
+      ok = 0;
+  }
   nv_perfil_sessao_destravar();
   if (destinos & VISTO_CONTA) {
     ok &= contapend_enviar() >= 0 ? 1 : 0;
@@ -104,6 +174,11 @@ typedef struct {
   long long ms;
   int perfil;
   NvPerfilSessao sessao; TraktDestino trakt; SimklDestino simkl;
+  // MDBList: escopo e alvos congelados na fila (a autenticao do gesto);
+  // a acao invalida o balde quando falha e o ciclo reintegra.
+  MbaEscopo mdb;
+  MdbAlvo alvos[VT_LOTE + 1];
+  int nAlvos;
 } Envio;
 
 static void *fio(void *u) {
@@ -138,6 +213,8 @@ static void *fio(void *u) {
            : simkl_episodios_marcar(e->imdb, e->pares, e->n, e->visto);
     if (ok) enviados |= VISTO_SIMKL;
   }
+  if (e->destinos & VISTO_MDBLIST)
+    (void)mdblistacoes_historico(&e->mdb, e->alvos, e->nAlvos, !e->visto, e->ms);
   contapend_confirmar_gesto(e->imdb, e->pares, e->n, e->ms, enviados);
   if (e->titulo && enviados) contapend_reenviar_overrides(e->imdb, e->ms);
   nv_perfil_sessao_destravar();
@@ -157,6 +234,13 @@ static int lancar(Envio *e) {
 static void capturarDestinos(Envio *e) { // caller holds the profile opening gate
   if ((e->destinos & VISTO_TRAKT) && trakt_destino_capturar && !trakt_destino_capturar(&e->trakt)) e->destinos &= ~VISTO_TRAKT;
   if ((e->destinos & VISTO_SIMKL) && simkl_destino_capturar && !simkl_destino_capturar(&e->simkl)) e->destinos &= ~VISTO_SIMKL;
+  // O escopo e os alvos congelam AQUI: a fila fala do gesto que o perfil fez
+  // agora (a mesma autenticacao congelada dos destinos Trakt/Simkl).
+  if (e->destinos & VISTO_MDBLIST) {
+    e->nAlvos = e->titulo ? alvoTitulo(e->alvos, e->imdb, e->tipo)
+                          : alvosEpisodios(e->alvos, VT_LOTE + 1, e->imdb, e->pares, e->n);
+    if (e->nAlvos < 1 || !mdblistauth_escopo(&e->mdb)) e->destinos &= ~VISTO_MDBLIST;
+  }
 }
 int visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
                     int n, int visto, int destinos) {

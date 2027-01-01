@@ -113,6 +113,73 @@ int cat_historico_definir_se_geracao(const char *i, const char *t, int v,
 const char *cat_tipo_por_imdb(const char *imdb) { (void)imdb; return "series"; }
 int ajustes_social(void) { return 1; }
 int ajustes_hist_conta(void) { return 1; }
+
+// ---- MDBList: escopo e transporte falsos; as acoes (mdblistacoes.c) e o
+// recibo (mdbrecibo.c) sao os modulos de verdade. watchedItemsRepository.js
+// manda writeHistory para a conta sempre que ela existe e so trata a falha
+// como erro do gesto quando a fonte do "Continuar assistindo" e o MDBList
+// (autoral) ou quando e remocao.
+#include "../src/mdblistauth.h"
+#include "../src/mdblistacoes.h"
+#include "../src/mdblistciclo.h"
+#include "../src/rede.h"
+static int mdbLigado, mdbStatus = 200, fonteCw = 0;
+static const char *respostaMdb =
+  "{\"updated\":{\"movies\":1},\"not_found\":{},\"errors\":[]}";
+static char corpoMdb[40000], caminhoMdb[64], consultaMdb[64];
+static int nMdbPost, nMdbBalde;
+int mdblistauth_escopo(MbaEscopo *out) {
+  if (!mdbLigado || !out) return 0;
+  out->geracao = 7; out->perfil = perfil; out->sessao = 42;
+  return 1;
+}
+char *mdblistrede_postar(const MbaEscopo *escopo, const char *caminho,
+                         const char *consulta, const char *json, int *status) {
+  // Resposta DINAMICA: o recibo precisa dos contadores que o pedido pediu
+  // (decodeMdbHistoryReceipt: updated[grupo] >= linhas), senao todo lote de
+  // episodios viraria "parcial" no teste. Uma linha por "ids":{"imdb": e o
+  // lote dos cenarios (cada um e uniforme: movies, shows inteiros ou shows
+  // com seasons/episodes).
+  static char resposta[64];
+  int linhas = 0;
+  const char *s;
+  (void)escopo;
+  snprintf(caminhoMdb, sizeof caminhoMdb, "%s", caminho);
+  snprintf(consultaMdb, sizeof consultaMdb, "%s", consulta ? consulta : "");
+  snprintf(corpoMdb, sizeof corpoMdb, "%s", json ? json : "");
+  nMdbPost++;
+  *status = mdbStatus;
+  if (mdbStatus < 200 || mdbStatus >= 300) return strdup(respostaMdb);
+  // Conta no PEDIDO de verdade (corpoMdb pode estar truncado no capture).
+  for (s = json; (s = strstr(s, "\"ids\":{\"imdb\"")) != NULL; s++) linhas++;
+  if (strstr(corpoMdb, "\"seasons\":"))
+    snprintf(resposta, sizeof resposta,
+             "{\"updated\":{\"episodes\":%d},\"not_found\":{},\"errors\":[]}", linhas);
+  else if (strstr(corpoMdb, "\"movies\":"))
+    snprintf(resposta, sizeof resposta,
+             "{\"updated\":{\"movies\":%d},\"not_found\":{},\"errors\":[]}", linhas);
+  else
+    snprintf(resposta, sizeof resposta,
+             "{\"updated\":{\"shows\":%d},\"not_found\":{},\"errors\":[]}", linhas);
+  return strdup(resposta);
+}
+void mdblistciclo_invalidar_balde(const MbaEscopo *e, int a, int p, int n) {
+  (void)e; (void)a; (void)p; (void)n; nMdbBalde++;
+}
+int mdblistciclo_aplicar_nota(const MbaEscopo *e, const MdbSyncNota *nota, int remover) {
+  (void)e; (void)nota; (void)remover; return 0;
+}
+int mdblistciclo_aplicar_historico(const MbaEscopo *e, const MdbAlvo *alvos, int n,
+                                   const MdbAlvo *conf, int nConf, int remove,
+                                   int completo, int precisaSnapshot) {
+  (void)e; (void)alvos; (void)n; (void)conf; (void)nConf; (void)remove;
+  (void)completo; (void)precisaSnapshot; return 0;
+}
+int mdblistciclo_remover_playback(const MbaEscopo *e, const MdbIds *ids,
+                                  int season, int episode) {
+  (void)e; (void)ids; (void)season; (void)episode; return 0;
+}
+int ajustes_cw_fonte(void) { return fonteCw; }
 int ajustes_tmdb_cw(void) { return 0; }
 const char *ajustes_tmdb_idioma(void) { return "en-US"; }
 const char *desc_chave_tmdb(void) { return ""; }
@@ -149,6 +216,27 @@ char *rede_apagar(const char *u, int s, const char *const *c, int *st) { (void)u
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; nOutro++; *st = 200; return strdup("[]"); }
 char *rede_baixar_com(const char *u, int s, const char *const *c) { (void)u; (void)s; (void)c; nOutro++; return strdup("[]"); }
 char *rede_baixar(const char *u, int s) { (void)u; (void)s; nOutro++; return strdup("[]"); }
+
+// Pedidos sincronos da bancada (o roteador inline provedorhttp.h usa os tres;
+// sem eles o visto.sh nao linkava no Linux). Respondem pela mesma fila falsa.
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  memset(r, 0, sizeof *r);
+  r->status = offline ? 503 : 201;
+  r->erro = REDE_OK;
+  r->corpo = strdup(strstr(p->url, "api.simkl.com") ? respostaSimkl : "{}");
+  r->n_corpo = strlen(r->corpo);
+  return REDE_OK;
+}
+void rede_resposta_limpar(RedeResposta *r) {
+  free(r->corpo); free(r->cabecalhos);
+  r->corpo = r->cabecalhos = NULL; r->n_corpo = r->n_cabecalhos = 0;
+}
+char *rede_baixar_st_retry(const char *url, int segundos, const char *const *cab,
+                           int *st, int *retry) {
+  (void)segundos; (void)cab;
+  if (retry) *retry = 0;
+  return rede_baixar_st(url, 0, cab, st);
+}
 
 static struct { char fn[64], corpo[8192]; } rpc[MAXP];
 static int nRpc;
@@ -304,6 +392,74 @@ int main(void) {
     assert(nPost == 1 && nRpc == 0);
     assert(strstr(post[0].corpo, "\"movies\""));
     OK("(d) Trakt: episode and whole-title history writes"); }
+
+  // ---------- (e) MDBList vinculado: writeHistory vai a /sync/watched da conta
+  // (watchedItemsRepository.writeWatchedItemsToProviders: o gesto continua
+  // valido quando a escrita falha e o MDBList nao e a fonte autoritativa).
+  mdbLigado = 1;
+  assert(visto_destinos() == (VISTO_TRAKT | VISTO_SIMKL | VISTO_MDBLIST | VISTO_CONTA));
+  zerar(); nMdbPost = 0; caminhoMdb[0] = 0; consultaMdb[0] = 0;
+  assert(visto_titulo_ja("tt1375666", "movie", NULL, 0, 1, VISTO_MDBLIST));
+  assert(nMdbPost == 1 && !strcmp(caminhoMdb, "/sync/watched") &&
+         !strcmp(consultaMdb, "report_added=true"));
+  assert(strstr(corpoMdb, "\"movies\":[{\"ids\":{\"imdb\":\"tt1375666\"},\"watched_at\":"));
+  OK("(e) filme no MDBList: POST /sync/watched?report_added=true, movies[{ids,watched_at}]");
+
+  // Serie inteira (mark all watched): linha de show SEM seasons, no grupo shows.
+  zerar(); nMdbPost = 0;
+  assert(visto_titulo_ja("tt0903747", "series", NULL, 0, 1, VISTO_MDBLIST));
+  assert(nMdbPost == 1);
+  assert(strstr(corpoMdb, "\"shows\":[{\"ids\":{\"imdb\":\"tt0903747\"},\"watched_at\":"));
+  assert(!strstr(corpoMdb, "\"seasons\"") && !strstr(corpoMdb, "\"movies\""));
+  OK("(e) serie inteira no MDBList: shows[{ids,watched_at}] sem seasons");
+
+  zerar(); nMdbPost = 0;
+  assert(visto_episodios_ja("tt0903747", "series", tres, 3, 1, VISTO_MDBLIST));
+  assert(nMdbPost == 1 && !strcmp(caminhoMdb, "/sync/watched"));
+  assert(strstr(corpoMdb, "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,"));
+  assert(conta(corpoMdb, "\"episodes\":") == 3 && conta(corpoMdb, "\"seasons\":") == 3);
+  OK("(e) episodios no MDBList: shows[{ids,seasons[{episodes[{number,watched_at}]}]}]");
+
+  zerar(); nMdbPost = 0;
+  assert(visto_titulo_ja("tt1375666", "movie", NULL, 0, 0, VISTO_MDBLIST));
+  assert(nMdbPost == 1 && !strcmp(caminhoMdb, "/sync/watched/remove") && !consultaMdb[0]);
+  assert(strstr(corpoMdb, "\"movies\":[{\"ids\":{\"imdb\":\"tt1375666\"}}]") &&
+         !strstr(corpoMdb, "watched_at"));
+  OK("(e) desmarcar no MDBList: /sync/watched/remove sem report_added nem watched_at");
+
+  { VistoPar muitos[130]; int i;
+    for (i = 0; i < 130; i++) { muitos[i].temporada = 3; muitos[i].episodio = (short)(i + 1); }
+    zerar(); nMdbPost = 0;
+    assert(visto_episodios_ja("tt0903747", "series", muitos, 130, 1, VISTO_MDBLIST));
+    assert(nMdbPost == 2);
+    OK("(e) lote de 130 episodios: 2 POSTs de 100 (mdblistacoes_historico)"); }
+
+  // Falha do servidor: balde de assistidos invalidado; o gesto so falha quando
+  // a fonte do "Continuar assistindo" e o MDBList (autoral) ou numa remocao.
+  mdbStatus = 503; zerar(); nMdbPost = 0; nMdbBalde = 0;
+  assert(visto_titulo_ja("tt1375666", "movie", NULL, 0, 1, VISTO_MDBLIST));
+  assert(nMdbBalde == 1);
+  fonteCw = 4;
+  assert(!visto_titulo_ja("tt1375666", "movie", NULL, 0, 1, VISTO_MDBLIST));
+  assert(!visto_titulo_ja("tt1375666", "movie", NULL, 0, 0, VISTO_MDBLIST));
+  fonteCw = 0; mdbStatus = 200;
+  OK("(e) falha MDBList: balde invalidado; gesto falha so autoral ou na remocao");
+
+  // O fio assincrono (caminho de producao) envia no mesmo gesto.
+  zerar(); nMdbPost = 0; nWorkers = 0;
+  assert(visto_titulo("tt1375667", "movie", NULL, 0, 1, VISTO_MDBLIST));
+  assert(nWorkers == 1);
+  workers[0].run(workers[0].arg);
+  assert(nMdbPost == 1 && strstr(corpoMdb, "\"movies\""));
+  OK("(e) fio do gesto: writeHistory MDBList sai no mesmo envio");
+
+  // Sem vinculo: nem o bit em destinos, nem POST.
+  mdbLigado = 0;
+  assert(visto_destinos() == (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA));
+  zerar(); nMdbPost = 0;
+  assert(visto_titulo_ja("tt1375666", "movie", NULL, 0, 1, visto_destinos()));
+  assert(nMdbPost == 0);
+  OK("(e) sem vinculo MDBList: nada sai");
 
   // #548: confirmed marks must survive restart and a stale startup pull.
   zerar();
