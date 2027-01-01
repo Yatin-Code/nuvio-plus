@@ -283,8 +283,11 @@ void extras_shot_estudios(const char *const *nome, const long *tmdb,
 // RESUMO DE UM TITULO QUALQUER, para a extensao de informacoes do menu do
 // cartaz (ctxinfo.c). NAO toca no estado da pagina de titulo (o menu abre
 // tambem por cima dela): fio e cache proprios, por IMDb, o ultimo pedido
-// vence. Ver a nota em extras.c. `semSinopse` = o titulo nao trouxe sinopse e
-// vale a viagem ao TMDB pela do idioma da interface.
+// vence. Ids de add-on com prefixo ("kitsu:41370") entram: as viagens do fio
+// (Trakt, TMDB /find, MDBList) saem pelo imdb_id da ficha do catalogo, como
+// no web; o cache continua pelo id do catalogo. Ver a nota em extras.c.
+// `semSinopse` = o titulo nao trouxe sinopse e vale a viagem ao TMDB pela do
+// idioma da interface.
 typedef struct {
   int  cru[EX_NFONTES];   // como extras_nota (cru x 10); 0 = nao ha
   int  duracao;           // minutos (filme) / do episodio (serie); 0 = nao ha

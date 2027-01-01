@@ -37,9 +37,10 @@ int   trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
   return 1;
 }
 int   trakt_cabecalhos_publicos(const char **cab, char *chave, size_t nChave) {
-  cab[0] = NULL;
+  static const char *k = "trakt-api-key: pub";
+  cab[0] = k; cab[1] = NULL;
   if (nChave) chave[0] = 0;
-  return 0;
+  return 1;
 }
 unsigned long long trakt_credencial_geracao(void) { return 1; }
 unsigned long long cat_historico_geracao(void)    { return 1; }
@@ -108,20 +109,36 @@ static char *dupstr(const char *s) {
 static int mdbOk = 1, traktOk = 1;
 static char urlsMdb[16][160];
 static int nUrlsMdb;
+static char urlsTrakt[24][160];
+static int nUrlsTrakt;
 static void anotaMdb(const char *url) {
   if (nUrlsMdb < 16) snprintf(urlsMdb[nUrlsMdb++], sizeof urlsMdb[0], "%s", url);
+}
+static void anotaTrakt(const char *url) {
+  if (nUrlsTrakt < 24) snprintf(urlsTrakt[nUrlsTrakt++], sizeof urlsTrakt[0], "%s", url);
 }
 static int pediuKitsu(void) {
   int i;
   for (i = 0; i < nUrlsMdb; i++)
     if (strstr(urlsMdb[i], "kitsu")) return 1;
+  for (i = 0; i < nUrlsTrakt; i++)
+    if (strstr(urlsTrakt[i], "kitsu")) return 1;
+  return 0;
+}
+static int traktFoiMapeado(void) {
+  int i;
+  for (i = 0; i < nUrlsTrakt; i++)
+    if (strstr(urlsTrakt[i], "tt5550001")) return 1;
   return 0;
 }
 char *rede_baixar_com_teste(const char *url, int seg, const char *const *cab) {
   (void)seg; (void)cab;
   if (strstr(url, "api.trakt.tv")) {
+    anotaTrakt(url);
     if (strstr(url, "/ratings"))
       return traktOk ? dupstr("{\"rating\":6.7,\"votes\":120}") : NULL;
+    if (strstr(url, "?extended=full") && strstr(url, "tt5550001"))
+      return traktOk ? dupstr("{\"rating\":6.9,\"runtime\":24,\"status\":\"Returning Series\"}") : NULL;
     if (strstr(url, "/related") || strstr(url, "/comments"))
       return dupstr("[]");
   }
@@ -233,14 +250,41 @@ int main(void) {
 
   // 4) Item de anime (kitsu:) : a busca sai pelo imdb_id da ficha do catalogo
   //    (resolveMediaRef do mdbListRepository.js com meta.imdbId do #5075), e
-  //    o id kitsu: nunca chega ao mdblist.
+  //    o id kitsu: nunca chega ao mdblist. AS ABAS DO TRAKT tambem: o web
+  //    monta ratings/status/comentarios/related pelo MESMO imdb mapeado —
+  //    com o id do addon elas eram 404 e ficavam vazias.
   mdbOk = 1; traktOk = 1;
-  nUrlsMdb = 0;
+  nUrlsMdb = 0; nUrlsTrakt = 0;
   extras_pedir("kitsu:41370", 1, 0);
   esperarFio();
   assert(extras_nota(EX_IMDB) == 75);      // ratings[] do GET pelo tt5550001
+  assert(extras_nota(EX_TRAKT) == 670);    // /ratings pelo tt5550001
   assert(!pediuKitsu());
-  puts("ok kitsu: busca pelo imdb_id da ficha, id do addon nao vai ao mdblist");
+  assert(traktFoiMapeado());
+  puts("ok kitsu: mdblist e trakt pelo imdb_id da ficha, id do addon nao sai");
+
+  // 5) Resumo do menu do cartaz (extras_resumo): item kitsu puxa as tres
+  //    viagens pelo imdb mapeado (Trakt extended=full, TMDB /find, MDBList) e
+  //    publica preso ao id do catalogo.
+  nUrlsMdb = 0; nUrlsTrakt = 0;
+  extras_resumo_pedir("kitsu:41370", 1, 0);
+  { ExResumo r;
+    int i, ok = 0;
+    for (i = 0; i < 200 && !ok; i++) {
+      memset(&r, 0, sizeof r);
+      ok = extras_resumo_obter("kitsu:41370", &r) && r.cru[EX_TRAKT];
+      if (!ok) usleep(50 * 1000);
+    }
+    assert(ok);
+    assert(r.cru[EX_TRAKT] == 690);        // 6.9 do extended=full pelo tt5550001
+    assert(r.duracao == 24);
+    assert(!pediuKitsu());
+    assert(traktFoiMapeado());
+    { int viu = 0;
+      for (i = 0; i < nUrlsMdb; i++) if (strstr(urlsMdb[i], "/imdb/show/tt5550001")) viu = 1;
+      assert(viu); }
+  }
+  puts("ok kitsu resumo: tres viagens pelo imdb mapeado, cache pelo id do addon");
   puts("PASS notas0");
   return 0;
 }

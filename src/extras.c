@@ -757,6 +757,13 @@ static void *buscar(void *arg) {
   definirSessaoDoFio(perfilSessao);
   if (!id[0] || !nv_perfil_sessao_atual(perfilSessao)) return NULL;
 
+  // O id que o Trakt entende. Para um tt e o proprio id (barato); para um id
+  // de add-on ("kitsu:41370") e o imdb_id da ficha do catalogo — o web monta
+  // as abas do Trakt pelo MESMO imdb mapeado (resolveMediaRef). Publicar
+  // continua pelo id do catalogo; so as URLs mudam.
+  char idTrakt[24];
+  refMdblist(id, serie, idTrakt, sizeof idTrakt);
+
   // O Trakt E OPCIONAL. Os blocos que dependem dele (vistos, nota Trakt,
   // comentarios, notas por episodio, related de sobra) rodam so quando ha
   // sessao; a ficha TMDB, o MDBList e as recomendacoes nao precisam dele.
@@ -786,7 +793,7 @@ static void *buscar(void *arg) {
   // --- episodios ja assistidos (so serie) ---
   if (parte != 1 && serie && temTrakt) {
     snprintf(url, sizeof url,
-             "https://api.trakt.tv/shows/%s/progress/watched", id);
+             "https://api.trakt.tv/shows/%s/progress/watched", idTrakt);
     printf("[vistoep] %s: consulta trakt progress/watched\n", id);
     corpo = rede_baixar_com(url, 20, cab);
     if (corpo) {
@@ -926,7 +933,7 @@ static void *buscar(void *arg) {
 
   // --- nota ---
   if (parte != 1 && temTrakt) {
-  snprintf(url, sizeof url, "https://api.trakt.tv/%s/%s/ratings", tipo, id);
+  snprintf(url, sizeof url, "https://api.trakt.tv/%s/%s/ratings", tipo, idTrakt);
   corpo = rede_baixar_com(url, 12, cab);
   // Diagnostico: "notas=0/11" nao dizia se o Trakt nao respondeu ou respondeu
   // sem rating; uma linha por resultado separa rede de parse.
@@ -955,7 +962,7 @@ static void *buscar(void *arg) {
 
   // --- status da serie (Trakt; o TMDB ja trouxe o seu na ficha) ---
   if (parte != 1 && serie && temTrakt && pedidoAindaAtual(id)) {
-    snprintf(url,sizeof url,"https://api.trakt.tv/shows/%s?extended=full",id);
+    snprintf(url,sizeof url,"https://api.trakt.tv/shows/%s?extended=full",idTrakt);
     corpo=rede_baixar_com(url,8,cab);
     if(corpo) {
       char estado[32]="";
@@ -976,7 +983,7 @@ static void *buscar(void *arg) {
   if (parte != 0 && mdbChave[0] && ajustes_mdblist_ligado()) {
     char u[300], amostra[128], refId[24];
     int status = 0, pedidas = 0, comNota = 0;
-    refMdblist(id, serie, refId, sizeof refId);
+    snprintf(refId, sizeof refId, "%s", idTrakt);
     snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
              serie ? "show" : "movie", refId, mdbChave);
     corpo = rede_baixar_st(u, 12, NULL, &status);
@@ -1011,7 +1018,7 @@ static void *buscar(void *arg) {
   // Public like the episode reviews: the comments row must not need a linked account.
   if (parte != 1 && (temTrakt || temChave)) {
   snprintf(url, sizeof url,
-           "https://api.trakt.tv/%s/%s/comments/likes?limit=%d", tipo, id,
+           "https://api.trakt.tv/%s/%s/comments/likes?limit=%d", tipo, idTrakt,
            EX_COMENT_MAX);
   corpo = rede_baixar_com(url, 12, temTrakt ? cab : cabPub);
   if (corpo) {
@@ -1049,7 +1056,7 @@ static void *buscar(void *arg) {
   // motivo para pedir anonimamente quem esta logado.
   if (parte != 1 && serie && (temTrakt || temChave)) {
     snprintf(url, sizeof url,
-             "https://api.trakt.tv/shows/%s/seasons?extended=episodes,full", id);
+             "https://api.trakt.tv/shows/%s/seasons?extended=episodes,full", idTrakt);
     corpo = rede_baixar_com(url, 20, temTrakt ? cab : cabPub);
     if (corpo) {
       int nt = 0;
@@ -1602,6 +1609,10 @@ static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
   char aut[200], chave[140], url[200];
   const char *tipo = serie ? "shows" : "movies";
   char *corpo;
+  // O Trakt fala imdb: id de add-on resolve pela ficha do catalogo (T137),
+  // o mesmo imdb mapeado que o web usa. Publicar continua pelo id do catalogo.
+  char idTrakt[24];
+  refMdblist(id, serie, idTrakt, sizeof idTrakt);
   if (!trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) temTrakt = 0;
   // Relacionados sao opcionais e podem custar mais uma viagem. Se o usuario
   // ja abriu outra obra, nem comeca.
@@ -1616,7 +1627,7 @@ static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
   {
   snprintf(url, sizeof url,
            "https://api.trakt.tv/%s/%s/related?limit=%d&extended=images",
-           tipo, id, EX_REL_MAX);
+           tipo, idTrakt, EX_REL_MAX);
   corpo = rede_baixar_com(url, 15, cab);
   if (corpo) {
     struct { char t[120], a[8], i[16], po[200]; } achado[EX_REL_MAX];
@@ -2577,7 +2588,14 @@ static void exrId(const char *imdb, char *dst, size_t cap) {
   const char *dp;
   size_t n;
   dst[0] = 0;
-  if (!imdb || imdb[0] != 't' || imdb[1] != 't') return;
+  if (!imdb || !imdb[0]) return;
+  // T137: ids de add-on ("kitsu:41370") entram inteiros — o imdb que as
+  // fontes entendem sai da ficha do catalogo no fio (refMdblist). Num tt o
+  // sufixo de episodio sai (o Trakt so conhece o titulo).
+  if (!(imdb[0] == 't' && imdb[1] == 't')) {
+    snprintf(dst, cap, "%s", imdb);
+    return;
+  }
   dp = strchr(imdb, ':');
   n = dp ? (size_t)(dp - imdb) : strlen(imdb);
   if (n >= cap) n = cap - 1;
@@ -2613,10 +2631,16 @@ static void *lacoResumo(void *ignorado) {
     pthread_mutex_unlock(&exrTrava);
     if (!id[0] || !nv_perfil_sessao_atual(sessao)) continue;
 
+    // O imdb que as fontes entendem (T137): tt e o proprio id; id de add-on
+    // sai da ficha do catalogo. As tres viagens saem pelo ref, e o que
+    // publica continua preso ao id do catalogo (a chave do cache).
+    char refId[24];
+    refMdblist(id, serie, refId, sizeof refId);
+
     // 1. Trakt, uma viagem.
     if (trakt_cabecalhos_publicos(cabPub, chaveT, sizeof chaveT)) {
       snprintf(url, sizeof url, "https://api.trakt.tv/%s/%s?extended=full",
-               serie ? "shows" : "movies", id);
+               serie ? "shows" : "movies", refId);
       corpo = rede_baixar_com(url, 8, cabPub);
       if (corpo) {
         ExResumo t;
@@ -2645,7 +2669,7 @@ static void *lacoResumo(void *ignorado) {
     if (querSinopse && chaveTmdb[0]) {
       snprintf(url, sizeof url,
                "https://api.themoviedb.org/3/find/%s?api_key=%s&external_source=imdb_id&language=%s",
-               id, chaveTmdb, desc_tmdb_idioma());
+               refId, chaveTmdb, desc_tmdb_idioma());
       corpo = rede_baixar(url, 6);
       if (corpo) {
         const char *v = js_array(corpo, NULL, serie ? "tv_results" : "movie_results");
@@ -2669,7 +2693,7 @@ static void *lacoResumo(void *ignorado) {
     if (mdbChave[0] && ajustes_mdblist_ligado()) {
       int status = 0, comNota = 0;
       snprintf(url, sizeof url, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
-               serie ? "show" : "movie", id, mdbChave);
+               serie ? "show" : "movie", refId, mdbChave);
       corpo = rede_baixar_st(url, 8, NULL, &status);
       if (corpo) {
         const char *p, *fim = corpo + strlen(corpo);
