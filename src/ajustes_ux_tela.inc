@@ -266,6 +266,9 @@ OPC(AJ_RESOLUCAO), OPC(AJ_GPU_EFEITOS), OPC(AJ_AMPLIAR_UI), OPC(AJ_AMPLIACAO_ALG
 #ifdef NV_ANDROID
     OPC(AJ_LIMPAR_CACHE),
 #endif
+    // S010: o "Limpar cache do Continuar assistindo" do web — em todas as
+    // plataformas (o de cima e o cache de arquivos do Android).
+    OPC(AJ_LIMPAR_CW),
     MAIS(),
     ROT("Memória"), OPC(AJ_TEX_MB),
 

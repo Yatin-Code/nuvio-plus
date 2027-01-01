@@ -387,3 +387,4 @@
   7, /* S139: trailerDelaySeconds padrao 7 s do web (valor em SEGUNDOS) */
   0, /* S160: acao Restaurar padrão (cartaz), sem valor proprio */
   0, /* S120: acao Restaurar padrão (profundidade), sem valor proprio */
+  0, /* S010: acao Limpar cache do Continuar assistindo, sem valor proprio */

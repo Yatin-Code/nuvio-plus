@@ -787,6 +787,13 @@ typedef enum {
   // (borda, cobertura, superficies) voltam junto para o blob nao divergir.
   // ACAO. Append-only.
   AJ_PROF_RESTAURAR,
+  // S010: o "Limpar cache do Continuar assistindo" do web
+  // (advanced:clearContinueWatchingCache, settingsScreenMethods-05) — um
+  // clique apaga o texto/arte localizados da fileira (loc-texto.txt e a
+  // memoria, #213); a proxima volta da descoberta refaz. ACAO, nada grava de
+  // valor proprio. Em TODAS as plataformas: o "Limpar cache" do Android
+  // acima apaga outro cache (arquivos baixados). Append-only.
+  AJ_LIMPAR_CW,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1998,6 +2005,7 @@ static const Opcao OPCOES[AJ_N] = {
   NUM("Espera do trailer na página do título", 3, 15, 1, " s"),
   ACAO("Restaurar padrão"),
   ACAO("Restaurar padrão"),
+  ACAO("Limpar cache do Continuar assistindo"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2350,6 +2358,7 @@ static const char *CHAVE[] = {
   "trailerDelaySeconds",
   "-cartazRestaurar",
   "-profRestaurar",
+  "-limparCwCache",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -2476,6 +2485,9 @@ static void pstAtivar(int op);
 static void pstTesteRecolher(void);
 static const char *pstTexto(int op);
 static void uxNotificar(const char *s);
+// S010: o apagador do texto/arte localizados (descoberta.c). Fraco como o
+// vinculo: os testes que nao linkam a descoberta seguem sem a familia.
+extern void desc_loc_apagar(void) NV_PERFIL_OPCIONAL;
 static int gravar(void);
 static void aplicarIdioma(int op);
 static int somenteDesteAparelho(int op);
@@ -10644,6 +10656,16 @@ static void eventoTela(const SDL_Event *e) {
       uxNotificar(restaurarForma(focoOp)
                   ? "Ajuste salvo nesta TV."
                   : "Não foi possível salvar. O valor anterior foi mantido.");
+      return;
+    }
+    // S010: o "Limpar cache do Continuar assistindo" do web — o texto/arte
+    // localizados (#213) ficam no loc-texto.txt e na memoria; apagar e o que
+    // obriga a refazagem na proxima volta da descoberta. A fileira nao guarda
+    // outro espelho em disco. Fraco: os testes que nao linkam a descoberta
+    // seguem sem a familia.
+    if (focoOp == AJ_LIMPAR_CW) {
+      if (desc_loc_apagar) desc_loc_apagar();
+      uxNotificar("Cache do Continuar assistindo limpo.");
       return;
     }
     if (focoOp == AJ_HERO_CATALOGOS) { if (!inativa(focoOp)) hcAbrir(); return; }
