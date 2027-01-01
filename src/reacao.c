@@ -14,6 +14,9 @@
 #include "posplay.h"
 #include "text.h"
 #include "trakt.h"
+#include "mdblistauth.h"
+#include "mdblistacoes.h"
+#include "mdbtrack.h"
 #include "plrui.h"
 #include "recomenda.h"
 #include "recresp.h"
@@ -25,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 #include <time.h>
 
 // --- medidas do cartao ---------------------------------------------------------
@@ -261,6 +265,57 @@ void reacao_fechar(void) {
   durVista = durEstavel = 0.0;
 }
 
+// --- a nota vai tambem para a FONTE de avaliacoes escolhida --------------------
+//
+// trackingRatings.js rate() despacha so para o provedor escolhido em Ajustes >
+// Notas pessoais. Com o MDBList na fonte (indice 3), a resposta do cartao vira
+// POST /sync/ratings da conta — o mesmo rating 8/5/2 que o Trakt ja recebe.
+// Sem conta vinculada, sem midia filme/serie ou sem id imdb de verdade
+// (tt + digitos, a mesma regra do imdbId do ratingMediaReference), nada sai:
+// a reacao continua valendo nesta TV. O POST vai em fio proprio, como o do
+// Trakt (trakt_avaliar): a tecla do jogador nunca espera a rede.
+typedef struct {
+  MbaEscopo escopo;
+  MdbIds ids;
+  MdbTrackTipo tipo;
+  double nota;
+} NotaMdb;
+
+static void *fioNotaMdb(void *u) {
+  NotaMdb *m = (NotaMdb *)u;
+  // O escopo e copia propria: o perfil pode trocar enquanto o POST anda.
+  int ok = mdblistacoes_avaliar(&m->escopo, m->tipo, &m->ids, -1, -1, 0, 0, m->nota, NULL);
+  printf("[reacao] nota no MDBList: %s\n",
+         ok == 1 ? "aceita" : ok == 0 ? "recusada pelo servidor" : "falhou");
+  fflush(stdout);
+  memset(m, 0, sizeof *m);
+  free(m);
+  return NULL;
+}
+
+static void notaMdbLancar(const Reacao *r, int nota) {
+  NotaMdb *m;
+  const char *d;
+  if (nota < 1 || ajustes_ratings_fonte() != 3) return;
+  if (strcmp(r->midia, "movie") && strcmp(r->midia, "series")) return;
+  if (r->imdb[0] != 't' || r->imdb[1] != 't') return;
+  for (d = r->imdb + 2; *d >= '0' && *d <= '9'; d++) {}
+  if (*d || d == r->imdb + 2) return;
+  m = (NotaMdb *)calloc(1, sizeof *m);
+  if (!m) return;
+  if (!mdblistauth_escopo(&m->escopo)) { free(m); return; }  // sem conta: fica na TV
+  snprintf(m->ids.imdb, sizeof m->ids.imdb, "%s", r->imdb);
+  m->tipo = !strcmp(r->midia, "movie") ? MDBT_MOVIE : MDBT_SHOW;
+  m->nota = (double)nota;
+#ifdef REACAO_MDBLIST_TESTE
+  fioNotaMdb(m);   // teste: o mesmo trabalho, sem fio proprio (deterministico)
+#else
+  { pthread_t f;
+    if (pthread_create(&f, NULL, fioNotaMdb, m) == 0) pthread_detach(f);
+    else { memset(m, 0, sizeof *m); free(m); } }
+#endif
+}
+
 void reacao_responder(const char *imdb, int v) {
   Reacao *r;
   int nota;
@@ -285,6 +340,7 @@ void reacao_responder(const char *imdb, int v) {
   // SO COM O TRAKT LIGADO. Sem ele a resposta fica nesta TV (e no servico,
   // se a pessoa permitiu) e o Trakt nao fica sabendo — e e o certo.
   if (nota && trakt_ativo()) trakt_avaliar(r->imdb, r->midia, nota);
+  notaMdbLancar(r, nota);
   printf("[reacao] %s -> %d%s\n", r->imdb, v, nota && trakt_ativo() ? " (nota no Trakt)" : "");
   fflush(stdout);
 }

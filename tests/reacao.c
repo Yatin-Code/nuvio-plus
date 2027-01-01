@@ -79,6 +79,59 @@ static void quadros(const CatItem *ci, int serie, double pos, double dur, int te
   }
 }
 
+#ifdef REACAO_MDBLIST_TESTE
+#include "mdblistauth.h"
+#include "mdblistrede.h"
+// Build com -Wl,--wrap: a nota da reacao vai ao provedor da FONTE de
+// avaliacoes (trackingRatings.js), aqui o MDBList. Os wraps substituem so a
+// rede (mdblistrede_postar), o escopo da conta e a fonte escolhida.
+static int mblPosts, mblStatus = 200, fonteFake = 3;
+static char mblPath[64], mblBody[2048];
+int __wrap_ajustes_ratings_fonte(void) { return fonteFake; }
+int __wrap_mdblistauth_escopo(MbaEscopo *out) {
+  if (!out) return 0;
+  out->geracao = 1; out->perfil = 1; out->sessao = 1;
+  return 1;
+}
+char *__wrap_mdblistrede_postar(const MbaEscopo *escopo, const char *caminho,
+                                const char *query, const char *json, int *status) {
+  (void)escopo; (void)query;
+  mblPosts++;
+  snprintf(mblPath, sizeof mblPath, "%s", caminho);
+  snprintf(mblBody, sizeof mblBody, "%s", json ? json : "");
+  *status = mblStatus;
+  return strdup("{\"added\":{\"movies\":1}}");
+}
+static void mdblist(void) {
+  Uint32 agora = 0;
+  CatItem f = item("tt0000111", "movie", "Filme da fonte");
+  mblPosts = 0;
+  // 8 s de duracao estavel antes de o cartao abrir (a mesma guarda do cartao()).
+  quadros(&f, 0, 5850, 6000, 0, 0, 90, &agora);
+  CHECA(reacao_aberta(), "cartao do filme abriu no fim");
+  reacao_responder("tt0000111", REACAO_GOSTEI);
+  CHECA(mblPosts == 1 && !strcmp(mblPath, "/sync/ratings") &&
+        strstr(mblBody, "\"movies\"") && strstr(mblBody, "tt0000111") &&
+        strstr(mblBody, "\"rating\":8.00"), "GOSTEI vai ao MDBList (movie, 8)");
+  { CatItem s = item("tt0000222", "series", "Série da fonte");
+    quadros(&s, 1, 2370, 2400, 0, 0, 90, &agora);
+    CHECA(reacao_aberta(), "cartao da serie abriu");
+    reacao_responder("tt0000222", REACAO_MAIS_MENOS);
+    CHECA(mblPosts == 2 && strstr(mblBody, "\"shows\"") &&
+          strstr(mblBody, "\"rating\":5.00"), "MAIS_MENOS vai ao MDBList (show, 5)"); }
+  mblPosts = 0;
+  { CatItem k = item("kitsu:41370", "movie", "Kitsu");
+    quadros(&k, 0, 5850, 6000, 0, 0, 3, &agora);
+    reacao_responder("kitsu:41370", REACAO_GOSTEI);
+    CHECA(mblPosts == 0, "id sem imdb nao sai para o MDBList"); }
+  fonteFake = 0;
+  { CatItem f2 = item("tt0000333", "movie", "Sem fonte");
+    quadros(&f2, 0, 5850, 6000, 0, 0, 3, &agora);
+    reacao_responder("tt0000333", REACAO_NAO);
+    CHECA(mblPosts == 0, "fonte sem MDBList nao sai"); }
+}
+#endif
+
 static void cartao(void) {
   CatItem f = item("tt0111161", "movie", "Um Sonho de Liberdade");
   CatItem s = item("tt0903747", "series", "Breaking Bad");
@@ -279,6 +332,9 @@ int main(void) {
   regra();
   cartao();
   fila();
+#ifdef REACAO_MDBLIST_TESTE
+  mdblist();
+#endif
   if (falhas) { printf("reacao: %d falha(s)\n", falhas); return 1; }
   printf("reacao: tudo ok (%s)\n", recomenda_ativo() ? "com servico" : "sem servico");
   return 0;

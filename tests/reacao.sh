@@ -20,10 +20,31 @@ for source in src/*.c src/dts/*.c; do
   sources+=("$source")
 done
 
-compila() { # binario, defines extras
+sdlCflags=()
+pkg-config --cflags sdl2 SDL2_image SDL2_ttf >/dev/null 2>&1 &&
+  read -r -a sdlCflags <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
+# macOS segue com os caminhos do Homebrew e o OpenGL do sistema; no Linux o
+# pacote de desenvolvimento do SDL2 e o -lGL do propio sistema (mesma receita
+# de home43.sh), para a suíte rodar nas duas bancadas.
+sdlLibs=(-lSDL2 -lSDL2_image -lSDL2_ttf -lz)
+extra=()
+if [[ "$(uname -s)" == Darwin ]]; then
+  sdlCflags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  sdlLibs=(-L/opt/homebrew/lib "${sdlLibs[@]}" -framework OpenGL)
+else
+  extra+=(-DNV_LINUX_DESKTOP)
+    sdlLibs+=(-lGL -lm)
+fi
+
+san=()
+if [ "${SANITIZE:-0}" = 1 ]; then
+  san+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
+fi
+
+compila() { # binario; defines e link extras vem dos vetores defines/linkExtra
   cc "${sources[@]}" tests/reacao.c -Isrc -o "$1" \
-    -O1 -g -DATIV_SEM_FIO ${2:+"$2"} -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-    -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+    -O1 -g -DATIV_SEM_FIO "${sdlCflags[@]}" ${defines[@]+"${defines[@]}"} \
+    ${extra[@]+"${extra[@]}"} ${linkExtra[@]+"${linkExtra[@]}"} "${sdlLibs[@]}" ${san[@]+"${san[@]}"} \
     -Wno-deprecated-declarations -Wno-macro-redefined
 }
 
@@ -35,8 +56,14 @@ roda() { # binario
   return $r
 }
 
-compila ${TMPDIR:-/tmp}/nuvio-reacao-tests '-DNV_REC_URL="http://127.0.0.1:9"'
+defines=(-DNV_REC_URL='"http://127.0.0.1:9"'); linkExtra=()
+compila ${TMPDIR:-/tmp}/nuvio-reacao-tests
 roda ${TMPDIR:-/tmp}/nuvio-reacao-tests
+defines=(-DNV_REC_URL='"http://127.0.0.1:9"' -DREACAO_MDBLIST_TESTE)
+linkExtra=(-Wl,--wrap=mdblistrede_postar -Wl,--wrap=mdblistauth_escopo -Wl,--wrap=ajustes_ratings_fonte)
+compila ${TMPDIR:-/tmp}/nuvio-reacao-tests
+roda ${TMPDIR:-/tmp}/nuvio-reacao-tests
+defines=(); linkExtra=()
 compila ${TMPDIR:-/tmp}/nuvio-reacao-tests-sem-url
 roda ${TMPDIR:-/tmp}/nuvio-reacao-tests-sem-url
 rm -f ${TMPDIR:-/tmp}/nuvio-reacao-tests ${TMPDIR:-/tmp}/nuvio-reacao-tests-sem-url
