@@ -775,6 +775,18 @@ typedef enum {
   // "trailerDelaySeconds" converte para trailer_delay_seconds, a chave exata
   // da secao trailer do blob. Append-only.
   AJ_DET_TRAILER_ESPERA,
+  // S160: o "Restaurar padrão" do web (layout:posterCardReset,
+  // settingsLayoutActions.js:123) — um clique devolve a largura (126 dp) e o
+  // arredondamento (12 dp) de fabrica, que no nativo sao os MESMOS valores
+  // (ajustes_ux_padrao.inc). ACAO, nada grava de valor proprio. Append-only.
+  AJ_CARTAZ_RESTAURAR,
+  // S120: o "Restaurar padrão" do web (layout:cardDepthReset) para a
+  // profundidade. O padrao restaurado e o DESTE aparelho (valorPadrao): o
+  // reflexo do foco ligado a 100% (2.0.5, dono 12/10/2026) — o web reseta
+  // desligada a 10%, divergencia ja decidida. As sete chaves da familia
+  // (borda, cobertura, superficies) voltam junto para o blob nao divergir.
+  // ACAO. Append-only.
+  AJ_PROF_RESTAURAR,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1984,6 +1996,8 @@ static const Opcao OPCOES[AJ_N] = {
   // legenda; aqui o filtro roda na legenda baixada, em legsdh.c).
   ESC("Legendas sem marcas de surdos", V_LIGA, 2),
   NUM("Espera do trailer na página do título", 3, 15, 1, " s"),
+  ACAO("Restaurar padrão"),
+  ACAO("Restaurar padrão"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2334,6 +2348,8 @@ static const char *CHAVE[] = {
   // player do blob fica para o lote de sincronizacao (T071).
   "legSdhLocal",
   "trailerDelaySeconds",
+  "-cartazRestaurar",
+  "-profRestaurar",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -5486,6 +5502,35 @@ static int gravar(void) {
   // Provedor de poster ou idioma da interface mudaram? So reconfigura se a
   // configuracao final for outra (reconfigurar zera a memoria de falhas).
   pstAplicar();
+  return 1;
+}
+
+// S160/S120: os dois "Restaurar padrão" da Forma (o web: layout:posterCardReset
+// e layout:cardDepthReset, settingsLayoutActions.js). O padrao restaurado e o
+// DESTE aparelho (valorPadrao), nao o do web: a profundidade nativa e o reflexo
+// do foco — ligada a 100% de fabrica pela migracao unica da 2.0.5 (dono,
+// 12/10/2026) — onde o web reseta desligada a 10%. Largura 126 dp e
+// arredondamento 12 dp coincidem nos dois. Devolve 1 se gravou; sem gravar, o
+// valor anterior volta (como no restaurar da legenda secundaria).
+static int restaurarForma(int op) {
+  int salvo[AJ_N];
+  memcpy(salvo, valor, sizeof salvo);
+  if (op == AJ_CARTAZ_RESTAURAR) {
+    valor[AJ_LARGURA_DP] = valorPadrao[AJ_LARGURA_DP];
+    valor[AJ_RAIO_DP] = valorPadrao[AJ_RAIO_DP];
+  } else if (op == AJ_PROF_RESTAURAR) {
+    // A familia e contigua no enum: o interruptor, os tres numeros e as cinco
+    // superficies. A conta segue as chaves oficiais (cardDepth*), entao todas
+    // voltam juntas para o blob nao divergir do estado de fabrica.
+    for (int o = AJ_PROF; o <= AJ_PROF_TRAILERS; o++) valor[o] = valorPadrao[o];
+  } else {
+    return 0;
+  }
+  if (!gravar()) {
+    memcpy(valor, salvo, sizeof salvo);
+    return 0;
+  }
+  sync_proteger_ajustes_locais();
   return 1;
 }
 
@@ -10592,6 +10637,13 @@ static void eventoTela(const SDL_Event *e) {
         else sync_proteger_ajustes_locais();
       }
       uxNotificar(ok ? "Ajuste salvo nesta TV." : "Não foi possível salvar. O valor anterior foi mantido.");
+      return;
+    }
+    // S160/S120: os "Restaurar padrão" da Forma (o cartaz e a profundidade).
+    if (focoOp == AJ_CARTAZ_RESTAURAR || focoOp == AJ_PROF_RESTAURAR) {
+      uxNotificar(restaurarForma(focoOp)
+                  ? "Ajuste salvo nesta TV."
+                  : "Não foi possível salvar. O valor anterior foi mantido.");
       return;
     }
     if (focoOp == AJ_HERO_CATALOGOS) { if (!inativa(focoOp)) hcAbrir(); return; }

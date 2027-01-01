@@ -105,6 +105,37 @@ int main(int argc,char **argv) {
     assert(!dados_ler("posteres.txt"));
     puts("ok   limpar posteres: campos vazios, provedor desligado, telas de volta");
   }
+  // S160 (layout:posterCardReset) e S120 (layout:cardDepthReset): um clique
+  // por familia devolve o padrao DESTE aparelho — cartaz 126/12 dp; reflexo do
+  // foco ligado a 100% com borda/cobertura/superficies de fabrica. O web
+  // reseta a profundidade desligada a 10% (settingsLayoutActions.js), mas o
+  // padrao nativo e outro por decisao do dono na 2.0.5 — a divergencia fica
+  // documentada aqui. Uma familia nao invade a outra. O gravar() precisa do
+  // dirAjustes (ajustes_dir), que o arranque real faz antes do _iniciar.
+  {
+    ajustes_dir(getenv("NUVIO_DADOS"));
+    valor[AJ_LARGURA_DP] = 180; valor[AJ_RAIO_DP] = 0;
+    valor[AJ_PROF] = 1;                    // V_LIGA: 1 = Desligado
+    valor[AJ_PROF_BRILHO] = 40; valor[AJ_PROF_BORDA] = 90; valor[AJ_PROF_COBERTURA] = 3;
+    valor[AJ_PROF_POSTERS] = 1; valor[AJ_PROF_TRAILERS] = 1; // duas superfícies fora
+    assert(restaurarForma(AJ_CARTAZ_RESTAURAR));
+    assert(valor[AJ_LARGURA_DP] == valorPadrao[AJ_LARGURA_DP] && valor[AJ_LARGURA_DP] == 126);
+    assert(valor[AJ_RAIO_DP] == valorPadrao[AJ_RAIO_DP] && valor[AJ_RAIO_DP] == 12);
+    assert(valor[AJ_PROF] == 1 && valor[AJ_PROF_BRILHO] == 40); // a outra familia intacta
+    assert(restaurarForma(AJ_PROF_RESTAURAR));
+    assert(valor[AJ_PROF] == 0 && valor[AJ_PROF_BRILHO] == 100); // V_LIGA: 0 = Ligado
+    assert(valor[AJ_PROF_BORDA] == 28 && valor[AJ_PROF_COBERTURA] == 0);
+    assert(valor[AJ_PROF_POSTERS] == 0 && valor[AJ_PROF_TRAILERS] == 0); // todas ligadas
+    // O reset chega ao disco com as chaves oficiais do blob (gravar escreve o
+    // valor nativo; V_LIGA: 0 = Ligado).
+    { char *txt = dados_ler("ajustes.txt"); assert(txt);
+      assert(strstr(txt, "posterCardWidthDp 126\n") && strstr(txt, "posterCardCornerRadiusDp 12\n"));
+      assert(strstr(txt, "cardDepthEnabled 0\n") && strstr(txt, "cardDepthSheenStrength 100\n"));
+      assert(strstr(txt, "cardDepthEdgeStrength 28\n") && strstr(txt, "cardDepthEdgeCoverage 0\n"));
+      assert(strstr(txt, "cardDepthPostersEnabled 0\n"));
+      free(txt); }
+    puts("ok   restaurar padrao: cartaz 126/12 dp e profundidade de fabrica, gravados");
+  }
   tex_encerrar();txt_encerrar();gfx_encerrar();SDL_GL_DeleteContext(gl);SDL_DestroyWindow(win);SDL_Quit();
   puts("PASS: actual renderer/pointer targets in portrait and TV layout, 100/150% Settings scale; row/Confirm/Cancel and footer separation");
 }
