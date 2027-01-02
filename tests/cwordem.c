@@ -150,6 +150,26 @@ int main(void) {
     cwo_conta_definir(NULL, 0);
     assert(!cwo_conta_a_seguir("tt1:4:10")); }
   puts("ok  #199 ids do a seguir da conta");
+
+  // S166: library premieres (libraryPremieres.js:21-22,74-119,170-185).
+  assert(cwo_ano_meta("2026 · 45 min") == 2026);
+  assert(cwo_ano_meta("Drama (2027)") == 2027);
+  assert(cwo_ano_meta("12345 · 1999") == 1999);
+  assert(cwo_ano_meta("sem ano") == 0);
+  assert(cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2026, AGORA - 3 * DIA, AGORA, 1));
+  assert(cwo_estreia_aceita("series", "tt100", 1, 0, 0, 0, AGORA - 7 * DIA, AGORA, 0));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2026, AGORA - 7 * DIA - 1, AGORA, 1));
+  assert(cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2026, AGORA + 7 * DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2026, AGORA + 7 * DIA + 1, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2026, AGORA + 2 * DIA, AGORA, 0));
+  assert(!cwo_estreia_aceita("movie", "tt100", 1, 0, 0, 2026, AGORA - DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "srv1:abc", 1, 0, 0, 2026, AGORA - DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 0, 0, 0, 2026, AGORA - DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 1, 0, 2026, AGORA - DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 0, 1, 2026, AGORA - DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2020, AGORA - DIA, AGORA, 1));
+  assert(!cwo_estreia_aceita("series", "tt100", 1, 0, 0, 2026, CWO_SEM_DATA, AGORA, 1));
+  puts("ok  S166 estreias da Biblioteca (janela +-7d, showUnaired, filtros)");
   puts("cwordem: tudo ok");
   return 0;
 }

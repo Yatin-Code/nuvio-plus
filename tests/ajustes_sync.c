@@ -349,6 +349,21 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
       "\"next_episode_threshold_mode\":{\"type\":\"string\",\"value\":\"PERCENTAGE\"}}}}");
     check(ajustes_proximo_limiar_modo() == 0, "S202 PERCENTAGE restores default");
+    // S166: show_premieres_in_cw (default true = 0 em V_LIGA) syncs both ways.
+    check(ajustes_cw_estreias(), "S166 default showPremieresInCw is true");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"show_premieres_in_cw\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_cw_estreias(), "S166 show_premieres_in_cw false disables premieres");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"layout_settings\":{"
+            "\"show_premieres_in_cw\":{\"type\":\"boolean\",\"value\":true}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"show_premieres_in_cw\":{\"type\":\"boolean\",\"value\":false}"),
+            "S166 uploads show_premieres_in_cw false to account blob");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"show_premieres_in_cw\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_cw_estreias(), "S166 show_premieres_in_cw true restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

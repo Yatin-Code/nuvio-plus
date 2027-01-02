@@ -400,3 +400,4 @@
   0, /* S202: nextEpisodeThresholdMode: PERCENTAGE (0), padrao do oficial */
   4, /* S202/S203: nextEpisodeThresholdPercent: 99% (indice 4), padrao do oficial */
   4, /* S202/S203: nextEpisodeThresholdMinutesBeforeEnd: 2 min (indice 4), padrao do oficial */
+  0, /* S166: showPremieresInCw: Ligado (true), padrao do oficial */

@@ -3743,13 +3743,14 @@ static int montarContinuar(CatItem *saida, int max) {
   // "Proximos episodios" com eles. `showUnairedNextUp` desligado os tira de vez
   // (shouldShowNextUpEpisodeForContinueWatching do web): antes esta preferencia
   // tambem nao era lida por ninguem.
+  static const char *futIds[CONT_MAX * 3];
+  int nFut = 0;
   { static CwoItem cwo[CONT_MAX * 3];
     static Cand ordenados[CONT_MAX * 3];
     static int perm[CONT_MAX * 3];
-    static const char *futIds[CONT_MAX * 3];
     long long agora = (long long)time(NULL) * 1000LL;
     int modo = ajustes_cw_ordem(), naoExibidos = ajustes_cw_mostrar_nao_exibidos();
-    int proxFora = 0, escondidos = 0, semData = 0, principal, nFut = 0, mp, mf, w = 0;
+    int proxFora = 0, escondidos = 0, semData = 0, principal, mp, mf, w = 0;
     for (i = 0; i < nJ; i++) {
       const CatItem *c = juntos[i].item;
       CwoItem x;
@@ -3871,6 +3872,53 @@ static int montarContinuar(CatItem *saida, int max) {
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
              : doMdb && juntos[i].item >= doMdb && juntos[i].item < doMdb + CONT_MAX ? "mdblist"
              : "trakt");
+  }
+  // S166 (layout:showPremieresInCw): append eligible library series S01E01
+  // premieres (within +-7 days) after active progress / next-up cards, never
+  // evicting existing CW items.
+  if (ajustes_cw_estreias() && nJ < max) {
+    long long agoraPrem = (long long)time(NULL) * 1000LL;
+    int fonteLib = ajustes_fonte_biblioteca();
+    int showUnaired = ajustes_cw_mostrar_nao_exibidos();
+    int nCat = cat_n(), nPrem = 0, nPremFut = 0;
+    for (i = 0; i < nCat && nJ < max; i++) {
+      const CatItem *ci = cat_item(i);
+      char chavePrem[96], baseCand[64];
+      long long s1e1Ms;
+      int jaNoCw = 0, k;
+      if (!ci || !ci->naLista || !(ci->listaFontes & (1u << fonteLib)) || !ci->imdb[0])
+        continue;
+      idbase_copiar(ci->imdb, baseCand, sizeof baseCand);
+      snprintf(chavePrem, sizeof chavePrem, "%s:1:1", baseCand);
+      s1e1Ms = cwo_estreia(chavePrem);
+      if (s1e1Ms == CWO_SEM_DATA || s1e1Ms <= 0) continue;
+      for (k = 0; k < nJ; k++) {
+        char baseExist[64];
+        idbase_copiar(saida[k].imdb, baseExist, sizeof baseExist);
+        if (!strcmp(baseExist, baseCand)) { jaNoCw = 1; break; }
+      }
+      if (!cwo_estreia_aceita(ci->tipo, baseCand, 1, cat_visto(ci), jaNoCw,
+                              cwo_ano_meta(ci->meta), s1e1Ms, agoraPrem, showUnaired))
+        continue;
+      if (prog_oculto_vence(baseCand, s1e1Ms) || prog_removido_vence(baseCand, s1e1Ms))
+        continue;
+      saida[nJ] = *ci;
+      snprintf(saida[nJ].imdb, sizeof saida[nJ].imdb, "%s", chavePrem);
+      saida[nJ].temporada = 1;
+      saida[nJ].episodio = 1;
+      saida[nJ].progresso = 0;
+      saida[nJ].retomadoMs = (s1e1Ms <= agoraPrem) ? s1e1Ms : 0;
+      if (s1e1Ms > agoraPrem && nFut < CONT_MAX * 3) {
+        futIds[nFut++] = saida[nJ].imdb;
+        nPremFut++;
+      }
+      nJ++;
+      nPrem++;
+    }
+    if (nPremFut)
+      descCwoDefinir(cwo_publicar_futuros, futIds, nFut);
+    if (nPrem)
+      printf("[desc] continuar assistindo: %d estreia(s) da Biblioteca\n", nPrem);
   }
   // O que ja foi localizado antes entra AQUI, sem rede: a fileira nao pisca em
   // ingles a cada refazagem. O que falta e buscado depois de publicada

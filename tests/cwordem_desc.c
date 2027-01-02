@@ -112,6 +112,8 @@ int   fil_oculta(const char *c)            { (void)c; return 0; }
 int   fil_adicionada_na_tv(const char *c) { (void)c; return 0; }
 int   fil_estado_chave(const char *c) { (void)c; return -1; }
 const char *fil_hero_fonte(void) { return ""; }
+int fil_hero_catalogos(char (*chaves)[FIL_CHAVE], int max) { (void)chaves; (void)max; return 0; }
+int fil_hero_catalogos_n(void) { return 0; }
 // Dubles da escolha da cota (#126): nada escolhido na TV, e o registro dos
 // catalogos fora da cota nao interessa a este teste.
 int fil_escolhida(const char *c) { (void)c; return -1; }
@@ -177,6 +179,7 @@ static int concluidoTeste = 90;         // Percentual assistido; 90 de fabrica
 int   ajustes_cw_concluido(void)           { return concluidoTeste; }
 int   ajustes_cw_minimo(void)             { return 1; }
 int ajustes_cw_mostrar_nao_exibidos(void) { return naoExibidosTeste; }
+int ajustes_cw_estreias(void) { return 0; }
 #ifndef CW205_MONTAGEM
 int   ajustes_cw_proximo(void) { return 1; }
 #endif

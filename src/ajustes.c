@@ -852,6 +852,10 @@ typedef enum {
   AJ_PROXIMO_LIMIAR_MODO,
   AJ_PROXIMO_LIMIAR_PCT,
   AJ_PROXIMO_LIMIAR_MIN,
+  // S166: incluir estreias de series da Biblioteca (S01E01 dentro da janela
+  // de 7 dias) em Continuar assistindo (layoutPreferences.js:75, padrao
+  // true = 0 em V_LIGA). Sincroniza via layout_settings.show_premieres_in_cw.
+  AJ_CW_ESTREIAS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2104,6 +2108,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Critério do próximo episódio", V_PROXIMO_LIMIAR_MODO, 2),
   ESC("Limiar do próximo (%)", V_PROXIMO_LIMIAR_PCT, 7),
   ESC("Limiar do próximo (minutos)", V_PROXIMO_LIMIAR_MIN, 8),
+  // S166: showPremieresInCw (default ligado / true).
+  ESC("Estreias da Biblioteca em Continuar", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2469,6 +2475,7 @@ static const char *CHAVE[] = {
   "nextEpisodeThresholdMode",
   "nextEpisodeThresholdPercent",
   "nextEpisodeThresholdMinutesBeforeEnd",
+  "showPremieresInCw",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4167,6 +4174,8 @@ int ajustes_cw_thumb_episodio(void)   { return lig(AJ_CW_THUMB); }
 int ajustes_cw_desfocar_proximo(void) { return lig(AJ_CW_BLUR_PROX); }
 int ajustes_cw_do_episodio_mais_alto(void) { return lig(AJ_CW_FURTHEST); }
 int ajustes_cw_mostrar_nao_exibidos(void)  { return lig(AJ_CW_NAO_EXIBIDOS); }
+// S166: showPremieresInCw (default true = 0 em V_LIGA).
+int ajustes_cw_estreias(void)              { return lig(AJ_CW_ESTREIAS); }
 int ajustes_cw_ordem(void)            { return valor[AJ_CW_ORDEM]; }
 int ajustes_cw_janela_dias(void) {
   static const int dias[] = { 14, 30, 60, 90, 180, 365, 0 };
@@ -6637,6 +6646,8 @@ static int somenteDesteAparelho(int op) {
   // S202: next_episode_threshold_mode em player_settings (PCT/MIN ficam locais
   // ate existir ponte numerica float para as chaves *_v2 do blob).
   if (op == AJ_PROXIMO_LIMIAR_MODO) return 0;
+  // S166: show_premieres_in_cw em layout_settings.
+  if (op == AJ_CW_ESTREIAS) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8768,6 +8779,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_CW_FURTHEST: return "Escolhe o próximo episódio a partir do mais avançado marcado como assistido.";
     case AJ_CW_PROXIMO: return "Ligado, a fileira mostra também o próximo episódio das séries que você acompanha. Desligado, mostra só o que você deixou pela metade.";
     case AJ_CW_NAO_EXIBIDOS: return "A retomada mostra o próximo episódio antes de ir ao ar.";
+    case AJ_CW_ESTREIAS: return "Inclui em Continuar assistindo as estreias (T1E1 nos últimos 7 dias ou nos próximos 7 dias) de séries salvas na sua Biblioteca que você ainda não começou.";
     case AJ_CW_ORDEM: return "Como a retomada se ordena: pelo mais recente, no estilo dos streamings, ou com os episódios futuros num bloco separado.";
     case AJ_CW_CONCLUIDO: return "A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.";
     case AJ_CW_MINIMO: return "Quanto você precisa assistir para o título aparecer em Continuar assistindo. Abaixo disso ele não entra na fileira.";
@@ -10628,7 +10640,7 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_CW_FONTE || op == AJ_SALVOS_DEST || op == AJ_SOCIAL) desc_repetir();
   // A fonte decide so esta fileira: refaz-la, alem do ciclo completo (#244).
   if (op == AJ_CW_FONTE || op == AJ_CW_PROXIMO) desc_refazer_continuar();
-  if (op == AJ_CW_ORDEM || op == AJ_CW_NAO_EXIBIDOS || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM || op == AJ_CW_JANELA)
+  if (op == AJ_CW_ORDEM || op == AJ_CW_NAO_EXIBIDOS || op == AJ_CW_ESTREIAS || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM || op == AJ_CW_JANELA)
     desc_refazer_continuar();
   if (op == AJ_TEX_MB) tex_definir_orcamento_mb(ajustes_tex_mb());
   if (op == AJ_EPG_MEMORIA) ajEpgMemoriaAplicar();
@@ -11867,7 +11879,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_HOME;
     case AJ_CW_LIGADO: case AJ_CW_OK: case AJ_CW_FONTE:
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_BLUR_PROX:
-    case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM: case AJ_CW_JANELA:
+    case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ESTREIAS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM: case AJ_CW_JANELA:
       return AJPV_CONTINUAR;
     case AJ_EP_TAMANHO:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:

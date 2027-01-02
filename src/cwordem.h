@@ -143,4 +143,10 @@ int cwo_virada_aceita(long long estreiaMs, long long agoraMs);
 int cwo_trakt_semente_aceita(long long sementeMs, long long estreiaMs,
                              int dias, long long agoraMs);
 
+// S166: library premiere helpers (libraryPremieres.js:21-22,74-119,170-185).
+int cwo_ano_meta(const char *meta);
+int cwo_estreia_aceita(const char *tipo, const char *imdb, int naLista, int visto,
+                       int jaNoCw, int anoLancamento, long long s1e1Ms,
+                       long long agoraMs, int showUnaired);
+
 #endif

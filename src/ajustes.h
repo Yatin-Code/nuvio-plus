@@ -685,6 +685,7 @@ int   ajustes_cw_desfocar_proximo(void);// blurContinueWatchingNextUp
 int   ajustes_cw_do_episodio_mais_alto(void); // nextUpFromFurthestEpisode
 int   ajustes_cw_proximo(void);   // 1 = 'a seguir' entra em Continuar assistindo (padrao)
 int   ajustes_cw_mostrar_nao_exibidos(void);  // showUnairedNextUp
+int   ajustes_cw_estreias(void);              // S166: showPremieresInCw (default true)
 // continueWatchingSortMode: 0 default, 1 streaming_style, 2 split_upcoming
 int   ajustes_cw_ordem(void);
 int   ajustes_cw_janela_dias(void); // Trakt next-up seed history; 0 = all history

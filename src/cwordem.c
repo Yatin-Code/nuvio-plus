@@ -219,3 +219,57 @@ int cwo_trakt_semente_aceita(long long sementeMs, long long estreiaMs,
   return estreiaMs != CWO_SEM_DATA && estreiaMs > sementeMs &&
          estreiaMs <= agoraMs && agoraMs - estreiaMs < alertaMax;
 }
+
+static int cwoAnoUtc(long long ms) {
+  time_t t = (time_t)(ms / 1000LL);
+  struct tm tmv;
+  if (!gmtime_r(&t, &tmv)) return 0;
+  return tmv.tm_year + 1900;
+}
+
+static int cwoEhTipoSerie(const char *tipo) {
+  if (!tipo || !tipo[0]) return 0;
+  return !strcmp(tipo, "series") || !strcmp(tipo, "tv") ||
+         !strcmp(tipo, "show") || !strcmp(tipo, "tvshow") ||
+         !strcmp(tipo, "anime");
+}
+
+static int cwoEhIdServidor(const char *id) {
+  if (!id || !id[0]) return 1;
+  if ((id[0] == 's' || id[0] == 'S') &&
+      (id[1] == 'r' || id[1] == 'R') &&
+      (id[2] == 'v' || id[2] == 'V')) {
+    const char *p = id + 3;
+    while (*p >= '0' && *p <= '9') p++;
+    if (*p == ':') return 1;
+  }
+  return 0;
+}
+
+int cwo_ano_meta(const char *meta) {
+  if (!meta) return 0;
+  for (const char *p = meta; p[0] && p[1] && p[2] && p[3]; p++) {
+    if (((p[0] == '1' && p[1] == '9') || (p[0] == '2' && p[1] == '0')) &&
+        p[2] >= '0' && p[2] <= '9' && p[3] >= '0' && p[3] <= '9') {
+      int antesOk = (p == meta) || !(p[-1] >= '0' && p[-1] <= '9');
+      int depoisOk = !(p[4] >= '0' && p[4] <= '9');
+      if (antesOk && depoisOk)
+        return (p[0] - '0') * 1000 + (p[1] - '0') * 100 + (p[2] - '0') * 10 + (p[3] - '0');
+    }
+  }
+  return 0;
+}
+
+int cwo_estreia_aceita(const char *tipo, const char *imdb, int naLista, int visto,
+                       int jaNoCw, int anoLancamento, long long s1e1Ms,
+                       long long agoraMs, int showUnaired) {
+  const long long JANELA_MS = 7LL * 24LL * 60LL * 60LL * 1000LL;
+  int anoAtual;
+  if (!naLista || visto || jaNoCw) return 0;
+  if (!cwoEhTipoSerie(tipo) || cwoEhIdServidor(imdb)) return 0;
+  if (s1e1Ms == CWO_SEM_DATA || s1e1Ms <= 0) return 0;
+  anoAtual = cwoAnoUtc(agoraMs);
+  if (anoLancamento > 0 && anoAtual > 0 && anoLancamento < anoAtual - 1) return 0;
+  if (s1e1Ms <= agoraMs) return (agoraMs - s1e1Ms) <= JANELA_MS;
+  return showUnaired && (s1e1Ms - agoraMs) <= JANELA_MS;
+}

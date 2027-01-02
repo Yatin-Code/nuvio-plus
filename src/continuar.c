@@ -64,7 +64,7 @@ static void continuar_home_oficial(const CatItem *ci, GfxRect r, float raio, int
   const int aSeguir = ci->progresso == 0 &&
       (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb));
   char selo[48];
-  if (aSeguir && ci->progresso == 0 && cwo_e_futuro(ci->imdb)) {
+  if (ci->progresso == 0 && cwo_e_futuro(ci->imdb)) {
     char quando[32];
     if (!en && cwo_data_curta(cwo_estreia(ci->imdb), (long long)time(NULL) * 1000LL,
                               ajustes_idioma(), 0, quando, sizeof quando))
