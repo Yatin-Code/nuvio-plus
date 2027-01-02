@@ -2245,6 +2245,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   zerarAssistido();
   mkvass_video_aberto(comVideo);
   legsync_auto_habilitar(ajustes_legenda_sync_auto());
+  legsync_tolerancia_definir(ajustes_legenda_sync_tolerancia_ms());
   legref_fonte_local(mkvass_referencia);
   legref_fonte_cabecalhos(video_cabecalhos);   // a sincronia le o video com os cabecalhos do addon
   legsync_iniciar(comVideo && !xtream_url_limitada(video_url_atual()) ? video_url_atual() : "");   // F05: geracao nova, sem rede nem espera
@@ -5161,6 +5162,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // F05: troca de fonte, seek e buffer curto cancelam/pausam o AutoSync.
       // F06: o ajuste local decide se "Por audio" existe (padrao desligado).
       legsync_auto_habilitar(ajustes_legenda_sync_auto());
+      legsync_tolerancia_definir(ajustes_legenda_sync_tolerancia_ms());
       legsync_audio_habilitar(ajustes_legenda_sync_audio());
       legsync_passo(xtream_url_limitada(video_url_atual()) ? "" : video_url_atual(), posSeg, bf > 0.5 ? bf - (double)posSeg : -1.0,
                     scrubbing || video_bufferando_ms() > 0, agora); }

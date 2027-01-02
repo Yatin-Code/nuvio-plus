@@ -411,3 +411,4 @@
   1, /* S145: focusedPosterTrailerContinueInDetails: Desligado (false), padrao do oficial */
   0, /* S146: focusedPosterBackdropTrailerMuted: Ligado (true), padrao do oficial */
   1, /* S137: trailerPlayInBackground: Desligado (false), padrao do oficial */
+  3, /* S224: autoSyncToleranceMs: 300 ms (indice 3 de [0, 100, 200, 300, 400, 500]) */

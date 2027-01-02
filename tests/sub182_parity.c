@@ -30,7 +30,19 @@ static void dormirMs(int ms) {
 const char *i18n(const char *s) { return s; }
 int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; memset(r, 0, sizeof *r); return 0; }
 void rede_resposta_limpar(RedeResposta *r) { (void)r; }
-char *rede_baixar_bin(const char *u, int s, long *n) { (void)u; (void)s; if (n) *n = 0; return NULL; }
+static const char *s224ExtSrt;
+char *rede_baixar_bin(const char *u, int s, long *n) {
+  (void)s;
+  if (u && !strcmp(u, "mem://ext_200.srt") && s224ExtSrt) {
+    size_t len = strlen(s224ExtSrt);
+    char *copy = malloc(len + 1);
+    if (copy) memcpy(copy, s224ExtSrt, len + 1);
+    if (n) *n = copy ? (long)len : 0;
+    return copy;
+  }
+  if (n) *n = 0;
+  return NULL;
+}
 unsigned rede_pedido_capacidades(void) { return REDE_CAP_JOB | REDE_CAP_CORPO; }
 void assrender_geracao(unsigned g) { (void)g; }
 void assrender_limpar(void) {}
@@ -425,6 +437,91 @@ static void test_legsync_slot1_and_audio_switch(void) {
   legsync_destruir();
 }
 
+static char s224RefSrt[8192], s224ExtBuf[8192];
+static LegendaDocumento *s224RefLocal(const char *url, uint64_t sessao, const int *excl, int nExcl) {
+  (void)url; (void)excl; (void)nExcl;
+  LegendaDocumentoInfo info;
+  memset(&info, 0, sizeof info);
+  info.sessao = sessao;
+  info.flags = LEGENDA_DOC_COMPLETO;
+  snprintf(info.idioma, sizeof info.idioma, "en");
+  snprintf(info.origem, sizeof info.origem, "Embedded");
+  snprintf(info.identidade, sizeof info.identidade, "s224-ref");
+  return legenda_documento_bytes(s224RefSrt, strlen(s224RefSrt), &info);
+}
+
+static LegSyncVisao s224EsperarAceita(const char *url) {
+  LegSyncVisao v;
+  unsigned agora = 1000;
+  memset(&v, 0, sizeof v);
+  for (int i = 0; i < 400; i++) {
+    agora += 50;
+    legsync_passo(url, 30.0, 60.0, 0, agora);
+    v = legsync_visao(0);
+    if (v.fase == LEGSYNC_ACEITA) return v;
+    dormirMs(10);
+  }
+  return v;
+}
+
+static void test_s224_tolerance_threshold(void) {
+  // Build 40 varied dialogue cues and a +200 ms shifted copy.
+  // Default tolerance 300 ms keeps original timing (offsetAutoMs == 0);
+  // tolerance 0 ("Off") applies the ~200 ms shift; tolerance 500 ms keeps it.
+  size_t pr = 0, pe = 0;
+  unsigned seed = 13579u;
+  double pos = 12.0;
+  for (int i = 0; i < 40; i++) {
+    seed = seed * 1664525u + 1013904223u;
+    pos += 2.5 + (double)(seed % 3500) / 1000.0;
+    seed = seed * 1664525u + 1013904223u;
+    double dur = 1.1 + (double)(seed % 1400) / 1000.0;
+    long r0 = (long)(pos * 1000.0 + 0.5), r1 = (long)((pos + dur) * 1000.0 + 0.5);
+    long e0 = r0 + 200, e1 = r1 + 200;
+    pr += (size_t)snprintf(s224RefSrt + pr, sizeof s224RefSrt - pr,
+                           "%d\n%02ld:%02ld:%02ld,%03ld --> %02ld:%02ld:%02ld,%03ld\nRef cue %d\n\n",
+                           i + 1, r0 / 3600000, (r0 / 60000) % 60, (r0 / 1000) % 60, r0 % 1000,
+                           r1 / 3600000, (r1 / 60000) % 60, (r1 / 1000) % 60, r1 % 1000, i + 1);
+    pe += (size_t)snprintf(s224ExtBuf + pe, sizeof s224ExtBuf - pe,
+                           "%d\n%02ld:%02ld:%02ld,%03ld --> %02ld:%02ld:%02ld,%03ld\nExt cue %d\n\n",
+                           i + 1, e0 / 3600000, (e0 / 60000) % 60, (e0 / 1000) % 60, e0 % 1000,
+                           e1 / 3600000, (e1 / 60000) % 60, (e1 / 1000) % 60, e1 % 1000, i + 1);
+  }
+  s224ExtSrt = s224ExtBuf;
+  legref_fonte_local(s224RefLocal);
+  legsync_teste_auto(1);
+
+  legsync_tolerancia_definir(300);
+  legsync_iniciar("mem://s224.mkv");
+  legsync_primaria_externa("mem://ext_200.srt", "pt", "S224");
+  LegSyncVisao v300 = s224EsperarAceita("mem://s224.mkv");
+  check("S224 tolerance 300 ms keeps +200 ms offset as original",
+        v300.fase == LEGSYNC_ACEITA && v300.offsetAutoMs == 0 && legsync_offset_ms(0) == 0);
+  legsync_encerrar();
+
+  legsync_tolerancia_definir(0);
+  legsync_iniciar("mem://s224.mkv");
+  legsync_primaria_externa("mem://ext_200.srt", "pt", "S224");
+  LegSyncVisao v0 = s224EsperarAceita("mem://s224.mkv");
+  check("S224 tolerance 0 ms applies +200 ms offset",
+        v0.fase == LEGSYNC_ACEITA && abs(v0.offsetAutoMs - 200) <= 25 && abs(legsync_offset_ms(0) - 200) <= 25);
+  legsync_encerrar();
+
+  legsync_tolerancia_definir(500);
+  legsync_iniciar("mem://s224.mkv");
+  legsync_primaria_externa("mem://ext_200.srt", "pt", "S224");
+  LegSyncVisao v500 = s224EsperarAceita("mem://s224.mkv");
+  check("S224 tolerance 500 ms keeps +200 ms offset as original",
+        v500.fase == LEGSYNC_ACEITA && v500.offsetAutoMs == 0 && legsync_offset_ms(0) == 0);
+  legsync_encerrar();
+
+  legsync_tolerancia_definir(300);
+  legsync_teste_auto(0);
+  legref_fonte_local(NULL);
+  legsync_destruir();
+  s224ExtSrt = NULL;
+}
+
 int main(void) {
   test_legauto_query_and_null_guards();
   test_legmemoria_non_imdb_ids();
@@ -432,6 +529,7 @@ int main(void) {
   test_t056_ass_long_header();
   test_legref_bounds_and_events();
   test_legsync_slot1_and_audio_switch();
+  test_s224_tolerance_threshold();
   if (falhas) {
     printf("sub182_parity: %d failure(s)\n", falhas);
     return 1;

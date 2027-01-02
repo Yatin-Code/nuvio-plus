@@ -78,6 +78,7 @@ static int uxRequisito(int op) {
     case AJ_MDB_LETTER: case AJ_MDB_TOMATES: case AJ_MDB_AUDIENCIA:
     case AJ_AINDA_LIMIAR: return AJ_AINDA_ASSISTINDO;
     case AJ_CAPITULO_TITULO: return AJ_CAPITULOS;
+    case AJ_LEG_SYNC_TOLERANCIA: return AJ_LEG_SYNC_AUTO;
     case AJ_MDB_META: case AJ_MDB_MAL: return AJ_MDB_LIGADO;
     case AJ_NT_TOMATES: case AJ_NT_AUDIENCIA: case AJ_NT_META: case AJ_NT_METAUSER:
     case AJ_NT_TMDB: case AJ_NT_LETTER: case AJ_NT_MAL: case AJ_NT_EBERT: case AJ_NT_SCORE:

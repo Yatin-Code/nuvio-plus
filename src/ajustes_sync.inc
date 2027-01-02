@@ -34,6 +34,8 @@ static int ajustePortavel(int op) {
     case AJ_AINDA_LIMIAR:
     // S194: chapterTitleEnabled fica local (Android keeps it on the device).
     case AJ_CAPITULO_TITULO:
+    // S224: autoSyncToleranceMs fica local por perfil (fora de player_settings).
+    case AJ_LEG_SYNC_TOLERANCIA:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR:
     case AJ_EPG_MEMORIA:

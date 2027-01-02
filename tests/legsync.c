@@ -782,6 +782,45 @@ int main(int argc, char **argv) {
     legenda2_encerrar(); legenda2_definir_baixador(NULL);
     casos++; }
 
+  // 14. TOLERANCIA (S224): offset puro dentro de manterMs mantem o tempo original;
+  //     com tolerancia 0 ("Desligado") o mesmo desvio de +200 ms e aplicado.
+  { long nb; char *b = arquivo("emb.srt", &nb); assert(b);
+    LegendaDocumentoInfo info = { .flags = LEGENDA_DOC_COMPLETO };
+    LegendaDocumento *emb = legenda_documento_bytes(b, nb, &info); free(b); assert(emb);
+    int nC = 0; const LegendaCue *vC = legenda_documento_dados(emb, &nC); assert(nC > 20);
+    char caminho[700]; snprintf(caminho, sizeof caminho, "%s/ext_mais200.srt", DIR);
+    FILE *f = fopen(caminho, "wb"); assert(f);
+    for (int i = 0; i < nC; i++) {
+      long ms0 = lround((vC[i].inicio + 0.200) * 1000.0);
+      long ms1 = lround((vC[i].fim + 0.200) * 1000.0);
+      fprintf(f, "%d\n%02ld:%02ld:%02ld,%03ld --> %02ld:%02ld:%02ld,%03ld\nFala traduzida numero %d\n\n",
+              i + 1, ms0 / 3600000, (ms0 / 60000) % 60, (ms0 / 1000) % 60, ms0 % 1000,
+              ms1 / 3600000, (ms1 / 60000) % 60, (ms1 / 1000) % 60, ms1 % 1000, i + 1);
+    }
+    fclose(f); legenda_documento_liberar(emb);
+    legsync_auto_habilitar(1);
+    legsync_tolerancia_definir(300);
+    legsync_iniciar(MKV);
+    legsync_primaria_externa("ext://0/ext_mais200.srt", "pt", "S224");
+    v = esperarAuto(MKV, 2); v = esperarFase(MKV, LEGSYNC_ACEITA);
+    assert(v.offsetAutoMs == 0 && legsync_offset_ms(0) == 0);
+    legsync_encerrar();
+    legsync_tolerancia_definir(0);
+    legsync_iniciar(MKV);
+    legsync_primaria_externa("ext://0/ext_mais200.srt", "pt", "S224");
+    v = esperarAuto(MKV, 2); v = esperarFase(MKV, LEGSYNC_ACEITA);
+    assert(abs(v.offsetAutoMs - 200) <= 25 && abs(legsync_offset_ms(0) - 200) <= 25);
+    legsync_encerrar();
+    legsync_tolerancia_definir(500);
+    legsync_iniciar(MKV);
+    legsync_primaria_externa("ext://0/ext_mais200.srt", "pt", "S224");
+    v = esperarAuto(MKV, 2); v = esperarFase(MKV, LEGSYNC_ACEITA);
+    assert(v.offsetAutoMs == 0 && legsync_offset_ms(0) == 0);
+    legsync_encerrar();
+    legsync_tolerancia_definir(300);
+    unlink(caminho);
+    casos++; }
+
   legsync_teste_auto(0);
 
   // 10. Fim de sessao e corridas de teardown: leitura presa, download pendente,

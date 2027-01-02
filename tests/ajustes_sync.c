@@ -466,6 +466,17 @@ int main(int argc, char **argv) {
       "\"trailer_play_in_background\":{\"type\":\"boolean\",\"value\":false}}}}");
     check(!ajustes_poster_trailer_continua() && ajustes_poster_trailer_mudo() && !ajustes_trailer_fundo(),
           "S145/S146/S137 restore defaults");
+    // S224: autoSyncToleranceMs defaults to 300 ms, stays per-profile/local (absent from player_settings blob).
+    check(ajustes_legenda_sync_tolerancia_ms() == 300, "S224 default autoSyncToleranceMs is 300 ms");
+    check(somenteDesteAparelho(AJ_LEG_SYNC_TOLERANCIA), "S224 stays out of web player_settings blob");
+    check(dePerfil(AJ_LEG_SYNC_TOLERANCIA), "S224 is profile-scoped");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      ajustes_mesclar_blob("{\"features\":{\"player_settings\":{}}}", &subido);
+      check(!subido || (!strstr(subido, "autoSyncToleranceMs") &&
+                        !strstr(subido, "auto_sync_tolerance")),
+            "S224 does not invent player_settings keys in web blob");
+      free(subido); }
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

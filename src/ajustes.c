@@ -879,6 +879,10 @@ typedef enum {
   AJ_POSTER_TRAILER_CONTINUA,
   AJ_POSTER_TRAILER_MUDO,
   AJ_TRAILER_FUNDO,
+  // S224: subtitleAutoSyncTolerance (AUTO_SYNC_TOLERANCE_OPTIONS_MS:
+  // [0, 100, 200, 300, 400, 500], default 300 ms = indice 3). Local por perfil
+  // (fora do blob player_settings).
+  AJ_LEG_SYNC_TOLERANCIA,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1224,6 +1228,8 @@ static const char *V_PROXIMO_LIMIAR_PCT[]  = { "97%", "97,5%", "98%", "98,5%", "
 static const char *V_PROXIMO_LIMIAR_MIN[]  = { "0 min", "0,5 min", "1 min", "1,5 min", "2 min", "2,5 min", "3 min", "3,5 min" };
 // S220/S221: stillWatchingEpisodeThreshold (playerSettingsStore.js:66-67,240).
 static const char *V_AINDA_LIMIAR[]        = { "2", "3", "4", "5", "6" };
+// S224: AUTO_SYNC_TOLERANCE_OPTIONS_MS = [0, 100, 200, 300, 400, 500].
+static const char *V_LEG_SYNC_TOL[]        = { "Desligado", "100 ms", "200 ms", "300 ms", "400 ms", "500 ms" };
 static const char *V_MDB_THRESHOLD[] = {
   "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%",
   "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%"
@@ -2151,6 +2157,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Continuar trailer do cartaz no detalhe", V_LIGA, 2),
   ESC("Trailer do cartaz sem som", V_LIGA, 2),
   ESC("Trailer automático em segundo plano", V_LIGA, 2),
+  // S224: subtitleAutoSyncTolerance.
+  ESC("Tolerância da sincronia", V_LEG_SYNC_TOL, 6),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2527,6 +2535,7 @@ static const char *CHAVE[] = {
   "focusedPosterTrailerContinueInDetails",
   "focusedPosterBackdropTrailerMuted",
   "trailerPlayInBackground",
+  "autoSyncToleranceMs",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4239,6 +4248,12 @@ int ajustes_capitulo_titulo(void)          { return lig(AJ_CAPITULO_TITULO); }
 int ajustes_poster_trailer_continua(void)  { return lig(AJ_POSTER_TRAILER_CONTINUA); }
 int ajustes_poster_trailer_mudo(void)      { return lig(AJ_POSTER_TRAILER_MUDO); }
 int ajustes_trailer_fundo(void)            { return lig(AJ_TRAILER_FUNDO); }
+int ajustes_legenda_sync_tolerancia_ms(void) {
+  static const int MS[] = { 0, 100, 200, 300, 400, 500 };
+  int i = valor[AJ_LEG_SYNC_TOLERANCIA];
+  if (i < 0 || i >= (int)(sizeof MS / sizeof *MS)) i = 3;
+  return MS[i];
+}
 int ajustes_cw_ordem(void)            { return valor[AJ_CW_ORDEM]; }
 int ajustes_cw_janela_dias(void) {
   static const int dias[] = { 14, 30, 60, 90, 180, 365, 0 };
@@ -6733,6 +6748,8 @@ static int somenteDesteAparelho(int op) {
   if (op == AJ_POSTER_TRAILER_CONTINUA) return 0;
   if (op == AJ_POSTER_TRAILER_MUDO) return 0;
   if (op == AJ_TRAILER_FUNDO) return 0;
+  // S224: autoSyncToleranceMs stays per-profile/local (absent from player_settings sync).
+  if (op == AJ_LEG_SYNC_TOLERANCIA) return 1;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -6919,7 +6936,8 @@ static int somenteDesteAparelho(int op) {
 // (ajustes-p<N>.txt) e continuam FORA do blob (somenteDesteAparelho).
 static int perfilLocal(int i) {
   return i == AJ_MDB_THRESHOLD || i == AJ_RATINGS_FONTE || i == AJ_GUIA_ORDEM || i == AJ_GUIA_FONTE || i == AJ_COLECAO_EXIBICAO || i == AJ_CW_FONTE || i == AJ_CW_PROXIMO || i == AJ_CW_JANELA || i == AJ_SALVOS_DEST || i == AJ_HIST_CONTA || i == AJ_SOCIAL ||
-         i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS || i == AJ_BIB_HOME;
+         i == AJ_MENU_TOPO || i == AJ_ABAS_ESTILO || i == AJ_OCULTAR_FILMES_VISTOS || i == AJ_BIB_HOME ||
+         i == AJ_LEG_SYNC_TOLERANCIA;
 }
 
 static int dePerfil(int i) {
@@ -8875,6 +8893,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_POSTER_TRAILER_CONTINUA: return "Mantém o trailer do cartaz focado tocando ao abrir a página de detalhe do mesmo título (padrão desligado).";
     case AJ_POSTER_TRAILER_MUDO: return "Mantém o trailer do cartaz focado sem som, mesmo com o som de trailer ligado (padrão ligado).";
     case AJ_TRAILER_FUNDO: return "No detalhe, inicia o trailer automático em segundo plano atrás da página (padrão desligado).";
+    case AJ_LEG_SYNC_TOLERANCIA: return "Mantém o tempo original quando a correção automática necessária for menor ou igual a este limite (padrão: 300 ms).";
     case AJ_CW_ORDEM: return "Como a retomada se ordena: pelo mais recente, no estilo dos streamings, ou com os episódios futuros num bloco separado.";
     case AJ_CW_CONCLUIDO: return "A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.";
     case AJ_CW_MINIMO: return "Quanto você precisa assistir para o título aparecer em Continuar assistindo. Abaixo disso ele não entra na fileira.";
@@ -11948,6 +11967,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_SELOS_PACOTE:
     case AJ_REACAO_CREDITOS: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM:
     case AJ_PROXIMO_LIMIAR_MODO: case AJ_PROXIMO_LIMIAR_PCT: case AJ_PROXIMO_LIMIAR_MIN:
+    case AJ_LEG_SYNC_TOLERANCIA:
     case AJ_FONTE_PRAZO: case AJ_TAM_MAX: case AJ_TAM_MIN: case AJ_PROPORCAO_PADRAO: case AJ_DTS_AC3:
     case AJ_FONTE_ESCOPO: case AJ_FONTE_ADDONS_PERM: case AJ_FONTE_PLUGINS_PERM: case AJ_FONTE_OUTROS:
     case AJ_FONTE_REGEX: case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO:

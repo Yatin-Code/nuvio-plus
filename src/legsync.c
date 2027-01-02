@@ -81,8 +81,16 @@ static struct {
 #define LS_AUTO_TETO_MS 45000u
 static LegSyncTrocador trocador;
 static int autoLigado = 1;
+static int manterMs = 300;
 static unsigned manualSeq;   // legsync_manual_seq: lido sem trava pela pilula
 void legsync_teste_auto(int ligado) { legsync_auto_habilitar(ligado); }
+void legsync_tolerancia_definir(int ms) {
+  if (ms < 0) ms = 0;
+  if (ms > 500) ms = 500;
+  pthread_mutex_lock(&M);
+  manterMs = ms;
+  pthread_mutex_unlock(&M);
+}
 
 static uint64_t fnv(const char *s) {
   uint64_t h = UINT64_C(14695981039346656037);
@@ -374,7 +382,7 @@ static void iniciarColeta(void) {
 
 static int solicitar(int modo) {
   AutoSyncConfig c = autosync_config(modo == AUTOSYNC_THOROUGH ? AUTOSYNC_THOROUGH : AUTOSYNC_QUICK);
-  // Tolerancia: nao ha ajuste em Ajustes; vale o padrao da engine (250 ms).
+  c.manterMs = manterMs;
   if (!L.refDoc || !garantirPrimaria()) return 0;
   if (!autosync_referencia_permitida(L.sync, 0, L.refDoc)) { L.semOutra = 1; return 0; }
   if (!autosync_solicitar(L.sync, 0, L.refDoc, &c)) return 0;
@@ -387,6 +395,7 @@ static int solicitar(int modo) {
 static int solicitarAudio(void) {
   AutoSyncConfig c = autosync_config(AUTOSYNC_QUICK);
   c.raioBuscaMs = AUDSYNC_RAIO_MS;
+  c.manterMs = manterMs;
   if (!L.audRef || !L.audRec) return 0;
   if (!autosync_selecionar(L.sync, 0, L.audRec)) return 0;
   if (!autosync_solicitar(L.sync, 0, L.audRef, &c)) return 0;
@@ -617,8 +626,10 @@ static void segundaPasso(int sensivel) {
   if (!L.segPedido) {
     if (sensivel) return;
     if (L.refDoc) {
+      AutoSyncConfig c = autosync_config(AUTOSYNC_QUICK);
+      c.manterMs = manterMs;
       if (autosync_referencia_permitida(L.sync, 1, L.refDoc) &&
-          autosync_solicitar(L.sync, 1, L.refDoc, NULL)) L.segPedido = 1;
+          autosync_solicitar(L.sync, 1, L.refDoc, &c)) L.segPedido = 1;
       else L.segPedido = 2;   // sem como: fica como esta
     } else if (!L.refPedido && L.ref && L.refMotivo == LEGREF_OK) iniciarColeta();
     return;

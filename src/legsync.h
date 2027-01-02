@@ -99,6 +99,9 @@ void legsync_primaria_outra(int embutida);
 
 // Ajuste local, ligado por padrão. Desligar cancela o plano, preserva o manual.
 void legsync_auto_habilitar(int ligado);
+// S224: AUTO_SYNC_TOLERANCE_OPTIONS_MS (0..500 ms, default 300). Pure offset
+// within this threshold keeps the original timing without retiming.
+void legsync_tolerancia_definir(int ms);
 // F06: Ajustes > Sincronia por audio (local, padrao desligado). Barato; o
 // player chama a cada quadro. Desligar no meio cancela a escuta.
 void legsync_audio_habilitar(int ligado);
