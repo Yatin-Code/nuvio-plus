@@ -1242,26 +1242,26 @@ static const char *cabecalhoDe(int r) {
   // ESTUDIOS TAMBEM (serie): o titulo era uma linha cinza pequena desenhada
   // DENTRO da secao, e ao lado do "Trailers" e do "Estúdios" do filme parecia
   // de outra pagina. Agora e o mesmo TXT_HEADLINE, com o mesmo vao.
-  if (r == SEC_NOTAS) return "Notas";
-  if (r == SEC_NOTAS_EP) return "Notas por episódio";
-  if (r == SEC_RELACIONADOS) return "Recomendações";
-  if (r == SEC_ELENCO && nAbasInfo() <= 1) return "Elenco";
+  if (r == SEC_NOTAS) return i18n("Notas");
+  if (r == SEC_NOTAS_EP) return i18n("Notas por episódio");
+  if (r == SEC_RELACIONADOS) return i18n("Recomendações");
+  if (r == SEC_ELENCO && nAbasInfo() <= 1) return i18n("Elenco");
   if (ehSerie()) {
-    if (r == SEC_TRAILERS) return "Trailers";
-    if (r == SEC_ESTUDIOS) return "Redes e estúdios";
+    if (r == SEC_TRAILERS) return i18n("Trailers");
+    if (r == SEC_ESTUDIOS) return i18n("Redes e estúdios");
     return NULL;
   }
   switch (r) {
-    case SEC_ELENCO:   return "Elenco";
-    case SEC_TRAILERS:     return "Trailers";
-    case SEC_RELACIONADOS: return "Recomendações";
-    case SEC_COLECAO:      return "Coleção";
+    case SEC_ELENCO:   return i18n("Elenco");
+    case SEC_TRAILERS:     return i18n("Trailers");
+    case SEC_RELACIONADOS: return i18n("Recomendações");
+    case SEC_COLECAO:      return i18n("Coleção");
     // Sem cabecalho de secao: a propria secao ja abre com "trakt Comentários" e
     // o subtitulo "Avaliações do Trakt". Com os dois saiam DOIS titulos
     // empilhados dizendo a mesma coisa.
     case SEC_COMENTARIOS:  return NULL;
-    case SEC_ESTUDIOS:     return "Estúdios";
-    case SEC_DETALHES:     return "Detalhes do Filme";
+    case SEC_ESTUDIOS:     return i18n("Estúdios");
+    case SEC_DETALHES:     return i18n("Detalhes do Filme");
     // As duas abaixo trazem o proprio titulo DENTRO do painel (os modulos
     // desenham "Arco de qualidade"/"Frases" com a linha de procedencia logo
     // abaixo, que e a parte que nao pode ser separada do titulo). Um cabecalho
@@ -6457,7 +6457,7 @@ static float larguraTemporada(int c) {
 // As abas da serie no SEGMENTADO do Glass UI (DESIGN.md §5: substitui abas
 // com separador), o mesmo das temporadas: 19/600, 20 de cada lado.
 static float larguraAbaInfo(int i) {
-  TxtLinha l = txt_linha(TXT_PLR_CORPO, ABA_ROTULO[abaIdDe(i)], 255, 255, 255, 255);
+  TxtLinha l = txt_linha(TXT_PLR_CORPO, i18n(ABA_ROTULO[abaIdDe(i)]), 255, 255, 255, 255);
   return l.w;
 }
 
@@ -7108,7 +7108,7 @@ static void desenhaAbaInfo(float x, float y, int i, float f, float a) {
   int sel = (i == abaInfo);
   int base = sel ? 255 : 128;
   int cor = (int)(base + (255 - base) * f);
-  TxtLinha l = txt_linha(TXT_PLR_CORPO, ABA_ROTULO[abaIdDe(i)], cor, cor, cor, 255);
+  TxtLinha l = txt_linha(TXT_PLR_CORPO, i18n(ABA_ROTULO[abaIdDe(i)]), cor, cor, cor, 255);
   txt_peso(l, x, y + (NV_DETP_ABA_H - l.h) * 0.5f, a, 0.5f + f * 0.6f);
 }
 

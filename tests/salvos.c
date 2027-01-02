@@ -492,6 +492,35 @@ int main(void) {
     (void)k;
   }
 
+  // T118 (storeReadMemoization): arquivo corrupto nao cria titulos e a lista
+  // volta a gravar por cima do lixo.
+  printf("\narquivo corrupto: lixo nao vira titulo e a loja se recupera:\n");
+  salvos_esquecer();
+  dados_gravar("salvos.txt",
+               "linha torta sem tab\n"
+               "\t\t\t\n"
+               "\n"
+               "tt0000042\tmovie\t100\t0\t2026\t\tCorrupto\n"   // linha boa no meio
+               "nao;e;um;registro\n");
+  salvos_iniciar();
+  confere("so a linha boa entrou", salvos_n(), 1);
+  confere("e e o titulo certo", strcmp(salvos_item(0)->id, "tt0000042") == 0, 1);
+  salvos_esquecer();
+  dados_gravar("salvos.txt", "ola mundo\n}}}\n\x01\x02\x03\n");
+  salvos_iniciar();
+  confere("so lixo: lista vazia", salvos_n(), 0);
+  dados_apagar("salvos.txt");
+  salvos_esquecer();
+  { CatItem c2; memset(&c2, 0, sizeof c2);
+    snprintf(c2.imdb, sizeof c2.imdb, "tt0000099");
+    snprintf(c2.tipo, sizeof c2.tipo, "movie");
+    snprintf(c2.titulo, sizeof c2.titulo, "Recupera");
+    salvos_definir(&c2, 1);
+  }
+  salvos_iniciar();
+  confere("a proxima escrita comeca limpa", salvos_n(), 1);
+  confere("e e o titulo novo", strcmp(salvos_item(0)->id, "tt0000099") == 0, 1);
+
   printf("\n%s\n", falhas ? "FALHOU" : "PASSOU");
   return falhas ? 1 : 0;
 }

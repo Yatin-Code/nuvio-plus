@@ -295,6 +295,32 @@ static void puxadoConcluidoCurtoEntra(void) {
   puts("ok  pull: marcador concluido curtissimo entra no arquivo e no aplicar");
 }
 
+// T118 (storeReadMemoization): tolerancia a arquivo corrupto com fixture —
+// linhas tortas nao criam registros, as boas no mesmo arquivo sobrevivem e a
+// loja volta a gravar por cima do lixo.
+static void conteudoTorto(void) {
+  ProgRegistro r[8];
+  zerar("linha torta sem tab\n"
+        "\t\t\t\n"
+        "\n"
+        "tt1110000\t1500\t2640\n"                 // boa (formato antigo, 3 colunas)
+        "tt2220000\tabc\tdef\t0\t0\n"             // numeros podres: fora
+        "tt3330000\t-5\t-1\t0\t0\n");             // tempos invalidos: fora
+  { const ProgRegistro *s = porChave("tt1110000");
+    assert(s && s->posSeg == 1500 && s->durSeg == 2640); }
+  assert(porChave("tt2220000") == NULL);
+  assert(porChave("tt3330000") == NULL);
+  assert(prog_gravar_local("tt5550000", 0, 0, 30, 100, -1));
+  { const ProgRegistro *s = porChave("tt5550000"); assert(s && s->posSeg == 30); }
+  // So lixo: loja vazia, sem crash; a proxima escrita comeca limpa.
+  zerar("ola mundo\n}}}\n\x01\x02\x03\n");
+  assert(prog_ler(r, 8) == 0);
+  assert(prog_pendentes(r, 8) == 0);
+  assert(prog_gravar_local("tt6660000", 0, 0, 5, 60, -1));
+  { const ProgRegistro *s = porChave("tt6660000"); assert(s && s->posSeg == 5); }
+  puts("ok  conteudo torto: linhas boas sobrevivem e a loja se recupera");
+}
+
 int main(void) {
   prog_definir_relogio(relogio);
   chaveIgualAoWeb();
@@ -308,6 +334,7 @@ int main(void) {
   temposInvalidosNaoEntram();
   puxadoConcluidoCurtoEntra();
   limiteEscolheOsMaisNovos();
+  conteudoTorto();
   puts("progresso: tudo ok");
   return 0;
 }
