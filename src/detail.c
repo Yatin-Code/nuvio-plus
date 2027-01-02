@@ -3002,6 +3002,7 @@ static int secaoN(int r) {
     // Colunas: as duas pilulas do seletor "Série | Episódio" na serie; em filme
     // nao ha episodio, entao sobra uma coluna so para o foco pousar.
     case SEC_COMENTARIOS: {
+      if (!ajustes_meta_comentarios()) return 0;
       int nc = nCartoesCom();
       if (nc <= 0 && extras_n_comentarios() <= 0) return 0;
       return nPilulasCom() + nc;

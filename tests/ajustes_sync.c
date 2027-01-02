@@ -287,6 +287,21 @@ int main(int argc, char **argv) {
       free(subido); valor[AJ_DET_EP_OVERLAY] = 0; }
     check(somenteDesteAparelho(AJ_S_REVER) && !strcmp(CHAVE[AJ_S_REVER], "simklRewatchMode"),
           "T142 simklRewatchMode persists locally without syncing to web account blob");
+    // S252: show_meta_comments (default true = 0 em V_LIGA) syncs both ways.
+    check(ajustes_meta_comentarios(), "S252 default showMetaComments is on (true)");
+    ajustes_aplicar_blob("{\"features\":{\"trakt_settings\":{"
+      "\"show_meta_comments\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_meta_comentarios(), "S252 show_meta_comments false turns comments off");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"trakt_settings\":{"
+            "\"show_meta_comments\":{\"type\":\"boolean\",\"value\":true}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"show_meta_comments\":{\"type\":\"boolean\",\"value\":false}"),
+            "S252 uploads show_meta_comments false to account blob");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"trakt_settings\":{"
+      "\"show_meta_comments\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_meta_comentarios(), "S252 show_meta_comments true restores comments");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

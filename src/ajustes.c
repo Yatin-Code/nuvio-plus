@@ -832,6 +832,10 @@ typedef enum {
   // 0 = Mostrar (SHOW_ALL), 1 = Ocultar nao assistidos (HIDE_UNWATCHED_EPISODES),
   // 2 = Ocultar (HIDE_EPISODES / HIDE_ALL). Persiste local e sincroniza.
   AJ_DET_EP_NOTAS_VIS,
+  // S252: exibir comentarios/reviews do Trakt nas fichas (o showMetaComments
+  // do web, traktSettingsStore.js:119, padrao true = 0 em V_LIGA). Sincroniza
+  // via show_meta_comments em trakt_settings.
+  AJ_META_COMENTARIOS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2070,6 +2074,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Fundo do menu de episódios", V_DET_OVERLAY, 3),
   // S132: detailImdbRatingsVisibility (0 SHOW_ALL, 1 HIDE_UNWATCHED_EPISODES, 2 HIDE_EPISODES).
   ESC("Notas nos episódios (exibição)", V_DET_EP_NOTAS_VIS, 3),
+  // S252: showMetaComments (default ligado / true).
+  ESC("Comentários do Trakt nas fichas", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2429,6 +2435,7 @@ static const char *CHAVE[] = {
   "detailSeasonPostersEnabled",
   "episodeOptionsOverlayStyle",
   "detailImdbRatingsVisibility",
+  "showMetaComments",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3943,6 +3950,8 @@ int ajustes_det_ep_nota_visivel(int visto) {
   int vis = ajustes_det_ep_notas_vis();
   return vis == 0 || (vis == 1 && visto);
 }
+// S252: showMetaComments (default true = 0 em V_LIGA).
+int ajustes_meta_comentarios(void)      { return lig(AJ_META_COMENTARIOS); }
 // Setter para o explicador de primeira vez (salvosintro.c), que faz esta
 // pergunta antes de a pessoa chegar em Ajustes. Grava na hora: quem respondeu e
 // desligou a TV nao deve ser perguntado de novo.
@@ -6568,6 +6577,8 @@ static int somenteDesteAparelho(int op) {
   // episode_options_overlay_style). AJ_S_REVER segue local (nao esta em
   // profileSettingsSyncFeature-trakt-settings.js), mas sem '-' para persistir.
   if (op == AJ_DET_SEASON_POSTERS || op == AJ_DET_EP_OVERLAY) return 0;
+  // S252: show_meta_comments em trakt_settings (profileSettingsSyncFeature-trakt-settings.js:20,68).
+  if (op == AJ_META_COMENTARIOS) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8703,6 +8714,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DET_EPISODIO_ALEATORIO: return "Mostra o botão Shuffle na página do título da série: ele sorteia um episódio e toca. Desligado, o botão some; o botão de episódio aleatório da fileira de temporadas continua como sempre.";
     case AJ_DET_EP_OVERLAY: return "O fundo do menu que abre ao segurar OK num episódio. Desfocado (padrão) mostra a imagem do episódio borrada. Arte mostra a imagem nítida — borrada só quando o episódio não foi visto e Desfocar não assistidos estiver ligado. Nenhum mantém o fundo escuro de sempre.";
     case AJ_DET_EP_NOTAS_VIS: return "Controla quando as notas aparecem nos cartões de episódio. Mostrar exibe em todos (padrão). Ocultar não assistidos esconde as notas de episódios ainda não vistos para evitar spoilers. Ocultar esconde as notas em todos os episódios.";
+    case AJ_META_COMENTARIOS: return "Mostra os comentários e avaliações do Trakt nas páginas de título (padrão: ligado). Desligado, a seção fica oculta e não consulta comentários do Trakt.";
     case AJ_DET_TRAILER:
 #ifdef NV_VIDAA
       // VIDAA: plain <video> permite som
@@ -11828,7 +11840,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL:
-    case AJ_S_REVER:
+    case AJ_S_REVER: case AJ_META_COMENTARIOS:
       return AJPV_RASTREIO;
     case AJ_VERSAO_I: case AJ_ATUALIZAR: case AJ_ENVIAR_LOG: case AJ_GUIA: case AJ_NOVIDADES20: case AJ_DICASCONTROLE: case AJ_APOIAR:
     case AJ_ENVIO_AUTO: case AJ_VER_REGISTRO: case AJ_LOG_REDE:

@@ -1022,7 +1022,7 @@ static void *buscar(void *arg) {
 
   // --- comentarios, os mais curtidos primeiro ---
   // Public like the episode reviews: the comments row must not need a linked account.
-  if (parte != 1 && (temTrakt || temChave)) {
+  if (parte != 1 && ajustes_meta_comentarios() && (temTrakt || temChave)) {
   snprintf(url, sizeof url,
            "https://api.trakt.tv/%s/%s/comments/likes?limit=%d", tipo, idTrakt,
            EX_COMENT_MAX);
@@ -1902,7 +1902,7 @@ static void *buscarEpComent(void *arg) {
   char *corpo = NULL;
   int n = 0, total = 0, raw = 0, source = p->tmdb, more = 0;
   ComentAchado achado[20] = {0};
-  if (!source && trakt_cabecalhos_publicos(cab, chave, sizeof chave)) {
+  if (!source && trakt_cabecalhos_publicos(cab, chave, sizeof chave) && ajustes_meta_comentarios()) {
     snprintf(url, sizeof url,
       "https://api.trakt.tv/shows/%s/seasons/%d/episodes/%d/comments/likes?page=%d&limit=%d",
       refShow, p->t, p->e, p->pagina, EP_PAGINA);

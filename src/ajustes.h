@@ -460,6 +460,7 @@ int   ajustes_det_season_posters(void);  // S134: a pagina do titulo desenha o p
 int   ajustes_det_ep_overlay(void);      // S131: fundo do menu de episodios (0 blur, 1 arte, 2 nenhum; web episodeOptionsOverlayStyle)
 int   ajustes_det_ep_notas_vis(void);    // S132: 0 SHOW_ALL, 1 HIDE_UNWATCHED_EPISODES, 2 HIDE_EPISODES
 int   ajustes_det_ep_nota_visivel(int visto); // S132: showEpisodeImdbRating(vis, visto)
+int   ajustes_meta_comentarios(void);    // S252: showMetaComments (default ligado / true)
 // Os INDICES GRAVADOS de "Onde o + salva" (salvosDestino) e da fonte do
 // "Continuar assistindo" (cwFonteLocal). Sao contrato com o ajustes.txt de quem
 // ja usa o app: valor novo entra no fim, nunca no meio. tests/simkl_cw.sh
