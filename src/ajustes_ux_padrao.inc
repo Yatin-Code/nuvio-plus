@@ -406,3 +406,5 @@
   1, /* S141: trailerSubtitlesEnabled: Desligado (false), padrao do oficial */
   1, /* S220: stillWatchingEnabled: Desligado (false), padrao do oficial */
   1, /* S221: stillWatchingEpisodeThreshold: 3 (indice 1), padrao do oficial */
+  1, /* S195: exoChaptersEnabled: Desligado (false), padrao do oficial */
+  0, /* S194: chapterTitleEnabled: Ligado (true), padrao do oficial */

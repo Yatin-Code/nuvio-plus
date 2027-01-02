@@ -418,6 +418,22 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
       "\"still_watching_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
     check(!ajustes_ainda_assistindo(), "S220 still_watching_enabled false restores default");
+    // S195/S194: exo_chapters_enabled syncs both ways; chapterTitleEnabled stays device-local.
+    check(!ajustes_capitulos(), "S195 default exoChaptersEnabled is false");
+    check(ajustes_capitulo_titulo(), "S194 default chapterTitleEnabled is true");
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"exo_chapters_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_capitulos(), "S195 exo_chapters_enabled true enables chapters");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"player_settings\":{"
+            "\"exo_chapters_enabled\":{\"type\":\"boolean\",\"value\":false}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"exo_chapters_enabled\":{\"type\":\"boolean\",\"value\":true}"),
+            "S195 uploads exo_chapters_enabled true");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"exo_chapters_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_capitulos(), "S195 exo_chapters_enabled false restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

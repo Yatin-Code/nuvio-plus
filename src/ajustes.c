@@ -869,6 +869,10 @@ typedef enum {
   // e stillWatchingEpisodeThreshold (2..6, padrao 3 = indice 1, local ate existir ponte offset).
   AJ_AINDA_ASSISTINDO,
   AJ_AINDA_LIMIAR,
+  // S195/S194: chaptersEnabled (padrao false = 1, player_settings.exo_chapters_enabled)
+  // e chapterTitleEnabled (padrao true = 0, local no aparelho conforme Android).
+  AJ_CAPITULOS,
+  AJ_CAPITULO_TITULO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2134,6 +2138,9 @@ static const Opcao OPCOES[AJ_N] = {
   // S220/S221: stillWatchingEnabled / stillWatchingEpisodeThreshold.
   ESC("Perguntar se ainda está assistindo", V_LIGA, 2),
   ESC("Episódios até perguntar", V_AINDA_LIMIAR, 5),
+  // S195/S194: chaptersEnabled / chapterTitleEnabled.
+  ESC("Mostrar capítulos", V_LIGA, 2),
+  ESC("Título do capítulo", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2505,6 +2512,8 @@ static const char *CHAVE[] = {
   "trailerSubtitlesEnabled",
   "stillWatchingEnabled",
   "stillWatchingEpisodeThreshold",
+  "exoChaptersEnabled",
+  "chapterTitleEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4212,6 +4221,8 @@ int ajustes_ainda_limiar(void) {
   int v = valor[AJ_AINDA_LIMIAR];
   return (v >= 0 && v <= 4) ? v + 2 : 3;
 }
+int ajustes_capitulos(void)                { return lig(AJ_CAPITULOS); }
+int ajustes_capitulo_titulo(void)          { return lig(AJ_CAPITULO_TITULO); }
 int ajustes_cw_ordem(void)            { return valor[AJ_CW_ORDEM]; }
 int ajustes_cw_janela_dias(void) {
   static const int dias[] = { 14, 30, 60, 90, 180, 365, 0 };
@@ -6698,6 +6709,10 @@ static int somenteDesteAparelho(int op) {
   // ate existir ponte numerica com offset 2..6.
   if (op == AJ_AINDA_ASSISTINDO) return 0;
   if (op == AJ_AINDA_LIMIAR) return 1;
+  // S195/S194: exo_chapters_enabled em player_settings; chapterTitleEnabled
+  // fica local no aparelho (profileSettingsSyncAndroidKeys.test.mjs:59).
+  if (op == AJ_CAPITULOS) return 0;
+  if (op == AJ_CAPITULO_TITULO) return 1;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8835,6 +8850,8 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_TRAILER_LEGENDAS: return "Ativa legendas nos trailers quando o player suportar (no Tizen AVPlay não há suporte a legenda de trailer).";
     case AJ_AINDA_ASSISTINDO: return "Após vários episódios em reprodução automática seguida, pausa e pergunta se você ainda está assistindo.";
     case AJ_AINDA_LIMIAR: return "Quantos episódios seguidos em reprodução automática disparam a pergunta (2 a 6, padrão 3).";
+    case AJ_CAPITULOS: return "Mostra o botão, a lista e os saltos de capítulos do arquivo. Desligado: os capítulos continuam alimentando apenas pular abertura e créditos.";
+    case AJ_CAPITULO_TITULO: return "Mostra o nome do capítulo atual acima da barra de progresso (padrão ligado).";
     case AJ_CW_ORDEM: return "Como a retomada se ordena: pelo mais recente, no estilo dos streamings, ou com os episódios futuros num bloco separado.";
     case AJ_CW_CONCLUIDO: return "A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.";
     case AJ_CW_MINIMO: return "Quanto você precisa assistir para o título aparecer em Continuar assistindo. Abaixo disso ele não entra na fileira.";

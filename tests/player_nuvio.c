@@ -181,6 +181,15 @@ int main(void) {
     assert(!found);
     caps[0] = (MkvCap){0.0, "Abertura"}; caps[1] = (MkvCap){30.0, "Meio"}; caps[2] = (MkvCap){90.0, ""};
     capmkv_aplicar(caps, 3);
+    // S195/S194: default chaptersEnabled is false (button, panel and skip stay off).
+    assert(!ajustes_capitulos() && ajustes_capitulo_titulo());
+    n = transporteAcoes(acoes); found = 0;
+    for (i = 0; i < n; i++) if (acoes[i].id == PLR_CHAPTERS) found = 1;
+    assert(!found);
+    assert(!nuvioPularCapitulo(1));
+    // Enabling chapters exposes the button, panel and chapter skip.
+    ajustes_shot_valor("exoChaptersEnabled", 0);
+    assert(ajustes_capitulos());
     assert(nuvioCapituloIndice(caps, 3, 45.0) == 1);
     assert(nuvioCapituloPulo(caps, 3, 45.0, 1) == 90.0);
     assert(nuvioCapituloPulo(caps, 3, 90.0, 1) < 0.0);
@@ -219,6 +228,7 @@ int main(void) {
       rep.type = SDL_KEYDOWN; rep.key.repeat = 1;
       rep.key.keysym.sym = SDLK_PAGEDOWN;
       posSeg = 45.0f; player_evento(&rep); assert(posSeg == 45.0f); }
+    ajustes_shot_valor("exoChaptersEnabled", 1);
     capmkv_aplicar(NULL, 0);
     aberto = 0;
   }

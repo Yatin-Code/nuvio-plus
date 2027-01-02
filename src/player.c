@@ -501,8 +501,12 @@ static double nuvioCapituloPulo(const MkvCap *v, int n, double posSeg, int frent
 
 // Copia normalizada dos capitulos da reproducao corrente (capmkv). 0 = sem
 // painel possivel (o botao de capitulos nem entra na fileira).
+// S195: com "Mostrar capitulos" desligado (padrao), devolve 0 — os capitulos
+// do arquivo continuam alimentando apenas abertura/creditos via capmkv.
 static int nuvioCapitulosAtuais(MkvCap *out, int max) {
-  int n = capmkv_lista_atual(out, max);
+  int n;
+  if (!ajustes_capitulos()) return 0;
+  n = capmkv_lista_atual(out, max);
   return n > 0 ? nuvioCapitulosNormalizar(out, n) : 0;
 }
 #endif
@@ -7918,6 +7922,21 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
     } else
 #endif
     plrui_barra(bx, yBarra, bw, frac, bufFrac, barraFoco, caps, nCaps, a); }
+#ifdef NV_TPK_NUVIO_HOME
+  // S194/S195: current chapter title right-aligned above progress bar.
+  if (!ehCanal() && ajustes_capitulos() && ajustes_capitulo_titulo()) {
+    MkvCap capsT[MKV_MAX_CAPS];
+    int nt = nuvioCapitulosAtuais(capsT, MKV_MAX_CAPS);
+    if (nt >= 2) {
+      int ci = nuvioCapituloIndice(capsT, nt, posVis);
+      char nomeCap[72];
+      if (capsT[ci].nome[0]) snprintf(nomeCap, sizeof nomeCap, "%s", capsT[ci].nome);
+      else snprintf(nomeCap, sizeof nomeCap, i18n("Capítulo %d"), ci + 1);
+      { TxtLinha lc = txt_linha_corta(TXT_CAPTION2, nomeCap, 243, 242, 239, 210, cw * 0.35f);
+        if (lc.tex) txt_desenhar_alpha(lc, cx + cw - lc.w, yBarra - 36.0f - (float)lc.h, a); }
+    }
+  }
+#endif
 
   // --- O TITULO: o LOGO, e o texto so na falta dele -------------------------
   // (O dono tinha pedido texto em 2026-09; o mockup aprovado em 03/10 volta ao
