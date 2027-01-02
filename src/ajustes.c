@@ -821,6 +821,12 @@ typedef enum {
   // a porta do TMDB o trouxe. LOCAL por ora (a ponte do blob fica para o
   // lote de sincronizacao). Append-only.
   AJ_DET_SEASON_POSTERS,
+  // S131 (Forge, 2027-01-02): o fundo do menu de episodios (o
+  // episodeOptionsOverlayStyle do web, settingsLayoutMarkup.js:480, padrao
+  // "BLUR"): Desfocado (a still borrada), Arte (nitida; borrada so no spoiler
+  // de nao-visto com o ajuste proprio) ou Nenhum (o veu de sempre). LOCAL (a
+  // ponte do blob fica para o lote de sync). Append-only.
+  AJ_DET_EP_OVERLAY,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1154,6 +1160,10 @@ static const char *V_RATINGS_FONTE[] = { "Off", "Trakt", "Simkl", "MDBList" };
 // O MODO DE REVERTER do Simkl (T142/T243/S260): o simklRewatchMode do web
 // (traktSettingsStore.js:5-9). O indice e o SIMKL_REVER_* de ajustes.h.
 static const char *V_S_REVER[]    = { "Desligado", "Perguntar", "Automático" };
+// S131: o fundo do menu de episodios (o episodeOptionsOverlayStyle do web,
+// settingsLayoutMarkup.js:480): BLUR/ARTWORK/NONE, padrao BLUR. O indice e o
+// EP_OVERLAY_* de ajustes.h.
+static const char *V_DET_OVERLAY[] = { "Desfocado", "Arte", "Nenhum" };
 static const char *V_MDB_THRESHOLD[] = {
   "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%",
   "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%"
@@ -1578,6 +1588,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Ordenação",                  V_CW_ORDEM, 3), // continueWatchingSortMode
 
   ESC("Desfocar não assistidos",    V_LIGA, 2),   // blurUnwatchedEpisodes
+  // S131: o fundo do menu de episodios (a still borrada/arte/nada) — o
+  // episodeOptionsOverlayStyle do web. A enum id fica no FIM do enum (o
+  // pareamento segue o lote S073/S134: a linha no lugar tematico, o id no fim).
+  ESC("Fundo do menu de episódios", V_DET_OVERLAY, 2),   // episodeOptionsOverlayStyle
   ESC("Botão de trailer",           V_LIGA, 2),   // detailPageTrailerButtonEnabled
   ESC("Priorizar metadados externos", V_LIGA, 2), // preferExternalMetaAddonDetail
   ESC("Data de lançamento completa", V_LIGA, 2),  // showFullReleaseDate
@@ -2403,6 +2417,7 @@ static const char *CHAVE[] = {
   "-simklRewatchMode",
   "useSeasonPosters",
   "-detailSeasonPostersEnabled",
+  "-episodeOptionsOverlayStyle",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3908,6 +3923,9 @@ int ajustes_s_rever(void)             { return valor[AJ_S_REVER] < 0 || valor[AJ
 // duas portas do web, padrao falso.
 int ajustes_tmdb_season_posters(void) { return lig(AJ_TMDB_SEASON_POSTERS); }
 int ajustes_det_season_posters(void)  { return lig(AJ_DET_SEASON_POSTERS); }
+// S131: o fundo do menu de episodios. 0 = Desfocado (o padrao do oficial),
+// 1 = Arte, 2 = Nenhum.
+int ajustes_det_ep_overlay(void)      { return valor[AJ_DET_EP_OVERLAY] < 0 || valor[AJ_DET_EP_OVERLAY] > 2 ? 0 : valor[AJ_DET_EP_OVERLAY]; }
 // Setter para o explicador de primeira vez (salvosintro.c), que faz esta
 // pergunta antes de a pessoa chegar em Ajustes. Grava na hora: quem respondeu e
 // desligou a TV nao deve ser perguntado de novo.
@@ -8654,6 +8672,7 @@ static const char *ajudaOpcaoBase(int op) {
 
     // --- Pagina de detalhe
     case AJ_DET_EPISODIO_ALEATORIO: return "Mostra o botão Shuffle na página do título da série: ele sorteia um episódio e toca. Desligado, o botão some; o botão de episódio aleatório da fileira de temporadas continua como sempre.";
+    case AJ_DET_EP_OVERLAY: return "O fundo do menu que abre ao segurar OK num episódio. Desfocado (padrão) mostra a imagem do episódio borrada. Arte mostra a imagem nítida — borrada só quando o episódio não foi visto e Desfocar não assistidos estiver ligado. Nenhum mantém o fundo escuro de sempre.";
     case AJ_DET_TRAILER:
 #ifdef NV_VIDAA
       // VIDAA: plain <video> permite som

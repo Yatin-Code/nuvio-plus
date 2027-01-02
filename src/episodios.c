@@ -718,7 +718,38 @@ static void menuDesenhar(GfxRect area, float a0) {
   vmCaixa = m; vmTemCaixa = 1;
   // Sobre a pagina, o veu do menu do cartaz; dentro da ilha do player (que ja
   // recorta), so o bastante para a lista sair de cena.
-  if (vmSo) { ESCALA_INI(); ctx_menu_veu(a); ESCALA_FIM(); }
+  // S131: o FUNDO do menu de episodios (o episodeOptionsOverlayStyle do web —
+  // getEpisodeOptionsBackdrop): a STILL do episodio atras do veu, DESFOCADA
+  // (o padrao; a leitura em 24 px esticada e o desfoque barato do app),
+  // NITIDA (a Arte; borrada so no spoiler de nao-visto com o ajuste proprio)
+  // ou NADA (o veu de sempre).
+  if (vmSo) {
+    int estilo = ajustes_det_ep_overlay();
+    if (estilo != 2) {
+      const CatEp *ep = NULL;
+      int i;
+      for (i = 0; i < cat_n_episodios(vmIdx); i++) {
+        const CatEp *e = cat_episodio(vmIdx, i);
+        if (e && e->temporada == vmT && e->episodio == vmE) { ep = e; break; }
+      }
+      if (ep && ep->thumb[0]) {
+        // O desfoque barato do app: a MESMA URL pedida em 24 px de largura —
+        // a cache e por (url, largura), entao a versao minuscula esticada por
+        // cima da tela e o blur com filtro linear, sem outro passe.
+        int borrada = estilo == 0 ||
+                      (ajustes_desfocar_nao_assistidos() &&
+                       vistoep_estado(cat_item(vmIdx) ? cat_item(vmIdx)->imdb : "",
+                                      vmT, vmE) != 1);
+        GLuint tex = tex_obter_larg(ep->thumb, borrada ? 24 : NV_TELA_W);
+        if (tex) {
+          gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.75f * a);
+          gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, tex, GFX_ARTE,
+                   0, 0, 0, 0, 1, 1, 1, 0.9f * a);
+        }
+      }
+    }
+    ESCALA_INI(); ctx_menu_veu(a); ESCALA_FIM();
+  }
   else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.55f * a);
   if (vmFeito) meta = vmMsg;
   else if (vmModoTemp) { const CatItem *ci = cat_item(vmIdx); meta = ci ? ci->titulo : ""; }

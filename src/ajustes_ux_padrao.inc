@@ -392,3 +392,4 @@
   0, /* T142: modo de reverter do Simkl (simklRewatchMode): OFF, padrao do oficial */
   1, /* S073: season posters do TMDB (useSeasonPosters): falso, padrao do oficial */
   1, /* S134: season posters na pagina do titulo (detailSeasonPostersEnabled): falso, padrao do oficial */
+  0, /* S131: o fundo do menu de episodios (episodeOptionsOverlayStyle): BLUR, padrao do oficial */

@@ -269,6 +269,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_SIMKL: return "aj_plug";
     case AJ_TMDB_SEASON_POSTERS: return "aj_image";
     case AJ_DET_SEASON_POSTERS: return "aj_image";
+    case AJ_DET_EP_OVERLAY: return "aj_image";
     case AJ_S_REVER: return "aj_history";
     case AJ_SALVOS_DEST: return "aj_plug";
     case AJ_CW_FONTE: return "aj_plug";
