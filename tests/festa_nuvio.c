@@ -453,6 +453,27 @@ int main(void) {
   assert(festa_erro_tela() == FESTA_SIGNIN);
   logada = 1;
 
+  // ---- realtime: phx_error, fim da sessao NAO religa o socket (T032) ---------
+  { static int marcador;                       // socket "aberto" falso
+    emSessao = 1;
+    feAberto = 1;                              // a tela precisa estar aberta para
+                                               // festa_atualizar rodar rtPasso
+    rtWs = (DiscordWs *)&marcador;
+    rtAssinado = 1;
+    rtQuadro("{\"topic\":\"realtime:watch-party:party-1\",\"event\":\"phx_error\","
+             "\"ref\":null,\"payload\":{}}");
+    assert(rtAssinado == 0);                   // o canal caiu: precisa rejoin
+    festa_atualizar(.016f, 0);                 // dws dublê responde CAIU
+    assert(rtWs == NULL);                      // socket fechado
+    assert(rtPediuWs == 1);                    // rejoin agendado (timer)
+    emSessao = 0;                              // a pessoa saiu da festa
+    festa_atualizar(.016f, 0);                 // rtPasso: rtParar() e return
+    assert(rtWs == NULL && rtPediuWs == 0);    // o timer do rejoin foi cancelado
+    assert(rtAssinado == 0);
+    for (int i = 0; i < 5; i++) festa_atualizar(.016f, 0);
+    assert(rtWs == NULL && rtPediuWs == 0);    // nada religa fora de sessao
+  }
+
   printf("festa official: ok\n");
   (void)sairCalls;
   return 0;

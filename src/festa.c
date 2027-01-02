@@ -1258,6 +1258,10 @@ static void rtPasso(unsigned agoraMs) {
   char *texto;
   if (!emSessao) {
     if (rtWs || rtTemPropria) rtParar();
+    else if (rtPediuWs || rtAssinado) rtFechar();
+    /* Fora de sessao o socket nunca reabre — e o rejoin agendado de uma festa
+       anterior nao pode atrasar a proxima (o oficial cancela o timer no
+       disconnect; T032). */
     return;
   }
   if (!rtWs) {
