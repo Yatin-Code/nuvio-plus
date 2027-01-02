@@ -424,14 +424,17 @@ static int baseImdb(const char *imdb, char *id, size_t tam) {
 }
 
 int simkl_corpo_historico_eps(char *dst, size_t tam, const char *imdb,
-                              const VistoPar *pares, int qtd) {
+                              const VistoPar *pares, int qtd, int rever) {
   char id[24], feita[SMK_LOTE_MAX];
   size_t u = 0;
   int i, j, prim = 1;
   if (!dst || !tam || !pares || qtd < 1 || !baseImdb(imdb, id, sizeof id)) return 0;
   if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
   memset(feita, 0, sizeof feita);
-  { int w = snprintf(dst, tam, "{\"shows\":[{\"ids\":{\"imdb\":\"%s\"},\"seasons\":[", id);
+  // T142: o rewatch mora no OBJETO DA OBRA (o historyMutationBody do web poe
+  // os campos no show/movie, nao no episodio).
+  { int w = snprintf(dst, tam, "{\"shows\":[{\"ids\":{\"imdb\":\"%s\"}%s,\"seasons\":[",
+                     id, rever ? ",\"is_rewatch\":true" : "");
     if (w < 0 || (size_t)w >= tam) return 0;
     u = (size_t)w; }
   // AGRUPA POR TEMPORADA sem assumir ordem, como trakt_episodios_marcar: o
@@ -457,7 +460,7 @@ int simkl_corpo_historico_eps(char *dst, size_t tam, const char *imdb,
 
 int simkl_corpo_historico_titulo(char *dst, size_t tam, const char *imdb,
                                  const char *tipo, const int *temporadas,
-                                 int nt, int visto) {
+                                 int nt, int visto, int rever) {
   char id[24];
   size_t u = 0;
   int i, serie = tipo && !strcmp(tipo, "series");
@@ -465,9 +468,10 @@ int simkl_corpo_historico_titulo(char *dst, size_t tam, const char *imdb,
   if (!serie || visto) {
     // Filme (os dois sentidos) e serie marcada: o objeto so com ids. Para
     // serie, a guia mark-as-watched: "Drop both seasons and episodes" marca
-    // todo episodio.
-    int w = snprintf(dst, tam, "{\"%s\":[{\"ids\":{\"imdb\":\"%s\"}}]}",
-                     serie ? "shows" : "movies", id);
+    // todo episodio. T142: o rewatch no objeto da obra.
+    int w = snprintf(dst, tam, "{\"%s\":[{\"ids\":{\"imdb\":\"%s\"}%s}]}",
+                     serie ? "shows" : "movies", id,
+                     rever ? ",\"is_rewatch\":true" : "");
     return w > 0 && (size_t)w < tam;
   }
   // DESMARCAR SERIE SEM TEMPORADAS APAGA A SERIE DA BIBLIOTECA do Simkl (aviso
@@ -556,6 +560,8 @@ static char *pedir(SmkPedido pedido, char metodo, const char *caminho, const cha
   const char *cab[3];
   char *r;
   *st = 0;
+  if (strstr(caminho, "completed"))
+    fprintf(stderr, "DBG pedir %s aut=%d atual=%d\n", caminho, pedido.aut[0] != 0, pedidoAtual(pedido));
   if (!pedido.aut[0] || (metodo == 'G' && !pedidoAtual(pedido))) return NULL;
   snprintf(url, sizeof url, "%s%s?client_id=%s&app-name=%s&app-version=1.0.1%s%s",
            SMK_API, caminho, pedido.cid, pedido.nome, consulta ? "&" : "", consulta ? consulta : "");
@@ -567,6 +573,8 @@ static char *pedir(SmkPedido pedido, char metodo, const char *caminho, const cha
   else {
     int next = -1;
     r = provedorGet(url, 25, cab, st, &next, 1);
+    if (strstr(caminho, "completed"))
+      fprintf(stderr, "DBG provedorGet st=%d r=%s\n", *st, r ? "ok" : "NULL");
     // Simkl normally returns all items. Follow explicit pagination if present.
     if (r && strstr(caminho, "/plantowatch")) {
       char *all = r;
@@ -820,6 +828,12 @@ static int nPtw;
 static unsigned long assCw, assPtw;
 static char *corpoPlay, *corpoAssist, *corpoAssistAnime,
             *corpoPtwFilmes, *corpoPtwSeries, *corpoPtwAnime;
+// O ACERVO DE VISTOS (T142/T243/S260) — o snapshot.entries do web: as listas
+// "completed" dos tres tipos, com o MESMO carimbo de /sync/activities da fila
+// (assAcervo) e o parse POR TITULO na demanda (a consulta do mark e rara e
+// comandada por pessoa, um passeio js pelo corpo resolve).
+static char *corpoAcervoShows, *corpoAcervoFilmes, *corpoAcervoAnime;
+static unsigned long assAcervo;
 // O PLANO da conta Simkl (T142/T243/S260): "pro"/"vip"/"free" do
 // /users/settings -> account.type. Ver simkl_plano() mais abaixo.
 static char planoConta[16];
@@ -846,6 +860,9 @@ void simkl_esquecer(void) {
   __atomic_store_n(&listaEstado, SMK_OP_NENHUMA, __ATOMIC_RELEASE);
   nPlay = nProx = nPtw = 0;
   assCw = assPtw = 0;
+  trocar(&corpoAcervoShows, NULL); trocar(&corpoAcervoFilmes, NULL);
+  trocar(&corpoAcervoAnime, NULL);
+  assAcervo = 0;
   planoConta[0] = 0;
   trocar(&corpoPlay, NULL); trocar(&corpoAssist, NULL);
   trocar(&corpoAssistAnime, NULL);
@@ -1175,15 +1192,195 @@ static int historicoOk(char *r, int st, int visto, const char *id, int qtd, int 
   free(r);
   return ok;
 }
+// --- O ACERVO DE VISTOS (T142/T243/S260) -------------------------------------
+// O que o SIMKL ja tem, o priorWatchForMark do web sobre o snapshot.entries.
+// Os corpos "completed" dos tres tipos ficam em cache com o carimbo de
+// /sync/activities; a consulta (rara, comandada por pessoa) passeia pelo
+// corpo na hora.
+
+// Carrega o que falta. 1 com os tres corpos em maos (ou os que a conta tem).
+static int acervoCarregar(SmkPedido pedido) {
+  unsigned long h = atividades(pedido);
+  int faltam, i, st = 0;
+  char *novos[3] = { NULL, NULL, NULL };
+  if (!pedidoTravar(pedido)) return 0;
+  faltam = !corpoAcervoShows || !corpoAcervoFilmes || !corpoAcervoAnime ||
+           (h && h != assAcervo);
+  if (!faltam) {
+    pedidoDestravar();
+    return 1;
+  }
+  pedidoDestravar();
+  fprintf(stderr, "DBG acervoCarregar aut=%d pedidoAtual=%d h=%lu ass=%lu\n",
+          pedido.aut[0] != 0, pedidoAtual(pedido), h, assAcervo);
+  if (h && h == assAcervo) return corpoAcervoShows && corpoAcervoFilmes && corpoAcervoAnime;
+  if (!corpoAcervoShows) {
+    novos[0] = pegar(pedido, "/sync/all-items/shows/completed", NULL, &st);
+    fprintf(stderr, "DBG pegar shows=%s st=%d\n", novos[0] ? "ok" : "NULL", st);
+  }
+  if (!corpoAcervoFilmes)
+    novos[1] = pegar(pedido, "/sync/all-items/movies/completed", NULL, &st);
+  if (!corpoAcervoAnime)
+    novos[2] = pegar(pedido, "/sync/all-items/anime/completed", NULL, &st);
+  if (pedidoTravar(pedido)) {
+    // Publica so o que veio; faltoso tenta de novo na proxima marca. O
+    // trocar TOMA o ponteiro (novos[i] fica nulo de fato): liberar de novo
+    // aqui seria soltar o corpo que o cache acabou de adotar.
+    if (novos[0]) { trocar(&corpoAcervoShows, novos[0]); novos[0] = NULL; }
+    if (novos[1]) { trocar(&corpoAcervoFilmes, novos[1]); novos[1] = NULL; }
+    if (novos[2]) { trocar(&corpoAcervoAnime, novos[2]); novos[2] = NULL; }
+    if (h && corpoAcervoShows && corpoAcervoFilmes && corpoAcervoAnime) assAcervo = h;
+    pedidoDestravar();
+  }
+  for (i = 0; i < 3; i++) free(novos[i]);
+  return 1;
+}
+
+// A entrada do titulo no corpo e o que o web acha no snapshot (findEntry):
+// ids.imdb, no objeto da obra OU na entrada. Devolve A ENTRADA inteira (os
+// seasons/last_watched_at moram nela, nao no objeto da obra), ou NULL.
+static const char *acervoObra(const char *corpo, const char *raiz,
+                              const char *imdb, const char **fimObra) {
+  const char *p, *oi, *of, *ii, *ifim;
+  char id[24];
+  if (!corpo || !imdb) return NULL;
+  for (p = js_array(corpo, NULL, raiz); p && *p == '{'; p = js_prox(js_fim(p))) {
+    *fimObra = js_fim(p);
+    if (objetoRaiz(p, *fimObra, "ids", &ii, &ifim) ||
+        ((objetoRaiz(p, *fimObra, "show", &oi, &of) ||
+          objetoRaiz(p, *fimObra, "movie", &oi, &of) ||
+          objetoRaiz(p, *fimObra, "anime", &oi, &of)) &&
+         objetoRaiz(oi, of, "ids", &ii, &ifim))) {
+      if (js_texto(ii, ifim, "imdb", id, sizeof id) && !strcmp(id, imdb)) return p;
+    }
+  }
+  return NULL;
+}
+
+// O EPISODIO no acervo, com a numeracao do catalogo (o mapeamento tvdb do
+// priorWatchForMark): tvdb_season/tvdb_number valem quando completos. A hora
+// que volta e a DO EPISODIO casado (o web devolve o watched_at do episodio,
+// nao o mais novo da obra).
+static int acervoEpisodio(const char *oi, const char *of, int temporada,
+                          int episodio, long long *marcaMs) {
+  const char *p, *si;
+  int achou = 0;
+  if (!js_array(oi, of, "seasons")) return 0;
+  for (p = js_array(oi, of, "seasons"); p && *p == '{'; p = js_prox(js_fim(p))) {
+    int numero = (int)js_num(p, js_fim(p), "number", 0.0);
+    const char *eps = js_array(p, js_fim(p), "episodes");
+    for (si = eps; si && *si == '{'; si = js_prox(js_fim(si))) {
+      int ep = (int)js_num(si, js_fim(si), "number", 0.0);
+      int t = numero, e = ep;
+      long long quando;
+      char quandoTxt[40] = "";
+      { const char *ti, *tf;
+        if (objetoRaiz(si, js_fim(si), "tvdb", &ti, &tf)) {
+          int ts = (int)js_num(ti, tf, "season", 0.0);
+          int te = (int)js_num(ti, tf, "episode", 0.0);
+          if (ts > 0 && te > 0) { t = ts; e = te; }
+        } }
+      js_texto(si, js_fim(si), "watched_at", quandoTxt, sizeof quandoTxt);
+      quando = quandoTxt[0] ? js_ms_iso(quandoTxt) : 0;
+      if ((temporada <= 0 || t == temporada) && episodio > 0 && e == episodio) {
+        if (!achou || (quando && quando > *marcaMs)) *marcaMs = quando;
+        achou = 1;
+      }
+    }
+  }
+  return achou;
+}
+
+// O QUE O SIMKL JA TEM do titulo (o priorWatchForMark do web sobre o
+// snapshot.entries): 1 = o episodio (ou o filme, ou qualquer episodio quando
+// episodio <= 0) esta no historico, com a hora da marca mais recente. Os tres
+// corpos sao as listas "completed" (NULL vale — so os presentes falam).
+int simklrever_acervo(const char *shows, const char *filmes, const char *anime,
+                      const char *imdb, int temporada, int episodio,
+                      long long *marcaMs) {
+  const char *oi, *of;
+  long long melhor = 0;
+  int achou = 0;
+  if (marcaMs) *marcaMs = 0;
+  if (!imdb || imdb[0] != 't' || imdb[1] != 't') return 0;
+  // FILME: last_watched_at ou status completed (priorWatchForMark, movies).
+  if ((oi = acervoObra(filmes, "movies", imdb, &of)) != NULL) {
+    char quando[40] = "";
+    js_texto(oi, of, "last_watched_at", quando, sizeof quando);
+    if (quando[0]) { long long ms = js_ms_iso(quando);
+                     if (ms > melhor) melhor = ms; achou = 1; }
+    else if (js_tem(oi, of, "status")) {
+      char st[16];
+      js_texto_raiz_em(oi, of, "status", st, sizeof st);
+      if (!strcasecmp(st, "completed")) achou = 1;
+    }
+    if (achou && marcaMs) *marcaMs = melhor;
+    return achou;
+  }
+  // SERIE/ANIME: o episodio com watched_at (a numeracao do catalogo).
+  if ((oi = acervoObra(shows, "shows", imdb, &of)) != NULL ||
+      (oi = acervoObra(anime, "anime", imdb, &of)) != NULL)
+    achou = acervoEpisodio(oi, of, temporada, episodio, &melhor);
+  if (achou && marcaMs) *marcaMs = melhor;
+  return achou;
+}
+
+// A DECISAO da marcar (o markRewatch do web): o acervo diz se o Simkl ja tem
+// o episodio (a repetida), o modo e o plano fecham o resto. 1 = gravar como
+// rewatch. So no sentido VISTO; desmarcar nunca e rewatch.
+static int acervoRever(SmkPedido pedido, const char *imdb, const VistoPar *pares,
+                       int qtd, int serie) {
+  char *shows, *filmes, *anime;
+  int modo = ajustes_s_rever(), rever = 0, i;
+  long long marcaMs = 0;
+  if (modo == SR_OFF) return 0;
+  if (!simklrever_plano_elegivel(simkl_plano())) return 0;
+  if (!acervoCarregar(pedido)) return 0;
+  pthread_mutex_lock(&trava);
+  shows = copiaTxt(corpoAcervoShows);
+  filmes = copiaTxt(corpoAcervoFilmes);
+  anime = copiaTxt(corpoAcervoAnime);
+  pthread_mutex_unlock(&trava);
+  // O lote daqui e UM corpo por obra (a faixa "ate aqui"): a repetida e a do
+  // PRIMEIRO episodio que o Simkl ja tem — o web avalia marca a marca, e a
+  // unica marca do lote que manda e a mais recente (o dedup por obra do
+  // simklHistoryWrites e o proprio lote unico daqui).
+  if (serie) {
+    for (i = 0; i < qtd && !rever; i++)
+      rever = simklrever_acervo(shows, filmes, anime, imdb,
+                                pares[i].temporada, pares[i].episodio, &marcaMs);
+  } else {
+    char base[24];
+    rever = baseImdb(imdb, base, sizeof base) &&
+            simklrever_acervo(shows, filmes, anime, base, 0, 0, &marcaMs);
+  }
+  free(shows); free(filmes); free(anime);
+  if (!rever) return 0;
+  return simklrever_gravar_na_marca(modo, simkl_plano(), 1, 0);
+}
+
+// A rota do historico: o lote com rewatch leva allow_rewatch=yes (o path do
+// web: /sync/history${recordRewatch ? "?allow_rewatch=yes" : ""}).
+static const char *rotaHistorico(int visto, int rever, char *dst, size_t tam) {
+  if (visto && rever)
+    snprintf(dst, tam, "/sync/history?" SR_QUERY_REVER);
+  else
+    snprintf(dst, tam, "%s", simkl_rota_historico(visto));
+  return dst;
+}
+
 static int postarHistoricoComToken(const char *corpo, int visto, const char *id, int qtd,
-                                   int serie, const char *tk) {
+                                   int serie, const char *tk, int rever) {
   int st = 0;
-  char *r = pedirComToken('P', simkl_rota_historico(visto), NULL, corpo, &st, tk);
+  char rota[48];
+  char *r = pedirComToken('P', rotaHistorico(visto, rever, rota, sizeof rota),
+                          NULL, corpo, &st, tk);
   return historicoOk(r, st, visto, id, qtd, serie);
 }
-static int postarHistorico(SmkPedido pedido, const char *corpo, int visto, const char *id, int qtd, int serie) {
+static int postarHistorico(SmkPedido pedido, const char *corpo, int visto, const char *id, int qtd, int serie, int rever) {
   int st = 0;
-  char *r = pedir(pedido, 'P', simkl_rota_historico(visto), NULL, corpo, &st);
+  char rota[48];
+  char *r = pedir(pedido, 'P', rotaHistorico(visto, rever, rota, sizeof rota), NULL, corpo, &st);
   return historicoOk(r, st, visto, id, qtd, serie);
 }
 
@@ -1192,15 +1389,16 @@ static int postarHistorico(SmkPedido pedido, const char *corpo, int visto, const
 static pthread_mutex_t travaCorpo = PTHREAD_MUTEX_INITIALIZER;
 int simkl_episodios_marcar_destino(const SimklDestino *destino, const char *imdb, const VistoPar *pares, int qtd, int visto) {
   char corpo[SMK_LOTE_MAX * 20 + 200];
-  int ok;
+  int ok, rever = 0;
   if (!destino || !destino->aut[0] || !imdb) return 0;
   SmkPedido pedido = *destino;
+  if (visto) rever = acervoRever(pedido, imdb, pares, qtd, 1);
   pthread_mutex_lock(&travaCorpo);
-  if (!simkl_corpo_historico_eps(corpo, sizeof corpo, imdb, pares, qtd)) {
+  if (!simkl_corpo_historico_eps(corpo, sizeof corpo, imdb, pares, qtd, rever)) {
     pthread_mutex_unlock(&travaCorpo);
     return 0;
   }
-  ok = postarHistorico(pedido, corpo, visto, imdb, qtd > SMK_LOTE_MAX ? SMK_LOTE_MAX : qtd, 1);
+  ok = postarHistorico(pedido, corpo, visto, imdb, qtd > SMK_LOTE_MAX ? SMK_LOTE_MAX : qtd, 1, rever);
   pthread_mutex_unlock(&travaCorpo);
   return ok;
 }
@@ -1208,15 +1406,20 @@ int simkl_episodios_marcar_destino(const SimklDestino *destino, const char *imdb
 int simkl_titulo_marcar_destino(const SimklDestino *destino, const char *imdb, const char *tipo, const int *temporadas,
                         int nt, int visto) {
   char corpo[1200];
+  int rever = 0;
   if (!destino || !destino->aut[0] || !imdb) return 0;
   SmkPedido pedido = *destino;
-  if (!simkl_corpo_historico_titulo(corpo, sizeof corpo, imdb, tipo, temporadas, nt, visto)) {
+  // A marcar do TITULO (a guia mark-as-watched): a "repetida" e a OBRA que o
+  // Simkl ja tem (filme: last_watched_at/completed; serie: episodio nenhum —
+  // e a serie inteira que vai).
+  if (visto) rever = acervoRever(pedido, imdb, NULL, 0, tipo && !strcmp(tipo, "series"));
+  if (!simkl_corpo_historico_titulo(corpo, sizeof corpo, imdb, tipo, temporadas, nt, visto, rever)) {
     printf("[simkl] historico %s %s: sem corpo seguro (serie sem temporadas?); nada mandado\n",
            visto ? "add" : "del", imdb);
     fflush(stdout);
     return 0;
   }
-  return postarHistorico(pedido, corpo, visto, imdb, 0, tipo && !strcmp(tipo, "series"));
+  return postarHistorico(pedido, corpo, visto, imdb, 0, tipo && !strcmp(tipo, "series"), rever);
 }
 
 int simkl_destino_capturar(SimklDestino *d) {
@@ -1355,10 +1558,10 @@ static int scrobbleCairNoHistorico(const char *id, const char *tk,
     char base[24];
     par.temporada = (short)t; par.episodio = (short)e;
     if (baseImdb(id, base, sizeof base) &&
-        simkl_corpo_historico_eps(corpo, sizeof corpo, base, &par, 1))
-      ok = postarHistoricoComToken(corpo, 1, base, 1, 1, tk);
-  } else if (simkl_corpo_historico_titulo(corpo, sizeof corpo, id, "movie", NULL, 0, 1)) {
-    ok = postarHistoricoComToken(corpo, 1, id, 0, 0, tk);
+        simkl_corpo_historico_eps(corpo, sizeof corpo, base, &par, 1, 0))
+      ok = postarHistoricoComToken(corpo, 1, base, 1, 1, tk, 0);
+  } else if (simkl_corpo_historico_titulo(corpo, sizeof corpo, id, "movie", NULL, 0, 1, 0)) {
+    ok = postarHistoricoComToken(corpo, 1, id, 0, 0, tk, 0);
   }
   if (cred != simklauth_credencial_copiar(NULL, 0)) ok = 0;
   pthread_mutex_unlock(&travaCorpo);

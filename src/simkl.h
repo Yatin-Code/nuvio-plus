@@ -142,13 +142,21 @@ int simkl_playback_remover(const char *imdb);
 
 // Corpo de /sync/history (e /remove, mesma forma) para um lote de episodios,
 // agrupado por temporada. 0 para id que nao e tt, lote vazio ou buffer curto.
+// O ACERVO DE VISTOS (T142/T243/S260): o que o Simkl ja tem do titulo, o
+// priorWatchForMark do web sobre as listas "completed" (os tres corpos, NULL
+// vale). 1 = o episodio (ou o filme, ou qualquer episodio com episodio <= 0)
+// esta no historico, com a hora da marca mais recente (tvdb mapeado).
+int simklrever_acervo(const char *shows, const char *filmes, const char *anime,
+                      const char *imdb, int temporada, int episodio,
+                      long long *marcaMs);
+
 int simkl_corpo_historico_eps(char *dst, size_t tam, const char *imdb,
-                              const VistoPar *pares, int qtd);
+                              const VistoPar *pares, int qtd, int rever);
 // Corpo do titulo inteiro. Filme: movies[{ids}]. Serie marcada: shows[{ids}].
 // Serie DESMARCADA precisa de `temporadas` (numeros), senao 0 — ver simkl.c.
 int simkl_corpo_historico_titulo(char *dst, size_t tam, const char *imdb,
                                  const char *tipo, const int *temporadas,
-                                 int nt, int visto);
+                                 int nt, int visto, int rever);
 const char *simkl_rota_historico(int visto);
 
 // SINCRONAS, bloqueiam ate 20 s: so de um fio (visto.c). 1 = 2xx sem

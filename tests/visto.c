@@ -16,6 +16,7 @@
 #include "nvtmp.h"
 #include "../src/vistoep.h"
 #include "../src/simkl.h"
+#include "../src/js.h"
 #include "../src/trakt.h"
 #include "../src/sessao.h"
 #include "../src/contapend.h"
@@ -226,6 +227,9 @@ static char *buscaMapea(const char *url, int *status) {
 }
 static const char *chaveMapea(void) { return "chave-de-teste"; }
 int ajustes_cw_fonte(void) { return fonteCw; }
+// T142: o modo de reverter do teste (0 = Desligado, o padrao; o caso novo liga).
+static int sReverTeste;
+int ajustes_s_rever(void) { return sReverTeste; }
 int ajustes_tmdb_cw(void) { return 0; }
 const char *ajustes_tmdb_idioma(void) { return "en-US"; }
 const char *desc_chave_tmdb(void) { return ""; }
@@ -259,7 +263,15 @@ char *rede_postar_st(const char *url, int s, const char *const *cab, const char 
 }
 char *rede_postar(const char *u, int s, const char *const *c, const char *b) { int st; return rede_postar_st(u, s, c, b, &st); }
 char *rede_apagar(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; nOutro++; *st = 204; return strdup(""); }
-char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; nOutro++; *st = 200; return strdup("[]"); }
+// T142: os corpos "completed" do acervo, servidos pela rota (o gate da marcar
+// consulta o que o Simkl ja tem antes de postar).
+static const char *acervoShows = "[]", *acervoFilmes = "[]";
+char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
+  (void)s; (void)c; nOutro++; *st = 200;
+  if (strstr(u, "/sync/all-items/shows/completed")) return strdup(acervoShows);
+  if (strstr(u, "/sync/all-items/movies/completed")) return strdup(acervoFilmes);
+  return strdup("[]");
+}
 char *rede_baixar_com(const char *u, int s, const char *const *c) { (void)u; (void)s; (void)c; nOutro++; return strdup("[]"); }
 char *rede_baixar(const char *u, int s) { (void)u; (void)s; nOutro++; return strdup("[]"); }
 
@@ -269,9 +281,14 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   memset(r, 0, sizeof *r);
   r->status = offline ? 503 : 201;
   r->erro = REDE_OK;
-  r->corpo = strdup(strstr(p->url, "api.simkl.com") ? respostaSimkl : "{}");
+  r->corpo = strdup(strstr(p->url, "/sync/all-items/shows/completed") ? acervoShows :
+                    strstr(p->url, "/sync/all-items/movies/completed") ? acervoFilmes :
+                    strstr(p->url, "api.simkl.com") ? respostaSimkl : "{}");
   r->n_corpo = strlen(r->corpo);
-  return REDE_OK;
+  // O CONTRATO: o RETORNO e 1 = sucesso (REDE_OK e o r->erro, 0). O acervo
+  // (T142) e o primeiro consumidor de rede_pedir da bancada — o retorno 0 do
+  // stub antigo lia como falha e o provedorGet descartava o corpo.
+  return 1;
 }
 void rede_resposta_limpar(RedeResposta *r) {
   free(r->corpo); free(r->cabecalhos);
@@ -379,21 +396,102 @@ int main(void) {
   assert(strstr(post[0].url, "/sync/history/remove?"));
   OK("(b) Simkl: POST /sync/history e /sync/history/remove, shows[{ids,seasons[{episodes}]}]");
 
+  // --- T142: o GATE da marcar — o acervo diz a repetida, modo e plano fecham.
+  // Desligado (o padrao): a rota e a de sempre, mesmo com o episodio no Simkl.
+  acervoShows =
+    "{\"shows\":[{\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,"
+    "\"watched_at\":\"2024-01-05T10:00:00Z\"}]}],"
+    "\"show\":{\"ids\":{\"imdb\":\"tt0903747\"}}}]}";
+  zerar();
+  assert(visto_episodios_ja("tt0903747", "series", tres, 3, 1, VISTO_SIMKL));
+  assert(!strcmp(post[0].corpo,
+    "{\"shows\":[{\"ids\":{\"imdb\":\"tt0903747\"},\"seasons\":[{\"number\":1,"
+    "\"episodes\":[{\"number\":1},{\"number\":2},{\"number\":3}]}]}]}"));
+  zerar();
+  // Automatico + plano pro + o episodio no acervo: o corpo ganha is_rewatch e
+  // a rota, allow_rewatch=yes.
+  simkl_plano_definir("pro");
+  sReverTeste = 2;
+  assert(visto_episodios_ja("tt0903747", "series", tres, 3, 1, VISTO_SIMKL));
+  assert(strstr(post[0].url, "/sync/history?allow_rewatch=yes"));
+  assert(strstr(post[0].corpo, "\"is_rewatch\":true"));
+  zerar();
+  // Plano free: o mesmo modo, rota e corpo de sempre.
+  simkl_plano_definir("free");
+  assert(visto_episodios_ja("tt0903747", "series", tres, 3, 1, VISTO_SIMKL));
+  assert(strstr(post[0].url, "/sync/history?client_id="));
+  zerar();
+  // Episodio que o Simkl NAO tem (a lista vazia): nada de rewatch. O acervo
+  // e um SNAPSHOT com carimbo (a leitura de sempre) — esquecer e o que o
+  // logout/troca de perfil fazem, e e ele que derruba o cache aqui. O plano
+  // volta DEPOIS do esquecer (ele tambem mora no cache).
+  acervoShows = "[]";
+  simkl_esquecer();
+  simkl_plano_definir("pro");
+  assert(visto_episodios_ja("tt0903747", "series", tres, 3, 1, VISTO_SIMKL));
+  assert(strstr(post[0].url, "/sync/history?client_id="));
+  acervoShows = "[]";
+  sReverTeste = 0;
+  simkl_plano_definir("");
+  OK("(b) reverter na marcar: is_rewatch + allow_rewatch so com modo, plano e acervo"); 
+
   { char c[400];
-    assert(simkl_corpo_historico_titulo(c, sizeof c, "tt1375666", "movie", NULL, 0, 1));
+    assert(simkl_corpo_historico_titulo(c, sizeof c, "tt1375666", "movie", NULL, 0, 1, 0));
     assert(!strcmp(c, "{\"movies\":[{\"ids\":{\"imdb\":\"tt1375666\"}}]}"));
-    assert(simkl_corpo_historico_titulo(c, sizeof c, "tt0903747", "series", NULL, 0, 1));
+    assert(simkl_corpo_historico_titulo(c, sizeof c, "tt0903747", "series", NULL, 0, 1, 0));
     assert(!strcmp(c, "{\"shows\":[{\"ids\":{\"imdb\":\"tt0903747\"}}]}"));
     // Desmarcar serie sem temporadas apagaria a serie da biblioteca: recusa.
-    assert(!simkl_corpo_historico_titulo(c, sizeof c, "tt0903747", "series", NULL, 0, 0));
+    assert(!simkl_corpo_historico_titulo(c, sizeof c, "tt0903747", "series", NULL, 0, 0, 0));
     { int t[2] = { 1, 2 };
-      assert(simkl_corpo_historico_titulo(c, sizeof c, "tt0903747", "series", t, 2, 0));
+      assert(simkl_corpo_historico_titulo(c, sizeof c, "tt0903747", "series", t, 2, 0, 0));
       assert(!strcmp(c, "{\"shows\":[{\"ids\":{\"imdb\":\"tt0903747\"},\"seasons\":[{\"number\":1},{\"number\":2}]}]}")); }
-    assert(!simkl_corpo_historico_eps(c, sizeof c, "123", tres, 3));
+    assert(!simkl_corpo_historico_eps(c, sizeof c, "123", tres, 3, 0));
+    // T142: o rewatch mora no OBJETO DA OBRA (is_rewatch no show/movie).
+    assert(simkl_corpo_historico_titulo(c, sizeof c, "tt1375666", "movie", NULL, 0, 1, 1));
+    assert(!strcmp(c, "{\"movies\":[{\"ids\":{\"imdb\":\"tt1375666\"},\"is_rewatch\":true}]}"));
+    { VistoPar um = { 1, 2 };
+      assert(simkl_corpo_historico_eps(c, sizeof c, "tt0903747", &um, 1, 1));
+      assert(!strcmp(c, "{\"shows\":[{\"ids\":{\"imdb\":\"tt0903747\"},\"is_rewatch\":true,"
+                       "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":2}]}]}]}")); }
     zerar();
     assert(!visto_titulo_ja("tt0903747", "series", NULL, 0, 0, VISTO_SIMKL));
     assert(nPost == 0);
     OK("(b) titulo no Simkl: movies/shows so com ids; desmarcar serie exige temporadas"); }
+
+  // --- O ACERVO DE VISTOS (T142/T243/S260): o que o Simkl ja tem ------------
+  { const char *shows =
+      "{\"shows\":[{"
+      "\"last_watched_at\":\"2024-01-10T08:00:00Z\",\"status\":\"watching\","
+      "\"show\":{\"title\":\"Serie A\",\"ids\":{\"imdb\":\"tt0000001\"}},"
+      "\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":5,\"watched_at\":\"2024-01-05T10:00:00Z\","
+      "\"tvdb\":{\"season\":2,\"episode\":3}},"
+      "{\"number\":6,\"watched_at\":\"2024-01-06T10:00:00Z\"}]}]},"
+      "{\"last_watched_at\":\"2024-02-01T09:00:00Z\",\"status\":\"completed\","
+      "\"show\":{\"title\":\"Serie B\",\"ids\":{\"imdb\":\"tt0000002\"}},"
+      "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,\"watched_at\":\"2024-02-01T09:00:00Z\"}]}]}]}";
+    const char *filmes =
+      "{\"movies\":[{\"last_watched_at\":\"2024-03-01T12:00:00Z\",\"status\":\"completed\","
+      "\"movie\":{\"title\":\"Filme A\",\"ids\":{\"imdb\":\"tt0000003\"}}},"
+      "{\"status\":\"completed\",\"movie\":{\"title\":\"Filme B\",\"ids\":{\"imdb\":\"tt0000004\"}}}]}";
+    long long ms = 0;
+
+    // Episodio pela numeracao do CATALOGO (o tvdb mapeia S1E5 -> S2E3).
+    assert(simklrever_acervo(shows, NULL, NULL, "tt0000001", 2, 3, &ms) == 1);
+    assert(ms == (long long)js_ms_iso("2024-01-05T10:00:00Z"));
+    // O MESMO numero sem o mapeamento (S1E6 real) tambem vale.
+    assert(simklrever_acervo(shows, NULL, NULL, "tt0000001", 1, 6, &ms) == 1);
+    // Episodio que nao foi visto: nao.
+    assert(simklrever_acervo(shows, NULL, NULL, "tt0000001", 1, 9, &ms) == 0);
+    // Filme com last_watched_at; filme so com status completed.
+    assert(simklrever_acervo(NULL, filmes, NULL, "tt0000003", 0, 0, &ms) == 1);
+    assert(ms == (long long)js_ms_iso("2024-03-01T12:00:00Z"));
+    assert(simklrever_acervo(NULL, filmes, NULL, "tt0000004", 0, 0, &ms) == 1);
+    // Titulo que o Simkl nao tem: 0, sem hora.
+    assert(simklrever_acervo(shows, filmes, NULL, "tt9999999", 0, 0, &ms) == 0 && ms == 0);
+    // Corpos ausentes: 0.
+    assert(simklrever_acervo(NULL, NULL, NULL, "tt0000001", 1, 5, &ms) == 0);
+    OK("acervo: episodio com tvdb mapeado, filme por last_watched_at/completed e ausentes"); }
 
   // not_found com ids: 201 nao e sucesso (a doc manda olhar o not_found).
   respostaSimkl = "{\"added\":{},\"not_found\":{\"movies\":[],\"shows\":[{\"ids\":{\"imdb\":\"tt0903747\"}}]}}";
