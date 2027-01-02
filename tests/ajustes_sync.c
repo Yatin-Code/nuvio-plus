@@ -434,6 +434,38 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
       "\"exo_chapters_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
     check(!ajustes_capitulos(), "S195 exo_chapters_enabled false restores default");
+    // S145/S146/S137: focused-poster handoff, mute, and detail background trailer.
+    check(!ajustes_poster_trailer_continua(), "S145 default focusedPosterTrailerContinueInDetails is false");
+    check(ajustes_poster_trailer_mudo(), "S146 default focusedPosterBackdropTrailerMuted is true");
+    check(!ajustes_trailer_fundo(), "S137 default trailerPlayInBackground is false");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"focused_poster_trailer_continue_in_details\":{\"type\":\"boolean\",\"value\":true},"
+      "\"focused_poster_backdrop_trailer_muted\":{\"type\":\"boolean\",\"value\":false}},"
+      "\"trailer_settings\":{"
+      "\"trailer_play_in_background\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_poster_trailer_continua(), "S145 layout_settings enables handoff");
+    check(!ajustes_poster_trailer_mudo(), "S146 layout_settings unmutes focused poster trailer");
+    check(ajustes_trailer_fundo(), "S137 trailer_settings enables background mode");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"layout_settings\":{"
+            "\"focused_poster_trailer_continue_in_details\":{\"type\":\"boolean\",\"value\":false},"
+            "\"focused_poster_backdrop_trailer_muted\":{\"type\":\"boolean\",\"value\":true}},"
+            "\"trailer_settings\":{"
+            "\"trailer_play_in_background\":{\"type\":\"boolean\",\"value\":false}}}}", &subido) >= 1 &&
+            subido &&
+            strstr(subido, "\"focused_poster_trailer_continue_in_details\":{\"type\":\"boolean\",\"value\":true}") &&
+            strstr(subido, "\"focused_poster_backdrop_trailer_muted\":{\"type\":\"boolean\",\"value\":false}") &&
+            strstr(subido, "\"trailer_play_in_background\":{\"type\":\"boolean\",\"value\":true}"),
+            "S145/S146/S137 upload updated trailer booleans");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"focused_poster_trailer_continue_in_details\":{\"type\":\"boolean\",\"value\":false},"
+      "\"focused_poster_backdrop_trailer_muted\":{\"type\":\"boolean\",\"value\":true}},"
+      "\"trailer_settings\":{"
+      "\"trailer_play_in_background\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_poster_trailer_continua() && ajustes_poster_trailer_mudo() && !ajustes_trailer_fundo(),
+          "S145/S146/S137 restore defaults");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

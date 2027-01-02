@@ -183,7 +183,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_ABERTURA_ADDON: return "aj_clapperboard";
     case AJ_PLR_STATUS_CARGA: return "aj_clapperboard";
     case AJ_PLR_FORMATO: return "aj_monitor-play";
-    case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: return "aj_clapperboard";
+    case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_POSTER_TRAILER_CONTINUA: case AJ_POSTER_TRAILER_MUDO: case AJ_TRAILER_FUNDO: return "aj_clapperboard";
     case AJ_EP_TAMANHO: return "aj_layout-dashboard";
     case AJ_HERO_SINOPSE_TAM: return "aj_layout-dashboard";
     case AJ_ESTAT_TAMANHO: return "aj_gauge";

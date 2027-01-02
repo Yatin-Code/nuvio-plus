@@ -692,6 +692,9 @@ int   ajustes_ainda_assistindo(void);         // S220: stillWatchingEnabled (def
 int   ajustes_ainda_limiar(void);             // S221: stillWatchingEpisodeThreshold (2..6, default 3)
 int   ajustes_capitulos(void);                // S195: exoChaptersEnabled (default false)
 int   ajustes_capitulo_titulo(void);          // S194: chapterTitleEnabled (default true, device-local)
+int   ajustes_poster_trailer_continua(void);  // S145: focusedPosterTrailerContinueInDetails (default false)
+int   ajustes_poster_trailer_mudo(void);      // S146: focusedPosterBackdropTrailerMuted (default true)
+int   ajustes_trailer_fundo(void);            // S137: trailerPlayInBackground (default false)
 // continueWatchingSortMode: 0 default, 1 streaming_style, 2 split_upcoming
 int   ajustes_cw_ordem(void);
 int   ajustes_cw_janela_dias(void); // Trakt next-up seed history; 0 = all history

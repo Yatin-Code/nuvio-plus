@@ -2071,8 +2071,8 @@ static void abrirInterno(const HomeItem *it) {
     if (trailer_aberto() && !trailer_cheia() && trailer_tocando() &&
         trailer_dono() == TRAILER_DONO_HOME && ciA && ciA->imdb[0] &&
         !strcmp(trailer_dono_imdb(), ciA->imdb)) {
-      if (!ajustes_trailer_auto()) {
-        printf("[trailer] detalhe: trailer do cartaz nao continua (Trailer automatico desligado)\n");
+      if (!ajustes_trailer_auto() || !ajustes_poster_trailer_continua()) {
+        printf("[trailer] detalhe: trailer do cartaz nao continua (desligado)\n");
         fflush(stdout);
       } else {
         GfxRect telaA = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -4620,7 +4620,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // assentar (#178); na LG e no .wgt e sempre 1.
     { float alvo = (trailer_aberto() && trailer_tocando() && trailer_mostra_video()) ? 1.0f : 0.0f;
       // No cartao o bloco de texto fica: o modo cinema e da tela cheia.
-      int toca = alvo > 0.5f && !trailer_cheia() && !(carro && cartao > 0.01f);
+      // S137: com trailerPlayInBackground ligado, a pagina segue visivel/usavel.
+      int toca = alvo > 0.5f && !trailer_cheia() && !(carro && cartao > 0.01f) &&
+                 !ajustes_trailer_fundo();
       trailerFade = anim_mola(trailerFade, alvo, dt, NV_MOLA_SCROLL);
       trailercinema_passo(&trailerCinema, toca, dt, ajustes_animacoes_reduzidas()); }
   }
