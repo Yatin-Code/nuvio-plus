@@ -2424,10 +2424,10 @@ static const char *CHAVE[] = {
   "-profRestaurar",
   "-limparCwCache",
   "heroDescriptionAutoScrollEnabled",
-  "-simklRewatchMode",
+  "simklRewatchMode",
   "useSeasonPosters",
-  "-detailSeasonPostersEnabled",
-  "-episodeOptionsOverlayStyle",
+  "detailSeasonPostersEnabled",
+  "episodeOptionsOverlayStyle",
   "detailImdbRatingsVisibility",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
@@ -4353,6 +4353,7 @@ static int memoriaEscolhida;   // so a confirmacao da opcao marca uma escolha ex
 static const char *W_DESCOBRIR[] = { "in_search", "in_sidebar", "off", NULL };
 static const char *W_NOTAS[]     = { "SHOW_ALL", "HIDE_ALL", NULL };
 static const char *W_DET_EP_NOTAS_VIS[] = { "SHOW_ALL", "HIDE_UNWATCHED_EPISODES", "HIDE_EPISODES", NULL };
+static const char *W_DET_OVERLAY[]      = { "BLUR", "ARTWORK", "NONE", NULL };
 static const char *W_CW[]        = { "card", "wide", "poster", NULL };
 static const char *W_CW_ORDEM[]  = { "default", "streaming_style", "split_upcoming", NULL };
 // `tmdb_language` chega da conta ja cortado na BASE ("pt", "en" — ver
@@ -4415,6 +4416,7 @@ static const char *const *literaisDe(int op) {
     case AJ_DESCOBRIR:  return W_DESCOBRIR;
     case AJ_NOTAS_HOME: return W_NOTAS;
     case AJ_DET_EP_NOTAS_VIS: return W_DET_EP_NOTAS_VIS;
+    case AJ_DET_EP_OVERLAY:   return W_DET_OVERLAY;
     // AJ_CW_FONTE NAO TEM LITERAIS DO WEB, e devolvia W_CW ("card", "wide",
     // "poster") — copia da linha de baixo. Nao mordia porque a chave e local
     // (cwFonteLocal nunca esta no blob) e somenteDesteAparelho a barra na
@@ -6562,6 +6564,10 @@ static int somenteDesteAparelho(int op) {
   // S132: visibilidade das notas nos episodios e do blob da conta
   // (detail_imdb_ratings_visibility, SHOW_ALL/HIDE_UNWATCHED_EPISODES/HIDE_EPISODES).
   if (op == AJ_DET_EP_NOTAS_VIS) return 0;
+  // S134/S131: chaves do layout_settings (detail_season_posters_enabled e
+  // episode_options_overlay_style). AJ_S_REVER segue local (nao esta em
+  // profileSettingsSyncFeature-trakt-settings.js), mas sem '-' para persistir.
+  if (op == AJ_DET_SEASON_POSTERS || op == AJ_DET_EP_OVERLAY) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif

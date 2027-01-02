@@ -258,6 +258,35 @@ int main(int argc, char **argv) {
             subido && strstr(subido, "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"HIDE_UNWATCHED_EPISODES\"}"),
             "S132 uploads HIDE_UNWATCHED_EPISODES literal to account blob");
       free(subido); valor[AJ_DET_EP_NOTAS_VIS] = 0; }
+    // S134/S131/T142: detail_season_posters_enabled, episode_options_overlay_style
+    // (BLUR/ARTWORK/NONE/unknown + upload), e simklRewatchMode local (nao sobe).
+    check(!ajustes_det_season_posters(), "S134 default false");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_season_posters_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_det_season_posters(), "S134 detail_season_posters_enabled true applies");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_season_posters_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_det_season_posters(), "S134 detail_season_posters_enabled false applies");
+    check(ajustes_det_ep_overlay() == 0, "S131 default BLUR");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"episode_options_overlay_style\":{\"type\":\"string\",\"value\":\"ARTWORK\"}}}}");
+    check(ajustes_det_ep_overlay() == 1, "S131 ARTWORK applies");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"episode_options_overlay_style\":{\"type\":\"string\",\"value\":\"none\"}}}}");
+    check(ajustes_det_ep_overlay() == 2, "S131 NONE applies (case-insensitive)");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"episode_options_overlay_style\":{\"type\":\"string\",\"value\":\"UNKNOWN_STYLE\"}}}}");
+    check(ajustes_det_ep_overlay() == 2, "S131 unknown overlay preserves current value");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      valor[AJ_DET_EP_OVERLAY] = 1;
+      check(ajustes_mesclar_blob("{\"features\":{\"layout_settings\":{"
+            "\"episode_options_overlay_style\":{\"type\":\"string\",\"value\":\"BLUR\"}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"episode_options_overlay_style\":{\"type\":\"string\",\"value\":\"ARTWORK\"}"),
+            "S131 uploads ARTWORK literal to account blob");
+      free(subido); valor[AJ_DET_EP_OVERLAY] = 0; }
+    check(somenteDesteAparelho(AJ_S_REVER) && !strcmp(CHAVE[AJ_S_REVER], "simklRewatchMode"),
+          "T142 simklRewatchMode persists locally without syncing to web account blob");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"
