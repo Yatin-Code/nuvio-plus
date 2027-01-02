@@ -100,6 +100,10 @@ void home_hero_rect(float *x, float *y, float *w, float *h);
 // duracao — cada um no seu ajuste, sem buraco (o que some fecha o espaco).
 // Separada do desenho para o teste da combinacao dos ajustes (tests/herometa.c).
 void hero_meta_linha(const CatItem *ci, char *dst, size_t n);
+// T267: que selos a linha secundaria do destaque mostra (0 nada, 1 so
+// classificacao, 2 so status, 3 os dois na mesma pilula). Ver home.c.
+int hero_selos_decidir(int classificacao, int status, int contHero,
+                       int seguirHero, int semLinhaSecundaria);
 // 1 com a pagina no topo (layout Dinamica), caindo a 0 ao rolar; 1 nos outros.
 float home_topo_fracao(void);
 // Layout Dinamica: as pastas (indices de col_folder) da fileira de colecao

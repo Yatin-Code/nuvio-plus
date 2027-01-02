@@ -392,33 +392,83 @@ float marca_rotulo(TxtEstilo est, const char *rotulo, FormatoMarca f, float x, f
 }
 
 // --- SELOS DE TEXTO ----------------------------------------------------------
+// A cor de um estilo, a mesma conta para o selo simples e para o duplo.
+static void badgeCores(BadgeEstilo estilo, float *fr, float *fg, float *fb,
+                       float *fa, int *c) {
+  *fr = 0.10f; *fg = 0.11f; *fb = 0.13f; *fa = 0.85f; *c = 235;
+  switch (estilo) {
+    case BADGE_APAGADO: *c = 170; break;
+    case BADGE_REALCE:
+      // 18 % da cor de realce sobre o painel escuro: le como "aceso" sem
+      // disputar com a linha em foco, que e realce cheio.
+      ajustes_acento(fr, fg, fb); *fa = 0.18f; break;
+    case BADGE_REALCE_CHEIO:
+      *c = (int)(ajustes_acento_tinta(fr, fg, fb) * 255.0f + 0.5f); *fa = 1.0f; break;
+    case BADGE_SOBRE_REALCE: {
+      float t = ajustes_acento_tinta(NULL, NULL, NULL);
+      *fr = *fg = *fb = t; *fa = 0.12f; *c = ajustes_tinta_foco2(); break; }
+    default: break;
+  }
+}
+
 float badge_largura(const char *texto) {
   TxtLinha l = txt_linha(TXT_CAPTION2, texto, 0, 0, 0, 255);
   return (float)l.w + BADGE_PADX * 2.0f;
 }
 float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, float a) {
-  float fr = 0.10f, fg = 0.11f, fb = 0.13f, fa = 0.85f;
-  int c = 235;
+  float fr, fg, fb, fa;
+  int c;
   TxtLinha l;
   GfxRect p;
-  switch (estilo) {
-    case BADGE_APAGADO: c = 170; break;
-    case BADGE_REALCE:
-      // 18 % da cor de realce sobre o painel escuro: le como "aceso" sem
-      // disputar com a linha em foco, que e realce cheio.
-      ajustes_acento(&fr, &fg, &fb); fa = 0.18f; break;
-    case BADGE_REALCE_CHEIO:
-      c = (int)(ajustes_acento_tinta(&fr, &fg, &fb) * 255.0f + 0.5f); fa = 1.0f; break;
-    case BADGE_SOBRE_REALCE: {
-      float t = ajustes_acento_tinta(NULL, NULL, NULL);
-      fr = fg = fb = t; fa = 0.12f; c = ajustes_tinta_foco2(); break; }
-    default: break;
-  }
+  badgeCores(estilo, &fr, &fg, &fb, &fa, &c);
   l = txt_linha(TXT_CAPTION2, texto, c, c, c, 255);
   p.x = x; p.y = y; p.w = (float)l.w + BADGE_PADX * 2.0f; p.h = BADGE_H;
   gfx_cor(p, 0.5f, fr, fg, fb, fa * a);
   txt_desenhar_alpha(l, x + BADGE_PADX, y + (BADGE_H - (float)l.h) * 0.5f, a);
   return p.w;
+}
+
+// --- SELO DUPLO DO DESTAQUE (T267) ------------------------------------------
+// O web junta classificacao e status num SO selo com um traço no meio:
+// home-modern-hero-badge-combined com .home-modern-hero-badge-divider (1 px
+// de largura, 14 px de altura no classic, gap 10 de cada lado; components-
+// 15.css). A caixa continua sendo a MESMA pilula do badge_desenhar — um selo
+// e sempre a mesma coisa — e o traço herda a tinta do texto meio apagada,
+// porque a caixa daqui e preenchida e nao contornada como a do web.
+#define BADGE_DIV_W  1.0f
+#define BADGE_DIV_H  14.0f
+#define BADGE_DIV_GAP 10.0f
+static float badgeDuploLarguraInterna(const char *a, const char *b) {
+  TxtLinha la = txt_linha(TXT_CAPTION2, a, 0, 0, 0, 255);
+  TxtLinha lb = txt_linha(TXT_CAPTION2, b, 0, 0, 0, 255);
+  return BADGE_PADX + (float)la.w + BADGE_DIV_GAP + BADGE_DIV_W +
+         BADGE_DIV_GAP + (float)lb.w + BADGE_PADX;
+}
+float badge_duplo_largura(const char *a, const char *b) {
+  return badgeDuploLarguraInterna(a, b);
+}
+float badge_duplo(float x, float y, const char *a, const char *b,
+                  BadgeEstilo estilo, float alpha) {
+  float fr, fg, fb, fa, w;
+  int c;
+  TxtLinha la, lb;
+  GfxRect p;
+  badgeCores(estilo, &fr, &fg, &fb, &fa, &c);
+  w = badgeDuploLarguraInterna(a, b);
+  la = txt_linha(TXT_CAPTION2, a, c, c, c, 255);
+  lb = txt_linha(TXT_CAPTION2, b, c, c, c, 255);
+  p.x = x; p.y = y; p.w = w; p.h = BADGE_H;
+  gfx_cor(p, 0.5f, fr, fg, fb, fa * alpha);
+  txt_desenhar_alpha(la, x + BADGE_PADX, y + (BADGE_H - (float)la.h) * 0.5f, alpha);
+  { float xd = x + BADGE_PADX + (float)la.w + BADGE_DIV_GAP;
+    gfx_cor((GfxRect){ xd, y + (BADGE_H - BADGE_DIV_H) * 0.5f, BADGE_DIV_W,
+                       BADGE_DIV_H },
+            0.0f, (float)c / 255.0f, (float)c / 255.0f, (float)c / 255.0f,
+            0.45f * alpha); }
+  txt_desenhar_alpha(lb, x + BADGE_PADX + (float)la.w + BADGE_DIV_GAP +
+                              BADGE_DIV_W + BADGE_DIV_GAP,
+                     y + (BADGE_H - (float)lb.h) * 0.5f, alpha);
+  return w;
 }
 static void notaTexto(char *dst, size_t n, int nota) {
   // Separador decimal pelo idioma: "8,4" em portugues, "8.4" em ingles — em

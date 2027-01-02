@@ -98,6 +98,12 @@ typedef enum {
 float badge_largura(const char *texto);
 // Desenha o selo com o canto superior esquerdo em (x, y) e devolve a largura.
 float badge_desenhar(float x, float y, const char *texto, BadgeEstilo estilo, float a);
+// SELO DUPLO do destaque (T267): classificacao + status na MESMA pilula, com
+// um traço de 1 px entre os dois — o combined badge do web
+// (home-modern-hero-badge-combined). Mesma caixa, mesmo estilo.
+float badge_duplo(float x, float y, const char *a, const char *b,
+                  BadgeEstilo estilo, float alpha);
+float badge_duplo_largura(const char *a, const char *b);
 // Marca do IMDb + nota (centesimos, "8,4" / "8.4" pelo idioma). `escuro` = a
 // nota em tinta escura (sobre superficie clara). 0 de largura com nota <= 0.
 float badge_imdb(float x, float y, int nota, int escuro, float a);

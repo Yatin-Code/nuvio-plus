@@ -23,6 +23,7 @@
 #endif
 #include "trakt.h"
 #include "simkl.h"
+#include "herostatus.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "catordem.h"
@@ -6138,6 +6139,23 @@ void hero_meta_linha(const CatItem *ci, char *dst, size_t n) {
     memcpy(dst, t, w + 1); }
 }
 
+// T267: o que a linha secundaria do destaque mostra de SELOS, dadas a
+// classificacao e o rotulo do status e as portas de visibilidade. O web monta
+// badges = [ageRatingBadge, statusBadge].filter(Boolean) e zera no heroi de
+// continuacao (build-hero-display-model.js:182; isContinueWatchingHero ->
+// []), e 1.4.9/grade nem tem linha secundaria. Dois selos combinam numa
+// pilula so ("VM14" + "USCITO", homeHeroBadges.test.mjs), um so fica no
+// badge normal, nenhum nao desenha nada. Devolve 0 = nada, 1 = so
+// classificacao, 2 = so status, 3 = os dois juntos.
+int hero_selos_decidir(int classificacao, int status, int contHero,
+                       int seguirHero, int semLinhaSecundaria) {
+  if (semLinhaSecundaria || contHero || seguirHero) return 0;
+  if (classificacao && status) return 3;
+  if (classificacao) return 1;
+  if (status) return 2;
+  return 0;
+}
+
 // 02.4 - 1.4.9 banner title: 52px text, never the bundled/TMDB logo.
 // Measured on the 1920x1080 official reference: x=215, text band y=303..370.
 #ifdef NV_TPK_NUVIO_HOME
@@ -6320,16 +6338,32 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   const char *selo = (ci && ci->classificacao[0] && !contHero && !seguirHero) ? ci->classificacao : NULL;
   char nota[8];
   nota[0] = 0;
-  int imdbRating = ci ? imdbnota_obter(ci->imdb, ci->nota, !strcmp(ci->tipo,"series")) : 0;
-  // "Mostrar notas no destaque" desligado: nem o selo, nem a nota na linha
-  // secundaria (nota[0] fica 0 e temSec nao conta com ela).
+  // T267: o rotulo do status da obra (ficha do TMDB; herostatus.h). O web poe
+  // no MESMO selo da classificacao e mostra os dois so FORA do heroi de
+  // continuacao (badges = [ageRatingBadge, statusBadge] com
+  // isContinueWatchingHero -> [], build-hero-display-model.js:182) — as
+  // portas do selo valem para o status tambem.
+  const int serieHero = ci && ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0;
+  char statusRot[64];
+  statusRot[0] = 0;
+  if (principal && ci && ci->imdb[0])
+    herostatus_pedir(ci->imdb, serieHero, ci->tmdb);
+  if (ci && ci->imdb[0] && !contHero && !seguirHero)
+    herostatus_obter(ci->imdb, serieHero, statusRot, sizeof statusRot);
+  int imdbRating = ci ? imdbnota_obter(ci->imdb, ci->nota, serieHero) : 0;
+  // "Mostrar notas no destaque" desligado: a NOTA some (o selo da
+  // classificacao fica, como no web — os badges nao dependem de
+  // showHomeRatings; nota[0] fica 0 e temSec nao conta com ela).
   if (ajustes_hero_notas() && imdbRating > 0) { snprintf(nota, sizeof nota, "%.1f", imdbRating / 10.0f); idioma_decimal_texto(nota, ajustes_idioma()); }
-  int temSec = (destaque[0] || selo || nota[0]);
+  int formaSelo = hero_selos_decidir(selo != NULL, statusRot[0] != 0,
+                                     contHero, seguirHero,
+                                     nuvioBanner || gridOficial());
+  int temSec = (destaque[0] || formaSelo || nota[0]);
   if (nuvioBanner || gridOficial()) {
     // The 1.4.9 hero has no second line at all: no "continue" label, no
     // certification badge and no IMDb chip under the title. Grid's
     // .home-hero-meta-secondary is also display:none (components-15.css).
-    destaque[0] = 0; selo = NULL; nota[0] = 0; temSec = 0;
+    destaque[0] = 0; selo = NULL; statusRot[0] = 0; nota[0] = 0; temSec = 0;
   }
 
   // "Mostrar sinopse no destaque" desligado: hSin fica 0 e o layout (heroCopyLayout)
@@ -6553,13 +6587,29 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
                          NV_FT_HERO_SEC * 0.04f);
       cx += 14.0f;
     }
-    if (selo) {
+    if (formaSelo == 3) {
+      // T267: os DOIS na mesma pilula, classificacao na frente e o traço no
+      // meio — o combined badge do web ("VM14" + "USCITO"). A caixa da
+      // sinopse corta do mesmo jeito que corta o selo simples.
+      float bw = badge_duplo_largura(selo, statusRot);
+      if (cx + bw <= x + sinW)
+        cx += badge_duplo(cx, ySec + (NV_LD_HERO_SEC - BADGE_H) * 0.5f,
+                          selo, statusRot, BADGE_NEUTRO, a) + 14.0f;
+    } else if (formaSelo == 1 && selo) {
       // O mesmo selo de 28 px da aba Salvos e do detalhe; classificacao nao
       // ganha uma caixa vermelha propria em cada superficie.
       float bw = badge_largura(selo);
       if (cx + bw <= x + sinW)
         cx += badge_desenhar(cx, ySec + (NV_LD_HERO_SEC - BADGE_H) * 0.5f,
                              selo, BADGE_NEUTRO, a) + 14.0f;
+    } else if (formaSelo == 2 && statusRot[0]) {
+      // So o status: selo proprio, o lone badge do web
+      // (homeHeroBadges.test.mjs: "a lone age rating keeps its normal badge",
+      // simetrico para o status).
+      float bw = badge_largura(statusRot);
+      if (cx + bw <= x + sinW)
+        cx += badge_desenhar(cx, ySec + (NV_LD_HERO_SEC - BADGE_H) * 0.5f,
+                             statusRot, BADGE_NEUTRO, a) + 14.0f;
     }
     if (nota[0] && imdbRating > 0) {
       float bw = badge_imdb_largura(imdbRating);
