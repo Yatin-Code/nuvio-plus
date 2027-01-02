@@ -749,6 +749,8 @@ int simkl_perfil_ler(const char *settings, const char *itens,
   return 1;
 }
 
+static void planoLer(const char *settings);   // definida junto do plano (T142)
+
 int simkl_perfil(PerfilDados *d) {
   char inicio[48], consulta[256], tk[300];
   unsigned long long credencial;
@@ -760,6 +762,7 @@ int simkl_perfil(PerfilDados *d) {
   credencial = simklauth_credencial_copiar(tk, sizeof tk);
   if (!tk[0]) return 0;
   settings = pedirComToken('G', "/users/settings", NULL, NULL, &st, tk);
+  if (st >= 200 && st < 300 && settings) planoLer(settings);   // T142: o plano vem junto
   if (st < 200 || st >= 300) { free(settings); settings = NULL; }
   localtime_r(&agora, &primeiro);
   primeiro.tm_mday = 1; primeiro.tm_hour = primeiro.tm_min = primeiro.tm_sec = 0; primeiro.tm_isdst = -1;
@@ -812,6 +815,9 @@ static int nPtw;
 static unsigned long assCw, assPtw;
 static char *corpoPlay, *corpoAssist, *corpoAssistAnime,
             *corpoPtwFilmes, *corpoPtwSeries, *corpoPtwAnime;
+// O PLANO da conta Simkl (T142/T243/S260): "pro"/"vip"/"free" do
+// /users/settings -> account.type. Ver simkl_plano() mais abaixo.
+static char planoConta[16];
 
 static char *copiaTxt(const char *s) {
   size_t n;
@@ -835,11 +841,71 @@ void simkl_esquecer(void) {
   __atomic_store_n(&listaEstado, SMK_OP_NENHUMA, __ATOMIC_RELEASE);
   nPlay = nProx = nPtw = 0;
   assCw = assPtw = 0;
+  planoConta[0] = 0;
   trocar(&corpoPlay, NULL); trocar(&corpoAssist, NULL);
   trocar(&corpoAssistAnime, NULL);
   trocar(&corpoPtwFilmes, NULL); trocar(&corpoPtwSeries, NULL);
   trocar(&corpoPtwAnime, NULL);
   pthread_mutex_unlock(&trava);
+}
+
+// --- PLANO DA CONTA (T142/T243/S260) -----------------------------------------
+// O web guarda o plano no estado do vinculo (SimklAuthStore.accountType) e
+// garante que ele esta carregado antes de decidir reverter
+// (ensurePlanLoaded, simklAuthService.js:266). Aqui o plano mora no cache de
+// listas e nasce do MESMO /users/settings que o perfil ja pede
+// (simkl_perfil): payload.account.type ("pro", "vip", "free"...).
+// O parse do /users/settings: payload.account.type. Publico para o teste
+// alimentar o corpo real (tests/simklrever.c). Resposta SEM conta (o web
+// grava accountType = payload?.account?.type || null): o cache limpa, para
+// nao decidir reverter com o plano de outra leitura.
+void simkl_plano_ler_json(const char *settings) {
+  const char *a, *af;
+  planoConta[0] = 0;
+  if (!settings || !objetoRaiz(settings, NULL, "account", &a, &af)) return;
+  js_texto_raiz_em(a, af, "type", planoConta, sizeof planoConta);
+}
+
+static void planoLer(const char *settings) { simkl_plano_ler_json(settings); }
+
+const char *simkl_plano(void) {
+  static char copia[16];
+  pthread_mutex_lock(&trava);
+  snprintf(copia, sizeof copia, "%s", planoConta);
+  pthread_mutex_unlock(&trava);
+  return copia;
+}
+
+void simkl_plano_definir(const char *plano) {
+  if (!plano || !*plano || strlen(plano) >= sizeof planoConta) return;
+  pthread_mutex_lock(&trava);
+  snprintf(planoConta, sizeof planoConta, "%s", plano);
+  pthread_mutex_unlock(&trava);
+}
+
+int simkl_plano_pode_rever(void) {
+  char copia[16];
+  pthread_mutex_lock(&trava);
+  snprintf(copia, sizeof copia, "%s", planoConta);
+  pthread_mutex_unlock(&trava);
+  // isSimklRewatchPlanEligible (simklRewatchMode.js:15): "pro" ou "vip".
+  return !strcasecmp(copia, "pro") || !strcasecmp(copia, "vip");
+}
+
+// ensurePlanLoaded (simklAuthService.js:266-272): com o plano em falta ou
+// fora do pro/vip, pede o /users/settings de novo (para pegar UPGRADE de
+// plano); com o plano elegivel em cache, nao gasta a viagem.
+int simkl_plano_garantir(void) {
+  char tk[300];
+  char *settings = NULL;
+  int st = 0;
+  if (simkl_plano_pode_rever()) return 1;
+  if (!simklauth_credencial_copiar(tk, sizeof tk) || !tk[0]) return 0;
+  settings = pedirComToken('G', "/users/settings", NULL, NULL, &st, tk);
+  memset(tk, 0, sizeof tk);
+  if (st >= 200 && st < 300 && settings) planoLer(settings);
+  free(settings);
+  return simkl_plano_pode_rever();
 }
 
 void simkl_abrir_sessao(void) { simkl_esquecer(); }

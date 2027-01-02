@@ -800,6 +800,13 @@ typedef enum {
   // layout_settings do oficial). Rola SO quando o texto nao cabe na caixa
   // (overflow-only). Padrao 1 em V_LIGA (Desligado). Append-only.
   AJ_HERO_ROLA,
+  // T142/T243/S260 (Forge, 2027-01-02): o modo de REVER do Simkl (o
+  // simklRewatchMode do web, traktSettingsStore.js:5-9, padrao "OFF").
+  // Desligado / Perguntar (o semi-automatico) / Automatico. O plano vem da
+  // conta Simkl (pro/vip — simkl.c). LOCAL por ora: a ponte com
+  // simkl_rewatch_mode do blob (string, nao numero) fica para o lote de
+  // sincronizacao, como a da stripSdh (S230/T071). Append-only.
+  AJ_S_REVER,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1130,6 +1137,9 @@ _Static_assert(AJ_CWF_AMBAS == 0 && AJ_CWF_CONTA == 1 && AJ_CWF_TRAKT == 2 &&
 // `continueWatchingSortMode`, normalizado em normalizeContinueWatchingSortMode.
 static const char *V_CW_ORDEM[]  = { "Padrão", "Estilo streaming", "Separar futuros" };
 static const char *V_RATINGS_FONTE[] = { "Off", "Trakt", "Simkl", "MDBList" };
+// O MODO DE REVERTER do Simkl (T142/T243/S260): o simklRewatchMode do web
+// (traktSettingsStore.js:5-9). O indice e o SIMKL_REVER_* de ajustes.h.
+static const char *V_S_REVER[]    = { "Desligado", "Perguntar", "Automático" };
 static const char *V_MDB_THRESHOLD[] = {
   "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%",
   "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%"
@@ -1619,6 +1629,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Fonte da biblioteca",        V_SALVOS, 3),
   ACAO("Trakt"),
   ACAO("Simkl"),
+  // T142/T243/S260: o modo de reverter do Simkl (o simklRewatchMode do web,
+  // padrao OFF; so plano pro/vip da conta).
+  ESC("Reverter no Simkl",          V_S_REVER, 2),
   ACAO("Sair da conta"),
   LER("Versão"),
   // A porta de saida para quem dispensou o cartao. Ele aparece UMA VEZ por
@@ -2370,6 +2383,7 @@ static const char *CHAVE[] = {
   "-profRestaurar",
   "-limparCwCache",
   "heroDescriptionAutoScrollEnabled",
+  "-simklRewatchMode",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3866,6 +3880,10 @@ int ajustes_mdblist_threshold(void) {
 }
 int ajustes_salvos_no_trakt(void)     { return ajustes_fonte_biblioteca() == AJ_SALVOS_TRAKT; }
 int ajustes_salvos_no_simkl(void)     { return ajustes_fonte_biblioteca() == AJ_SALVOS_SIMKL; }
+// T142/T243/S260: o modo de reverter do Simkl. 0 = Desligado (padrao do
+// oficial), 1 = Perguntar (o semi-automatico), 2 = Automatico. O plano da
+// conta (pro/vip) e a SEGUNDA porta — simkl.h.
+int ajustes_s_rever(void)             { return valor[AJ_S_REVER] < 0 || valor[AJ_S_REVER] > 2 ? 0 : valor[AJ_S_REVER]; }
 // Setter para o explicador de primeira vez (salvosintro.c), que faz esta
 // pergunta antes de a pessoa chegar em Ajustes. Grava na hora: quem respondeu e
 // desligou a TV nao deve ser perguntado de novo.
@@ -8790,6 +8808,7 @@ static const char *ajudaOpcaoBase(int op) {
 #endif
     case AJ_PS_CONTINUAR: return "Ligado, cada perfil mostra na escolha de perfil o cartão com o que ele estava assistindo. Desligado, a tela mostra só os perfis.";
     case AJ_HIST_CONTA: return "Ligado (padrão): o que você assiste neste perfil sobe para a conta Nuvio, com o progresso e os vistos. Desligado: nada disso é enviado à conta; o Trakt e o Simkl vinculados a este perfil continuam recebendo. Vale só para este perfil.";
+    case AJ_S_REVER: return "Marca de novo uma obra que você já terminou, como rewatch na sua conta Simkl. Desligado (padrão) não marca de novo. Perguntar avisa no fim do vídeo e você decide. Automático marca sem perguntar. Só conta com plano Pro ou VIP do Simkl.";
     case AJ_SOCIAL: return "Ligado (padrão): amigos, atividade deles e recomendações. Desligado: tudo isso some, com a fileira de amigos da Home, e o app para de falar com o serviço social. Salvos e Avisos continuam. Vale só para este perfil.";
     case AJ_DV_MKV: return "Arquivos MKV em Dolby Vision perfil 5 ou 8 tocam com o Dolby Vision ligado, em vez de HDR10. O áudio Dolby Digital e Dolby Digital Plus vai direto para a TV. Se a conexão não acompanhar, o vídeo continua em HDR10. Só em TVs LG com webOS 4 ou mais novo.";
     case AJ_DV7: return "Converte MKV Dolby Vision perfil 7 para 8.1. Mantém o vídeo base e os metadados dinâmicos; descarta a camada de melhoria, incluindo FEL. Vale para o próximo vídeo.";
@@ -9100,6 +9119,7 @@ static const char *beneficioProprio(int op) {
     case AJ_RESOLUCAO: return "Automática começa em 1080p e só usa 4K se a TV aguentar.";
     case AJ_PERFIL_PESQ: return "Deixa amigos acharem você pela busca.";
     case AJ_HIST_CONTA: return "O que você assiste neste perfil vai para a conta Nuvio.";
+    case AJ_S_REVER: return "Marca de novo obras já terminadas como rewatch no Simkl (plano Pro ou VIP).";
     case AJ_SOCIAL: return "Amigos, a atividade deles e recomendações.";
     case AJ_LIVETV_DIAG: return "Testa a rede, a conta e vários canais de uma vez.";
     case AJ_LIVETV_RES: return "Qual versão do canal entra primeiro: FHD, HD ou SD.";
@@ -11732,6 +11752,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL:
+    case AJ_S_REVER:
       return AJPV_RASTREIO;
     case AJ_VERSAO_I: case AJ_ATUALIZAR: case AJ_ENVIAR_LOG: case AJ_GUIA: case AJ_NOVIDADES20: case AJ_DICASCONTROLE: case AJ_APOIAR:
     case AJ_ENVIO_AUTO: case AJ_VER_REGISTRO: case AJ_LOG_REDE:

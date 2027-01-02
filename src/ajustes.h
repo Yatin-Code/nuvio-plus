@@ -454,6 +454,7 @@ int ajustes_ratings_fonte(void);
 int ajustes_mdblist_threshold(void); // 80..100, per profile
 // 1 = o "+" tambem publica no Plan to Watch do Simkl (#110).
 int   ajustes_salvos_no_simkl(void);
+int   ajustes_s_rever(void);         // T142: modo de reverter do Simkl (0 off, 1 perguntar, 2 automatico; web simklRewatchMode)
 // Os INDICES GRAVADOS de "Onde o + salva" (salvosDestino) e da fonte do
 // "Continuar assistindo" (cwFonteLocal). Sao contrato com o ajustes.txt de quem
 // ja usa o app: valor novo entra no fim, nunca no meio. tests/simkl_cw.sh

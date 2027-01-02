@@ -389,3 +389,4 @@
   0, /* S120: acao Restaurar padrão (profundidade), sem valor proprio */
   0, /* S010: acao Limpar cache do Continuar assistindo, sem valor proprio */
   1, /* T248: rolagem da sinopse do destaque (heroDescriptionAutoScrollEnabled): Desligado, padrao do oficial */
+  0, /* T142: modo de reverter do Simkl (simklRewatchMode): OFF, padrao do oficial */

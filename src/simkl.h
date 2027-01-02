@@ -188,4 +188,17 @@ void simkl_scrobble_drenar(unsigned ms);
 void simkl_esquecer(void);
 void simkl_abrir_sessao(void);
 
+// --- PLANO DA CONTA (T142/T243/S260) -----------------------------------------
+// O plano ("pro"/"vip"/"free"...) vem do /users/settings -> account.type, o
+// MESMO pedido que o perfil ja faz, e mora em cache ate simkl_esquecer().
+// Garantir pede de novo quando o cache nao e pro/vip (o ensurePlanLoaded do
+// web, para pegar upgrade de plano).
+const char *simkl_plano(void);
+void simkl_plano_definir(const char *plano);   // o fio do perfil publica
+int  simkl_plano_pode_rever(void);             // "pro" ou "vip"
+int  simkl_plano_garantir(void);               // busca quando falta; bloqueia
+// O parse do /users/settings (payload.account.type) — publico para o teste
+// com fixtures; o fio do perfil chama o mesmo caminho.
+void simkl_plano_ler_json(const char *settings);
+
 #endif

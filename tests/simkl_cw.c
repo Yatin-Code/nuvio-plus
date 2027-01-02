@@ -166,6 +166,9 @@ static void rota(const char *url, char *dst, size_t tam) {
 
 static int perfilRede, trocarNaResposta, perfilHistorySt = 200, libraryFailure;
 static const char *perfilHistoryBody = "{\"movies\":[],\"shows\":[],\"anime\":[]}";
+// T142: o plano vem no MESMO /users/settings (payload.account.type).
+static const char *perfilSettingsBody = "{\"user\":{\"name\":\"Identidade Simkl\"},"
+                                        "\"account\":{\"id\":7,\"type\":\"pro\"}}";
 
 char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   char r[64];
@@ -179,7 +182,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   }
   if (perfilRede && !strcmp(r, "/users/settings")) {
     if (trocarNaResposta == 1) { tokenAtual = "OUTRO-TOKEN-FALSO"; credGeracao++; }
-    return strdup("{\"user\":{\"name\":\"Identidade Simkl\"}}");
+    return strdup(perfilSettingsBody);
   }
   if (perfilRede && !strcmp(r, "/sync/all-items/all/all")) {
     assert(strstr(url, "include_all_episodes=original") && strstr(url, "episode_watched_at=yes"));
@@ -438,6 +441,20 @@ static void perfilRedeCasos(void) {
   PerfilDados d;
   perfilRede = 1;
   assert(simkl_perfil(&d) && !strcmp(d.nome, "Identidade Simkl"));
+  // T142: o plano da conta chegou com o perfil e esta em cache.
+  assert(!strcmp(simkl_plano(), "pro"));
+  assert(simkl_plano_pode_rever());
+  // free sai do cache (o logout/troca de perfil zera — simkl_esquecer).
+  simkl_esquecer();
+  assert(!simkl_plano()[0] && !simkl_plano_pode_rever());
+  // O parse do corpo inteiro, direto (fixture real do endpoint).
+  simkl_plano_ler_json("{\"account\":{\"type\":\"vip\"}}");
+  assert(simkl_plano_pode_rever());
+  simkl_plano_ler_json("{\"account\":{\"type\":\"free\"}}");
+  assert(!simkl_plano_pode_rever());
+  simkl_plano_ler_json("{\"user\":{}}");
+  assert(!simkl_plano()[0]);
+  simkl_plano_ler_json(NULL);
   perfilHistorySt = 500;
   assert(!simkl_perfil(&d));
   perfilHistorySt = 200; perfilHistoryBody = "<html>erro</html>";
