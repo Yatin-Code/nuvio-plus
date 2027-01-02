@@ -9,6 +9,9 @@
 // Duples do estado da home (merge do Codex): sem snapshot valido aqui, que e
 // o caso de um primeiro arranque — a remocao e o que este teste cobra.
 #include "../src/homeestado.h"
+// descoberta.c chama o porte de cartazes em GPU; sem GPU neste harness
+// (mesma razao do stub em tests/colfileiras.c e tests/cast_empty.c).
+int gpun_restrito(void) { return 0; }
 unsigned homeestado_geracao(void) { return 1; }
 unsigned recomenda_geracao(void) { return 1; }
 int homeestado_contexto_valido(void) { return 0; }
