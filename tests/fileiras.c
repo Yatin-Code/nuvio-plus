@@ -12,6 +12,7 @@
 #include "nvtmp.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Dubles: o teste nao sobe dados.c nem toca disco. O caminho devolve NULL de
@@ -1522,6 +1523,124 @@ int main(void) {
       usaArquivo = 0;
     } }
   puts("ok  #204: catalogo que nenhum addon declara sai antes de recusar o novo; escolha explicita fica");
+
+  // --- A LISTA DE CATALOGOS DO DESTAQUE (T272/S148, Forge 2027-01-02) --------
+  // Rodada/leitura/escrita: marcar duas, a ordem fica; desmarcar a do meio
+  // fecha o vao; limpar devolve aos modos do heroFonte.
+  fil_esquecer();
+  fil_definir_hero_fonte("");
+  {
+    const char *marcas[] = { "catA", "catC", "catB" };
+    char lidas[FIL_HEROCATS_MAX][FIL_CHAVE];
+    int n = 0, j;
+    fil_definir_hero_catalogos(marcas, 3);
+    n = fil_hero_catalogos(lidas, FIL_HEROCATS_MAX);
+    assert(n == 3);
+    assert(!strcmp(lidas[0], "catA") && !strcmp(lidas[1], "catC") &&
+           !strcmp(lidas[2], "catB"));
+    // Desmarcar a do meio (catC): as outras ficam, na ordem.
+    { const char *depois[] = { "catA", "catB" };
+      char lidas2[FIL_HEROCATS_MAX][FIL_CHAVE];
+      fil_definir_hero_catalogos(depois, 2);
+      n = fil_hero_catalogos(lidas2, FIL_HEROCATS_MAX);
+      assert(n == 2 && !strcmp(lidas2[0], "catA") && !strcmp(lidas2[1], "catB")); }
+    // Repetida na mesma chamada: entra uma vez so.
+    { const char *dup[] = { "catA", "catA" };
+      fil_definir_hero_catalogos(dup, 2);
+      assert(fil_hero_catalogos_n() == 1); }
+    // Chave vazia nao cria entrada (e a troca e SUBSTITUICAO: passar so ela
+    // substitui a lista por nenhuma).
+    { const char *vazia[] = { "" };
+      fil_definir_hero_catalogos(vazia, 1);
+      assert(fil_hero_catalogos_n() == 0); }
+    { const char *deNovo[] = { "catA" };
+      fil_definir_hero_catalogos(deNovo, 1);
+      assert(fil_hero_catalogos_n() == 1); }
+    // Teto: mais do que FIL_HEROCATS_MAX entra so ate o teto.
+    { const char *muitas[FIL_HEROCATS_MAX + 5];
+      char nome[16]; int j;
+      for (j = 0; j < FIL_HEROCATS_MAX + 5; j++) {
+        snprintf(nome, sizeof nome, "chave%d", j);
+        muitas[j] = strdup(nome);
+      }
+      fil_definir_hero_catalogos(muitas, FIL_HEROCATS_MAX + 5);
+      assert(fil_hero_catalogos_n() == FIL_HEROCATS_MAX);
+      for (j = 0; j < FIL_HEROCATS_MAX + 5; j++) free((void *)muitas[j]); }
+    // Limpar: a lista some e o modo do heroFonte ("" aqui) manda de novo.
+    fil_definir_hero_catalogos(NULL, 0);
+    assert(fil_hero_catalogos_n() == 0);
+  }
+  puts("ok  destaque: lista de catalogos marca, desmarca e limpa");
+
+  // MIGRACAO: arquivo do modelo ANTIGO com uma fileira escolhida acorda com a
+  // lista com ela dentro, uma vez so (a marca migracao heroCats grava).
+  fil_esquecer();
+  { FILE *arq = fopen(nvt("/fileirasui.txt"), "w");
+    char lidas[FIL_HEROCATS_MAX][FIL_CHAVE];
+    int n;
+    assert(arq);
+    fprintf(arq, "limite 7\nordem 1\n");
+    fprintf(arq, "hero catB\n");
+    fclose(arq);
+    usaArquivo = 1;
+    fil_teste_recarregar();
+    n = fil_hero_catalogos(lidas, FIL_HEROCATS_MAX);
+    assert(n == 1 && !strcmp(lidas[0], "catB"));
+    // O modo de sempre continua la (a lista vazia o usaria).
+    assert(!strcmp(fil_hero_fonte(), "catB"));
+    // A marca gravou: recarregar NAO roda a migracao de novo (e o arquivo
+    // agora tem a linha heroCats, que recarrega igual).
+    fil_teste_recarregar();
+    n = fil_hero_catalogos(lidas, FIL_HEROCATS_MAX);
+    assert(n == 1 && !strcmp(lidas[0], "catB")); }
+  puts("ok  destaque: a escolha unica antiga migrou para a lista, uma vez so");
+
+  // "" e "*" NAO migram (os modos de sempre ficam valendo com a lista vazia).
+  fil_esquecer();
+  { FILE *arq = fopen(nvt("/fileirasui.txt"), "w");
+    assert(arq);
+    fprintf(arq, "limite 7\nordem 1\nhero *\n");
+    fclose(arq);
+    usaArquivo = 1;
+    fil_teste_recarregar();
+    assert(fil_hero_catalogos_n() == 0);
+    assert(!strcmp(fil_hero_fonte(), "*")); }
+  fil_esquecer();
+  { FILE *arq = fopen(nvt("/fileirasui.txt"), "w");
+    assert(arq);
+    fprintf(arq, "limite 7\nordem 1\n");
+    fclose(arq);
+    usaArquivo = 1;
+    fil_teste_recarregar();
+    assert(fil_hero_catalogos_n() == 0);
+    assert(!fil_hero_fonte()[0]); }
+  puts("ok  destaque: automatico e sorteio ficam como estavam (lista vazia)");
+
+  // A LISTA E POR PERFIL (a isolacao que o Forge pediu): o perfil 2 nasce sem
+  // a lista do perfil 1.
+  fil_esquecer();
+  { FILE *arq;
+    char lidas[FIL_HEROCATS_MAX][FIL_CHAVE];
+    int n;
+    remove(nvt("/fileirasui-p1.txt"));
+    remove(nvt("/fileirasui-p2.txt"));
+    fil_definir_perfil(1);
+    arq = fopen(nvt("/fileirasui-p1.txt"), "w");
+    assert(arq);
+    fprintf(arq, "limite 7\nordem 1\nheroCats catA|catC\n");
+    fclose(arq);
+    usaArquivo = 1;
+    fil_teste_recarregar();
+    n = fil_hero_catalogos(lidas, FIL_HEROCATS_MAX);
+    assert(n == 2 && !strcmp(lidas[0], "catA") && !strcmp(lidas[1], "catC"));
+    fil_definir_perfil(2);
+    fil_teste_recarregar();
+    assert(fil_hero_catalogos_n() == 0);     // o perfil 2 nao herda
+    remove(nvt("/fileirasui-p1.txt"));
+    remove(nvt("/fileirasui-p2.txt"));
+    fil_definir_perfil(0);
+    usaArquivo = 0; }
+  puts("ok  destaque: a lista de catalogos e por perfil");
 
   puts("fileiras: tudo ok");
   return 0;

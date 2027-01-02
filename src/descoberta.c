@@ -5328,12 +5328,63 @@ static void *montar(void *u) {
       // fora da Home (ela esta engolida/oculta/na fila), entao a home nao a
       // desenha — so o destaque usa os titulos.
       heroAlimChave[0] = 0;
+      // T272/S148 (Forge 2027-01-02): a LISTA de catalogos do destaque pede
+      // as escolhidas que NAO viraram fileira da home — cada uma baixada so
+      // para alimentar o destaque, na ordem da lista, ate o teto de fileiras.
+      // A escolha unica de antes continua valendo com a lista vazia.
+      {
+        char heroSel[FIL_HEROCATS_MAX][FIL_CHAVE];
+        const int nHeroSel = fil_hero_catalogos(heroSel, FIL_HEROCATS_MAX);
+        int hsi;
+        for (hsi = 0; hsi < nHeroSel && nFil < CAT_FIL_MAX - (nContinuar ? 0 : 1) - 1; hsi++) {
+          const Decl *dhSel = NULL;
+          int q, ja = 0;
+          for (q = 0; q < nFil && !ja; q++) ja = !strcmp(fil[q].chave, heroSel[hsi]);
+          if (ja) continue;                       // ja e fileira da home
+          for (q = 0; q < nDecl && !dhSel; q++)
+            if (!strcmp(decls[q].chave, heroSel[hsi])) dhSel = &decls[q];
+          if (!dhSel || !dhSel->base[0]) continue;
+          if (!(fil_estado_chave(dhSel->chave) == FIL_FORA ||
+                fil_estado_chave(dhSel->chave) == FIL_NA_FILA))
+            continue;
+          {
+            static CatItem hItens[HOME_VISTOS_MAX];
+            int resp = 0, qtd = ajustes_itens_fileira(), got;
+            if (qtd > MAX_POR_FILEIRA) qtd = MAX_POR_FILEIRA;
+            got = lerCatalogoHome(dhSel->base, dhSel->tipo, dhSel->id, hItens,
+                                  HOME_VISTOS_MAX, qtd, dhSel->paginavel, &resp);
+            got = homeVistosLimitar(got, n, 0, homeVistosReserva());
+            printf("[desc] destaque: catalogo %s so para o destaque (%d titulo(s))\n",
+                   dhSel->titulo, got);
+            if (got > 0) {
+              GARANTE(got);
+              if (got <= cap - n) {
+                CatFileira *f = &fil[nFil++];
+                memset(f, 0, sizeof *f);
+                snprintf(f->chave,  sizeof f->chave,  "%s", dhSel->chave);
+                snprintf(f->titulo, sizeof f->titulo, "%s", dhSel->titulo);
+                snprintf(f->tipo,   sizeof f->tipo,   "%s", dhSel->tipo);
+                snprintf(f->base,   sizeof f->base,   "%s", dhSel->base);
+                snprintf(f->catId,  sizeof f->catId,  "%s", dhSel->id);
+                f->exigeExtraDiscover = dhSel->exigeExtraDiscover;
+                memcpy(lote + n, hItens, sizeof(CatItem) * (size_t)got);
+                f->ini = n; f->n = got;
+                n += got;
+                if (!heroAlimChave[0])
+                  snprintf(heroAlimChave, sizeof heroAlimChave, "%s", dhSel->chave);
+              }
+            }
+          }
+        }
+      }
       if (nFil < CAT_FIL_MAX - (nContinuar ? 0 : 1) - 1) {
         const char *hf = fil_hero_fonte();
         const Decl *dh = NULL;
         int temCat = 0, q, ja = 0;
         for (q = 0; q < nFil; q++) if (fil[q].base[0]) { temCat = 1; break; }
-        if (hf[0] && !(hf[0] == '*' && !hf[1])) {
+        // A LISTA manda (T272/S148): com ela nao vazia o modo unico fica de
+        // fora, para nao baixar a mesma escolha duas vezes.
+        if (hf[0] && !(hf[0] == '*' && !hf[1]) && !fil_hero_catalogos_n()) {
           for (q = 0; q < nFil && !ja; q++) ja = !strcmp(fil[q].chave, hf);
           if (!ja) for (q = 0; q < nDecl; q++)
             if (!strcmp(decls[q].chave, hf)) { dh = &decls[q]; break; }

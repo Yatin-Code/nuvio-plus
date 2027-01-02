@@ -10190,9 +10190,15 @@ static void hcMontar(void) {
   if (!hcFocavel(hcFoco)) hcFoco = 0;
 }
 static void hcAbrir(void) {
+  char sel[FIL_HEROCATS_MAX][FIL_CHAVE];
   const char *f = fil_hero_fonte();
-  int i;
+  int i, j, n = fil_hero_catalogos(sel, FIL_HEROCATS_MAX);
   hcAberta = 1; hcBusca[0] = 0; hcFoco = 0; hcMontar();
+  for (i = 0; i < hcN; i++) {
+    if (hcL[i].tipo != HC_CAT) continue;
+    for (j = 0; j < n; j++)
+      if (!strcmp(fil_chave(hcL[i].idx), sel[j])) { hcFoco = i; return; }
+  }
   for (i = 0; i < hcN; i++)
     if (hcL[i].tipo == HC_CAT && !strcmp(fil_chave(hcL[i].idx), f)) { hcFoco = i; break; }
 }
@@ -10204,10 +10210,34 @@ static void hcEscolher(int i) {
                       NULL, hcBusca[0] ? hcBusca : NULL);
     return;
   }
-  if (hcL[i].tipo == HC_FIXA) fil_definir_hero_fonte(hcL[i].idx ? "*" : "");
-  else fil_definir_hero_fonte(fil_chave(hcL[i].idx));
-  sync_proteger_ajustes_locais();
-  hcAberta = 0;
+  if (hcL[i].tipo == HC_FIXA) {
+    // Os modos de sempre (T272/S148): automatico ou sorteio, e a lista some —
+    // voltar a um modo limpa a escolha multipla.
+    fil_definir_hero_fonte(hcL[i].idx ? "*" : "");
+    fil_definir_hero_catalogos(NULL, 0);
+    sync_proteger_ajustes_locais();
+    hcAberta = 0;
+    return;
+  }
+  // MULTI-ESCOLHA (o dialogo do web): OK marca ou desmarca e a folha fica
+  // aberta — quem quer varios marca varios. A gravacao e a cada toque, como
+  // o dialogo do web aplica ao vivo.
+  {
+    char sel[FIL_HEROCATS_MAX][FIL_CHAVE];
+    const char *nova[1];
+    const char *chave = fil_chave(hcL[i].idx);
+    int n = fil_hero_catalogos(sel, FIL_HEROCATS_MAX), c, ja = -1;
+    for (c = 0; c < n; c++) if (!strcmp(sel[c], chave)) { ja = c; break; }
+    if (ja >= 0) {
+      for (c = ja; c < n - 1; c++) memcpy(sel[c], sel[c + 1], FIL_CHAVE);
+      n--;
+    } else if (n < FIL_HEROCATS_MAX) {
+      snprintf(sel[n++], FIL_CHAVE, "%s", chave);
+    } else return;                        // teto da lista: nada muda
+    for (c = 0; c < n; c++) nova[c] = sel[c];
+    fil_definir_hero_catalogos(nova, n);
+    sync_proteger_ajustes_locais();
+  }
 }
 static void hcEvento(SDL_Keycode k) {
   int p;

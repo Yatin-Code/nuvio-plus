@@ -190,6 +190,13 @@ const char *fil_origem_ajuda(int origem);
 // voltar, e apagar em silencio faria a preferencia sumir sem ninguem pedir.
 const char *fil_hero_fonte(void);
 void        fil_definir_hero_fonte(const char *chave);
+// A LISTA de catalogos escolhidos para o destaque (T272/S148, o
+// heroCatalogKeys do web; Forge 2027-01-02). Vazia = os modos do heroFonte
+// ("" automatico, "*" sorteio, chave = a fileira). A ordem e a da marcacao.
+#define FIL_HEROCATS_MAX 12
+int  fil_hero_catalogos(char (*chaves)[FIL_CHAVE], int max);
+int  fil_hero_catalogos_n(void);
+void fil_definir_hero_catalogos(const char *const *chaves, int n);
 
 // --- limite ------------------------------------------------------------------
 int  fil_limite(void);

@@ -1609,11 +1609,99 @@ static int heroSetCat, heroSetNFil;
 // quer dizer para quem esta no sofa.
 static unsigned heroSemente;
 
+// Definida mais abaixo (os acessores de arte); o conjunto do destaque precisa
+// dela antes.
+static const CatItem *cat_item_exato(int i);
+
 static void heroMontarSet(void) {
   const char *fonte = fil_hero_fonte();
   int total = nAcervoHero();
   int i;
   heroSetN = 0;
+  // A LISTA de catalogos escolhidos (T272/S148, Forge 2027-01-02). Nao vazia,
+  // ela manda: os candidatos vem SO das fileiras selecionadas — as visiveis na
+  // ordem da home primeiro, as publicadas fora da Home (engolidas por pasta,
+  // ocultas, o catalogo so do destaque do #327) depois — cada uma com a sua
+  // fatia dos dez lugares (o collectHeroCandidates do web: por fileira
+  // min(4, ceil(10/n)), sem repetir obra). Fileira selecionada sem dados
+  // ainda nao contribui com nada; NENHUMA com dados, NENHUM heroi — nao ha
+  // "substituto" de fileira de fora (o pickHeroItem do web com
+  // heroOnlyLoading).
+  {
+    char sel[FIL_HEROCATS_MAX][FIL_CHAVE];
+    int nSel = fil_hero_catalogos(sel, FIL_HEROCATS_MAX);
+    if (nSel > 0) {
+      int elegiveis = 0, marcas[FIL_HEROCATS_MAX];
+      // Primeira passada: quantas das escolhidas tem dados (fileira desenhada
+      // ou catalogo publicado), para a fatia de cada uma.
+      for (i = 0; i < nSel; i++) {
+        int f, achou = 0;
+        for (f = 0; f < nFileiras && !achou; f++)
+          if (!strcmp(fileiras[f].chave, sel[i]) && fileiras[f].n > 0) achou = 1;
+        for (f = 0; f < cat_n_fileiras() && !achou; f++) {
+          const CatFileira *cf = cat_fileira(f);
+          if (cf && !strcmp(cf->chave, sel[i]) && cf->n > 0) achou = 1;
+        }
+        marcas[i] = achou;
+        elegiveis += achou;
+      }
+      if (!elegiveis) return;               // carregando: nada substitui
+      { int porFileira = (HOME_HERO_LISTA + elegiveis - 1) / elegiveis; // ceil
+        if (porFileira < 1) porFileira = 1;
+        if (porFileira > 4) porFileira = 4; // o teto do web
+        for (i = 0; i < nSel && heroSetN < HOME_HERO_LISTA; i++) {
+          int pegos = 0;
+          if (!marcas[i]) continue;
+          // A fileira DESENHADA primeiro (a ordem da home); fora da Home, o
+          // catalogo publicado (#327 engole a escolhida so para o destaque).
+          { int f;
+            for (f = 0; f < nFileiras && pegos < porFileira &&
+                        heroSetN < HOME_HERO_LISTA; f++) {
+              int k;
+              if (strcmp(fileiras[f].chave, sel[i])) continue;
+              for (k = 0; k < fileiras[f].n && pegos < porFileira &&
+                          heroSetN < HOME_HERO_LISTA; k++) {
+                int idx = fileiraItemIndice(&fileiras[f], k), j;
+                const CatItem *it;
+                if (idx < 0 || idx >= cat_n()) continue;
+                it = cat_item_exato(idx);
+                if (!it || filmeVistoOculto(it)) continue;
+                // Sem obra repetida na lista (o dedup por id do web).
+                for (j = 0; j < heroSetN; j++)
+                  if (cat_item_exato(heroSet[j]) == it) break;
+                if (j < heroSetN) continue;
+                heroSet[heroSetN++] = idx;
+                pegos++;
+              }
+              break;                          // a fileira achada basta
+            }
+          }
+          if (pegos < porFileira) {
+            int f;
+            for (f = 0; f < cat_n_fileiras() && pegos < porFileira &&
+                        heroSetN < HOME_HERO_LISTA; f++) {
+              const CatFileira *cf = cat_fileira(f);
+              int k;
+              if (!cf || strcmp(cf->chave, sel[i])) continue;
+              for (k = 0; k < cf->n && pegos < porFileira &&
+                          heroSetN < HOME_HERO_LISTA; k++)
+                if (cf->ini + k >= 0 && cf->ini + k < cat_n() &&
+                    !filmeVistoOculto(cat_item(cf->ini + k))) {
+                  int j;
+                  for (j = 0; j < heroSetN; j++)
+                    if (heroSet[j] == cf->ini + k) break;
+                  if (j < heroSetN) continue;
+                  heroSet[heroSetN++] = cf->ini + k;
+                  pegos++;
+                }
+              break;
+            }
+          }
+        }
+      }
+      return;
+    }
+  }
   if (fonte[0] == '*' && !fonte[1]) {
     // Sorteio sem repeticao: embaralha os `total` indices por Fisher-Yates
     // parcial, usando so os HOME_HERO_LISTA primeiros passos.

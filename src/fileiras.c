@@ -108,6 +108,18 @@ static int   registroSujo;   // ver fil_gravar_registro
 // conta e este arquivo. Em ajustes.txt seria um texto solto que ninguem
 // revisita.
 static char  heroFonte[FIL_CHAVE];
+// T272/S148 (Forge, 2027-01-02): a lista de catalogos ESCOLHIDOS para o
+// destaque — o modelo do web (heroCatalogKeys, um VETOR de chaves), em vez do
+// modo unico do heroFonte. Vazia = os modos de sempre do heroFonte continuam
+// mandando ("" automatico, "*" sorteio, chave = a fileira). As chaves sao as
+// mesmas de fileira (<addonId>_<tipo>_<catalogoId>), nunca tem "|" nem espaco.
+// A MIGRACAO: quem tinha UMA fileira escolhida no heroFonte acorda com a lista
+// com ela dentro (uma vez so, marcada no arquivo), e os modos ""/"*" ficam
+// como estao. O perfil manda: o arquivo e por perfil.
+#define FIL_HEROCATS_MAX 12
+static char  heroCats[FIL_HEROCATS_MAX][FIL_CHAVE];
+static int   nHeroCats;
+static int   heroCatsMigrado;
 static char donoAuto[128];
 static unsigned revisao;
 // Lista COMPLETA e identificada da conta deste perfil. So em memoria: impede
@@ -329,6 +341,15 @@ static void gravar(void) {
   // valendo numa anterior (ela so nao ve o destaque) e vice-versa.
   if (heroFonte[0] && k < cap)
     k += (size_t)snprintf(txt + k, cap - k, "hero %s\n", heroFonte);
+  if (nHeroCats > 0 && k < cap) {
+    int c;
+    k += (size_t)snprintf(txt + k, cap - k, "heroCats ");
+    for (c = 0; c < nHeroCats && k < cap; c++)
+      k += (size_t)snprintf(txt + k, cap - k, "%s%s", c ? "|" : "", heroCats[c]);
+    if (k < cap) k += (size_t)snprintf(txt + k, cap - k, "\n");
+  }
+  if (heroCatsMigrado && k < cap)
+    k += (size_t)snprintf(txt + k, cap - k, "migracao heroCats\n");
   if (donoAuto[0] && k < cap)
     k += (size_t)snprintf(txt + k, cap - k, "conta_auto %s\n", donoAuto);
   for (i = 0; i < nLinhas && k < cap; i++)
@@ -374,6 +395,10 @@ static void carregar(void) {
   // pegou isso usa um arquivo de versao anterior, que e o mesmo caso: linha
   // ausente tem de significar "automatico", nunca "o que estava na memoria".
   heroFonte[0] = 0;
+  // A LISTA do destaque idem (T272/S148): perfil novo ou relido comeca do que
+  // esta NO ARQUIVO, nunca com o que o perfil anterior deixou na memoria.
+  nHeroCats = 0;
+  heroCatsMigrado = 0;
   if (!dados_caminho(caminho, sizeof caminho, arquivoDoPerfil())) return;
   f = fopen(caminho, "r");
   // Perfil sem arquivo proprio ainda: SO O PERFIL 1 comeca do arquivo antigo
@@ -401,6 +426,25 @@ static void carregar(void) {
       migrado197 = 1;
     } else if (!strncmp(buf, "hero ", 5)) {
       snprintf(heroFonte, sizeof heroFonte, "%s", buf + 5);
+    } else if (!strncmp(buf, "heroCats ", 9)) {
+      // A lista do destaque (T272/S148): chaves separadas por "|" na ordem em
+      // que foram marcadas. Linha cortada: o que coube, coube.
+      const char *p = buf + 9;
+      nHeroCats = 0;
+      while (*p && nHeroCats < FIL_HEROCATS_MAX) {
+        const char *fim = strchr(p, '|');
+        size_t n = fim ? (size_t)(fim - p) : strlen(p);
+        if (n == 0) break;
+        if (n >= FIL_CHAVE) n = FIL_CHAVE - 1;
+        memcpy(heroCats[nHeroCats], p, n);
+        heroCats[nHeroCats][n] = 0;
+        nHeroCats++;
+        if (!fim) break;
+        p = fim + 1;
+      }
+      heroCatsMigrado = 1;
+    } else if (!strcmp(buf, "migracao heroCats")) {
+      heroCatsMigrado = 1;
     } else if (!strncmp(buf, "conta_auto ", 11)) {
       snprintf(donoAuto, sizeof donoAuto, "%s", buf + 11);
     } else if (!strncmp(buf, "nova ", 5)) {
@@ -460,6 +504,19 @@ static void carregar(void) {
     }
   }
   fclose(f);
+  // MIGRACAO DA ESCOLHA UNICA (T272/S148, uma vez por perfil): quem tinha UMA
+  // fileira escolhida no heroFonte acorda com ela na lista nova; os modos
+  // "" e "*" (automatico/sorteio) nao migram — a lista vazia os preserva.
+  if (!heroCatsMigrado) {
+    heroCatsMigrado = 1;
+    if (heroFonte[0] && !(heroFonte[0] == '*' && !heroFonte[1])) {
+      snprintf(heroCats[0], FIL_CHAVE, "%s", heroFonte);
+      nHeroCats = 1;
+      printf("[fileiras] destaque: a fileira escolhida migrou para a lista (%s)\n",
+             heroFonte);
+    }
+    gravar();
+  }
   printf("[fileiras] escolha local: limite %d, %d fileira(s) conhecida(s)%s\n",
          limite, nLinhas, ordemLocal ? ", ordem propria" : "");
   fflush(stdout);
@@ -542,6 +599,50 @@ void fil_definir_hero_fonte(const char *chave) {
     snprintf(heroFonte, sizeof heroFonte, "%s", chave ? chave : "");
     gravar();
   }
+  pthread_mutex_unlock(&trava);
+}
+
+// A LISTA de catalogos do destaque (T272/S148). Vazia = os modos do heroFonte.
+// A ordem da lista e a ordem em que foram marcados (a da folha); o sorteio da
+// home respeita a ordem das fileiras, nao a da marcacao.
+int fil_hero_catalogos(char (*chaves)[FIL_CHAVE], int max) {
+  int n, i;
+  pthread_mutex_lock(&trava);
+  garantir();
+  n = nHeroCats < max ? nHeroCats : max;
+  for (i = 0; i < n; i++) memcpy(chaves[i], heroCats[i], FIL_CHAVE);
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
+int fil_hero_catalogos_n(void) {
+  int n;
+  pthread_mutex_lock(&trava);
+  garantir();
+  n = nHeroCats;
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
+// Marca/desmarca: a chave que ja esta na lista SAI (ultima posicao), a que nao
+// esta ENTRA no fim. Zero chaves limpa a lista (os modos do heroFonte voltam).
+void fil_definir_hero_catalogos(const char *const *chaves, int n) {
+  int i, w = 0, mudou = 0;
+  if (n > FIL_HEROCATS_MAX) n = FIL_HEROCATS_MAX;
+  pthread_mutex_lock(&trava);
+  garantir();
+  for (i = 0; chaves && i < n; i++) {
+    int c, ja = 0;
+    if (!chaves[i] || !chaves[i][0] || strlen(chaves[i]) >= FIL_CHAVE) continue;
+    for (c = 0; c < w; c++) if (!strcmp(heroCats[c], chaves[i])) { ja = 1; break; }
+    if (ja) continue;                       // repetida na chamada: ignora
+    if (w >= FIL_HEROCATS_MAX) break;
+    if (w >= nHeroCats || strcmp(heroCats[w], chaves[i])) mudou = 1;
+    memcpy(heroCats[w++], chaves[i], strlen(chaves[i]) + 1);
+  }
+  if (w != nHeroCats) mudou = 1;
+  nHeroCats = w;
+  if (mudou) gravar();
   pthread_mutex_unlock(&trava);
 }
 

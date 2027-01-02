@@ -1760,14 +1760,15 @@ static void desenhaFolhaHeroCat(void) {
   GfxRect m = { 460, 90, 1000, 900 };
   float topo, base, y, alvo, total = 0, yFoco = 0;
   const char *atual = fil_hero_fonte();
-  int i;
+  char sel[FIL_HEROCATS_MAX][FIL_CHAVE];
+  int i, j, nSel = fil_hero_catalogos(sel, FIL_HEROCATS_MAX);
   char sub[200];
   hcMontar();
   ponteiro_camada();
   ajVeuModal();
   ajCentraModal(&m);
   ajIlha(m, 36, 1, 1);
-  snprintf(sub, sizeof sub, "%s", i18n("Escolha de onde vêm os títulos do destaque. Busque pelo nome do catálogo ou do addon."));
+  snprintf(sub, sizeof sub, "%s", i18n("Marque um ou mais catálogos para o destaque. Busque pelo nome do catálogo ou do addon."));
   { char k[160];
     snprintf(k, sizeof k, "%s · %s", i18n("Ajustes"), i18n("Destaque"));
     topo = ajCabecalhoFolha(m, k, "Catálogos do destaque", sub, 0, 1); }
@@ -1821,7 +1822,13 @@ static void desenhaFolhaHeroCat(void) {
           snprintf(ap, sizeof ap, "%s%s%s", fil_linha_addon(ix), fil_linha_addon(ix)[0] && fil_linha_conteudo(ix)[0] ? " · " : "",
                    fil_linha_conteudo(ix));
           apoio = ap;
-          marcado = !strcmp(fil_chave(ix), atual);
+          // MULTI-ESCOLHA (T272/S148): o check e a PRESENCA na lista, nao a
+          // escolha unica. Os dois modos fixos continuam marcados so quando a
+          // lista esta vazia e o heroFonte e deles.
+          marcado = 0;
+          for (j = 0; j < nSel; j++)
+            if (!strcmp(fil_chave(ix), sel[j])) { marcado = 1; break; }
+          if (!nSel && atual[0]) marcado = 0;
           ajRosto(nome, r.x + 22, y + 16, 48, 14, 0.09f, 0.85f, TXT_ILHA_INICIAL);
         }
         { TxtLinha tl = t == HC_CAT ? txt_linha_corta(TXT_AJ_ROTULO, nome, AJ_TX, tw) : ajTxtC(TXT_AJ_ROTULO, nome, tw);
@@ -1835,8 +1842,18 @@ static void desenhaFolhaHeroCat(void) {
     y += h;
   }
   gfx_sem_recorte();
-  { AjDica d[2] = { { "OK", "Escolher" }, { "Voltar", "Fechar" } };
-    ajDicas(d, 2, m.x + 44, m.y + m.h - 36, m.w - 88, 1); }
+  { // A dica do OK diz o que o toque faz NA LINHA: marcar ou desmarcar; nos
+    // modos fixos, escolher.
+    const char *ok = "Escolher";
+    if (hcFoco < hcN && hcL[hcFoco].tipo == HC_CAT) {
+      int presente = 0, j;
+      for (j = 0; j < nSel; j++)
+        if (!strcmp(fil_chave(hcL[hcFoco].idx), sel[j])) { presente = 1; break; }
+      ok = presente ? "Desmarcar" : "Marcar";
+    }
+    { AjDica d[2] = { { "OK", ok }, { "Voltar", "Fechar" } };
+      ajDicas(d, 2, m.x + 44, m.y + m.h - 36, m.w - 88, 1); }
+  }
 }
 
 // "Ordem dos add-ons" (2.0.2): a lista na ordem do automatico, com as setas de
