@@ -840,6 +840,10 @@ typedef enum {
   // alwaysShowLandscapeClearlogo do web, layoutPreferences.js:36, padrao
   // falso = 1 em V_LIGA). Sincroniza via always_show_landscape_clearlogo.
   AJ_LANDSCAPE_CLEARLOGO,
+  // S165: selo de "na biblioteca" (bookmark) nos posteres quando o titulo
+  // esta salvo e nao esta assistido (watched check vence). Padrao true = 0 em
+  // V_LIGA (layoutPreferences.js:76). Sincroniza via show_library_badge.
+  AJ_SELO_BIBLIOTECA,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2082,6 +2086,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Comentários do Trakt nas fichas", V_LIGA, 2),
   // S115: alwaysShowLandscapeClearlogo (default desligado / false).
   ESC("Logo nos pôsteres horizontais", V_LIGA, 2),
+  // S165: showLibraryBadge (default ligado / true).
+  ESC("Selo de na biblioteca nos pôsteres", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2443,6 +2449,7 @@ static const char *CHAVE[] = {
   "detailImdbRatingsVisibility",
   "showMetaComments",
   "alwaysShowLandscapeClearlogo",
+  "showLibraryBadge",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3602,6 +3609,8 @@ unsigned ajustes_manter_video_ms(void) {
 }
 int ajustes_selo_visto(void) { return valor[AJ_SELO_VISTO] != 1; }
 int ajustes_selo_visto_modo(void) { return valor[AJ_SELO_VISTO] == 1 ? 0 : valor[AJ_SELO_VISTO] == 2 ? 2 : 1; }
+// S165: showLibraryBadge (default true = 0 em V_LIGA).
+int ajustes_selo_biblioteca(void) { return lig(AJ_SELO_BIBLIOTECA); }
 int ajustes_ocultar_filmes_vistos(void) { return lig(AJ_OCULTAR_FILMES_VISTOS); }
 int ajustes_bib_home(void) { return lig(AJ_BIB_HOME); }
 void ajustes_definir_ocultar_filmes_vistos(int ligado) {
@@ -6590,6 +6599,8 @@ static int somenteDesteAparelho(int op) {
   if (op == AJ_META_COMENTARIOS) return 0;
   // S115: always_show_landscape_clearlogo em layout_settings.
   if (op == AJ_LANDSCAPE_CLEARLOGO) return 0;
+  // S165: show_library_badge em layout_settings.
+  if (op == AJ_SELO_BIBLIOTECA) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8696,6 +8707,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_DESCOBRIR: return "Onde fica a tela Descobrir: junto da Busca, como item próprio na barra lateral, ou em lugar nenhum.";
     case AJ_BIB_HOME: return "Mostra na Tela inicial uma fileira com os títulos salvos na Biblioteca, logo abaixo de Continuar assistindo.";
     case AJ_SELO_VISTO: return "Marca no pôster dos títulos que você já assistiu: um ícone de check ou a palavra Assistido.";
+    case AJ_SELO_BIBLIOTECA: return "Mostra um marcador (bookmark) no pôster dos títulos salvos na sua Biblioteca. Quando o título já foi assistido, o selo de assistido prevalece.";
     case AJ_OCULTAR_FILMES_VISTOS: return "Oculta filmes já assistidos nas fileiras de descoberta. Busca e Biblioteca continuam mostrando todos. Vale para este perfil neste aparelho.";
     case AJ_ROTULOS: return "Escreve o nome do título abaixo do cartaz. A maior parte da arte já traz o nome impresso.";
     case AJ_ROTULOS_MODERNO: return "Escreve o nome do título abaixo do cartaz só no layout Moderna, que tem o seu próprio interruptor. Desligado de fábrica, como no app oficial: quem já usava a Moderna continua como estava.";
@@ -9230,6 +9242,7 @@ static const char *beneficioProprio(int op) {
     case AJ_LEMBRAR_PERFIL: return "Pula a escolha de perfil quando o último não tem PIN.";
     case AJ_DET_EPISODIO_ALEATORIO: return "Um episódio sorteado na página da série.";
     case AJ_SELO_VISTO: return "Um check no cartaz do que você já assistiu.";
+    case AJ_SELO_BIBLIOTECA: return "Um marcador no cartaz do que está salvo na Biblioteca.";
     case AJ_CW_ORDEM: return "Em que ordem a retomada mostra os títulos.";
     case AJ_CW_JANELA: return "Quantos dias de sementes do Trakt entram na retomada.";
     case AJ_FONTE_REGEX: return "Sobe ou exige fontes cujo nome casa com um padrão.";
@@ -11807,7 +11820,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_HERO_SINOPSE: case AJ_HERO_NOTAS: case AJ_HERO_ANO: case AJ_HERO_DURACAO:
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: case AJ_DESCOBRIR: case AJ_ROTULOS: case AJ_ROTULOS_MODERNO:
     case AJ_NOME_ADDON: case AJ_SUFIXO_TIPO: case AJ_OCULTAR_NLANC: case AJ_MURAL_TITULOS:
-    case AJ_NOTAS_HOME: case AJ_GRAD_CLASSICO: case AJ_SELO_VISTO: case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_TITULO_FIL:
+    case AJ_NOTAS_HOME: case AJ_GRAD_CLASSICO: case AJ_SELO_VISTO: case AJ_SELO_BIBLIOTECA: case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_TITULO_FIL:
 #ifdef NV_TPK_NUVIO_HOME
     case AJ_EXPERIENCIA:
 #endif

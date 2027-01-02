@@ -317,6 +317,21 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
       "\"always_show_landscape_clearlogo\":{\"type\":\"boolean\",\"value\":false}}}}");
     check(!ajustes_clearlogo_deitado(), "S115 always_show_landscape_clearlogo false restores default");
+    // S165: show_library_badge (default true = 0 em V_LIGA) syncs both ways.
+    check(ajustes_selo_biblioteca(), "S165 default showLibraryBadge is true");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"show_library_badge\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_selo_biblioteca(), "S165 show_library_badge false hides bookmark badge");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"layout_settings\":{"
+            "\"show_library_badge\":{\"type\":\"boolean\",\"value\":true}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"show_library_badge\":{\"type\":\"boolean\",\"value\":false}"),
+            "S165 uploads show_library_badge false to account blob");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"show_library_badge\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_selo_biblioteca(), "S165 show_library_badge true restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

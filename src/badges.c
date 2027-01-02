@@ -517,6 +517,20 @@ void badges_check_disco(float cx, float cy, float d, float a) {
   gfx_icone((GfxRect){ cx - ic * 0.5f, cy - ic * 0.5f, ic, ic }, "check", tinta, tinta, tinta, a);
 }
 
+// S165: selo "Na biblioteca" (bookmark) — mesmo disco/sombra do check, com o
+// icone aj_bookmark em branco sobre superficie escura translucida (para nao
+// confundir com o check de assistido).
+void badges_bookmark_disco(float cx, float cy, float d, float a) {
+  float ic = d * 0.56f;
+  gfx_rect((GfxRect){ cx - d * 0.5f - 1, cy - d * 0.5f + 2, d + 2, d + 2 }, 0, GFX_DISCO, 0, 0, 0, 0,
+           0, 0, 0, 0.30f * a);
+  gfx_rect((GfxRect){ cx - d * 0.5f - 2, cy - d * 0.5f - 2, d + 4, d + 4 }, 0, GFX_DISCO, 0, 0, 0, 0,
+           0.05f, 0.055f, 0.067f, 0.88f * a);
+  gfx_rect((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0, GFX_DISCO, 0, 0, 0, 0,
+           0.16f, 0.17f, 0.20f, 0.92f * a);
+  gfx_icone((GfxRect){ cx - ic * 0.5f, cy - ic * 0.5f, ic, ic }, "aj_bookmark", 0.96f, 0.97f, 0.99f, a);
+}
+
 // Diametro relativo ao cartao (26..40).
 static float checkDiametro(float w) {
   float d = w * 0.13f;
@@ -592,4 +606,26 @@ void badges_progresso(GfxRect card, float frac, float a) {
 // borda esquerda dele (o chip de amigos desvia).
 float badges_selo_visto(float px, float py, float w, float a) {
   return badges_check_cartao((GfxRect){ px, py, w, w * 1.5f }, 0, a);
+}
+
+// S165: bookmark no cartao `card` (mesma ancora do check de assistido).
+float badges_bookmark_cartao(GfxRect card, int redondo, float a) {
+  float d = checkDiametro(card.w), m = card.w * 0.06f;
+  float cx, cy;
+  if (m < 8.0f) m = 8.0f;
+  if (m > 14.0f) m = 14.0f;
+  if (redondo) {
+    float r = card.w * 0.5f;
+    cx = card.x + r + r * 0.7071f - d * 0.1f;
+    cy = card.y + r + r * 0.7071f - d * 0.1f;
+  } else {
+    cx = card.x + card.w - m - d * 0.5f;
+    cy = card.y + m + d * 0.5f;
+  }
+  badges_bookmark_disco(cx, cy, d, a);
+  return cx - d * 0.5f;
+}
+
+float badges_selo_biblioteca(float px, float py, float w, float a) {
+  return badges_bookmark_cartao((GfxRect){ px, py, w, w * 1.5f }, 0, a);
 }

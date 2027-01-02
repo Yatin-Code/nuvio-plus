@@ -9434,6 +9434,14 @@ static void desenhaChipAmigos(const CatItem *ci, float px, float py, float w, fl
   svd_amigos_chip(px + m, py + m, h, limiteX - 6.0f - (px + m), &at, a);
 }
 
+// S165 (layout:showLibraryBadge): membership lookup on active library source.
+static int itemNaBiblioteca(const CatItem *ci) {
+  if (!ci) return 0;
+  int fonte = ajustes_fonte_biblioteca();
+  if (ci->naLista && (ci->listaFontes & (1u << fonte))) return 1;
+  return ci->imdb[0] && cat_imdb_na_lista_na_fonte(ci->imdb, fonte);
+}
+
 // Fileira redonda: disco com anel de foco que segue a curva, foto cortada no alto
 // (o pacote do Xperience traz o nome assado nos ~20% de baixo; fora do disco) e
 // o nome centrado embaixo.
@@ -9452,6 +9460,7 @@ static void desenhaRedonda(const CatItem *ci, GLuint t, const char *caminho,
     gfx_tex_aspect_atual = 0.0f;
   }
   if (ci && ajustes_selo_visto() && cat_visto(ci)) badges_check_cartao(disco, 1, 1.0f);
+  else if (ci && ajustes_selo_biblioteca() && itemNaBiblioteca(ci)) badges_bookmark_cartao(disco, 1, 1.0f);
   if (ci && ci->titulo[0]) {
     TxtLinha tn = txt_linha_corta(TXT_CAPTION2, ci->titulo, 245, 246, 250, 255, d);
     txt_desenhar_alpha(tn, px + (d - tn.w) * 0.5f, py + d + NV_POSTER_COPY_PADT, 0.98f);
@@ -9758,9 +9767,11 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
           // ganhava o selo. Leitura O(1) por cartaz (hash em catalogo.c),
           // sem pedido de rede: o mapa ja veio no ciclo da descoberta.
           float limiteSelo = px + w;
-          if (cItem && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO &&
-              ajustes_selo_visto() && cat_visto(cItem)) {
-            limiteSelo = badges_selo_visto(px, py, w, 1.0f);
+          if (cItem && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO) {
+            if (ajustes_selo_visto() && cat_visto(cItem))
+              limiteSelo = badges_selo_visto(px, py, w, 1.0f);
+            else if (ajustes_selo_biblioteca() && itemNaBiblioteca(cItem))
+              limiteSelo = badges_selo_biblioteca(px, py, w, 1.0f);
           }
           if (cItem && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO)
             desenhaChipAmigos(cItem, px, py, w, limiteSelo, aArte);

@@ -3112,12 +3112,25 @@ static void themeHeader(float a,float x0) {
   }
 }
 
+// S165 (layout:showLibraryBadge): membership lookup on active library source.
+static int itemNaBiblioteca(const CatItem *it) {
+  if (!it) return 0;
+  int fonte = ajustes_fonte_biblioteca();
+  if (it->naLista && (it->listaFontes & (1u << fonte))) return 1;
+  if (it->imdb[0] && cat_imdb_na_lista_na_fonte(it->imdb, fonte)) return 1;
+  return fonte == AJ_SALVOS_LOCAL && it->imdb[0] && salvos_tem(it->imdb);
+}
+
 // ESTADO DO TITULO NO CARTAO (U4): o check unico do app (badges.c) quando visto,
-// senao a barra fina de "parou em". Serve a todas as exibicoes.
+// senao o selo de na biblioteca (S165) e a barra fina de "parou em".
 static void marcaEstado(GfxRect r, const CatItem *it, float a) {
   if (vistoItem(it)) {
     if (ajustes_selo_visto()) badges_check_cartao(r, 0, a);
-  } else if (it->progresso > 0) badges_progresso(r, it->progresso / 100.0f, a);
+  } else {
+    if (ajustes_selo_biblioteca() && itemNaBiblioteca(it))
+      badges_bookmark_cartao(r, 0, a);
+    if (it->progresso > 0) badges_progresso(r, it->progresso / 100.0f, a);
+  }
 }
 
 // LINHA DE ESTADO DA LINHA DO TEMPO (U5): "Visto em 12 mar 2024" (ultima vez que
@@ -3404,6 +3417,7 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
     // The official See All adds a badge only to watched titles. It has
     // no progress strips or rank numerals on catalog posters.
     if (vistoItem(it)) badges_check_cartao((GfxRect){cx, cy, w, h}, 0, ac);
+    else if (ajustes_selo_biblioteca() && itemNaBiblioteca(it)) badges_bookmark_cartao((GfxRect){cx, cy, w, h}, 0, ac);
     if (ajustes_rotulos_poster()) {
       TxtLinha label = txt_linha_corta(TXT_CALLOUT, it->titulo, 255, 255, 255, 255, w - 4.0f);
       txt_desenhar_alpha(label, cx + 2.0f, cy + h + 8.0f, ac);
@@ -3535,7 +3549,11 @@ static void sagaCard(int i, const CatItem *it, float cx, float cy, float w, floa
     l = txt_linha(TXT_TITULO2, nn, 246, 247, 250, 255);
     txt_desenhar_alpha(l, r.x + 20.0f, r.y + r.h - l.h - 14.0f, ac * 0.96f);
     if (visto) badges_check_cartao(r, 0, ac);
-    else if (it->progresso > 0) badges_progresso(r, it->progresso / 100.0f, ac); }
+    else {
+      if (ajustes_selo_biblioteca() && itemNaBiblioteca(it))
+        badges_bookmark_cartao(r, 0, ac);
+      if (it->progresso > 0) badges_progresso(r, it->progresso / 100.0f, ac);
+    } }
   snprintf(cap, sizeof cap, i18n("Capítulo %d"), i + 1);
   { TxtLinha e = txt_linha(TXT_MINI, cap, 170, 176, 188, 255);
     int c = sel ? 255 : 226;
