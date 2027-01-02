@@ -508,6 +508,26 @@ int main(int argc, char **argv) {
   assert(contapend_titulo("tt1", "movie", 1) == 0 && contapend_enviar() == 0);
   OK("deslogado: jornal nao registra nem envia");
 
+  // 10. T066: personal-server IDs (jf:/em:/px:) never enter account journal.
+  zerar();
+  logada = 1;
+  { const char *srvIds[] = {
+      "jf:12345678.0123456789abcdef0123456789abcdef",
+      "em:abcdef01.0123456789abcdef0123456789abcdef",
+      "px:deadbeef.0123456789abcdef0123456789abcdef",
+    };
+    VistoPar vp = {1, 1};
+    for (int i = 0; i < 3; i++) {
+      assert(contapend_episodios(srvIds[i], "series", &vp, 1, 1) == 0);
+      assert(contapend_titulo(srvIds[i], "movie", 1) == 0);
+      assert(contapend_lista(srvIds[i], "movie", "Local", "", 1) == 0);
+      assert(contapend_lista_status(srvIds[i], "movie", "Local", "", SALVOS_ASSISTINDO, agora + 10) == -1);
+      assert(contapend_gesto(srvIds[i], "movie", &vp, 1, 1, VISTO_CONTA | VISTO_TRAKT | VISTO_SIMKL, NULL, 0) == 0);
+    }
+    assert(contapend_pendentes() == 0);
+  }
+  OK("T066: ids de servidor pessoal (jf:/em:/px:) nunca entram no jornal da conta");
+
   fprintf(stderr, "contapend: tudo ok\n");
   return 0;
 }

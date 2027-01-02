@@ -2594,6 +2594,7 @@
   T("Informe este código a quem faz o app", "Dă acest cod celor care fac aplicația"),
   T("Inglês", "Engleză"),
   T("Iniciar diagnóstico", "Pornește diagnosticarea"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Instalat"),
   T("Instalado na sua conta", "Instalat în contul tău"),

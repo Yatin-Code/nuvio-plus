@@ -407,6 +407,16 @@ static void gravarCache(void) {
   cacheSujo = 0;
 }
 
+static int idAgendaValido(const char *s) {
+  size_t i;
+  if (!s || !s[0] || strlen(s) >= 24) return 0;
+  for (i = 0; s[i]; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c <= 0x20 || c >= 0x7f || c == '{' || c == '}' || c == '"' || c == '\'') return 0;
+  }
+  return 1;
+}
+
 static void lerCache(void) {
   char *s = dados_ler(arquivo("agenda"));
   const char *p;
@@ -416,7 +426,8 @@ static void lerCache(void) {
   while (*p && nCache < AG_CACHE_MAX) {
     AgReg r;
     char n[24];
-    const char *q = p;
+    const char *q = p, *nl = strchr(p, '\n'), *tab = strchr(p, '\t');
+    int temTab = tab && (!nl || tab < nl);
     memset(&r, 0, sizeof r);
     q = campo(q, r.imdb, sizeof r.imdb);
     q = campo(q, r.titulo, sizeof r.titulo);
@@ -436,7 +447,11 @@ static void lerCache(void) {
     q = campo(q, r.genero, sizeof r.genero);
     q = campo(q, r.fundo, sizeof r.fundo);
     (void)q;
-    if (r.imdb[0]) cache[nCache++] = r;
+    if (r.dataProx[0] && !ehIso(r.dataProx)) r.dataProx[0] = 0;
+    if (r.dataUlt[0] && !ehIso(r.dataUlt)) r.dataUlt[0] = 0;
+    if (temTab && idAgendaValido(r.imdb) &&
+        r.situacao >= AG_DESCONHECIDA && r.situacao <= AG_CANCELADA)
+      cache[nCache++] = r;
     while (*p && *p != '\n') p++;
     if (*p == '\n') p++;
   }
@@ -468,7 +483,8 @@ static void lerLembretes(void) {
   while (*p && nLembretes < AG_LEMB_MAX) {
     AgLembrete l;
     char n[16];
-    const char *q = p;
+    const char *q = p, *nl = strchr(p, '\n'), *tab = strchr(p, '\t');
+    int temTab = tab && (!nl || tab < nl);
     memset(&l, 0, sizeof l);
     q = campo(q, l.imdb, sizeof l.imdb);
     q = campo(q, l.data, sizeof l.data);
@@ -479,8 +495,9 @@ static void lerLembretes(void) {
     if (q) { q = campo(q, n, sizeof n); l.ultima = atoll(n); }
     if (q) q = campo(q, l.titulo, sizeof l.titulo);
     if (q) campo(q, l.poster, sizeof l.poster);
+    if (l.data[0] && !ehIso(l.data)) l.data[0] = 0;
     if (!ehIso(l.desde)) l.desde[0] = 0;
-    if (l.imdb[0]) lembretes[nLembretes++] = l;
+    if (temTab && idAgendaValido(l.imdb)) lembretes[nLembretes++] = l;
     while (*p && *p != '\n') p++;
     if (*p == '\n') p++;
   }

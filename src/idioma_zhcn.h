@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "把这个代码告诉应用的开发者"),
   T("Inglês", "英语"),
   T("Iniciar diagnóstico", "开始诊断"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "已安装"),
   T("Instalado na sua conta", "已安装到你的账号"),

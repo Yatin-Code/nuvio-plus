@@ -2594,6 +2594,7 @@
   { "Informe este código a quem faz o app", "Give this code to the app’s maker" },
   { "Inglês", "English" },
   { "Iniciar diagnóstico", "Start diagnostics" },
+  { "Iniciar sessão de reassistir no Simkl?", "Start a Simkl rewatch session?" },
   { "Insira o código de sincronização", "Insert sync code" },
   { "Instalado", "Installed" },
   { "Instalado na sua conta", "Installed on your account" },

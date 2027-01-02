@@ -261,15 +261,18 @@ int col_nome_tem(const char *groupId) {
 }
 int col_nome_editar(const char *groupId, const char *titulo) {
   char nome[COL_NOME_MAX];
-  int j, mudou = 0;
+  ColNomeLocal anterior;
+  int j, criou = 0, nAntes, mudou = 0;
   if (!chaveValida(groupId)) return 0;
   nomeLimpo(nome, sizeof nome, titulo);
   if (!nome[0]) return 0;
   pthread_mutex_lock(&colTrava);
   lerNomes();
+  nAntes = nNomesLocais;
   j = acharNomeLocal(groupId);
   if (j < 0) {
     if (nNomesLocais >= COL_NOMES_MAX) { pthread_mutex_unlock(&colTrava); return 0; }
+    criou = 1;
     j = nNomesLocais++;
     memset(&nomesLocais[j], 0, sizeof nomesLocais[j]);
     snprintf(nomesLocais[j].chave, sizeof nomesLocais[j].chave, "%s", groupId);
@@ -278,10 +281,18 @@ int col_nome_editar(const char *groupId, const char *titulo) {
         snprintf(nomesLocais[j].original, sizeof nomesLocais[j].original, "%s", PASTA(i).group);
         break;
       }
+  } else {
+    anterior = nomesLocais[j];
   }
   if (strcmp(nomesLocais[j].nome, nome)) {
     snprintf(nomesLocais[j].nome, sizeof nomesLocais[j].nome, "%s", nome);
     mudou = 1;
+  }
+  if (!gravarNomes()) {
+    if (criou) nNomesLocais = nAntes;
+    else nomesLocais[j] = anterior;
+    pthread_mutex_unlock(&colTrava);
+    return 0;
   }
   for (int i = 0; i < count; i++) {
     if (strcmp(PASTA(i).groupId, groupId)) continue;
@@ -293,29 +304,38 @@ int col_nome_editar(const char *groupId, const char *titulo) {
     }
   }
   if (mudou) revisao++;
-  gravarNomes();
   pthread_mutex_unlock(&colTrava);
   return 1;
 }
 int col_nome_restaurar(const char *groupId) {
-  int j, mudou = 0;
+  ColNomeLocal removido;
+  int j, nAntes, mudou = 0;
   if (!chaveValida(groupId)) return 0;
   pthread_mutex_lock(&colTrava);
   lerNomes();
   j = acharNomeLocal(groupId);
   if (j < 0) { pthread_mutex_unlock(&colTrava); return 0; }
-  for (int i = 0; i < count; i++) {
-    if (strcmp(PASTA(i).groupId, groupId)) continue;
-    if (nomesLocais[j].original[0] && strcmp(PASTA(i).group, nomesLocais[j].original)) {
-      snprintf(PASTA(i).group, sizeof PASTA(i).group, "%s", nomesLocais[j].original);
-      mudou = 1;
-    }
-  }
+  nAntes = nNomesLocais;
+  removido = nomesLocais[j];
   memmove(&nomesLocais[j], &nomesLocais[j + 1],
           sizeof nomesLocais[0] * (size_t)(nNomesLocais - j - 1));
   nNomesLocais--;
+  if (!gravarNomes()) {
+    memmove(&nomesLocais[j + 1], &nomesLocais[j],
+            sizeof nomesLocais[0] * (size_t)(nAntes - j - 1));
+    nomesLocais[j] = removido;
+    nNomesLocais = nAntes;
+    pthread_mutex_unlock(&colTrava);
+    return 0;
+  }
+  for (int i = 0; i < count; i++) {
+    if (strcmp(PASTA(i).groupId, groupId)) continue;
+    if (removido.original[0] && strcmp(PASTA(i).group, removido.original)) {
+      snprintf(PASTA(i).group, sizeof PASTA(i).group, "%s", removido.original);
+      mudou = 1;
+    }
+  }
   if (mudou) revisao++;
-  gravarNomes();
   pthread_mutex_unlock(&colTrava);
   return 1;
 }

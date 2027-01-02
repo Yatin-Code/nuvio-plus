@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Berikan kode ini ke pembuat aplikasi"),
   T("Inglês", "Inggris"),
   T("Iniciar diagnóstico", "Mulai diagnostik"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Terpasang"),
   T("Instalado na sua conta", "Terpasang di akunmu"),

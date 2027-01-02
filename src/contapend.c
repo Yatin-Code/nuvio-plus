@@ -1,6 +1,7 @@
 #include "arteurl.h"
 #include "contapend.h"
 #include "contacache.h"
+#include "jfid.h"
 #include "mdblistauth.h"
 #define NV_DUBLE_SESSAO
 #define NV_CONTAPEND_PRODUCER
@@ -326,6 +327,7 @@ int contapend_episodios(const char *imdb, const char *tipo,
   char id[24];
   int i, k = 0, perfil = perfis_ativo();
   long long ms = contapend_agora_ms();
+  if (jfid_e(imdb)) return 0;   // personal-server ids never sync to the account
   idVisto(imdb, id, sizeof id);
   if (!id[0] || !pares || n < 1 || perfil < 1 || !sessao_logada()) return 0;
   pthread_mutex_lock(&trava);
@@ -344,6 +346,7 @@ int contapend_episodios(const char *imdb, const char *tipo,
 int contapend_titulo(const char *imdb, const char *tipo, int visto) {
   char id[24];
   int k = 0, perfil = perfis_ativo();
+  if (jfid_e(imdb)) return 0;   // personal-server ids never sync to the account
   idVisto(imdb, id, sizeof id);
   if (!id[0] || perfil < 1 || !sessao_logada()) return 0;
   pthread_mutex_lock(&trava);
@@ -360,6 +363,7 @@ int contapend_lista(const char *imdb, const char *tipo, const char *nome,
                     const char *poster, int salvo) {
   char id[24];
   int k = 0, perfil = perfis_ativo();
+  if (jfid_e(imdb)) return 0;   // personal-server ids never sync to the account
   idLista(imdb, id, sizeof id);
   if (!id[0] || perfil < 1 || !sessao_logada()) return 0;
   pthread_mutex_lock(&trava);
@@ -379,6 +383,7 @@ static int listaStatusNoEscopo(const char *imdb, const char *tipo, const char *n
   int i, existed, nAntes;
   Ent anterior;
   if (!libstatus_nome(status) || statusMs <= 0 || perfil < 1 || !dono || !dono[0]) return -1;
+  if (jfid_e(imdb)) return -1;  // personal-server ids never sync to the account
   idLista(imdb, id, sizeof id);
   if (!id[0]) return -1;
   pthread_mutex_lock(&trava);
@@ -433,6 +438,7 @@ long long contapend_gesto(const char *imdb, const char *tipo, const VistoPar *pa
   char id[24], temps[160] = "";
   int i, k = 0, perfil = perfis_ativo();
   long long ms = contapend_agora_ms();
+  if (jfid_e(imdb)) return 0;   // personal-server ids never sync to the account
   idVisto(imdb, id, sizeof id);
   if (!id[0] || perfil < 1 || n < 0 || (n && !pares)) return 0;
   if (!sessao_logada() && !(destinos & (VISTO_TRAKT | VISTO_SIMKL))) return 0;

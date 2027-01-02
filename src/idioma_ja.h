@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "このコードをアプリの作者に伝えてください"),
   T("Inglês", "英語"),
   T("Iniciar diagnóstico", "診断を開始"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "インストール済み"),
   T("Instalado na sua conta", "アカウントにインストール済み"),

@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Δώστε αυτόν τον κωδικό σε όσους φτιάχνουν την εφαρμογή"),
   T("Inglês", "Αγγλικά"),
   T("Iniciar diagnóstico", "Έναρξη διάγνωσης"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Εγκαταστάθηκε"),
   T("Instalado na sua conta", "Εγκατεστημένο στον λογαριασμό σου"),

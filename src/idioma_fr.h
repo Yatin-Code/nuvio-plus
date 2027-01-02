@@ -2594,6 +2594,7 @@
   T("Informe este código a quem faz o app", "Donnez ce code à qui fait l’app"),
   T("Inglês", "Anglais"),
   T("Iniciar diagnóstico", "Lancer le diagnostic"),
+  T("Iniciar sessão de reassistir no Simkl?", "Démarrer une session de revisionnage sur Simkl ?"),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Installé"),
   T("Instalado na sua conta", "Installé sur votre compte"),

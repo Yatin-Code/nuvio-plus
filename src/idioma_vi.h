@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Gửi mã này cho người làm ứng dụng"),
   T("Inglês", "Tiếng Anh"),
   T("Iniciar diagnóstico", "Bắt đầu chẩn đoán"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Đã cài đặt"),
   T("Instalado na sua conta", "Đã cài trong tài khoản của bạn"),

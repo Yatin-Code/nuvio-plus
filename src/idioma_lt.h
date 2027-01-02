@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Pateikite šį kodą programos kūrėjams"),
   T("Inglês", "Anglų"),
   T("Iniciar diagnóstico", "Pradėti diagnostiką"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Įdiegta"),
   T("Instalado na sua conta", "Įdiegta jūsų paskyroje"),

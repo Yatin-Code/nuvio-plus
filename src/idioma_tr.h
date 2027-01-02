@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Bu kodu uygulamayı yapanlara iletin"),
   T("Inglês", "İngilizce"),
   T("Iniciar diagnóstico", "Tanılamayı başlat"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Yüklü"),
   T("Instalado na sua conta", "Hesabına yüklü"),

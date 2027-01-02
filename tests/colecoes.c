@@ -10,7 +10,7 @@ const char *addons_base_por_id(const char *id) { return id && !strcmp(id, "org.x
 // Persistencia dos nomes locais no teste: um arquivo por perfil, em memoria.
 // O nome real e colecoes-nomes-p<N>.txt; o perfil sai do proprio nome para o
 // teste provar o isolamento sem tocar em disco.
-static int perfilTeste = 1;
+static int perfilTeste = 1, falharGravar = 0;
 static char *nomesGravados[3];
 static char *formasGravadas[3], *locaisGravados[3];
 static int perfilDoArquivo(const char *nome) {
@@ -39,7 +39,7 @@ char *dados_ler(const char *nome) {
 int dados_gravar(const char *nome, const char *conteudo) {
   int p = perfilDoArquivo(nome), t = tipoDoArquivo(nome);
   char *novo;
-  if (!p || t < 0) return 0;
+  if (falharGravar || !p || t < 0) return 0;
   novo = strdup(conteudo ? conteudo : "");
   if (!novo) return 0;
   if (t == 0) { free(nomesGravados[p]); nomesGravados[p] = novo; }
@@ -399,7 +399,42 @@ int main(void) {
     assert(!col_nome_tem("c1"));
     assert(!col_nome_restaurar("c1"));
     assert(!nomesGravados[1] || !strstr(nomesGravados[1], "c1\t"));
-    puts("ok  nome local: aplica, sobrevive ao sync, isola por perfil, restaura o original"); }
+    // T108 rollback: falha em dados_gravar desfaz memoria e mantem revisao.
+    rev = col_revisao();
+    falharGravar = 1;
+    assert(!col_nome_editar("c1", "Nao deve gravar"));
+    falharGravar = 0;
+    assert(col_revisao() == rev);
+    assert(!col_nome_tem("c1"));
+    assert(!strcmp(col_folder(0)->group, "Streaming da conta"));
+    assert(!nomesGravados[1] || !strstr(nomesGravados[1], "Nao deve gravar"));
+    // Editar com sucesso -> falha ao restaurar desfaz remocao em memoria.
+    assert(col_nome_editar("c1", "Persistido"));
+    rev = col_revisao();
+    falharGravar = 1;
+    assert(!col_nome_restaurar("c1"));
+    falharGravar = 0;
+    assert(col_revisao() == rev);
+    assert(col_nome_tem("c1"));
+    assert(!strcmp(col_folder(0)->group, "Persistido"));
+    assert(nomesGravados[1] && strstr(nomesGravados[1], "c1\tPersistido"));
+    assert(col_nome_restaurar("c1"));
+    assert(!col_nome_tem("c1"));
+    // Limpeza apos "sign-out" (perfil 1 fora, perfil 2 nao afetado).
+    assert(col_nome_editar("c1", "Perfil 1"));
+    perfilTeste = 2;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaRenomeada) == 1);
+    assert(!col_nome_tem("c1"));
+    assert(col_nome_editar("c1", "Perfil 2"));
+    assert(nomesGravados[1] && strstr(nomesGravados[1], "Perfil 1"));
+    assert(nomesGravados[2] && strstr(nomesGravados[2], "Perfil 2"));
+    assert(col_nome_restaurar("c1"));
+    perfilTeste = 1;
+    col_esquecer_perfil();
+    assert(col_definir_json(contaRenomeada) == 1);
+    assert(col_nome_restaurar("c1"));
+    puts("ok  nome local: aplica, sobrevive ao sync, isola por perfil, restaura o original, rollback"); }
 
   { // Forma local do bloco (25): override por colecao vence a maioria da conta.
     const char *contaF =

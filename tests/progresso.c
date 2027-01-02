@@ -321,6 +321,18 @@ static void conteudoTorto(void) {
   puts("ok  conteudo torto: linhas boas sobrevivem e a loja se recupera");
 }
 
+static void servidorPessoalRecusado(void) {
+  ProgRegistro r[8];
+  zerar(NULL);
+  assert(!prog_gravar_local("jf:12345678.0123456789abcdef0123456789abcdef", 0, 0, 30, 120, 1));
+  assert(!prog_gravar_local("em:12345678.0123456789abcdef0123456789abcdef", 1, 1, 30, 120, 1));
+  assert(!prog_gravar_local("px:12345678.0123456789abcdef0123456789abcdef", 0, 0, 30, 120, 1));
+  assert(prog_ler(r, 8) == 0 && prog_pendentes(r, 8) == 0);
+  assert(prog_gravar_local("tt7770000", 0, 0, 30, 120, 1));
+  assert(prog_pendentes(r, 8) == 1);
+  puts("ok  T066: ids de servidor pessoal recusados no progresso sincronizavel");
+}
+
 int main(void) {
   prog_definir_relogio(relogio);
   chaveIgualAoWeb();
@@ -335,6 +347,7 @@ int main(void) {
   puxadoConcluidoCurtoEntra();
   limiteEscolheOsMaisNovos();
   conteudoTorto();
+  servidorPessoalRecusado();
   puts("progresso: tudo ok");
   return 0;
 }

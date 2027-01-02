@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "أعطِ هذا الرمز لمطور التطبيق"),
   T("Inglês", "الإنجليزية"),
   T("Iniciar diagnóstico", "بدء التشخيص"),
+  T("Iniciar sessão de reassistir no Simkl?", "هل تريد بدء جلسة إعادة مشاهدة على Simkl؟"),
   T("Insira o código de sincronização", "أدخل رمز المزامنة"),
   T("Instalado", "مثبّت"),
   T("Instalado na sua conta", "مثبّت في حسابك"),

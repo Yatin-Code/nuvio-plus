@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Oznámte tento kód tvorcom aplikácie"),
   T("Inglês", "Angličtina"),
   T("Iniciar diagnóstico", "Spustiť diagnostiku"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Nainštalované"),
   T("Instalado na sua conta", "Nainštalované vo vašom účte"),

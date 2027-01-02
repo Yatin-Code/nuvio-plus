@@ -2594,6 +2594,7 @@
   T("Informe este código a quem faz o app", "Сообщите этот код разработчикам приложения"),
   T("Inglês", "Английский"),
   T("Iniciar diagnóstico", "Начать диагностику"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Установлено"),
   T("Instalado na sua conta", "Установлено в вашей учётной записи"),

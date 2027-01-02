@@ -2595,6 +2595,7 @@
   T("Informe este código a quem faz o app", "Add meg ezt a kódot az alkalmazás készítőinek"),
   T("Inglês", "Angol"),
   T("Iniciar diagnóstico", "Diagnosztika indítása"),
+  T("Iniciar sessão de reassistir no Simkl?", ""),
   T("Insira o código de sincronização", ""),
   T("Instalado", "Telepítve"),
   T("Instalado na sua conta", "Telepítve a fiókodban"),
