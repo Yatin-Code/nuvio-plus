@@ -24,6 +24,7 @@
 #include "trakt.h"
 #include "simkl.h"
 #include "herostatus.h"
+#include "heroscroll.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "catordem.h"
@@ -497,6 +498,9 @@ static int heroAtual = 0, heroAnterior = 0;
 // Candidato a heroi e desde quando ele e o candidato. Ver NV_HERO_REPOUSO_MS.
 static int    heroPendente = 0;
 static Uint32 heroPendenteEm = 0;
+// T248: a ultima entrada na Home (o lastHomeInputAt do oficial) — pausa a
+// rolagem da sinopse do destaque por HS_QUIETO_MS. Carimbado no home_evento_.
+static Uint32 homeUltimaAcaoEm = 1;
 // ARTE JA ESCOLHIDA MAS AINDA NAO NO AR.
 //
 // O repouso de NV_HERO_REPOUSO_MS decide QUANDO trocar; isto decide SE ja da
@@ -3989,6 +3993,9 @@ static int home_dpad_repeat_pode(const SDL_Event *e) {
 static void home_evento_(const SDL_Event *e) {
   pedidoRelogio = 0;
   if (e->type == SDL_QUIT) { sair = 1; return; }
+  // T248: qualquer entrada na Home pausa a rolagem da sinopse do destaque
+  // (o lastHomeInputAt do oficial; HS_QUIETO_MS de silencio e ela recomeca).
+  homeUltimaAcaoEm = SDL_GetTicks();
 #ifdef NV_TPK_NUVIO_HOME
   if (cwMenuAberto && cwMenuTecla(e)) return;
 #endif
@@ -6195,6 +6202,54 @@ static TxtEstilo nuvioBannerTituloEstilo(void) { return TXT_TITULO1; }
 
 // Teto e topo do bloco da Vitrine da colecao (home_vitrine_texto); 0 = Home.
 static float vitTeto, vitTopoBloco;
+// T248/T249/S149: a rolagem da sinopse do destaque. UM estado (o destaque e
+// um) e a chave que decide quando o texto e a caixa mudaram. O relogio e o
+// de SDL (32 bits; as fases vivem menos de um minuto, a diferenca modular
+// basta); homeUltimaAcaoEm (declarado junto das teclas, la em cima) e a
+// ENTRADA recente que pausa, o lastHomeInputAt do oficial.
+static HeroRolaEstado heroRola;
+static char heroRolaImdb[24];
+static int heroRolaEstilo, heroRolaLinhas;
+static float heroRolaCaixa, heroRolaLarg, heroRolaAltura;
+
+// O passo da rolagem para QUEM DESENHA (as duas copias do destaque que tem
+// descricao: a moderna e a oficial classica; a Grade nem tem). Mede o bloco
+// inteiro e recomeca quando o titulo ou a caixa mudam, aplica as pausas
+// (entrada recente, trailer, overlay) e devolve 1 com o offset do quadro.
+// `ativo` = 0 nas copias de transicao: elas nao tocam no estado do destaque.
+static int heroRolaPasso(const CatItem *ci, TxtEstilo estilo, const char *sinopse,
+                         float caixaH, float larg, float entrelinha, int linhas,
+                         float *desloc, float *distancia, float *fadePx) {
+  unsigned agoraMs;
+  int pausado;
+  if (!ci || !ci->imdb[0]) return 0;
+  agoraMs = SDL_GetTicks();
+  pausado = homeUltimaAcaoEm && agoraMs - homeUltimaAcaoEm < HS_QUIETO_MS;
+  pausado = pausado || trailer_tocando() || detail_aberto() || player_aberto();
+  if (heroRolaImdb[0] != ci->imdb[0] || strcmp(heroRolaImdb, ci->imdb) != 0 ||
+      heroRolaEstilo != (int)estilo || heroRolaCaixa != caixaH ||
+      heroRolaLarg != larg || heroRolaLinhas != linhas) {
+    HeroRolaPlano plano;
+    snprintf(heroRolaImdb, sizeof heroRolaImdb, "%s", ci->imdb);
+    heroRolaEstilo = (int)estilo; heroRolaCaixa = caixaH;
+    heroRolaLarg = larg; heroRolaLinhas = linhas;
+    heroRolaAltura = txt_bloco_rola(estilo, sinopse, 255, 255, 255,
+                                    -1, 0, larg, entrelinha, 0.0f,
+                                    1e9f, 0.0f, 0.0f, 0.0f);
+    if (heroscroll_plano(heroRolaAltura, caixaH, entrelinha, &plano)) {
+      heroscroll_inicia(&heroRola, &plano, agoraMs);
+    } else {
+      heroscroll_para(&heroRola);
+    }
+  }
+  if (heroRola.fase == HS_PARADA) return 0;
+  if (pausado) heroscroll_pausa(&heroRola, agoraMs);
+  else if (heroRola.pausado) heroscroll_retoma(&heroRola, agoraMs);
+  *desloc = heroscroll_offset(&heroRola, agoraMs);
+  *distancia = heroRola.plano.distancia;
+  *fadePx = heroRola.plano.fadePx;
+  return 1;
+}
 #ifdef NV_TPK_NUVIO_HOME
 // A InterDisplay-Regular embarcada (TXT_G18R, 18px) e mais estreita que a
 // Inter oficial do navegador, entao a MESMA caixa quebra a sinopse uma linha
@@ -6212,7 +6267,8 @@ static float larguraSinopseClassicOficial(float larguraCss) {
   return classicoOficial() ? larguraCss / NV_NUVIO_CLASSIC_SIN_FATOR : larguraCss;
 }
 static void desenhaCopiaHomeOficial(const CatItem *ci, GLuint logo, const char *urlLogo,
-                                   float x, float base, float aTitulo, float aCopy) {
+                                   float x, float base, float aTitulo, float aCopy,
+                                   int principal) {
   if (!ci) return;
   // components-13.css e components-15.css: caixas 640/620 e padding 48.
   const float largura = classicoOficial() ? 544.0f : 524.0f, entrelinha = 27.9f;
@@ -6223,8 +6279,30 @@ static void desenhaCopiaHomeOficial(const CatItem *ci, GLuint logo, const char *
     float h = txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
                              -1, 0, larguraSin, entrelinha, 0, 4);
     y -= h;
-    txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
-                    x, y, larguraSin, entrelinha, 0.82f * aCopy, 4);
+    // T248/T249/S149: a MESMA rolagem da copia moderna — o node
+    // .home-hero-description do web classico rola do mesmo jeito. A Grade nem
+    // tem descricao (display:none), entao ai nao rola nada. A COPIA DE
+    // TRANSICAO (aTitulo/aCopy a caminho) desenha o corte parado.
+    int rolando = 0;
+    float desloc = 0.0f, distancia = 0.0f, fadePx = 0.0f;
+    if (principal && !gridOficial() && ajustes_hero_rolagem() &&
+        !ajustes_animacoes_reduzidas())
+      rolando = heroRolaPasso(ci, TXT_G18R, ci->sinopse, h, larguraSin,
+                              entrelinha, 4, &desloc, &distancia, &fadePx);
+    else if (principal) {
+      // Desligada (ou Grade, que nem tem descricao): para de vez.
+      heroscroll_para(&heroRola);
+      heroRolaImdb[0] = 0;
+    }
+    if (rolando) {
+      gfx_recorte(x, y, larguraSin, h);
+      txt_bloco_rola(TXT_G18R, ci->sinopse, 255, 255, 255, x, y, larguraSin,
+                     entrelinha, 0.82f * aCopy, h, desloc, fadePx, distancia);
+      gfx_sem_recorte();
+    } else {
+      txt_bloco_corta(TXT_G18R, ci->sinopse, 255, 255, 255,
+                      x, y, larguraSin, entrelinha, 0.82f * aCopy, 4);
+    }
     y -= 8.0f;
   }
   // O catalogo usa "Filme · Genero · Genero". A Grade mostra os generos
@@ -6373,6 +6451,9 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   float hSin = sinopse[0] ? txt_bloco_corta(estiloSinopse, sinopse, 255, 255, 255, -1, 0,
                                             sinW, sinEntrelinha, 0.0f, sinLinhas)
                           : 0.0f;
+  // A CAIXA da rolagem (T248): a altura do corte de sinLinhas, antes do
+  // respiro de uma linha que o layout reserva abaixo (la embaixo).
+  const float sinCaixaH = hSin;
 
   // Logo do titulo, ou o nome em texto quando nao ha logo
   // (.home-hero-title-text, 56/600 no modern — nao os 76 do TXT_TITULO1).
@@ -6414,7 +6495,8 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
 #ifdef NV_TPK_NUVIO_HOME
   if ((gridOficial() || classicoOficial()) && vitTeto <= 0.0f &&
       !heroCompactoTelefone() && !homeRetratoTelefone()) {
-    desenhaCopiaHomeOficial(ci, tlogo, urlLogo, x, base, aTexto * (1.0f - cin), aCopy);
+    desenhaCopiaHomeOficial(ci, tlogo, urlLogo, x, base, aTexto * (1.0f - cin), aCopy,
+                            principal);
     return 0.0f;
   }
 #endif
@@ -6619,9 +6701,39 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     }
   }
 
-  if (sinopse[0] && (!(heroCompactoTelefone() || vitTeto > 0.0f) || hSin > 0.0f) && aCopy > 0.004f)
-    txt_bloco_corta(estiloSinopse, sinopse, 255, 255, 255, x, ySin, sinW,
-                    sinEntrelinha, aCopy, sinLinhas);
+  if (sinopse[0] && (!(heroCompactoTelefone() || vitTeto > 0.0f) || hSin > 0.0f) && aCopy > 0.004f) {
+    // T248/T249/S149: com a rolagem ligada e o texto estourando a caixa, o
+    // bloco rola dentro do recorte, no passo do oficial (o AutoScrollingText:
+    // espera 6 s, rola no ritmo de leitura, pausa 4 s no fim, volta, ate tres
+    // voltas; pausa com entrada recente, trailer ou overlay). Sem estouro —
+    // ou desligada, com Animações reduzidas ou com o foco fora do destaque —
+    // a quebra de 2/4 linhas de sempre. A COPIA DE TRANSICAO (principal = 0)
+    // desenha o corte parado e nao toca no estado do destaque.
+    int rolando = 0;
+    float desloc = 0.0f, distancia = 0.0f, fadePx = 0.0f;
+    if (principal && ajustes_hero_rolagem() && !ajustes_animacoes_reduzidas())
+      rolando = heroRolaPasso(ci, estiloSinopse, sinopse, sinCaixaH, sinW,
+                              sinEntrelinha, sinLinhas,
+                              &desloc, &distancia, &fadePx);
+    else if (principal) {
+      // O ajuste desligou (ou Animações reduzidas): para e esquece o titulo,
+      // para a proxima ligada comecar do topo.
+      heroscroll_para(&heroRola);
+      heroRolaImdb[0] = 0;
+    }
+    if (rolando) {
+      // Rolando (ou na espera): recorte na caixa e o bloco inteiro, com as
+      // bordas esmaecendo — o bloco sem reticencias, como o node do oficial
+      // entra em modo autoscroll (a mascara substitui o "...").
+      gfx_recorte(x, ySin, sinW, sinCaixaH);
+      txt_bloco_rola(estiloSinopse, sinopse, 255, 255, 255, x, ySin, sinW,
+                     sinEntrelinha, aCopy, sinCaixaH, desloc, fadePx, distancia);
+      gfx_sem_recorte();
+    } else {
+      txt_bloco_corta(estiloSinopse, sinopse, 255, 255, 255, x, ySin, sinW,
+                      sinEntrelinha, aCopy, sinLinhas);
+    }
+  }
   return copy.action;
 }
 

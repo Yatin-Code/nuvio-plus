@@ -371,6 +371,17 @@ float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas);
 
+// O bloco INTEIRO (sem limite de linhas, sem reticencias) deslocado
+// verticalmente por `desloc` px, dentro da caixa [y, y+alturaVisivel): as
+// linhas fora da caixa nao saem e as das bordas esmaecem numa faixa de
+// `fadePx` (a mascara do AutoScrollingText do oficial; a rolagem da sinopse
+// do destaque, T248). A quebra de linha e a mesma do txt_bloco. Devolve a
+// altura TOTAL do bloco (a mesma com alpha = 0, que so mede).
+float txt_bloco_rola(TxtEstilo estilo, const char *s, int r, int g, int b,
+                     float x, float y, float larg, float leading,
+                     float alpha, float alturaVisivel, float desloc,
+                     float fadePx, float distancia);
+
 // Mesmo bloco, mas ALINHADO A DIREITA: cada linha termina em `xDir`. Os
 // creditos do canto inferior direito precisam disso — alinhados a esquerda,
 // eles ficam com a borda picotada contra a margem do cartao.

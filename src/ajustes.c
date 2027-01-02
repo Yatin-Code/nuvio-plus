@@ -794,6 +794,12 @@ typedef enum {
   // valor proprio. Em TODAS as plataformas: o "Limpar cache" do Android
   // acima apaga outro cache (arquivos baixados). Append-only.
   AJ_LIMPAR_CW,
+  // T248/T249/S149: a rolagem da sinopse grande do destaque (o web:
+  // heroDescriptionAutoScrollEnabled, layoutPreferences.js:25, padrao falso;
+  // a chave do blob e hero_description_auto_scroll_enabled na secao
+  // layout_settings do oficial). Rola SO quando o texto nao cabe na caixa
+  // (overflow-only). Padrao 1 em V_LIGA (Desligado). Append-only.
+  AJ_HERO_ROLA,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1878,6 +1884,10 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Endereço da curadoria"),
   ESC("Fundo da tela de abertura", V_ABERTURA_FUNDO, 3),   // local: aberturaFundoLocal (#508)
   ESC("Tamanho da sinopse", V_HERO_SINOPSE, 2),
+  // T248/T249/S149: rola a sinopse grande SO quando ela nao cabe na caixa
+  // (o AutoScrollingText do oficial; o "Rolar sinopse" do Layout do web,
+  // settingsLayoutMarkup.js:167). Desligada, a quebra de 2/4 linhas fica.
+  ESC("Rolar sinopse grande", V_LIGA, 2),   // layout: heroDescriptionAutoScrollEnabled
   ESC("Tamanho dos cards de episódio", V_EP_TAMANHO, 3), // local: epTamanhoLocal (#205)
   ESC("Pré-carregar vídeo", V_LIGA, 2),
 
@@ -2359,6 +2369,7 @@ static const char *CHAVE[] = {
   "-cartazRestaurar",
   "-profRestaurar",
   "-limparCwCache",
+  "heroDescriptionAutoScrollEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3758,6 +3769,9 @@ int ajustes_hero_ano(void)     { return lig(AJ_HERO_ANO); }
 int ajustes_hero_duracao(void) { return lig(AJ_HERO_DURACAO); }
 int ajustes_hero_cheio(void)          { return lig(AJ_HERO_CHEIO); }
 int ajustes_hero_sinopse_grande(void) { return valor[AJ_HERO_SINOPSE_TAM] == 1; }
+// T248/T249/S149: a rolagem da sinopse do destaque (o web:
+// heroDescriptionAutoScrollEnabled, padrao falso — Desligado de fabrica).
+int ajustes_hero_rolagem(void) { return lig(AJ_HERO_ROLA); }
 int ajustes_home_layout(void) {
 #ifdef NV_TPK_NUVIO_HOME
   // Modern and Classic map to the existing native layouts. Grid has its
@@ -8511,6 +8525,7 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_LANDSCAPE: return "Usa a arte deitada (16:9) no lugar do cartaz em pé nas fileiras que têm as duas.";
     case AJ_HERO_GENERO: return "Mostra ou esconde o gênero sob o logo do destaque e dos pôsteres grandes.";
     case AJ_HERO_SINOPSE: return "Mostra ou esconde a sinopse do destaque.";
+    case AJ_HERO_ROLA: return "Rola a sinopse grande do destaque quando ela não cabe na caixa, como o app oficial. Desligada, a sinopse fica cortada nas linhas de sempre.";
     case AJ_HERO_NOTAS: return "Mostra ou esconde a nota do IMDb no destaque.";
     case AJ_HERO_ANO: return "Mostra ou esconde o ano no destaque.";
     case AJ_HERO_DURACAO: return "Mostra ou esconde a duração no destaque.";
@@ -9075,6 +9090,7 @@ static const char *beneficioProprio(int op) {
     case AJ_HERO_FUNDO: return "De onde vem a arte grande do destaque e da página do título.";
     case AJ_HERO_GENERO: return "Mostra ou esconde o gênero sob o logo do destaque e dos pôsteres grandes.";
     case AJ_HERO_SINOPSE: return "Mostra ou esconde a sinopse do destaque.";
+    case AJ_HERO_ROLA: return "Rola a sinopse grande do destaque quando ela não cabe na caixa, como o app oficial. Desligada, a sinopse fica cortada nas linhas de sempre.";
     case AJ_HERO_NOTAS: return "Mostra ou esconde a nota do IMDb no destaque.";
     case AJ_HERO_ANO: return "Mostra ou esconde o ano no destaque.";
     case AJ_HERO_DURACAO: return "Mostra ou esconde a duração no destaque.";

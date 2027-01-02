@@ -11,6 +11,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_HERO_CATALOGOS: return "aj_layout-dashboard";
     case AJ_HERO_GENERO: return "aj_layout-dashboard";
     case AJ_HERO_SINOPSE: return "aj_layout-dashboard";
+    case AJ_HERO_ROLA: return "aj_layout-dashboard";
     case AJ_HERO_NOTAS: return "aj_layout-dashboard";
     case AJ_HERO_ANO: return "aj_layout-dashboard";
     case AJ_HERO_DURACAO: return "aj_layout-dashboard";

@@ -2395,6 +2395,102 @@ float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                         maxLinhas, 1);
 }
 
+// Uma linha da rolagem: so entra na caixa [boxTop, boxTop+alturaVisivel) e o
+// alfa segue a MASCARA do web (heroDescriptionAutoScroll.js setMask): a borda
+// de cima so esmaece quando o texto ja subiu (desloc > 0) e a de baixo so
+// quando ainda falta texto (distancia - desloc > 0), cada numa faixa de
+// fadePx. Em granularidade de linha, a banda e o leading (o passo do layout).
+static void rolaDesenhaLinha(TxtEstilo estilo, const char *linha, int r, int g,
+                             int b, float x, float yLinha, float boxTop,
+                             float alturaVisivel, float alpha, float fadePx,
+                             float desloc, float distancia, float leading) {
+  float q, tA, bA, aLinha;
+  TxtLinha l;
+  if (!(alpha > 0.0f) || !linha[0]) return;
+  // Fora da caixa (totalmente acima ou abaixo): nao desenha.
+  if (yLinha + leading <= boxTop || yLinha >= boxTop + alturaVisivel) return;
+  aLinha = alpha;
+  if (fadePx > 0.0f) {
+    q = yLinha - boxTop;
+    tA = desloc < fadePx ? desloc / fadePx : 1.0f;
+    if (tA > 0.0f) {
+      float cobre = q / fadePx; if (cobre > 1.0f) cobre = 1.0f;
+      aLinha *= (1.0f - tA) + tA * cobre;
+    }
+    bA = distancia - desloc < fadePx ? (distancia - desloc) / fadePx : 1.0f;
+    if (bA > 0.0f) {
+      float falta = (q + leading) - (alturaVisivel - fadePx);
+      if (falta > 0.0f) {
+        float cobre = falta / fadePx; if (cobre > 1.0f) cobre = 1.0f;
+        aLinha *= 1.0f - bA * cobre;
+      }
+    }
+  }
+  if (!(aLinha > 0.0f)) return;
+  l = txt_linha(estilo, linha, r, g, b, 255);
+  txt_desenhar_alpha(l, x, yLinha, aLinha);
+}
+
+// A rolagem do destaque (T248): a MESMA quebra do txt_bloco (o laco e igual
+// de proposito, como no txt_bloco_dir), so que desenha o bloco inteiro
+// deslocado por `desloc` e so as linhas que tocam a caixa, com o alfa das
+// bordas caindo numa faixa de `fadePx` — a mascara linear do web vira alfa
+// por linha, que e o que a rasterizacao daqui tem de granularidade.
+// `distancia` e o quanto o bloco sobe no total (conteudo - caixa, do plano).
+float txt_bloco_rola(TxtEstilo estilo, const char *s, int r, int g, int b,
+                     float x, float y, float larg, float leading,
+                     float alpha, float alturaVisivel, float desloc,
+                     float fadePx, float distancia) {
+  char linha[512]; linha[0] = 0;
+  float usado = 0.0f;
+  const char *p = s;
+  int espacoAntes = 1;
+  if (!s || !*s) return 0.0f;
+  s = i18n(s);
+  if (!s || !*s) return 0.0f;
+  p = s;
+  while (*p) {
+    const char *ini = p;
+    int quebra, espaco;
+    p += txt_token_tam(p);
+    size_t np = (size_t)(p - ini);
+    quebra = (*p == '\n');
+    espaco = (*p == ' ' || *p == '\n');
+    while (*p == ' ' || *p == '\n') { if (*p == '\n') quebra = 1; p++; }
+    char tentativa[512];
+    size_t nl = strlen(linha);
+    if (nl + np + 2 >= sizeof tentativa) break;
+    memcpy(tentativa, linha, nl);
+    if (nl && espacoAntes) tentativa[nl++] = ' ';
+    memcpy(tentativa + nl, ini, np);
+    tentativa[nl + np] = 0;
+    int mw = txt_largura(estilo, tentativa);
+    if (mw > larg && linha[0]) {
+      rolaDesenhaLinha(estilo, linha, r, g, b, x, y + usado - desloc, y,
+                       alturaVisivel, alpha, fadePx, desloc, distancia,
+                       leading);
+      usado += leading;
+      memcpy(linha, ini, np); linha[np] = 0;
+    } else {
+      memcpy(linha, tentativa, nl + np + 1);
+    }
+    if (quebra) {
+      rolaDesenhaLinha(estilo, linha, r, g, b, x, y + usado - desloc, y,
+                       alturaVisivel, alpha, fadePx, desloc, distancia,
+                       leading);
+      usado += leading;
+      linha[0] = 0;
+    }
+    espacoAntes = espaco;
+  }
+  if (linha[0]) {
+    rolaDesenhaLinha(estilo, linha, r, g, b, x, y + usado - desloc, y,
+                     alturaVisivel, alpha, fadePx, desloc, distancia, leading);
+    usado += leading;
+  }
+  return usado;
+}
+
 // Quebra igual a txt_bloco, mas posiciona cada linha pela BORDA DIREITA. A
 // duplicacao com txt_bloco e pequena e proposital: unificar as duas exigiria um
 // parametro de alinhamento em todas as chamadas, e so este caso precisa.
