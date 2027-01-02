@@ -278,6 +278,9 @@ static int    posVisSolto;   // 1 = ainda deslizando ate o alvo
 #define PLR_BUSCA_MOLA 18.0f // rad/s: assenta em ~300 ms depois da ultima tecla
 
 static int   aberto = 0, saindo = 0, pediuSair = 0;
+// S260: semi-automatic Simkl rewatch consent prompt (streamScreenMethods-10:163-214).
+static int   reverPrompt = 0, reverFoco = 1, reverPerguntado = 0;
+static char  reverId[64];
 static int   idx = 0;
 // UI-thread ownership of this exact player source/session.
 static unsigned fonteAcaoGeracao;
@@ -2146,6 +2149,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
   encolhe = 1.0f; encolheAlvo = 0.0f; encolheT = 0.0f; encolheEm = 0;
   posplay_fechar();   // titulo novo, painel do anterior nao vale mais
   reacao_fechar();
+  reverPrompt = 0; reverFoco = 1; reverPerguntado = 0; reverId[0] = 0;
+  simkl_rever_consentir("", -1);
   pgDesde = 0;
   epgIdx = -1;
   // Canal ao vivo nao tem classificacao por titulo: o id "cs:channel:..." nao
@@ -4643,6 +4648,23 @@ void player_evento(const SDL_Event *e) {
     if (r != DVT_EV_NADA) return;
   }
   if (reacao_evento(e, visivel)) return;
+  if (reverPrompt && e->type == SDL_KEYDOWN) {
+    SDL_Keycode kc = e->key.keysym.sym;
+    if (kc == SDLK_LEFT && reverFoco == 1) { reverFoco = 0; return; }
+    if (kc == SDLK_RIGHT && reverFoco == 0) { reverFoco = 1; return; }
+    if (kc == SDLK_AC_BACK || kc == SDLK_ESCAPE || kc == SDLK_BACKSPACE ||
+        kc == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      simkl_rever_consentir(reverId, 0);
+      reverPrompt = 0;
+      return;
+    }
+    if (kc == SDLK_RETURN || kc == SDLK_KP_ENTER || kc == SDLK_SPACE) {
+      simkl_rever_consentir(reverId, reverFoco == 1 ? 1 : 0);
+      reverPrompt = 0;
+      return;
+    }
+    return;
+  }
   { int r = posplay_evento(e);
     if (r) { if (r == 2) acordar(); return; } }
   if (!aberto || saindo || e->type != SDL_KEYDOWN) return;
@@ -5330,6 +5352,15 @@ void player_atualizar(float dt, Uint32 agora) {
           partesVirt(&sp, &sd, NULL);
           trakt_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0);
           simkl_scrobble(SCR_EV_TOCANDO, id, sp, sd, assistidoSeg, 0);
+          if (!reverPerguntado && sd > 0.0) {
+            reverPerguntado = 1;
+            if (simkl_rever_deve_perguntar(id, 100.0 * sp / sd,
+                                           (long long)time(NULL) * 1000LL)) {
+              snprintf(reverId, sizeof reverId, "%s", id);
+              reverPrompt = 1;
+              reverFoco = 1;
+            }
+          }
           if (mdblistscrobble_evento && sd > 0.0) {
             double c = credEfetivo();
             double ce = (c > 1.0 && c - sd <= intro_creditos_janela(sd)) ? 100.0 * c / sd : NAN;
@@ -7470,6 +7501,23 @@ void player_desenhar(Uint32 agora) {
       gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * entrada);
     }
     reacao_desenhar(agora, base); }
+  if (reverPrompt) {
+    float a = entrada > 0.01f ? entrada : 1.0f;
+    GfxRect ilha = { PLR_PAD_X, NV_VTELA_H - 300.0f, 960.0f, 188.0f };
+    float tx, ty, by, b0;
+    if (ilha.x + ilha.w > NV_VTELA_W - 40.0f) ilha.x = (NV_VTELA_W - ilha.w) * 0.5f;
+    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 440.0f, NV_TELA_W, 440.0f }, 0, GFX_VEU_BAIXO,
+             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.72f * a);
+    plrui_material_video(ilha, 36.0f, a);
+    tx = ilha.x + 32.0f; ty = ilha.y + 26.0f;
+    plrui_kicker(i18n("Você já terminou este título."), tx, ty, 243, 242, 239, a * 0.90f);
+    ty += 34.0f;
+    { TxtLinha l = txt_linha(TXT_ILHA_SUB, i18n("Iniciar sessão de reassistir no Simkl?"), 243, 242, 239, 175);
+      txt_desenhar_alpha(l, tx, ty, a); }
+    by = ilha.y + ilha.h - 26.0f - 60.0f;
+    b0 = plrui_botao_video(tx, by, i18n("Não"), NULL, reverFoco == 0 ? 1.0f : 0.0f, a);
+    plrui_botao_video(tx + b0 + 16.0f, by, i18n("Sim"), NULL, reverFoco == 1 ? 1.0f : 0.0f, a);
+  }
 
   // GUIA PARENTAL, canto superior esquerdo (.player-parental-guide).
   //

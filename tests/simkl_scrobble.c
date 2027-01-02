@@ -63,6 +63,17 @@ int dados_apagar(const char *nome) {
 int ajustes_cw_proximo(void) { return 1; }
 int ajustes_cw_minimo(void) { return 1; }
 int ajustes_cw_concluido(void) { return 90; }
+const char *metaprov_idioma(void) { return "en"; }
+char *rede_baixar_st_retry(const char *u, int s, const char *const *c, int *st, int *retry) {
+  (void)u; (void)s; (void)c;
+  if (st) *st = 0;
+  if (retry) *retry = 0;
+  return NULL;
+}
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  (void)p; r->erro = REDE_INDISPONIVEL; return 0;
+}
+void rede_resposta_limpar(RedeResposta *r) { (void)r; }
 // T142: o modo de reverter deste teste; o cenario reverNoStop() troca.
 static int sReverTeste;
 int ajustes_s_rever(void) { return sReverTeste; }
@@ -246,24 +257,46 @@ static void reverNoStop(void) {
   sReverTeste = 0;
   assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
   assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
-  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  assert(!strcmp(ultimaRota, "/scrobble/stop") && !strstr(ultimaUrl, "allow_rewatch=yes"));
   // Automatico com plano pro: o stop leva min_progress e allow_rewatch=yes.
   sReverTeste = 2;
   assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
   assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
-  assert(!strcmp(ultimaRota, "/scrobble/stop?min_progress=80&allow_rewatch=yes"));
+  assert(!strcmp(ultimaRota, "/scrobble/stop") &&
+         strstr(ultimaUrl, "/scrobble/stop?min_progress=80&allow_rewatch=yes&client_id="));
   // Semi-automatico SEM sessao de rewatch ativa e SEM o sim do prompt:
   // o stop sai sem a consulta (nada grava como rewatch).
   sReverTeste = 1;
   assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
   assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
-  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  assert(!strcmp(ultimaRota, "/scrobble/stop") && !strstr(ultimaUrl, "allow_rewatch=yes"));
+  // S260: semi-automatico COM consentimento recusado (0) segue sem consulta;
+  // COM consentimento aceito (1) para o MESMO id leva allow_rewatch=yes;
+  // para outro id ou apos reset nao vaza.
+  simkl_rever_consentir("tt1375666", 0);
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop") && !strstr(ultimaUrl, "allow_rewatch=yes"));
+  simkl_rever_consentir("tt1375666", 1);
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop") &&
+         strstr(ultimaUrl, "/scrobble/stop?min_progress=80&allow_rewatch=yes&client_id="));
+  assert(mandar(SCR_EV_TOCANDO, "tt9999999", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt9999999", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop") && !strstr(ultimaUrl, "allow_rewatch=yes"));
+  simkl_rever_consentir("", -1);
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop") && !strstr(ultimaUrl, "allow_rewatch=yes"));
+  // Sem acervo em cache, deve_perguntar nao bloqueia e devolve 0.
+  assert(!simkl_rever_deve_perguntar("tt1375666", 10.0, 1700000000000LL));
   // Plano free: nem no automatico.
   simkl_plano_definir("free");
   sReverTeste = 2;
   assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
   assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
-  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  assert(!strcmp(ultimaRota, "/scrobble/stop") && !strstr(ultimaUrl, "allow_rewatch=yes"));
   sReverTeste = 0;
   simkl_esquecer();
   OK("reverter: so stop com modo ligado e plano pro/vip leva a consulta");

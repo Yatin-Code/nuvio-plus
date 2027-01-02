@@ -848,6 +848,9 @@ static unsigned long assAcervo;
 // O PLANO da conta Simkl (T142/T243/S260): "pro"/"vip"/"free" do
 // /users/settings -> account.type. Ver simkl_plano() mais abaixo.
 static char planoConta[16];
+// S260/T142/T243: resposta do prompt semi-automatico na reproducao atual.
+static char reverConsentId[64];
+static int  reverConsentVal = -1;  // -1 nao perguntado, 0 recusou, 1 aceitou
 
 static char *copiaTxt(const char *s) {
   size_t n;
@@ -878,6 +881,8 @@ void simkl_esquecer(void) {
   assRever = 0;
   nOtimista = 0;
   planoConta[0] = 0;
+  reverConsentId[0] = 0;
+  reverConsentVal = -1;
   trocar(&corpoPlay, NULL); trocar(&corpoAssist, NULL);
   trocar(&corpoAssistAnime, NULL);
   trocar(&corpoPtwFilmes, NULL); trocar(&corpoPtwSeries, NULL);
@@ -895,6 +900,55 @@ void simkl_esquecer(void) {
 // alimentar o corpo real (tests/simklrever.c). Resposta SEM conta (o web
 // grava accountType = payload?.account?.type || null): o cache limpa, para
 // nao decidir reverter com o plano de outra leitura.
+void simkl_rever_consentir(const char *id, int consentiu) {
+  pthread_mutex_lock(&trava);
+  if (!id || !id[0] || consentiu < 0) {
+    reverConsentId[0] = 0;
+    reverConsentVal = -1;
+  } else {
+    snprintf(reverConsentId, sizeof reverConsentId, "%s", id);
+    reverConsentVal = consentiu ? 1 : 0;
+  }
+  pthread_mutex_unlock(&trava);
+}
+
+static int idScrobble(const char *id, int *t, int *e);
+
+int simkl_rever_deve_perguntar(const char *id, double pct, long long agoraMs) {
+  char base[24], *shows, *filmes, *anime, *rs, *ra;
+  int t = 0, e = 0, jaVista = 0, sessaoAtiva = 0, perguntar = 0;
+  long long marcaMs = 0;
+  if (!simkl_ativo() || !id || !idScrobble(id, &t, &e)) return 0;
+  if (ajustes_s_rever() != SR_SEMI_AUTOMATICO) return 0;
+  if (!simklrever_plano_elegivel(simkl_plano())) return 0;
+  if (!baseImdb(id, base, sizeof base)) return 0;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(reverConsentId, id) && reverConsentVal >= 0) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  shows = copiaTxt(corpoAcervoShows);
+  filmes = copiaTxt(corpoAcervoFilmes);
+  anime = copiaTxt(corpoAcervoAnime);
+  rs = copiaTxt(corpoReverShows);
+  ra = copiaTxt(corpoReverAnime);
+  pthread_mutex_unlock(&trava);
+  if (rs || ra) {
+    SimklReverRun runs[SR_RUNS_MAX];
+    const SimklReverRun *run = NULL;
+    int nRuns = simklrever_derivar(rs, ra, runs, SR_RUNS_MAX);
+    if (simklrever_run_de(runs, nRuns, base, &run) && run) sessaoAtiva = 1;
+  }
+  if (!sessaoAtiva && (shows || filmes || anime)) {
+    jaVista = simklrever_acervo(shows, filmes, anime, base, t, e, &marcaMs);
+    perguntar = simklrever_deve_perguntar(SR_SEMI_AUTOMATICO, simkl_plano(),
+                                          pct, SR_MIN_PROGRESS_PADRAO,
+                                          jaVista, marcaMs, agoraMs);
+  }
+  free(shows); free(filmes); free(anime); free(rs); free(ra);
+  return perguntar;
+}
+
 void simkl_plano_ler_json(const char *settings) {
   const char *a, *af;
   planoConta[0] = 0;
@@ -1829,14 +1883,27 @@ static void scrobbleEnviar(const ScrPedido *p) {
   scrobble_corpo(corpo, sizeof corpo, id, pct);
   // T142/T243/S260: o STOP grava como rewatch quando o modo e o plano deixam
   // (shouldRecordSimklRewatchOnStop) — a consulta leva min_progress e o
-  // allow_rewatch=yes, como o send() do simklScrobbleService. O limiar e o
-  // padrao do web (80; o fim real do conteudo entra no lote do player). A
-  // sessao de rewatch ATIVA e o sim do prompt chegam com os lotes da fila e
-  // do player — no semi-automatico nada grava sem eles.
+  // allow_rewatch=yes, como o send() do simklScrobbleService. No semi-automatico
+  // usa o sim do prompt (simkl_rever_consentir) e/ou sessao de rewatch ativa
+  // nos corpos em cache (sem travar travaScr).
   if (acao == SCR_STOP) {
-    int gravar = simklrever_gravar_no_stop(ajustes_s_rever(), simkl_plano(), 1,
-                                           pct, SR_MIN_PROGRESS_PADRAO, 1, 0, 0);
-    char consulta[48];
+    int sessaoAtiva = 0, consentiu = 0, gravar;
+    char base[24], *rs, *ra, consulta[48];
+    pthread_mutex_lock(&trava);
+    if (reverConsentVal == 1 && !strcmp(reverConsentId, id)) consentiu = 1;
+    rs = copiaTxt(corpoReverShows);
+    ra = copiaTxt(corpoReverAnime);
+    pthread_mutex_unlock(&trava);
+    if (baseImdb(id, base, sizeof base) && (rs || ra)) {
+      SimklReverRun runs[SR_RUNS_MAX];
+      const SimklReverRun *run = NULL;
+      int nRuns = simklrever_derivar(rs, ra, runs, SR_RUNS_MAX);
+      if (simklrever_run_de(runs, nRuns, base, &run) && run) sessaoAtiva = 1;
+    }
+    free(rs); free(ra);
+    gravar = simklrever_gravar_no_stop(ajustes_s_rever(), simkl_plano(), 1,
+                                       pct, SR_MIN_PROGRESS_PADRAO, 1,
+                                       sessaoAtiva, consentiu);
     if (gravar && simklrever_consulta_scrobble(SR_MIN_PROGRESS_PADRAO, 1,
                                                consulta, sizeof consulta))
       snprintf(caminho, sizeof caminho, "/scrobble/stop?%s", consulta);

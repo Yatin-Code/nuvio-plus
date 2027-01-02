@@ -208,5 +208,11 @@ int  simkl_plano_garantir(void);               // busca quando falta; bloqueia
 // O parse do /users/settings (payload.account.type) — publico para o teste
 // com fixtures; o fio do perfil chama o mesmo caminho.
 void simkl_plano_ler_json(const char *settings);
+// S260/T142/T243: consentimento do modo semi-automatico (simklRewatchMode =
+// SEMI_AUTOMATIC). `deve_perguntar` e nao-bloqueante (usa somente caches de
+// acervo/corridas ja carregados); `consentir` guarda -1 (limpar), 0 (nao) ou
+// 1 (sim) para a sessao atual e alimenta simklrever_gravar_no_stop().
+int  simkl_rever_deve_perguntar(const char *id, double pct, long long agoraMs);
+void simkl_rever_consentir(const char *id, int consentiu);
 
 #endif
