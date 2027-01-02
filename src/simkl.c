@@ -5,6 +5,7 @@
 #include "idirmaos.h"
 #include "perfisessao.h"
 #include "ajustes.h"
+#include "simklrever.h"
 #include "simklauth.h"
 #include "nuvem.h"
 #include "rede.h"
@@ -502,8 +503,12 @@ static char *pedirComToken(char metodo, const char *caminho, const char *consult
   if (!tk[0] || !nuvem_simkl_cliente()[0]) return NULL;
   nuvem_url_escapar(nuvem_simkl_cliente(), cid, sizeof cid);
   nuvem_url_escapar(nuvem_simkl_app()[0] ? nuvem_simkl_app() : "nuvio", nome, sizeof nome);
-  snprintf(url, sizeof url, "%s%s?client_id=%s&app-name=%s&app-version=1.0.1%s%s",
-           SMK_API, caminho, cid, nome, consulta ? "&" : "", consulta ? consulta : "");
+  // O caminho PODE ja trazer consulta propria (o stop de rewatch manda
+  // min_progress e allow_rewatch, T142): o separador dos parametros do app
+  // segue o que o caminho pediu, senao o Simkl recebe dois "?" numa URL.
+  snprintf(url, sizeof url, "%s%s%sclient_id=%s&app-name=%s&app-version=1.0.1%s%s",
+           SMK_API, caminho, strchr(caminho, '?') ? "&" : "?", cid, nome,
+           consulta ? "&" : "", consulta ? consulta : "");
   snprintf(aut, sizeof aut, "Authorization: Bearer %s", tk);
   cab[0] = aut;
   cab[1] = "Accept: application/json";
@@ -1378,7 +1383,7 @@ static void scrobbleEnviar(const ScrPedido *p) {
   int acao = p->acao;
   const char *id = p->id;
   double pct = p->pct;
-  char caminho[32], corpo[400], tk[400], *r;
+  char caminho[96], corpo[400], tk[400], *r;   // 96: o stop de rewatch leva a consulta (T142)
   int st = 0, ok, espera = 0;
   unsigned long long agora = agoraMs(), cred, ger, livre, ultimo;
   // A credencial sai copiada AGORA: o 401 e a janela de espera valem para ela,
@@ -1413,10 +1418,33 @@ static void scrobbleEnviar(const ScrPedido *p) {
     return;
   }
   scrobble_corpo(corpo, sizeof corpo, id, pct);
-  snprintf(caminho, sizeof caminho, "/scrobble/%s", scrobble_nome(acao));
+  // T142/T243/S260: o STOP grava como rewatch quando o modo e o plano deixam
+  // (shouldRecordSimklRewatchOnStop) — a consulta leva min_progress e o
+  // allow_rewatch=yes, como o send() do simklScrobbleService. O limiar e o
+  // padrao do web (80; o fim real do conteudo entra no lote do player). A
+  // sessao de rewatch ATIVA e o sim do prompt chegam com os lotes da fila e
+  // do player — no semi-automatico nada grava sem eles.
+  if (acao == SCR_STOP) {
+    int gravar = simklrever_gravar_no_stop(ajustes_s_rever(), simkl_plano(), 1,
+                                           pct, SR_MIN_PROGRESS_PADRAO, 1, 0, 0);
+    char consulta[48];
+    if (gravar && simklrever_consulta_scrobble(SR_MIN_PROGRESS_PADRAO, 1,
+                                               consulta, sizeof consulta))
+      snprintf(caminho, sizeof caminho, "/scrobble/stop?%s", consulta);
+    else
+      snprintf(caminho, sizeof caminho, "/scrobble/stop");
+  } else
+    snprintf(caminho, sizeof caminho, "/scrobble/%s", scrobble_nome(acao));
   r = pedirComToken('P', caminho, NULL, corpo, &st, tk);
   memset(tk, 0, sizeof tk);
   ok = (st >= 200 && st < 300) || st == 409;   // 409: ja registrado
+  // pro_required: a conta respondeu que o plano nao cobre rewatch — corrige o
+  // cache (o markPlanAsFree do web, simklAuthService.js:275).
+  if (r && js_tem(r, NULL, "rewatch_status")) {
+    char rv[24];
+    js_texto_raiz(r, "rewatch_status", rv, sizeof rv);
+    if (!strcasecmp(rv, "pro_required")) simkl_plano_definir("free");
+  }
   // O log NUNCA leva o token: so a rota, o titulo e o status.
   printf("[simkl] scrobble %s %s %.1f%% -> %s (HTTP %d)\n", scrobble_nome(acao), id, pct,
          ok ? "ok" : "falhou", st);

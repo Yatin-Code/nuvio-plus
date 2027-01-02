@@ -11,6 +11,7 @@
 // STDOUT E CAPTURADO e conferido no fim: o token nao pode aparecer no que o
 // modulo imprime. O progresso do proprio teste sai por stderr.
 #include "../src/simkl.h"
+#include "../src/traktscrobble.h"
 #include "nvtmp.h"
 #include "../src/ajustes.h"
 #include "../src/js.h"
@@ -49,6 +50,10 @@ static int proximoTeste = 1;
 int ajustes_cw_proximo(void) { return proximoTeste; }
 int ajustes_cw_minimo(void) { return 1; }
 int ajustes_cw_concluido(void) { return 90; }
+// T142: o modo de reverter do teste — 0 (Desligado) por padrao, o lote do
+// stop troca quando quer exercitar a gravacao.
+static int sReverTeste;
+int ajustes_s_rever(void) { return sReverTeste; }
 static const char *tokenAtual = "";
 const char *simklauth_token(void) { return tokenAtual; }
 int simklauth_invalidar_se(unsigned long long cred) { (void)cred; tokenAtual = ""; return 1; }
@@ -137,7 +142,7 @@ static const char *PTW_ANIME =
 static char atividades[200] = "{\"all\":\"2024-01-20T21:00:00Z\"}";
 static int batidas[9];   // activities, playback, watching, ptw filmes, ptw series,
                          // post, delete, outro, anime
-static char ultimaRota[64], ultimoCorpo[300], ultimaUrl[700];
+static char ultimaRota[128], ultimoCorpo[300], ultimaUrl[700];
 static int  semBearer, comApiKey;
 
 static void conferirCabecalhos(const char *url, const char *const *cab) {
@@ -156,10 +161,16 @@ static void conferirCabecalhos(const char *url, const char *const *cab) {
 
 static void rota(const char *url, char *dst, size_t tam) {
   const char *p = strstr(url, "api.simkl.com");
+  const char *app;
   size_t n;
   assert(p);
   p += strlen("api.simkl.com");
-  n = strcspn(p, "?");
+  // O corte e nos parametros DO APP (?client_id= ou &client_id= quando o
+  // caminho ja trouxe consulta propria — o stop de rewatch, T142): a consulta
+  // do caminho fica na rota registrada.
+  app = strstr(p, "?client_id=");
+  if (!app) app = strstr(p, "&client_id=");
+  n = app ? (size_t)(app - p) : strlen(p);
   if (n >= tam) n = tam - 1;
   memcpy(dst, p, n); dst[n] = 0;
 }
@@ -437,6 +448,47 @@ static void maisMenos(void) {
   OK("partial Simkl library is rejected instead of replacing complete membership");
 }
 
+// T142: o STOP leva a consulta de rewatch (min_progress + allow_rewatch=yes)
+// so com o modo ligado e o plano pro/vip — o send() do simklScrobbleService.
+// O envio corre em FIO (simkl_scrobble e sem bloqueio), entao cada assert
+// espera o fio esvaziar antes de ler a rota.
+static void esperaScr(void) {
+  int i;
+  for (i = 0; i < 400 && !simkl_scrobble_ocioso(); i++) usleep(5000);
+  usleep(20000);
+}
+static void reverNoStop(void) {
+  simkl_plano_definir("pro");
+  sReverTeste = 0;
+  assert(simkl_scrobble(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  esperaScr();
+  assert(simkl_scrobble(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  esperaScr();
+  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  sReverTeste = 2;
+  assert(simkl_scrobble(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  esperaScr();
+  assert(simkl_scrobble(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  esperaScr();
+  assert(!strcmp(ultimaRota, "/scrobble/stop?min_progress=80&allow_rewatch=yes"));
+  sReverTeste = 1;   // semi-automatico sem sessao ativa nem sim: sem consulta
+  assert(simkl_scrobble(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  esperaScr();
+  assert(simkl_scrobble(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  esperaScr();
+  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  simkl_plano_definir("free");
+  sReverTeste = 2;
+  assert(simkl_scrobble(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  esperaScr();
+  assert(simkl_scrobble(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  esperaScr();
+  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  sReverTeste = 0;
+  simkl_esquecer();
+  OK("reverter: o stop leva a consulta so com modo ligado e plano pro/vip");
+}
+
 static void perfilRedeCasos(void) {
   PerfilDados d;
   perfilRede = 1;
@@ -554,6 +606,7 @@ int main(int argc, char **argv) {
   perfilStats();
   perfilFalhas();
   perfilAnimeRanking();
+  reverNoStop();
   perfilRedeCasos();
   simkl_esquecer();
   assert(!simkl_na_plantowatch("tt2788316"));

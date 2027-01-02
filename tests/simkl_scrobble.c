@@ -63,6 +63,9 @@ int dados_apagar(const char *nome) {
 int ajustes_cw_proximo(void) { return 1; }
 int ajustes_cw_minimo(void) { return 1; }
 int ajustes_cw_concluido(void) { return 90; }
+// T142: o modo de reverter deste teste; o cenario reverNoStop() troca.
+static int sReverTeste;
+int ajustes_s_rever(void) { return sReverTeste; }
 static const char *tokenAtual = "";
 static int nInvalidar;
 static unsigned long long credGeracao = 1;
@@ -235,6 +238,35 @@ static void episodio(void) {
   assert(!strcmp(ultimaRota, "/scrobble/pause"));
   assert(strstr(ultimoCorpo, "\"progress\":50.00"));
   OK("episodio: show+season/number, stop a 100% e pause ao sair no meio");
+}
+
+static void reverNoStop(void) {
+  simkl_plano_definir("pro");
+  // Desligado: a rota e a de sempre, sem consulta.
+  sReverTeste = 0;
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  // Automatico com plano pro: o stop leva min_progress e allow_rewatch=yes.
+  sReverTeste = 2;
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop?min_progress=80&allow_rewatch=yes"));
+  // Semi-automatico SEM sessao de rewatch ativa e SEM o sim do prompt:
+  // o stop sai sem a consulta (nada grava como rewatch).
+  sReverTeste = 1;
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  // Plano free: nem no automatico.
+  simkl_plano_definir("free");
+  sReverTeste = 2;
+  assert(mandar(SCR_EV_TOCANDO, "tt1375666", 300, 3000, 300, 0) == SCR_START);
+  assert(mandar(SCR_EV_SAIU, "tt1375666", 3000, 3000, 3000, 1) == SCR_STOP);
+  assert(!strcmp(ultimaRota, "/scrobble/stop"));
+  sReverTeste = 0;
+  simkl_esquecer();
+  OK("reverter: so stop com modo ligado e plano pro/vip leva a consulta");
 }
 
 static void especial(void) {
@@ -588,6 +620,7 @@ int main(int argc, char **argv) {
     semVinculo();
     filme();
     episodio();
+    reverNoStop();
     especial();
     guardas();
     indevido();
