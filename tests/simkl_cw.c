@@ -241,6 +241,11 @@ char *rede_postar_st(const char *url, int s, const char *const *cab,
   snprintf(ultimoCorpo, sizeof ultimoCorpo, "%s", corpo ? corpo : "");
   batidas[5]++;
   *st = !strcmp(r, "/sync/add-to-list") ? 201 : 200;
+  // O history GRAVA o rewatch (o simklRewatchOutcome le added.episodes e o
+  // rewatch_status do primeiro status — a resposta real do endpoint).
+  if (!strncmp(r, "/sync/history", 13))   // a rota pode levar ?allow_rewatch=yes
+    return strdup("{\"added\":{\"movies\":0,\"episodes\":1},"
+                  "\"statuses\":[{\"response\":{\"rewatch_status\":\"active\"}}]}");
   return strdup("{\"added\":{},\"not_found\":{\"movies\":[],\"shows\":[]}}");
 }
 
@@ -516,6 +521,24 @@ static void corridas(void) {
   // A corrida e mais nova que o seed (S02E03 de 2024-01-20), entao o item
   // abre o episodio DELA — e ordena pela marca (a mais recente vem primeiro).
   assert(v[0].temporada == 2 && v[0].episodio == 7);
+  // O ADVANCE OTIMISTA (T142/T243): a marca GRAVADA do episodio S02E08 move a
+  // fila na hora — o item abre o episodio seguinte sem esperar a conta.
+  { VistoPar par = { 2, 8 };
+    SimklDestino d;
+    assert(simkl_destino_capturar(&d));
+    fprintf(stderr, "DBG mark rota=%.80s\n", ultimaRota);
+    assert(simkl_episodios_marcar_destino(&d, "tt11280740:2:8", &par, 1, 1));
+    fprintf(stderr, "DBG mark pos rota=%.80s\n", ultimaRota);
+    assert(strstr(ultimaRota, "/sync/history?allow_rewatch=yes")); }
+  // SEM esquecer no meio: o otimista e memoria do vinculo (o logout o solta,
+  // como o snapshot do web) — e e ele que mantem a fila no episodio novo
+  // sem esperar o ciclo da conta.
+  n = simkl_continuar(v, 12);
+  severance = 0;
+  for (i = 0; i < n; i++) severance += !strcmp(v[i].imdb, "tt11280740:2:8");
+  assert(severance == 1);         // o otimista mantem a fila no episodio novo
+  assert(v[0].temporada == 2 && v[0].episodio == 8);
+  // De volta ao padrao (modo desligado), a fila volta ao que a conta manda.
   simkl_plano_definir("");
   sReverTeste = 0;
   simkl_esquecer();

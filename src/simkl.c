@@ -763,6 +763,12 @@ int simkl_perfil_ler(const char *settings, const char *itens,
 }
 
 static void planoLer(const char *settings);   // definida junto do plano (T142)
+static void otimistaRegistrar(const char *conteudo, int temporada, int episodio,
+                              long long agoraMs);
+static void otimistaApanha(const SimklReverRun *runs, int n);
+static int resultadoParse(const char *corpo);
+static SimklReverRun otimista[SR_RUNS_MAX];
+static int nOtimista;
 
 int simkl_perfil(PerfilDados *d) {
   char inicio[48], consulta[256], tk[300];
@@ -870,6 +876,7 @@ void simkl_esquecer(void) {
   trocar(&corpoReverShows, NULL); trocar(&corpoReverAnime, NULL);
   assAcervo = 0;
   assRever = 0;
+  nOtimista = 0;
   planoConta[0] = 0;
   trocar(&corpoPlay, NULL); trocar(&corpoAssist, NULL);
   trocar(&corpoAssistAnime, NULL);
@@ -1008,6 +1015,24 @@ static void corridasPosicionar(CatItem *saida, int n, SmkPedido pedido) {
   pthread_mutex_unlock(&trava);
   nRuns = simklrever_derivar(shows, anime, runs, SR_RUNS_MAX);
   free(shows); free(anime);
+  // A FUSAO otimista (o mergeOptimisticRewatchRuns do web): o otimista
+  // VENCE o run da conta para a mesma obra; o otimista sem run na conta
+  // entra como corrida nova. Antes, a limpeza: o que a conta alcancou sai.
+  pthread_mutex_lock(&trava);
+  otimistaApanha(runs, nRuns);
+  pthread_mutex_unlock(&trava);
+  { int o;
+    for (o = 0; o < nOtimista && nRuns < SR_RUNS_MAX; o++) {
+      const SimklReverRun *conta = NULL;
+      int achei = -1, j;
+      if (simklrever_run_de(runs, nRuns, otimista[o].conteudo, &conta) && conta)
+        for (j = 0; j < nRuns; j++)
+          if (!strcmp(runs[j].conteudo, conta->conteudo) &&
+              runs[j].marcadoMs == conta->marcadoMs) { achei = j; break; }
+      if (achei >= 0) runs[achei] = otimista[o];
+      else runs[nRuns++] = otimista[o];
+    }
+  }
   if (!nRuns) return;
   printf("[simkl] rewatch: %d corrida(s) ativa(s)\n", nRuns);
   for (i = 0; i < n; i++) {
@@ -1259,9 +1284,12 @@ int simkl_lista_estado(void) { return __atomic_load_n(&listaEstado, __ATOMIC_ACQ
 // objetos que o servidor nao resolveu. Um `"ids"` dentro dele e titulo que o
 // Simkl nao achou pelo imdb — conta como falha, e o log diz.
 // `qtd` > 0: lote de episodios; 0: titulo inteiro (`serie` diz qual).
-static int historicoOk(char *r, int st, int visto, const char *id, int qtd, int serie) {
+static int historicoOk(char *r, int st, int visto, const char *id, int qtd, int serie,
+                       int *resultadoRever) {
   int ok = st >= 200 && st < 300;
   const char *nf = r ? strstr(r, "\"not_found\"") : NULL;
+  if (resultadoRever) *resultadoRever = 0;
+  if (ok && visto && resultadoRever) *resultadoRever = resultadoParse(r);
   if (ok && nf && strstr(nf, "\"ids\"")) ok = 0;
   if (qtd > 0) printf("[simkl] historico %s %d eps de %s", visto ? "add" : "del", qtd, id);
   else printf("[simkl] historico %s %s %s", visto ? "add" : "del", serie ? "serie" : "filme", id);
@@ -1404,6 +1432,63 @@ int simklrever_acervo(const char *shows, const char *filmes, const char *anime,
   return achou;
 }
 
+// --- OS RUNS OTIMISTAS (o optimisticRuns do web, T142/T243) ------------------
+// A marca que o Simkl ACABOU de gravar entra aqui e move a fila na hora, sem
+// esperar o proximo ciclo da conta; a limpeza (accountCaughtUp) vem quando a
+// conta ja lista a corrida na mesma posicao ou alem. Em memoria so — o web
+// guarda no snapshot, o native adota do acervo/corridas no ciclo seguinte.
+static void otimistaRegistrar(const char *conteudo, int temporada, int episodio,
+                              long long agoraMs) {
+  int i;
+  if (!conteudo || !conteudo[0]) return;
+  for (i = 0; i < nOtimista; i++)
+    if (!strcmp(otimista[i].conteudo, conteudo)) break;
+  if (i == nOtimista && nOtimista < SR_RUNS_MAX) {
+    memset(&otimista[nOtimista], 0, sizeof otimista[nOtimista]);
+    snprintf(otimista[nOtimista].conteudo, sizeof otimista[nOtimista].conteudo,
+             "%s", conteudo);
+    nOtimista++;
+  }
+  if (i >= nOtimista) return;
+  otimista[i].temporada = temporada;
+  otimista[i].episodio = episodio;
+  otimista[i].marcadoMs = agoraMs;
+}
+
+// accountCaughtUpWithOptimisticRun: sem corrida da conta para a obra, OU com
+// ela na mesma posicao ou alem — a conta alcancou, o otimista sai.
+static void otimistaApanha(const SimklReverRun *runs, int n) {
+  int i, j, w = 0;
+  for (i = 0; i < nOtimista; i++) {
+    const SimklReverRun *conta = NULL;
+    int alcancou = 1;
+    if (simklrever_run_de(runs, n, otimista[i].conteudo, &conta) && conta) {
+      int dif = conta->temporada - otimista[i].temporada;
+      alcancou = dif > 0 || (dif == 0 && conta->episodio >= otimista[i].episodio);
+    }
+    if (alcancou) continue;
+    if (w != i) otimista[w] = otimista[i];
+    w++;
+  }
+  nOtimista = w;
+}
+
+// O RESULTADO do /sync/history no corpo da resposta (o simklRewatchOutcome):
+// 1 gravado, 2 cedo, 0 nao. added.episodes + o rewatch_status do primeiro
+// status.
+static int resultadoParse(const char *corpo) {
+  char status[24] = "";
+  int episodios;
+  const char *p, *oi, *of;
+  if (!corpo) return 0;
+  episodios = (int)js_num(corpo, NULL, "episodes", 0.0);
+  if ((p = js_array(corpo, NULL, "statuses")) != NULL && *p == '{') {
+    if (objetoRaiz(p, js_fim(p), "response", &oi, &of))
+      js_texto_raiz_em(oi, of, "rewatch_status", status, sizeof status);
+  }
+  return simklrever_resultado(episodios, status[0] ? status : NULL);
+}
+
 // A DECISAO da marcar (o markRewatch do web): o acervo diz se o Simkl ja tem
 // o episodio (a repetida), o modo e o plano fecham o resto. 1 = gravar como
 // rewatch. So no sentido VISTO; desmarcar nunca e rewatch.
@@ -1428,6 +1513,31 @@ static int acervoRever(SmkPedido pedido, const char *imdb, const VistoPar *pares
     for (i = 0; i < qtd && !rever; i++)
       rever = simklrever_acervo(shows, filmes, anime, imdb,
                                 pares[i].temporada, pares[i].episodio, &marcaMs);
+    // markContinuesRunningRewatch: a marca do EPISODIO SEGUINTE a uma corrida
+    // ativa continua o rewatch, mesmo que o Simkl ainda nao tenha o episodio.
+    if (!rever) {
+      SimklReverRun corridas[SR_RUNS_MAX];
+      char *reverShows, *reverAnime;
+      int nCorridas;
+      if (corridasCarregar(pedido)) {
+        pthread_mutex_lock(&trava);
+        reverShows = copiaTxt(corpoReverShows);
+        reverAnime = copiaTxt(corpoReverAnime);
+        pthread_mutex_unlock(&trava);
+        nCorridas = simklrever_derivar(reverShows, reverAnime, corridas, SR_RUNS_MAX);
+        free(reverShows); free(reverAnime);
+        for (i = 0; i < qtd && !rever; i++) {
+          const SimklReverRun *run = NULL;
+          char base[24];
+          if (!baseImdb(imdb, base, sizeof base) ||
+              !simklrever_run_de(corridas, nCorridas, base, &run) || !run)
+            continue;
+          if (run->temporada == pares[i].temporada &&
+              pares[i].episodio == run->episodio + 1)
+            rever = 1;
+        }
+      }
+    }
   } else {
     char base[24];
     rever = baseImdb(imdb, base, sizeof base) &&
@@ -1449,18 +1559,20 @@ static const char *rotaHistorico(int visto, int rever, char *dst, size_t tam) {
 }
 
 static int postarHistoricoComToken(const char *corpo, int visto, const char *id, int qtd,
-                                   int serie, const char *tk, int rever) {
+                                   int serie, const char *tk, int rever,
+                                   int *resultadoRever) {
   int st = 0;
   char rota[48];
   char *r = pedirComToken('P', rotaHistorico(visto, rever, rota, sizeof rota),
                           NULL, corpo, &st, tk);
-  return historicoOk(r, st, visto, id, qtd, serie);
+  return historicoOk(r, st, visto, id, qtd, serie, resultadoRever);
 }
-static int postarHistorico(SmkPedido pedido, const char *corpo, int visto, const char *id, int qtd, int serie, int rever) {
+static int postarHistorico(SmkPedido pedido, const char *corpo, int visto, const char *id, int qtd, int serie, int rever,
+                           int *resultadoRever) {
   int st = 0;
   char rota[48];
   char *r = pedir(pedido, 'P', rotaHistorico(visto, rever, rota, sizeof rota), NULL, corpo, &st);
-  return historicoOk(r, st, visto, id, qtd, serie);
+  return historicoOk(r, st, visto, id, qtd, serie, resultadoRever);
 }
 
 // One history POST at a time. Watched-state workers and a scrobble fallback
@@ -1477,8 +1589,23 @@ int simkl_episodios_marcar_destino(const SimklDestino *destino, const char *imdb
     pthread_mutex_unlock(&travaCorpo);
     return 0;
   }
-  ok = postarHistorico(pedido, corpo, visto, imdb, qtd > SMK_LOTE_MAX ? SMK_LOTE_MAX : qtd, 1, rever);
-  pthread_mutex_unlock(&travaCorpo);
+  {
+    int resultado = 0;
+    ok = postarHistorico(pedido, corpo, visto, imdb,
+                         qtd > SMK_LOTE_MAX ? SMK_LOTE_MAX : qtd, 1, rever, &resultado);
+    pthread_mutex_unlock(&travaCorpo);
+    // O ADVANCE OTIMISTA (T142/T243): so a marca que o Simkl GRAVOU (o
+    // resultado "gravado" do simklRewatchOutcome) move a fila na hora. A
+    // posicao e a do ULTIMO episodio do lote ("ate aqui"); o id canonico e o
+    // imdb de base (as chaves da corrida da conta casam ele).
+    if (ok && rever && resultado == 1 && pares && qtd > 0) {
+      char base[24];
+      long long agoraMs = (long long)time(NULL) * 1000LL;
+      if (baseImdb(imdb, base, sizeof base))
+        otimistaRegistrar(base, pares[qtd - 1].temporada, pares[qtd - 1].episodio,
+                          agoraMs);
+    }
+  }
   return ok;
 }
 
@@ -1498,7 +1625,7 @@ int simkl_titulo_marcar_destino(const SimklDestino *destino, const char *imdb, c
     fflush(stdout);
     return 0;
   }
-  return postarHistorico(pedido, corpo, visto, imdb, 0, tipo && !strcmp(tipo, "series"), rever);
+  return postarHistorico(pedido, corpo, visto, imdb, 0, tipo && !strcmp(tipo, "series"), rever, NULL);
 }
 
 int simkl_destino_capturar(SimklDestino *d) {
@@ -1638,9 +1765,9 @@ static int scrobbleCairNoHistorico(const char *id, const char *tk,
     par.temporada = (short)t; par.episodio = (short)e;
     if (baseImdb(id, base, sizeof base) &&
         simkl_corpo_historico_eps(corpo, sizeof corpo, base, &par, 1, 0))
-      ok = postarHistoricoComToken(corpo, 1, base, 1, 1, tk, 0);
+      ok = postarHistoricoComToken(corpo, 1, base, 1, 1, tk, 0, NULL);
   } else if (simkl_corpo_historico_titulo(corpo, sizeof corpo, id, "movie", NULL, 0, 1, 0)) {
-    ok = postarHistoricoComToken(corpo, 1, id, 0, 0, tk, 0);
+    ok = postarHistoricoComToken(corpo, 1, id, 0, 0, tk, 0, NULL);
   }
   if (cred != simklauth_credencial_copiar(NULL, 0)) ok = 0;
   pthread_mutex_unlock(&travaCorpo);
