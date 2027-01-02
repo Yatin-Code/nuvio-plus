@@ -458,6 +458,8 @@ int   ajustes_s_rever(void);         // T142: modo de reverter do Simkl (0 off, 
 int   ajustes_tmdb_season_posters(void); // S073: TMDB guarda o poster de cada temporada (web useSeasonPosters, falso)
 int   ajustes_det_season_posters(void);  // S134: a pagina do titulo desenha o poster na aba (web detailSeasonPostersEnabled, falso)
 int   ajustes_det_ep_overlay(void);      // S131: fundo do menu de episodios (0 blur, 1 arte, 2 nenhum; web episodeOptionsOverlayStyle)
+int   ajustes_det_ep_notas_vis(void);    // S132: 0 SHOW_ALL, 1 HIDE_UNWATCHED_EPISODES, 2 HIDE_EPISODES
+int   ajustes_det_ep_nota_visivel(int visto); // S132: showEpisodeImdbRating(vis, visto)
 // Os INDICES GRAVADOS de "Onde o + salva" (salvosDestino) e da fonte do
 // "Continuar assistindo" (cwFonteLocal). Sao contrato com o ajustes.txt de quem
 // ja usa o app: valor novo entra no fim, nunca no meio. tests/simkl_cw.sh

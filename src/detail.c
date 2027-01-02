@@ -6970,10 +6970,11 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     const int fontes[] = {EX_IMDB, EX_TRAKT, EX_TMDB};
     const int notas[] = {ep ? ep->notaImdb : 0, nota, ep ? ep->nota : 0};
     float larg[3] = {0}, total = 0;
-    for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) {
-      larg[i] = desenhaNotaEpisodio(0, 0, fontes[i], notas[i], 0);
-      total += larg[i];
-    }
+    if (ajustes_det_ep_nota_visivel(watched))
+      for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) {
+        larg[i] = desenhaNotaEpisodio(0, 0, fontes[i], notas[i], 0);
+        total += larg[i];
+      }
     float copyBottom = r.y + epCardH() - (epNaoExibido(ep) ? 30.0f : 0.0f);
     if (epData || total > 0) copyBottom -= 40.0f;
     int lines = (int)floorf((copyBottom-y)/29.0f);
@@ -7006,10 +7007,11 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     const int fontes[] = {EX_IMDB, EX_TRAKT, EX_TMDB};
     const int notas[] = {ep->notaImdb, nota, ep->nota};
     float larg[3] = {0}, total = 0;
-    for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) {
-      larg[i] = epNotaPainel(0, 0, fontes[i], notas[i], 0);
-      total += larg[i] + (total > 0 ? 14.0f : 0.0f);
-    }
+    if (ajustes_det_ep_nota_visivel(watched))
+      for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) {
+        larg[i] = epNotaPainel(0, 0, fontes[i], notas[i], 0);
+        total += larg[i] + (total > 0 ? 14.0f : 0.0f);
+      }
     float x = r.x + r.w - NV_DETP_EPM_TEXTO_X - total;
     for (int i = 0; i < 3; i++) if (larg[i] > 0) {
       epNotaPainel(x, r.y + th.h + NV_DETP_EPM_TIT_DY, fontes[i], notas[i], a);

@@ -393,3 +393,4 @@
   1, /* S073: season posters do TMDB (useSeasonPosters): falso, padrao do oficial */
   1, /* S134: season posters na pagina do titulo (detailSeasonPostersEnabled): falso, padrao do oficial */
   0, /* S131: o fundo do menu de episodios (episodeOptionsOverlayStyle): BLUR, padrao do oficial */
+  0, /* S132: visibilidade das notas nos episodios (detailImdbRatingsVisibility): SHOW_ALL, padrao do oficial */

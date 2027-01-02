@@ -226,6 +226,38 @@ int main(int argc, char **argv) {
     check(valor[AJ_CW_THUMB] == 1 && valor[AJ_CW_BLUR_PROX] == 0 &&
           valor[AJ_HERO] == 1 && valor[AJ_ROTULOS] == 0,
           "RT 15 chaves: as V_LIGA viram com o blob");
+    // S132: detail_imdb_ratings_visibility (SHOW_ALL / HIDE_UNWATCHED_EPISODES /
+    // HIDE_EPISODES / legacy HIDE_ALL / unknown value kept) + helper visibility gate.
+    check(ajustes_det_ep_notas_vis() == 0 && ajustes_det_ep_nota_visivel(0) && ajustes_det_ep_nota_visivel(1),
+          "S132 default SHOW_ALL shows ratings on watched and unwatched episodes");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"HIDE_UNWATCHED_EPISODES\"}}}}");
+    check(ajustes_det_ep_notas_vis() == 1 && !ajustes_det_ep_nota_visivel(0) && ajustes_det_ep_nota_visivel(1),
+          "S132 HIDE_UNWATCHED_EPISODES hides unwatched and shows watched");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"HIDE_EPISODES\"}}}}");
+    check(ajustes_det_ep_notas_vis() == 2 && !ajustes_det_ep_nota_visivel(0) && !ajustes_det_ep_nota_visivel(1),
+          "S132 HIDE_EPISODES hides ratings on all episodes");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"hide_all\"}}}}");
+    check(ajustes_det_ep_notas_vis() == 2,
+          "S132 legacy HIDE_ALL normalizes to HIDE_EPISODES (case-insensitive)");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"UNKNOWN_FUTURE\"}}}}");
+    check(ajustes_det_ep_notas_vis() == 2,
+          "S132 unknown string preserves current setting");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"SHOW_ALL\"}}}}");
+    check(ajustes_det_ep_notas_vis() == 0 && ajustes_det_ep_nota_visivel(0),
+          "S132 SHOW_ALL restores visibility");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      valor[AJ_DET_EP_NOTAS_VIS] = 1;
+      check(ajustes_mesclar_blob("{\"features\":{\"layout_settings\":{"
+            "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"SHOW_ALL\"}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"detail_imdb_ratings_visibility\":{\"type\":\"string\",\"value\":\"HIDE_UNWATCHED_EPISODES\"}"),
+            "S132 uploads HIDE_UNWATCHED_EPISODES literal to account blob");
+      free(subido); valor[AJ_DET_EP_NOTAS_VIS] = 0; }
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

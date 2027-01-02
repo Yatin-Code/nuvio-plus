@@ -827,6 +827,11 @@ typedef enum {
   // de nao-visto com o ajuste proprio) ou Nenhum (o veu de sempre). LOCAL (a
   // ponte do blob fica para o lote de sync). Append-only.
   AJ_DET_EP_OVERLAY,
+  // S132: visibilidade das notas nos cartoes de episodio (o
+  // detailImdbRatingsVisibility do web, imdbRatingVisibility.js:13-17):
+  // 0 = Mostrar (SHOW_ALL), 1 = Ocultar nao assistidos (HIDE_UNWATCHED_EPISODES),
+  // 2 = Ocultar (HIDE_EPISODES / HIDE_ALL). Persiste local e sincroniza.
+  AJ_DET_EP_NOTAS_VIS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1164,6 +1169,8 @@ static const char *V_S_REVER[]    = { "Desligado", "Perguntar", "Automático" };
 // settingsLayoutMarkup.js:480): BLUR/ARTWORK/NONE, padrao BLUR. O indice e o
 // EP_OVERLAY_* de ajustes.h.
 static const char *V_DET_OVERLAY[] = { "Desfocado", "Arte", "Nenhum" };
+// S132: detailImdbRatingsVisibility (SHOW_ALL / HIDE_UNWATCHED_EPISODES / HIDE_EPISODES).
+static const char *V_DET_EP_NOTAS_VIS[] = { "Mostrar", "Ocultar não assistidos", "Ocultar" };
 static const char *V_MDB_THRESHOLD[] = {
   "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%",
   "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%"
@@ -2061,6 +2068,8 @@ static const Opcao OPCOES[AJ_N] = {
   // S131: o fundo do menu de episodios (episodeOptionsOverlayStyle do web).
   // 3 opcoes: Desfocado/Arte/Nenhum.
   ESC("Fundo do menu de episódios", V_DET_OVERLAY, 3),
+  // S132: detailImdbRatingsVisibility (0 SHOW_ALL, 1 HIDE_UNWATCHED_EPISODES, 2 HIDE_EPISODES).
+  ESC("Notas nos episódios (exibição)", V_DET_EP_NOTAS_VIS, 3),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2419,6 +2428,7 @@ static const char *CHAVE[] = {
   "useSeasonPosters",
   "-detailSeasonPostersEnabled",
   "-episodeOptionsOverlayStyle",
+  "detailImdbRatingsVisibility",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3927,6 +3937,12 @@ int ajustes_det_season_posters(void)  { return lig(AJ_DET_SEASON_POSTERS); }
 // S131: o fundo do menu de episodios. 0 = Desfocado (o padrao do oficial),
 // 1 = Arte, 2 = Nenhum.
 int ajustes_det_ep_overlay(void)      { return valor[AJ_DET_EP_OVERLAY] < 0 || valor[AJ_DET_EP_OVERLAY] > 2 ? 0 : valor[AJ_DET_EP_OVERLAY]; }
+// S132: detailImdbRatingsVisibility (0 SHOW_ALL, 1 HIDE_UNWATCHED_EPISODES, 2 HIDE_EPISODES).
+int ajustes_det_ep_notas_vis(void)    { return valor[AJ_DET_EP_NOTAS_VIS] < 0 || valor[AJ_DET_EP_NOTAS_VIS] > 2 ? 0 : valor[AJ_DET_EP_NOTAS_VIS]; }
+int ajustes_det_ep_nota_visivel(int visto) {
+  int vis = ajustes_det_ep_notas_vis();
+  return vis == 0 || (vis == 1 && visto);
+}
 // Setter para o explicador de primeira vez (salvosintro.c), que faz esta
 // pergunta antes de a pessoa chegar em Ajustes. Grava na hora: quem respondeu e
 // desligou a TV nao deve ser perguntado de novo.
@@ -4336,6 +4352,7 @@ static int memoriaEscolhida;   // so a confirmacao da opcao marca uma escolha ex
 // ajuste da pessoa em silencio. Todos conferidos no codigo do app web.
 static const char *W_DESCOBRIR[] = { "in_search", "in_sidebar", "off", NULL };
 static const char *W_NOTAS[]     = { "SHOW_ALL", "HIDE_ALL", NULL };
+static const char *W_DET_EP_NOTAS_VIS[] = { "SHOW_ALL", "HIDE_UNWATCHED_EPISODES", "HIDE_EPISODES", NULL };
 static const char *W_CW[]        = { "card", "wide", "poster", NULL };
 static const char *W_CW_ORDEM[]  = { "default", "streaming_style", "split_upcoming", NULL };
 // `tmdb_language` chega da conta ja cortado na BASE ("pt", "en" — ver
@@ -4397,6 +4414,7 @@ static const char *const *literaisDe(int op) {
   switch (op) {
     case AJ_DESCOBRIR:  return W_DESCOBRIR;
     case AJ_NOTAS_HOME: return W_NOTAS;
+    case AJ_DET_EP_NOTAS_VIS: return W_DET_EP_NOTAS_VIS;
     // AJ_CW_FONTE NAO TEM LITERAIS DO WEB, e devolvia W_CW ("card", "wide",
     // "poster") — copia da linha de baixo. Nao mordia porque a chave e local
     // (cwFonteLocal nunca esta no blob) e somenteDesteAparelho a barra na
@@ -6433,6 +6451,7 @@ int ajustes_aplicar_blob(const char *json) {
       // o valor de verdade — e a rejeicao era CORRETA (melhor manter que
       // inventar), mas o efeito era o ajuste nunca chegar.
       if (lit && i == AJ_TMDB_IDIOMA) novo = indiceTmdbLing(texto);
+      else if (i == AJ_DET_EP_NOTAS_VIS && !igualSemCaixa(texto, "HIDE_ALL")) novo = 2;
       else if (lit) { int k; for (k = 0; lit[k]; k++) if (!igualSemCaixa(lit[k], texto)) { novo = k; break; } }
       if (novo < 0) {
         // Valor que este app nao conhece (versao nova do web, opcao nova).
@@ -6540,6 +6559,9 @@ static int somenteDesteAparelho(int op) {
   // S139: a espera do trailer da pagina de titulo e escolha do web
   // (trailer_delay_seconds), nao desta TV.
   if (op == AJ_DET_TRAILER_ESPERA) return 0;
+  // S132: visibilidade das notas nos episodios e do blob da conta
+  // (detail_imdb_ratings_visibility, SHOW_ALL/HIDE_UNWATCHED_EPISODES/HIDE_EPISODES).
+  if (op == AJ_DET_EP_NOTAS_VIS) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8674,6 +8696,7 @@ static const char *ajudaOpcaoBase(int op) {
     // --- Pagina de detalhe
     case AJ_DET_EPISODIO_ALEATORIO: return "Mostra o botão Shuffle na página do título da série: ele sorteia um episódio e toca. Desligado, o botão some; o botão de episódio aleatório da fileira de temporadas continua como sempre.";
     case AJ_DET_EP_OVERLAY: return "O fundo do menu que abre ao segurar OK num episódio. Desfocado (padrão) mostra a imagem do episódio borrada. Arte mostra a imagem nítida — borrada só quando o episódio não foi visto e Desfocar não assistidos estiver ligado. Nenhum mantém o fundo escuro de sempre.";
+    case AJ_DET_EP_NOTAS_VIS: return "Controla quando as notas aparecem nos cartões de episódio. Mostrar exibe em todos (padrão). Ocultar não assistidos esconde as notas de episódios ainda não vistos para evitar spoilers. Ocultar esconde as notas em todos os episódios.";
     case AJ_DET_TRAILER:
 #ifdef NV_VIDAA
       // VIDAA: plain <video> permite som
@@ -11764,6 +11787,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_CONTINUAR;
     case AJ_EP_TAMANHO:
     case AJ_DET_BLUR_NAO_VISTOS: case AJ_DET_TRAILER: case AJ_DET_META_EXT:
+    case AJ_DET_EP_OVERLAY: case AJ_DET_EP_NOTAS_VIS:
     case AJ_DET_EPISODIO_ALEATORIO:
     case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM:
     case AJ_DET_DATA_CHEIA: case AJ_DET_VEU: case AJ_DET_TRAILER_AUTO:
