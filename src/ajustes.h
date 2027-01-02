@@ -686,6 +686,8 @@ int   ajustes_cw_do_episodio_mais_alto(void); // nextUpFromFurthestEpisode
 int   ajustes_cw_proximo(void);   // 1 = 'a seguir' entra em Continuar assistindo (padrao)
 int   ajustes_cw_mostrar_nao_exibidos(void);  // showUnairedNextUp
 int   ajustes_cw_estreias(void);              // S166: showPremieresInCw (default true)
+int   ajustes_plr_status_carga(void);         // S200: showPlayerLoadingStatus (default true)
+int   ajustes_trailer_legendas(void);         // S141: trailerSubtitles (default false)
 // continueWatchingSortMode: 0 default, 1 streaming_style, 2 split_upcoming
 int   ajustes_cw_ordem(void);
 int   ajustes_cw_janela_dias(void); // Trakt next-up seed history; 0 = all history
@@ -773,6 +775,8 @@ int         ajustes_tmdb_trailers(void);        // tmdb_use_trailers
 int         ajustes_tmdb_mais(void);            // tmdb_use_more_like_this
 int         ajustes_tmdb_col(void);             // tmdb_use_collections
 int         ajustes_tmdb_cw(void);              // tmdb_enrich_continue_watching
+int         ajustes_tmdb_moderno(void);         // S069: tmdb_modern_home_enabled (default false)
+int         ajustes_tmdb_layout_ativo(int moderna); // enabled && (!modern || modernHomeEnabled)
 
 int         ajustes_mdblist_ligado(void);       // mdblist_enabled
 // Miniaturas do Seekr na barra de tempo: ajuste ligado E chave definida.

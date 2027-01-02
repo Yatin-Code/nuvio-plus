@@ -856,6 +856,15 @@ typedef enum {
   // de 7 dias) em Continuar assistindo (layoutPreferences.js:75, padrao
   // true = 0 em V_LIGA). Sincroniza via layout_settings.show_premieres_in_cw.
   AJ_CW_ESTREIAS,
+  // S200: showPlayerLoadingStatus (playerSettingsStore.js:59, padrao true = 0).
+  // Sincroniza via player_settings.show_player_loading_status.
+  AJ_PLR_STATUS_CARGA,
+  // S069: tmdbModernHomeEnabled (tmdbSettingsStore.js:7, padrao false = 1).
+  // Sincroniza via tmdb_settings.tmdb_modern_home_enabled.
+  AJ_TMDB_MODERNO,
+  // S141: trailerSubtitles (playerSettingsStore, padrao false = 1).
+  // Sincroniza via trailer_settings.trailer_subtitles_enabled.
+  AJ_TRAILER_LEGENDAS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2110,6 +2119,12 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Limiar do próximo (minutos)", V_PROXIMO_LIMIAR_MIN, 8),
   // S166: showPremieresInCw (default ligado / true).
   ESC("Estreias da Biblioteca em Continuar", V_LIGA, 2),
+  // S200: showPlayerLoadingStatus (default ligado / true).
+  ESC("Status detalhado ao carregar", V_LIGA, 2),
+  // S069: tmdbModernHomeEnabled (default desligado / false).
+  ESC("Usar TMDB na tela Moderna", V_LIGA, 2),
+  // S141: trailerSubtitlesEnabled (default desligado / false).
+  ESC("Legendas nos trailers", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2476,6 +2491,9 @@ static const char *CHAVE[] = {
   "nextEpisodeThresholdPercent",
   "nextEpisodeThresholdMinutesBeforeEnd",
   "showPremieresInCw",
+  "showPlayerLoadingStatus",
+  "tmdbModernHomeEnabled",
+  "trailerSubtitlesEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4176,6 +4194,8 @@ int ajustes_cw_do_episodio_mais_alto(void) { return lig(AJ_CW_FURTHEST); }
 int ajustes_cw_mostrar_nao_exibidos(void)  { return lig(AJ_CW_NAO_EXIBIDOS); }
 // S166: showPremieresInCw (default true = 0 em V_LIGA).
 int ajustes_cw_estreias(void)              { return lig(AJ_CW_ESTREIAS); }
+int ajustes_plr_status_carga(void)         { return lig(AJ_PLR_STATUS_CARGA); }
+int ajustes_trailer_legendas(void)         { return lig(AJ_TRAILER_LEGENDAS); }
 int ajustes_cw_ordem(void)            { return valor[AJ_CW_ORDEM]; }
 int ajustes_cw_janela_dias(void) {
   static const int dias[] = { 14, 30, 60, 90, 180, 365, 0 };
@@ -4359,6 +4379,10 @@ int ajustes_tmdb_trailers(void)       { return TMDB_USA(AJ_TMDB_TRAILERS); }
 int ajustes_tmdb_mais(void)           { return TMDB_USA(AJ_TMDB_MAIS); }
 int ajustes_tmdb_col(void)            { return TMDB_USA(AJ_TMDB_COL); }
 int ajustes_tmdb_cw(void)             { return TMDB_USA(AJ_TMDB_CW); }
+int ajustes_tmdb_moderno(void)        { return TMDB_USA(AJ_TMDB_MODERNO); }
+int ajustes_tmdb_layout_ativo(int moderna) {
+  return ajustes_tmdb_ligado() && (!moderna || ajustes_tmdb_moderno());
+}
 
 int ajustes_mdblist_ligado(void)      { return lig(AJ_MDB_LIGADO); }
 // `fonte` e um ExFonte de extras.h (a ordem dele, nao a das linhas aqui).
@@ -6648,6 +6672,12 @@ static int somenteDesteAparelho(int op) {
   if (op == AJ_PROXIMO_LIMIAR_MODO) return 0;
   // S166: show_premieres_in_cw em layout_settings.
   if (op == AJ_CW_ESTREIAS) return 0;
+  // S200: show_player_loading_status em player_settings.
+  if (op == AJ_PLR_STATUS_CARGA) return 0;
+  // S069: tmdb_modern_home_enabled em tmdb_settings.
+  if (op == AJ_TMDB_MODERNO) return 0;
+  // S141: trailer_subtitles_enabled em trailer_settings.
+  if (op == AJ_TRAILER_LEGENDAS) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8780,6 +8810,9 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_CW_PROXIMO: return "Ligado, a fileira mostra também o próximo episódio das séries que você acompanha. Desligado, mostra só o que você deixou pela metade.";
     case AJ_CW_NAO_EXIBIDOS: return "A retomada mostra o próximo episódio antes de ir ao ar.";
     case AJ_CW_ESTREIAS: return "Inclui em Continuar assistindo as estreias (T1E1 nos últimos 7 dias ou nos próximos 7 dias) de séries salvas na sua Biblioteca que você ainda não começou.";
+    case AJ_PLR_STATUS_CARGA: return "Mostra o andamento detalhado ao carregar ou aguardar o vídeo.";
+    case AJ_TMDB_MODERNO: return "Aplica dados do TMDB também ao destaque e cartões da tela inicial Moderna.";
+    case AJ_TRAILER_LEGENDAS: return "Ativa legendas nos trailers quando o player suportar (no Tizen AVPlay não há suporte a legenda de trailer).";
     case AJ_CW_ORDEM: return "Como a retomada se ordena: pelo mais recente, no estilo dos streamings, ou com os episódios futuros num bloco separado.";
     case AJ_CW_CONCLUIDO: return "A partir de quanto do episódio ele conta como assistido e a retomada passa ao próximo.";
     case AJ_CW_MINIMO: return "Quanto você precisa assistir para o título aparecer em Continuar assistindo. Abaixo disso ele não entra na fileira.";
@@ -11930,7 +11963,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TMDB_BASICO: case AJ_TMDB_FICHA: case AJ_TMDB_DATAS:
     case AJ_TMDB_ELENCO: case AJ_TMDB_PROD: case AJ_TMDB_REDES:
     case AJ_TMDB_EPS: case AJ_TMDB_TRAILERS: case AJ_TMDB_MAIS:
-    case AJ_TMDB_COL: case AJ_TMDB_CW: case AJ_TMDB_SEASON_POSTERS:
+    case AJ_TMDB_COL: case AJ_TMDB_CW: case AJ_TMDB_MODERNO: case AJ_TMDB_SEASON_POSTERS:
     case AJ_DET_SEASON_POSTERS:
       return AJPV_TMDB;
     case AJ_MDB_LIGADO: case AJ_MDB_CHAVE: case AJ_MDB_TRAKT:

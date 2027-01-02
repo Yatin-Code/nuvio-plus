@@ -6516,9 +6516,10 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   const int serieHero = ci && ci->tipo[0] ? !strcmp(ci->tipo, "series") : 0;
   char statusRot[64];
   statusRot[0] = 0;
-  if (principal && ci && ci->imdb[0])
+  const int tmdbHeroAtivo = ajustes_tmdb_layout_ativo(lay == HOME_LAYOUT_MODERNA);
+  if (principal && ci && ci->imdb[0] && tmdbHeroAtivo)
     herostatus_pedir(ci->imdb, serieHero, ci->tmdb);
-  if (ci && ci->imdb[0] && !contHero && !seguirHero)
+  if (ci && ci->imdb[0] && !contHero && !seguirHero && tmdbHeroAtivo)
     herostatus_obter(ci->imdb, serieHero, statusRot, sizeof statusRot);
   int imdbRating = ci ? imdbnota_obter(ci->imdb, ci->nota, serieHero) : 0;
   // "Mostrar notas no destaque" desligado: a NOTA some (o selo da

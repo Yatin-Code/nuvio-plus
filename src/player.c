@@ -6428,7 +6428,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   char fd[48];
   (void)u;
   fd[0] = 0;
-  if (tentativaN >= 2 && tentativaM >= tentativaN)
+  if (ajustes_plr_status_carga() && tentativaN >= 2 && tentativaM >= tentativaN)
     snprintf(fd, sizeof fd, i18n("Fonte %d de %d"), tentativaN, tentativaM);
   arteCarregando(x, y, w, a);
   y += CAR_LOGO_H + 16.0f;
@@ -6825,7 +6825,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
       y += 34.0f;
     } }
   // DEMOROU: uma linha so, curta e calma, que entra devagar.
-  if (abrecine_demorando(&cine, agora)) {
+  if (ajustes_plr_status_carga() && abrecine_demorando(&cine, agora)) {
     float d = (float)(agora - cine.desde - ABRECINE_DEMORA_MS) / 600.0f;
     TxtLinha l = txt_linha(TXT_G19M, i18n("Só mais um instante…"), 243, 242, 239, 255);
     txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y, 0.62f * v * (reduz || d > 1.0f ? 1.0f : d));

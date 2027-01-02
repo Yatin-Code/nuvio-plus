@@ -364,6 +364,44 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
       "\"show_premieres_in_cw\":{\"type\":\"boolean\",\"value\":true}}}}");
     check(ajustes_cw_estreias(), "S166 show_premieres_in_cw true restores default");
+    // S200: show_player_loading_status (default true = 0 em V_LIGA) syncs both ways.
+    check(ajustes_plr_status_carga(), "S200 default showPlayerLoadingStatus is true");
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"show_player_loading_status\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_plr_status_carga(), "S200 show_player_loading_status false disables status");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"player_settings\":{"
+            "\"show_player_loading_status\":{\"type\":\"boolean\",\"value\":true}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"show_player_loading_status\":{\"type\":\"boolean\",\"value\":false}"),
+            "S200 uploads show_player_loading_status false");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"show_player_loading_status\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_plr_status_carga(), "S200 show_player_loading_status true restores default");
+    // S069: tmdb_modern_home_enabled (default false = 1 em V_LIGA) syncs both ways.
+    check(!ajustes_tmdb_moderno(), "S069 default tmdbModernHomeEnabled is false");
+    ajustes_aplicar_blob("{\"features\":{\"tmdb_settings\":{"
+      "\"tmdb_modern_home_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_tmdb_moderno(), "S069 tmdb_modern_home_enabled true enables setting");
+    ajustes_aplicar_blob("{\"features\":{\"tmdb_settings\":{"
+      "\"tmdb_modern_home_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_tmdb_moderno(), "S069 tmdb_modern_home_enabled false restores default");
+    // S141: trailer_subtitles_enabled (default false = 1 em V_LIGA) syncs both ways.
+    check(!ajustes_trailer_legendas(), "S141 default trailerSubtitlesEnabled is false");
+    ajustes_aplicar_blob("{\"features\":{\"trailer_settings\":{"
+      "\"trailer_subtitles_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_trailer_legendas(), "S141 trailer_subtitles_enabled true enables subtitles");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"
+            "\"trailer_subtitles_enabled\":{\"type\":\"boolean\",\"value\":false}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"trailer_subtitles_enabled\":{\"type\":\"boolean\",\"value\":true}"),
+            "S141 uploads trailer_subtitles_enabled true");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"trailer_settings\":{"
+      "\"trailer_subtitles_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_trailer_legendas(), "S141 trailer_subtitles_enabled false restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

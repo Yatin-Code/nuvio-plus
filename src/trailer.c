@@ -435,8 +435,10 @@ void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
 #ifdef __EMSCRIPTEN__
   {
     char sub[8] = "", aud[3] = "";
-    ling_normalizar(ling_legenda(), sub, sizeof sub);
-    sub[2] = 0;
+    if (ajustes_trailer_legendas()) {
+      ling_normalizar(ling_legenda(), sub, sizeof sub);
+      sub[2] = 0;
+    }
     extras_trailer_audio_iso(aud);
     trailer_js_legenda(sub, aud);
   }

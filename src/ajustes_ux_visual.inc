@@ -135,6 +135,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_TMDB_MAIS: return "aj_database";
     case AJ_TMDB_COL: return "aj_database";
     case AJ_TMDB_CW: return "aj_database";
+    case AJ_TMDB_MODERNO: return "aj_database";
     case AJ_DET_META_EXT: return "aj_database";
     case AJ_DET_SO_CINEMETA: return "aj_database";
     case AJ_FONTE_MANUAL: return "aj_list-video";
@@ -180,6 +181,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_PLR_CLASSIF: return "aj_shield";
     case AJ_TELA_ABERTURA: return "aj_clapperboard";
     case AJ_ABERTURA_ADDON: return "aj_clapperboard";
+    case AJ_PLR_STATUS_CARGA: return "aj_clapperboard";
     case AJ_PLR_FORMATO: return "aj_monitor-play";
     case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: return "aj_clapperboard";
     case AJ_EP_TAMANHO: return "aj_layout-dashboard";
@@ -199,7 +201,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_SEEKR_AJUSTE: return "aj_film";
     case AJ_IDIOMA: return "aj_languages";
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: return "aj_audio-lines";
-    case AJ_LEG_MOSTRAR: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_LEG_FORCADA: return "aj_captions";
+    case AJ_LEG_MOSTRAR: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_LEG_FORCADA: case AJ_TRAILER_LEGENDAS: return "aj_captions";
     case AJ_CACHE_SEEK: return "aj_database";
     case AJ_TAM_MAX: case AJ_TAM_MIN: return "aj_database";
     case AJ_TMDB_IDIOMA: return "aj_file-text";

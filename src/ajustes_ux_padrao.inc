@@ -401,3 +401,6 @@
   4, /* S202/S203: nextEpisodeThresholdPercent: 99% (indice 4), padrao do oficial */
   4, /* S202/S203: nextEpisodeThresholdMinutesBeforeEnd: 2 min (indice 4), padrao do oficial */
   0, /* S166: showPremieresInCw: Ligado (true), padrao do oficial */
+  0, /* S200: showPlayerLoadingStatus: Ligado (true), padrao do oficial */
+  1, /* S069: tmdbModernHomeEnabled: Desligado (false), padrao do oficial */
+  1, /* S141: trailerSubtitlesEnabled: Desligado (false), padrao do oficial */
