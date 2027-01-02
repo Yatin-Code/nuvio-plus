@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "Nuolatinis MP4"),
   T("MP4 na frente, na LG", "Pirmiausia MP4, LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Gegužė"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Didžiausias bendras laikas imtyje; viena nesėkmė nepadaro papildinio nesėkmingu."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Didžiausias suminis imties laikas; viena nepasiekiama užklausa nesugadina viso papildinio."),

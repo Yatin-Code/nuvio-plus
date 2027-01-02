@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "连续 MP4"),
   T("MP4 na frente, na LG", "在 LG 上 MP4 优先"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "5月"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "样本中总耗时最长的；单次失败不会让整个附加组件判为失败。"),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "样本中累计耗时最长的；单个请求不可用不会导致整个附加组件失效。"),

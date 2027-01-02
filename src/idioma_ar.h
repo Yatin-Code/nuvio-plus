@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "MP4 متواصل"),
   T("MP4 na frente, na LG", "MP4 أولًا، على LG"),
   T("MX · México", "MX · المكسيك"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "مايو"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "أكبر زمن إجمالي في العينة؛ فشل واحد لا يُفشل الإضافة."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "أكبر زمن تجميعي للعينة؛ طلب واحد غير متاح لا يعطّل الإضافة كلها."),

@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "Doorlopend MP4"),
   T("MP4 na frente, na LG", "MP4 eerst, op LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Mei"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Grootste totale tijd in de steekproef; één mislukking laat de add-on niet falen."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Grootste totale steekproeftijd; één niet-beschikbaar verzoek breekt niet de hele add-on."),

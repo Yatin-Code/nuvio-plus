@@ -2872,6 +2872,7 @@
   { "MP4 contínuo", "Continuous MP4" },
   { "MP4 na frente, na LG", "MP4 first, on LG" },
   { "MX · México", "MX · México" },
+  { "Macedônio", "Macedonian" },
   { "Maio", "May" },
   { "Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Largest total time in the sample; a single failure does not fail the add-on." },
   { "Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Largest aggregate sample time; one unavailable request does not break the whole add-on." },

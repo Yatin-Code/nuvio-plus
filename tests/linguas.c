@@ -232,6 +232,26 @@ int main(void) {
     ok("auto429: Steve hbs-hrv liga para hr",
        ling_legenda_auto("hr", steve, 2, 1, NULL, 0, 1) == 1); }
 
+  // T328: Finnish + legacy-engine fallback labels (cs/da/no/nb/mk/el/he/uk/th/fi).
+  { const char *cods[] = { "cs", "da", "no", "nb", "mk", "mkd", "mac", "el", "he", "uk", "th", "fi", "fin" };
+    int i;
+    ok("t328: Finnish e Suomi -> fin",
+       !strcmp(ling_do_nome("Finnish"), "fin") && !strcmp(ling_do_nome("Suomi"), "fin"));
+    ok("t328: Macedonian -> mkd", !strcmp(ling_do_nome("Macedonian"), "mkd"));
+    ok("t328: fi/fin nome Finlandes",
+       !strcmp(ling_nome("fi"), "Finland\xc3\xaas") && !strcmp(ling_nome("fin"), "Finland\xc3\xaas"));
+    ok("t328: mk/mkd/mac nome Macedonio",
+       !strcmp(ling_nome("mk"), "Maced\xc3\xb4nio") &&
+       !strcmp(ling_nome("mkd"), "Maced\xc3\xb4nio") &&
+       !strcmp(ling_nome("mac"), "Maced\xc3\xb4nio"));
+    ok("t328: Brazilian Portuguese -> pob",
+       !strcmp(ling_do_nome("Brazilian Portuguese"), "pob"));
+    ok("t328: fin casa com fi", ling_afinidade("fin", "fi") > 0);
+    for (i = 0; i < (int)(sizeof cods / sizeof *cods); i++) {
+      const char *nm = ling_nome(cods[i]);
+      ok("t328: rotulo humano nao-vazio", nm && nm[0] && strcasecmp(nm, cods[i]) != 0);
+    } }
+
   if (falhas) { printf("%d falha(s)\n", falhas); return 1; }
   printf("linguas ok\n");
   return 0;

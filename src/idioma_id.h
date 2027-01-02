@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "MP4 terus-menerus"),
   T("MP4 na frente, na LG", "MP4 lebih dulu, di LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Mei"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Total waktu terbesar dalam sampel; satu kegagalan tidak menggagalkan addon."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Waktu sampel agregat terbesar; satu permintaan yang tidak tersedia tidak merusak seluruh addon."),

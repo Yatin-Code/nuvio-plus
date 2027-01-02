@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "συνεχής MP4"),
   T("MP4 na frente, na LG", "Πρώτα MP4, στην LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Μάιος"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Ο μεγαλύτερος συνολικός χρόνος στο δείγμα· μία αποτυχία δεν αποτυγχάνει το πρόσθετο."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Ο μεγαλύτερος συγκεντρωτικός χρόνος δείγματος· ένα αίτημα που δεν είναι διαθέσιμο δεν χαλάει όλο το πρόσθετο."),

@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "連続 MP4"),
   T("MP4 na frente, na LG", "LG では MP4 を優先"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "5月"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "サンプルの合計時間が最大のもの。単発の失敗でアドオンが失敗扱いにはなりません。"),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "サンプルの合計時間が最大のもの。1 件の利用不可でアドオン全体が壊れることはありません。"),

@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "Ciągły MP4"),
   T("MP4 na frente, na LG", "Najpierw MP4, na LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Maj"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Największy łączny czas w próbce; pojedyncza awaria nie powoduje niepowodzenia dodatku."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Największy zagregowany czas próbki; jedno niedostępne zapytanie nie psuje całego dodatku."),

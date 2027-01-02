@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "MP4 contínuo"),
   T("MP4 na frente, na LG", "MP4 primeiro, na LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Maio"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Maior tempo agregado da amostra; uma falha isolada não derruba o add-on."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Maior tempo agregado da amostra; uma indisponibilidade isolada não quebra o add-on inteiro."),

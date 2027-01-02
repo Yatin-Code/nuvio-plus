@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "Folyamatos MP4"),
   T("MP4 na frente, na LG", "Először MP4, LG-n"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Május"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "A minta legnagyobb összideje; egyetlen hiba nem bukik meg egy bővítményt."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "A minta legnagyobb összesített ideje; egy elérhetetlen kérés nem teszi tönkre az egész bővítményt."),

@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "MP4 liên tục"),
   T("MP4 na frente, na LG", "Ưu tiên MP4, trên LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Tháng 5"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Tổng thời gian lớn nhất trong mẫu; một lỗi đơn lẻ không làm hỏng tiện ích."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Tổng thời gian mẫu lớn nhất; một yêu cầu không khả dụng không làm hỏng cả tiện ích."),

@@ -2872,6 +2872,7 @@
   T("MP4 contínuo", "MP4 continuu"),
   T("MP4 na frente, na LG", "MP4 primul, pe LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Mai"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Cel mai mare timp agregat din eșantion; o singură eroare nu invalidează addon-ul."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Cel mai mare timp agregat din eșantion; o singură cerere indisponibilă nu strică întregul addon."),

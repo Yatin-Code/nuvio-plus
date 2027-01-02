@@ -2872,6 +2872,7 @@
   T("MP4 contínuo", "Неперервний MP4"),
   T("MP4 na frente, na LG", "MP4 першим, на LG"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Травень"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Найбільший сукупний час у вибірці; поодинока помилка не виводить аддон з ладу."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "Найбільший сукупний час у вибірці; один недоступний запит не ламає весь аддон."),

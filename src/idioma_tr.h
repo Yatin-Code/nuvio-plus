@@ -2873,6 +2873,7 @@
   T("MP4 contínuo", "Sürekli MP4"),
   T("MP4 na frente, na LG", "Önce MP4, LG'de"),
   T("MX · México", "MX · México"),
+  T("Macedônio", "Macedonian"),
   T("Maio", "Mayıs"),
   T("Maior tempo agregado da amostra; falha isolada não derruba o addon.", "Örnekteki en büyük toplam süre; tek bir hata eklentiyi başarısız saymaz."),
   T("Maior tempo agregado da amostra; indisponibilidade isolada não quebra o addon inteiro.", "En büyük toplam örnek süresi; kullanılamayan tek bir istek tüm eklentiyi bozmaz."),
