@@ -103,11 +103,31 @@ static int fioVivo;
 // datas
 // ---------------------------------------------------------------------------
 static int ehIso(const char *s) {
-  int i;
+  static const unsigned char diasMes[12] = { 31,28,31,30,31,30,31,31,30,31,30,31 };
+  int i, a, m, d, maxD;
   if (!s || strlen(s) < 10) return 0;
   for (i = 0; i < 10; i++) {
     if (i == 4 || i == 7) { if (s[i] != '-') return 0; }
     else if (s[i] < '0' || s[i] > '9') return 0;
+  }
+  a = (s[0]-'0')*1000 + (s[1]-'0')*100 + (s[2]-'0')*10 + (s[3]-'0');
+  m = (s[5]-'0')*10 + (s[6]-'0');
+  d = (s[8]-'0')*10 + (s[9]-'0');
+  if (a < 1 || m < 1 || m > 12) return 0;
+  maxD = diasMes[m - 1] + (m == 2 && ((a % 4 == 0 && a % 100 != 0) || a % 400 == 0));
+  if (d < 1 || d > maxD) return 0;
+  // T104: reject impossible ISO clock hours/minutes/seconds when present.
+  if (s[10] == 'T' || s[10] == 't' || s[10] == ' ') {
+    if (s[11] >= '0' && s[11] <= '9' && s[12] >= '0' && s[12] <= '9' && s[13] == ':' &&
+        s[14] >= '0' && s[14] <= '9' && s[15] >= '0' && s[15] <= '9') {
+      int hh = (s[11]-'0')*10 + (s[12]-'0');
+      int mm = (s[14]-'0')*10 + (s[15]-'0');
+      if (hh > 23 || mm > 59) return 0;
+      if (s[16] == ':' && s[17] >= '0' && s[17] <= '9' && s[18] >= '0' && s[18] <= '9') {
+        int ss = (s[17]-'0')*10 + (s[18]-'0');
+        if (ss > 59) return 0;
+      }
+    }
   }
   return 1;
 }

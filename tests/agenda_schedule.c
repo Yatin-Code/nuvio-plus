@@ -90,5 +90,23 @@ int main(void) {
   agenda_iniciar();
   assert(nCache == 1 && !strcmp(cache[0].imdb, "tt9999999"));
   free(t107Agenda[1]); free(t107Agenda[2]); free(t107Lemb[1]);
+
+  // T104: ehIso rejects impossible calendar dates and clock times while
+  // accepting leap days, offsets, and fractional seconds.
+  assert(ehIso("2026-12-03"));
+  assert(ehIso("2024-02-29"));
+  assert(ehIso("2000-02-29"));
+  assert(ehIso("2026-12-01T23:30:00-05:00"));
+  assert(ehIso("2026-11-30T10:00:00.123456+00:00"));
+  assert(!ehIso("not a date"));
+  assert(!ehIso("2026-02-30"));
+  assert(!ehIso("2025-02-29"));
+  assert(!ehIso("1900-02-29"));
+  assert(!ehIso("2026-04-31"));
+  assert(!ehIso("2026-13-01"));
+  assert(!ehIso("2026-00-10"));
+  assert(!ehIso("2026-12-01T25:00:00Z"));
+  assert(!ehIso("2026-12-01T12:60:00Z"));
+  assert(!ehIso("2026-12-01T12:00:60Z"));
   return 0;
 }
