@@ -3,6 +3,11 @@
 #include "detalheanime.c"
 #undef main
 
+// Stubs de ligacao (drift G04): descoberta.c ganhou chamadas novas depois que
+// este suite rodou verde pela ultima vez (ajuste_cw_janela_dias, gpun_restrito).
+int ajustes_cw_janela_dias(void) { return 0; }
+int gpun_restrito(void) { return 0; }
+
 
 static int sawTmdb;
 static void beforeTmdb(const char *url) {

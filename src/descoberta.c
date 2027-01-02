@@ -7159,13 +7159,23 @@ static int elencoMesmoNome(const char *a, const char *b) {
   return na[0] && !strcmp(na, nb);
 }
 
-typedef struct { char nome[64], papel[64], foto[512]; } ElencoMeta;
+typedef struct { char nome[64], papel[64], foto[512]; long tmdb; } ElencoMeta;
 
 static int elencoIndice(const CatItem *d, const char *nome) {
   int i;
   for (i = 0; i < d->nElenco; i++)
     if (elencoMesmoNome(d->elenco[i].nome, nome)) return i;
   return -1;
+}
+// So espaco em branco nao e nome: o mapa do site apara o valor e descarta o
+// campo ("detailAppExtrasCast.test.mjs" usa {name:" "} como caso).
+static void elencoNomeAparar(char *nome) {
+  char *fim = nome + strlen(nome);
+  char *p = nome;
+  while (*p && (unsigned char)*p <= ' ') p++;
+  if (p != nome) memmove(nome, p, (size_t)(strlen(p) + 1));
+  fim = nome + strlen(nome);
+  while (fim > nome && (unsigned char)fim[-1] <= ' ') *--fim = 0;
 }
 static int elencoLerPessoa(const char *p, ElencoMeta *e) {
   const char *f;
@@ -7175,6 +7185,7 @@ static int elencoLerPessoa(const char *p, ElencoMeta *e) {
   if (*p != '{') return 0;
   f = js_fim(p);
   js_texto_raiz_em(p, f, "name", e->nome, sizeof e->nome);
+  elencoNomeAparar(e->nome);
   js_texto_raiz_em(p, f, "character", e->papel, sizeof e->papel);
   js_texto_raiz_em(p, f, "photo", foto, sizeof foto);
   // URL incompleta, null ou outro esquema deixa o fallback de iniciais.
@@ -7182,6 +7193,9 @@ static int elencoLerPessoa(const char *p, ElencoMeta *e) {
       ((!strncmp(foto, "https://", 8) && foto[8]) || (!strncmp(foto, "http://", 7) && foto[7])) &&
       !strpbrk(foto, " \t\r\n"))
     memcpy(e->foto, foto, strlen(foto) + 1);
+  // id da PESSOA no TMDB (app_extras.cast do Nuvio/AIOMetadata): abre a
+  // pagina da pessoa direto (detail.c usa elenco[].tmdb para detail_mostrar_pessoa).
+  e->tmdb = (long)js_num(p, f, "tmdbId", 0.0);
   return e->nome[0] != 0;
 }
 static const char *elencoProximo(const char *p, const char *fim) {
@@ -7242,6 +7256,8 @@ int desc_meta_elenco(const char *json, CatItem *d, int soVazios) {
   if (p) { if (*p != '{') return 0; m = p; }
   raiz = elencoCampo(m, "cast");
   extra = elencoCampo(m, "app_extras");
+  // CamelCase tambem: o mapa do site aceita os dois (detailAppExtrasCast).
+  if (!extra) extra = elencoCampo(m, "appExtras");
   rico = elencoCampo(extra, "cast");
   nAntigos = d->nElenco;
   if (nAntigos < 0 || nAntigos > CAT_ELENCO_MAX) return 0;
@@ -7288,12 +7304,16 @@ int desc_meta_elenco(const char *json, CatItem *d, int soVazios) {
             d->elenco[k].tmdb = antigos[j].tmdb;
             break;
           }
+          if (d->elenco[k].tmdb <= 0) d->elenco[k].tmdb = e.tmdb;
         }
         if (k >= 0) {
           if (e.papel[0] && (!soVazios || !d->elenco[k].papel[0]))
             snprintf(d->elenco[k].papel, sizeof d->elenco[k].papel, "%s", e.papel);
           if (e.foto[0] && ((!soVazios && i < 2) || !d->elenco[k].foto[0]))
             snprintf(d->elenco[k].foto, sizeof d->elenco[k].foto, "%s", e.foto);
+          // id da pessoa chega junto do cast: enche a lacuna de quem ja estava.
+          if (e.tmdb > 0 && d->elenco[k].tmdb <= 0)
+            d->elenco[k].tmdb = e.tmdb;
         }
       }
       p = elencoProximo(p, fim);
