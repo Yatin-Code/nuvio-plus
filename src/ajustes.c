@@ -1588,10 +1588,6 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Ordenação",                  V_CW_ORDEM, 3), // continueWatchingSortMode
 
   ESC("Desfocar não assistidos",    V_LIGA, 2),   // blurUnwatchedEpisodes
-  // S131: o fundo do menu de episodios (a still borrada/arte/nada) — o
-  // episodeOptionsOverlayStyle do web. A enum id fica no FIM do enum (o
-  // pareamento segue o lote S073/S134: a linha no lugar tematico, o id no fim).
-  ESC("Fundo do menu de episódios", V_DET_OVERLAY, 2),   // episodeOptionsOverlayStyle
   ESC("Botão de trailer",           V_LIGA, 2),   // detailPageTrailerButtonEnabled
   ESC("Priorizar metadados externos", V_LIGA, 2), // preferExternalMetaAddonDetail
   ESC("Data de lançamento completa", V_LIGA, 2),  // showFullReleaseDate
@@ -1657,9 +1653,6 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Fonte da biblioteca",        V_SALVOS, 3),
   ACAO("Trakt"),
   ACAO("Simkl"),
-  // T142/T243/S260: o modo de reverter do Simkl (o simklRewatchMode do web,
-  // padrao OFF; so plano pro/vip da conta).
-  ESC("Reverter no Simkl",          V_S_REVER, 2),
   ACAO("Sair da conta"),
   LER("Versão"),
   // A porta de saida para quem dispensou o cartao. Ele aparece UMA VEZ por
@@ -1695,9 +1688,6 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Trailers",                   V_LIGA, 2),   // tmdb_use_trailers
   ESC("\"Mais como este\"",         V_LIGA, 2),   // tmdb_use_more_like_this
   ESC("Coleções e sagas",           V_LIGA, 2),   // tmdb_use_collections
-  // S073: o poster de cada temporada (a resposta de temporada que o
-  // enriquecimento ja pede). A exibicao tem a porta do layout (S134).
-  ESC("Posteres de temporada",      V_LIGA, 2),   // tmdb_use_season_posters
   ESC("Enriquecer \"Continuar assistindo\"", V_LIGA, 2), // tmdb_enrich_continue_watching
 
   // Integracoes — MDBList. O master liga/desliga a consulta; os demais
@@ -1928,10 +1918,6 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Endereço da curadoria"),
   ESC("Fundo da tela de abertura", V_ABERTURA_FUNDO, 3),   // local: aberturaFundoLocal (#508)
   ESC("Tamanho da sinopse", V_HERO_SINOPSE, 2),
-  // T248/T249/S149: rola a sinopse grande SO quando ela nao cabe na caixa
-  // (o AutoScrollingText do oficial; o "Rolar sinopse" do Layout do web,
-  // settingsLayoutMarkup.js:167). Desligada, a quebra de 2/4 linhas fica.
-  ESC("Rolar sinopse grande", V_LIGA, 2),   // layout: heroDescriptionAutoScrollEnabled
   ESC("Tamanho dos cards de episódio", V_EP_TAMANHO, 3), // local: epTamanhoLocal (#205)
   ESC("Pré-carregar vídeo", V_LIGA, 2),
 
@@ -2060,6 +2046,21 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Restaurar padrão"),
   ACAO("Restaurar padrão"),
   ACAO("Limpar cache do Continuar assistindo"),
+  // T248/T249/S149: rola a sinopse grande SO quando ela nao cabe na caixa
+  // (o AutoScrollingText do oficial; o "Rolar sinopse" do Layout do web,
+  // settingsLayoutMarkup.js:167). Desligada, a quebra de 2/4 linhas fica.
+  ESC("Rolar sinopse grande", V_LIGA, 2),   // layout: heroDescriptionAutoScrollEnabled
+  // T142/T243/S260: o modo de reverter do Simkl (o simklRewatchMode do web,
+  // padrao OFF; so plano pro/vip da conta). 3 opcoes: Desligado/Perguntar/Automatico.
+  ESC("Reverter no Simkl",          V_S_REVER, 3),
+  // S073: o poster de cada temporada (a resposta de temporada que o
+  // enriquecimento ja pede). A exibicao tem a porta do layout (S134).
+  ESC("Posteres de temporada",      V_LIGA, 2),   // tmdb_use_season_posters
+  // S134: exibicao do poster de temporada nas abas da pagina do titulo.
+  ESC("Pôsteres de temporada (layout)", V_LIGA, 2), // detailSeasonPostersEnabled
+  // S131: o fundo do menu de episodios (episodeOptionsOverlayStyle do web).
+  // 3 opcoes: Desfocado/Arte/Nenhum.
+  ESC("Fundo do menu de episódios", V_DET_OVERLAY, 3),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por

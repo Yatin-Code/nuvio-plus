@@ -132,6 +132,58 @@ if "AJ_SAIDA_PLAYER" in avancadas:
 if "AJ_QUALIDADE" in avancadas:
     falhas.append("AJ_QUALIDADE deve permanecer basica")
 
+# Alinhamento posicional: enum OpcaoId, OPCOES[], CHAVE[] e ajustes_ux_padrao.inc
+# precisam ter exatamente o mesmo numero de entradas em cada combinacao de #ifdef.
+def _strip_comments(text):
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//.*", "", text)
+
+def _eval_pp(body, item_fn, defs):
+    out, stack = [], [True]
+    for line in body.splitlines():
+        st = line.strip()
+        if st.startswith("#ifdef"):
+            stack.append(stack[-1] and (st.split()[1] in defs))
+        elif st.startswith("#ifndef"):
+            stack.append(stack[-1] and (st.split()[1] not in defs))
+        elif st.startswith("#else"):
+            parent = stack[-2]
+            prev = stack.pop()
+            stack.append(parent and not prev)
+        elif st.startswith("#endif"):
+            stack.pop()
+        elif stack[-1]:
+            out.extend(item_fn(st))
+    return out
+
+m_op = re.search(r"static const Opcao OPCOES\[AJ_N\]\s*=\s*\{(.*?)\n\};", fonte, re.S)
+m_ch = re.search(r"static const char \*CHAVE\[\]\s*=\s*\{(.*?)\n\};", fonte, re.S)
+pad_path = Path(args.fonte).resolve().parent / "ajustes_ux_padrao.inc"
+if not m_op or not m_ch or not pad_path.exists():
+    falhas.append("OPCOES[], CHAVE[] ou ajustes_ux_padrao.inc nao encontrado(s)")
+else:
+    eb = _strip_comments(enum.group(1))
+    ob = _strip_comments(m_op.group(1))
+    cb = _strip_comments(m_ch.group(1))
+    pb = _strip_comments(pad_path.read_text(encoding="utf-8"))
+    for defs in (set(), {"NV_TPK"}, {"NV_ANDROID"}, {"NV_TPK_NUVIO_HOME"},
+                 {"NV_TPK", "NV_ANDROID", "NV_TPK_NUVIO_HOME"}):
+        es = [n for n in _eval_pp(eb, lambda s: [p.strip().split("=")[0].strip() for p in s.split(",") if p.strip()], defs) if n != "AJ_N"]
+        os_ = _eval_pp(ob, lambda s: [m.group(0) for m in re.finditer(r'\b(?:ESC|ACAO|LER|NUM)\s*\(\s*"(?:[^"\\]|\\.)*"[^)]*\)', s)], defs)
+        cs = _eval_pp(cb, lambda s: [m.group(0) for m in re.finditer(r'"(?:[^"\\]|\\.)*"|NULL', s)], defs)
+        ps = _eval_pp(pb, lambda s: [p.strip() for p in s.split(",") if p.strip()], defs)
+        if not (len(es) == len(os_) == len(cs) == len(ps)):
+            falhas.append("desalinhamento posicional (%s): enum=%d OPCOES=%d CHAVE=%d padrao=%d"
+                          % (",".join(sorted(defs)) or "base", len(es), len(os_), len(cs), len(ps)))
+    # Verifica que opcoes ACAO nao carregam chave persistida (exceto AJ_NT_ORDEM, que abre editor proprio).
+    es0 = [n for n in _eval_pp(eb, lambda s: [p.strip().split("=")[0].strip() for p in s.split(",") if p.strip()], set()) if n != "AJ_N"]
+    os0 = _eval_pp(ob, lambda s: [m.group(0) for m in re.finditer(r'\b(?:ESC|ACAO|LER|NUM)\s*\(\s*"(?:[^"\\]|\\.)*"[^)]*\)', s)], set())
+    cs0 = _eval_pp(cb, lambda s: [m.group(0) for m in re.finditer(r'"(?:[^"\\]|\\.)*"|NULL', s)], set())
+    if len(es0) == len(os0) == len(cs0):
+        for i, (en, op_s, ch_s) in enumerate(zip(es0, os0, cs0)):
+            if (op_s.startswith("ACAO(") or op_s.startswith("LER(")) and not ch_s.startswith('"-') and en != "AJ_NT_ORDEM":
+                falhas.append("posicional[%d] %s: %s com chave %s" % (i, en, op_s, ch_s))
+
 if falhas:
     for f in falhas:
         print("FALHA: " + f)
