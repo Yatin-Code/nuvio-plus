@@ -192,6 +192,28 @@ int main(void) {
     OK(u && !strcmp(cs, "windows-1252") && strstr(u, "Coração"), "portugues com 'çã' fica 1252 (%s)", cs);
     free(u); }
 
+  // T056: ASS [Events] past a 4KB [Script Info] header must still be detected and parsed.
+  { size_t padLen = 300 * 24 + 256;
+    char *longAss = malloc(padLen + 512);
+    size_t pos = 0;
+    OK(longAss != NULL, "T056: alocou fixture ASS com cabecalho longo");
+    if (longAss) {
+      pos += (size_t)snprintf(longAss + pos, padLen, "[Script Info]\nTitle: Long Header Fixture\n");
+      for (int i = 0; i < 300; i++)
+        pos += (size_t)snprintf(longAss + pos, 64, "; header-padding-line\n");
+      OK(pos > 4096, "T056: [Events] apos 4KB (pos=%zu)", pos);
+      snprintf(longAss + pos, 512,
+               "[Events]\n"
+               "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+               "Dialogue: 0,0:00:05.00,0:00:08.00,Default,,0,0,0,,Line after 4KB\n");
+      OK(legenda_eh_ass(longAss), "T056: detector ASS encontra [Events] apos 4KB");
+      n = legenda_extrair_ass(longAss, &v);
+      OK(n == 1 && v && v[0].inicio == 5.0 && v[0].fim == 8.0 &&
+         !strcmp(v[0].texto, "Line after 4KB"),
+         "T056: parser ASS extrai Dialogue apos cabecalho >4KB (n=%d)", n);
+      free(v); free(longAss);
+    } }
+
   printf(falhas ? "legenda_ass: %d falha(s)\n" : "legenda_ass: tudo ok\n", falhas);
   return falhas ? 1 : 0;
 }

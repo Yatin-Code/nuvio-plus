@@ -47,6 +47,18 @@ void addons_legendas_fonte(const char *id, const char *tipo, const char *arq,
 }
 uint64_t legsync_hash_url(const char *u) { uint64_t h = 5381; while (*u) h = h * 33 + (unsigned char)*u++; return h; }
 const char *i18n(const char *s) { return s; }
+void fontefalha_sessao_liberar(FonteFalhaSessao *sessao) { (void)sessao; }
+int ajustes_fonte_prioridade(void) { return 0; }
+int fontefalha_ativa(void) { return 0; }
+int ajustes_fonte_manual(void) { return 0; }
+int fontevolta_toca_guardada(int manual, int falha, int prio, int extra) {
+  (void)manual; (void)falha; (void)prio; (void)extra; return 1;
+}
+int stream_filtro_permite(const Stream *s) { (void)s; return 1; }
+long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
+void fontevolta_esquecer_alvo(const char *alvo, const char *conta, int perfil, const char *porque) {
+  (void)alvo; (void)conta; (void)perfil; (void)porque;
+}
 
 int main(void) {
   snprintf(titulo.imdb, sizeof titulo.imdb, "tt205");

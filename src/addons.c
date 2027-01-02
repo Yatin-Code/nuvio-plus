@@ -2062,8 +2062,23 @@ int addons_identidade_recebida(const char *base, unsigned versao, uint64_t sessa
 }
 
 static void capacidadesDoManifesto(int i, const char *corpo) {
-  const char *r = strstr(corpo, "\"resources\"");
+  const char *raiz = corpo, *r;
   int cat = 0, str = 0, leg = 0, met = 0;
+  if (!raiz) return;
+  while (*raiz == ' ' || *raiz == '\t' || *raiz == '\n' || *raiz == '\r') raiz++;
+  if (*raiz != '{') {
+    printf("[addons] %s: manifesto invalido (raiz nao e objeto)\n", addon[i].nome);
+    fflush(stdout);
+    addon[i].catalogo = 0;
+    __atomic_store_n(&addon[i].fonte, 0, __ATOMIC_RELAXED);
+    addon[i].legenda = 0;
+    addon[i].meta = 0;
+    addon[i].nCanal = 0;
+    addon[i].tipoCatalogo[0] = 0;
+    __atomic_store_n(&addon[i].sondado, 1, __ATOMIC_RELEASE);
+    return;
+  }
+  r = chaveNaRaiz(raiz, NULL, "resources");
   // O ID E O NOME VEM PRIMEIRO, ANTES DE QUALQUER RETORNO CEDO.
   //
   // Estavam no fim da funcao, depois de tres `return` que dependem de
@@ -2124,14 +2139,19 @@ static void capacidadesDoManifesto(int i, const char *corpo) {
     fflush(stdout);
     return;
   }
-  // Pular a CHAVE e ir ao valor. MEDIDO na TV: js_fim sobre a aspa de
-  // "resources" devolve o proprio ponteiro, o trecho ficava vazio e TODO addon
-  // virava catalogo=0 stream=0 legenda=0 — a primeira busca de fontes (antes
-  // da sonda) achava 38, e a partir da segunda nenhum addon era consultado.
-  r = strchr(r + 11, ':');
-  if (!r) return;
-  r++;
-  while (*r == ' ' || *r == '\n' || *r == '\t') r++;
+  // T125: "resources" must be a JSON array; a string like "stream" or an
+  // object is malformed and must not grant capabilities.
+  if (*r != '[') {
+    printf("[addons] %s: campo \"resources\" nao e lista; capacidades zeradas\n",
+           addon[i].nome);
+    fflush(stdout);
+    addon[i].catalogo = 0;
+    __atomic_store_n(&addon[i].fonte, 0, __ATOMIC_RELAXED);
+    addon[i].legenda = 0;
+    addon[i].meta = 0;
+    __atomic_store_n(&addon[i].sondado, 1, __ATOMIC_RELEASE);
+    return;
+  }
   // O campo aceita duas formas no protocolo Stremio: lista de strings
   // ("catalog") e lista de objetos ({"name":"stream",...}). Procurar o NOME
   // solto cobre as duas sem escrever dois analisadores.
