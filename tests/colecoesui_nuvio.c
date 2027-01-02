@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static ColFolder data[8];
+static ColFolder data[16];
 static int count, opened=-1;
 static unsigned revision;
 static int clipCalls, unclipCalls, clipLevel, snapshotCalls, groupQueryCalls;
@@ -163,6 +163,25 @@ int main(void){int i;
   assert(colecoesui_foco()==0);
   event(SDLK_RETURN); assert(opened==5);             // g5 (Collection E) no topo
   assert(clipCalls==unclipCalls&&clipLevel==0);
+  // collectionsScreenPerf analogs on this route (T214): navigation never
+  // writes the store (only Save/Use original/Delete do), a collection synced
+  // in meanwhile lands on the rebuilt list without dropping focus or scroll,
+  // and removing the pin restores the snapshot order with the focus still on
+  // the same collection.
+  { int edits=editChamadas, pins=pinChamadas, apag=apagarChamadas, formas=formaChamadas;
+    for(i=0;i<12;i++){event(SDLK_DOWN);event(SDLK_UP);event(SDLK_LEFT);event(SDLK_RIGHT);}
+    assert(editChamadas==edits && pinChamadas==pins && apagarChamadas==apag && formaChamadas==formas);
+  }
+  { float scrollAntes=colecoesui_scroll();
+    group(8,"g9","Collection H"); count=9; revision++;
+    colecoesui_desenhar(0);            // rebuild on the new revision
+    assert(colecoesui_grupos_n()==8);  // 9 folders, the "multi" pair shares one key
+    assert(colecoesui_foco()==0);      // focus stays on g5 (still pinned, key restore)
+    assert(colecoesui_scroll()==scrollAntes);  // rebuild preserves scrollTop
+    pinG5=0; revision++;
+    colecoesui_iniciar();              // unpinned: snapshot order again
+    assert(colecoesui_foco()==4);      // g5 back at its snapshot slot (after "multi"), focus followed
+  }
   printf("collections route: multi-folder choice/Back, detail selection, long-list focus scroll, local-name editor PASS\n");
   return 0;
 }

@@ -35,6 +35,8 @@ int cat_visto(const CatItem *item) { (void)item; return 0; }
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *item) {
   (void)id; (void)tipo; (void)item; return 0;
 }
+// Dispositivo com GPU normal: o cache de colecoes fica ativo (stubs, drift G04).
+int gpun_restrito(void) { return 0; }
 #include "jellyfin_stub.inc"
 Uint32 SDL_GetTicks(void) { return 0; }
 unsigned recomenda_geracao(void) { return 1; }
