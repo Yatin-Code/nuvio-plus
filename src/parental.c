@@ -2,6 +2,7 @@
 #include "rede.h"
 #include "js.h"
 #include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,8 +32,26 @@ static int  nLinhas;
 static char idPedido[16];
 static char idEmCurso[16];
 static int  fioVivo;
+static int  fioPronto;
+static atomic_int encerrando;
 static pthread_t fio;
+static pthread_once_t atexitOnce = PTHREAD_ONCE_INIT;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+
+// Gancho de teste (mesmo padrao de agenda_rede_teste): nulo = rede real.
+// O corpo devolvido passa a ser consumido aqui (free).
+static ParentalBaixar baixarTeste;
+
+#ifndef __EMSCRIPTEN__
+static int parentalParar(void *arg) {
+  (void)arg;
+  return atomic_load_explicit(&encerrando, memory_order_acquire) != 0;
+}
+#endif
+
+static void registrarAtexit(void) {
+  atexit(parental_encerrar);
+}
 
 static const char *rotuloNivel(const char *nivel) {
   int i;
@@ -84,74 +103,160 @@ static const char *dominante(const char *ini, const char *fim) {
 // de desistir, o fio olha de novo antes de morrer e recomeca se o alvo mudou.
 static void *buscar(void *arg) {
   char url[160], id[16];
-  char *corpo;
+  char *corpo = NULL;
   (void)arg;
   for (;;) {
-  pthread_mutex_lock(&trava);
-  snprintf(id, sizeof id, "%s", idEmCurso);
-  pthread_mutex_unlock(&trava);
-
-  snprintf(url, sizeof url, PG_URL, id);
-  corpo = rede_baixar(url, 8);
-  if (corpo) {
-    struct { const char *r, *g; } achado[PG_MAX];
-    int n = 0, k;
-    // Uma passada por categoria e nao uma pelo array: assim a ordem da tela e
-    // a de CATS, e nao a ordem em que a API devolveu.
-    for (k = 0; k < PG_MAX; k++) {
-      const char *q = js_array(corpo, NULL, "parentsGuide");
-      while (q) {
-        const char *f = js_fim(q);
-        char cat[48] = "";
-        js_texto(q, f, "category", cat, sizeof cat);
-        if (!strcmp(cat, CATS[k].chave)) {
-          const char *g = dominante(q, f);
-          if (g) { achado[n].r = CATS[k].rotulo; achado[n].g = g; n++; }
-          break;
-        }
-        q = js_prox(f);
-      }
-    }
-    free(corpo);
+    if (atomic_load_explicit(&encerrando, memory_order_acquire)) break;
     pthread_mutex_lock(&trava);
-    // So publica se o titulo ainda e este: trocar de filme durante a busca
-    // deixaria o aviso do anterior na tela do seguinte.
-    if (!strcmp(id, idPedido)) {
-      for (k = 0; k < n; k++) {
-        linhas[k].rotulo = achado[k].r;
-        linhas[k].gravidade = achado[k].g;
+    snprintf(id, sizeof id, "%s", idEmCurso);
+    pthread_mutex_unlock(&trava);
+
+    snprintf(url, sizeof url, PG_URL, id);
+    if (baixarTeste) {
+      corpo = baixarTeste(url, 8);
+    } else {
+#ifdef __EMSCRIPTEN__
+      corpo = rede_baixar(url, 8);
+#else
+      RedePedido ped;
+      RedeResposta resp;
+      memset(&ped, 0, sizeof ped);
+      memset(&resp, 0, sizeof resp);
+      ped.metodo = "GET";
+      ped.url = url;
+      ped.prazo_ms = 8000;
+      ped.seguir = 1;
+      ped.parar = parentalParar;
+      if (rede_pedir(&ped, &resp) == 0 && resp.erro == REDE_OK &&
+          resp.status >= 200 && resp.status < 300 && resp.corpo) {
+        corpo = resp.corpo;
+        resp.corpo = NULL;
       }
-      nLinhas = n;
+      rede_resposta_limpar(&resp);
+#endif
     }
+    if (corpo) {
+      struct { const char *r, *g; } achado[PG_MAX];
+      int n = 0, k;
+      // Uma passada por categoria e nao uma pelo array: assim a ordem da tela e
+      // a de CATS, e nao a ordem em que a API devolveu.
+      for (k = 0; k < PG_MAX; k++) {
+        const char *q = js_array(corpo, NULL, "parentsGuide");
+        while (q) {
+          const char *f = js_fim(q);
+          char cat[48] = "";
+          js_texto(q, f, "category", cat, sizeof cat);
+          if (!strcmp(cat, CATS[k].chave)) {
+            const char *g = dominante(q, f);
+            if (g) { achado[n].r = CATS[k].rotulo; achado[n].g = g; n++; }
+            break;
+          }
+          q = js_prox(f);
+        }
+      }
+      free(corpo);
+      corpo = NULL;
+      pthread_mutex_lock(&trava);
+      // So publica se o titulo ainda e este: trocar de filme durante a busca
+      // deixaria o aviso do anterior na tela do seguinte.
+      if (!atomic_load_explicit(&encerrando, memory_order_acquire) &&
+          !strcmp(id, idPedido)) {
+        for (k = 0; k < n; k++) {
+          linhas[k].rotulo = achado[k].r;
+          linhas[k].gravidade = achado[k].g;
+        }
+        nLinhas = n;
+      }
+      pthread_mutex_unlock(&trava);
+      printf("[parental] %s -> %d linhas\n", id, n); fflush(stdout);
+    }
+    // O ALVO MUDOU ENQUANTO EU BUSCAVA? Entao ha um pedido pendente que ninguem
+    // mais vai atender: `parental_pedir` nao cria fio quando ja existe um.
+    pthread_mutex_lock(&trava);
+    if (!atomic_load_explicit(&encerrando, memory_order_acquire) &&
+        strcmp(idPedido, id)) {
+      snprintf(idEmCurso, sizeof idEmCurso, "%s", idPedido);
+      pthread_mutex_unlock(&trava);
+      continue;
+    }
+    fioPronto = 1;
     pthread_mutex_unlock(&trava);
-    printf("[parental] %s -> %d linhas\n", id, n); fflush(stdout);
+    return NULL;
   }
-  // O ALVO MUDOU ENQUANTO EU BUSCAVA? Entao ha um pedido pendente que ninguem
-  // mais vai atender: `parental_pedir` nao cria fio quando ja existe um.
   pthread_mutex_lock(&trava);
-  if (strcmp(idPedido, id)) {
-    snprintf(idEmCurso, sizeof idEmCurso, "%s", idPedido);
-    pthread_mutex_unlock(&trava);
-    continue;
-  }
-  fioVivo = 0;
+  fioPronto = 1;
   pthread_mutex_unlock(&trava);
   return NULL;
-  }
 }
 
 void parental_pedir(const char *imdb) {
+  pthread_t anterior;
+  int juntarAnterior = 0;
   if (!imdb || imdb[0] != 't') return;
+  if (atomic_load_explicit(&encerrando, memory_order_acquire)) return;
+  pthread_once(&atexitOnce, registrarAtexit);
   pthread_mutex_lock(&trava);
+  if (atomic_load_explicit(&encerrando, memory_order_acquire)) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
   if (!strcmp(idPedido, imdb)) { pthread_mutex_unlock(&trava); return; }
   snprintf(idPedido, sizeof idPedido, "%s", imdb);
   nLinhas = 0;
-  if (fioVivo) { pthread_mutex_unlock(&trava); return; }
-  snprintf(idEmCurso, sizeof idEmCurso, "%s", imdb);
-  fioVivo = 1;
+  if (fioVivo && !fioPronto) { pthread_mutex_unlock(&trava); return; }
+  if (fioVivo && fioPronto) {
+    anterior = fio;
+    fioVivo = 0;
+    fioPronto = 0;
+    juntarAnterior = 1;
+  }
   pthread_mutex_unlock(&trava);
-  if (pthread_create(&fio, NULL, buscar, NULL) != 0) fioVivo = 0;
-  else pthread_detach(fio);
+
+  if (juntarAnterior) pthread_join(anterior, NULL);
+
+  pthread_mutex_lock(&trava);
+  if (atomic_load_explicit(&encerrando, memory_order_acquire) ||
+      !idPedido[0] || (fioVivo && !fioPronto)) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
+  if (fioVivo && fioPronto) {
+    anterior = fio;
+    fioVivo = 0;
+    fioPronto = 0;
+    pthread_mutex_unlock(&trava);
+    pthread_join(anterior, NULL);
+    pthread_mutex_lock(&trava);
+    if (atomic_load_explicit(&encerrando, memory_order_acquire) ||
+        !idPedido[0] || fioVivo) {
+      pthread_mutex_unlock(&trava);
+      return;
+    }
+  }
+  snprintf(idEmCurso, sizeof idEmCurso, "%s", idPedido);
+  fioVivo = 1;
+  fioPronto = 0;
+  if (pthread_create(&fio, NULL, buscar, NULL) != 0) {
+    fioVivo = 0;
+    fioPronto = 0;
+  }
+  pthread_mutex_unlock(&trava);
+}
+
+void parental_encerrar(void) {
+  pthread_t f;
+  int tinha;
+  atomic_store_explicit(&encerrando, 1, memory_order_release);
+  pthread_mutex_lock(&trava);
+  tinha = fioVivo;
+  f = fio;
+  fioVivo = 0;
+  fioPronto = 0;
+  nLinhas = 0;
+  idPedido[0] = 0;
+  idEmCurso[0] = 0;
+  pthread_mutex_unlock(&trava);
+  if (tinha) pthread_join(f, NULL);
 }
 
 int parental_n(void) {
@@ -161,6 +266,8 @@ int parental_n(void) {
   pthread_mutex_unlock(&trava);
   return n;
 }
+
+void parental_rede_teste(ParentalBaixar f) { baixarTeste = f; }
 // SOB A TRAVA, como parental_n. Estes dois liam `nLinhas` e `linhas` enquanto
 // o fio de busca os reescrevia segurando o mutex — o desenho podia ver a
 // contagem nova com a linha velha. Sao ~10 chamadas por quadro; o mutex nao

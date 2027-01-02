@@ -31,6 +31,7 @@
 #include "login.h"
 #include "sessao.h"
 #include "perfis.h"
+#include "parental.h"
 #include "fontevolta.h"
 #include "cacheboost.h"
 #include "retomamorna.h"
@@ -8270,6 +8271,7 @@ void app_encerrar(void) {
   aguardandoFonte = 0;
   limparFonteVOD();
   player_encerrar();
+  parental_encerrar();
   simkl_scrobble_drenar(3000);   // stop sem resposta fica em disco para retry
   legsync_destruir();   // F05: join dos fios do AutoSync, depois do player
   discord_encerrar();   // a atividade some na hora, sem esperar o Discord notar a queda

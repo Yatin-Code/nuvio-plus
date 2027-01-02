@@ -95,9 +95,16 @@ static AgItem lista[AG_MAX];
 static int    nLista;
 
 static int perfilCarregado = -1;
+static unsigned cacheGeracao = 1;
 static char hojeForcado[12];
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int fioVivo;
+
+static void limparHistoricoTrancado(void);
+static int gerOkTrancado(unsigned ger, uint64_t sessao) {
+  return (ger == 0 || ger == cacheGeracao) &&
+         (sessao == 0 || nv_perfil_sessao_atual(sessao));
+}
 
 // ---------------------------------------------------------------------------
 // datas
@@ -526,20 +533,29 @@ static void lerLembretes(void) {
 
 void agenda_iniciar(void) {
   int p = perfis_ativo();
-  if (p == perfilCarregado) return;
   pthread_mutex_lock(&trava);
+  if (p == perfilCarregado) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
   cacheSujo = 0;
+  nLista = 0;
   perfilCarregado = p;
+  cacheGeracao++;
+  filmesRevisao++;
+  limparHistoricoTrancado();
   lerCache();
   lerLembretes();
   pthread_mutex_unlock(&trava);
-  nLista = 0;
 }
 
 void agenda_esquecer(void) {
   int p;
   pthread_mutex_lock(&trava);
   nCache = 0; nLembretes = 0; nLista = 0; cacheSujo = 0;
+  cacheGeracao++;
+  filmesRevisao++;
+  limparHistoricoTrancado();
   dados_apagar("agenda.txt");
   dados_apagar("lembretes.txt");
   for (p = 1; p <= 8; p++) {
@@ -567,16 +583,11 @@ static void serieDe(char *dst, size_t tam, const char *imdb) {
   idbase_copiar(imdb, dst, tam);
 }
 
-void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
-                      const char *statusCru, int temporada, int episodio,
-                      const char *nomeEp, const char *dataProx,
-                      const char *dataUlt) {
-  char id[24];
-  AgReg *r;
-  serieDe(id, sizeof id, imdb);
-  if (!id[0]) return;
-  pthread_mutex_lock(&trava);
-  r = acharTrancado(id);
+static void registrarTrancado(const char *id, const char *titulo, const char *poster,
+                              const char *statusCru, int temporada, int episodio,
+                              const char *nomeEp, const char *dataProx,
+                              const char *dataUlt) {
+  AgReg *r = acharTrancado(id);
   if (!r) {
     if (nCache >= AG_CACHE_MAX) {
       // Teto batido: descarta o registro mais VELHO, que e o que menos custa
@@ -624,22 +635,29 @@ void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
       }
   }
   gravarCache();
-  pthread_mutex_unlock(&trava);
 }
 
-void agenda_registrar_extra(const char *imdb, const char *sinopse,
-                            const char *tipoEp, const char *rede,
-                            const char *genero, int duracao, int temporadas) {
+void agenda_registrar(const char *imdb, const char *titulo, const char *poster,
+                      const char *statusCru, int temporada, int episodio,
+                      const char *nomeEp, const char *dataProx,
+                      const char *dataUlt) {
   char id[24];
-  AgReg *r;
   serieDe(id, sizeof id, imdb);
   if (!id[0]) return;
   pthread_mutex_lock(&trava);
-  r = acharTrancado(id);
+  registrarTrancado(id, titulo, poster, statusCru, temporada, episodio,
+                    nomeEp, dataProx, dataUlt);
+  pthread_mutex_unlock(&trava);
+}
+
+static void registrarExtraTrancado(const char *id, const char *sinopse,
+                                   const char *tipoEp, const char *rede,
+                                   const char *genero, int duracao, int temporadas) {
+  AgReg *r = acharTrancado(id);
   // SEM CRIAR REGISTRO. Estes campos sao apoio: se agenda_registrar ainda nao
   // passou por aqui, nao ha data nem situacao, e uma linha de agenda com rede e
   // duracao e sem dia nao e nada que a tela saiba desenhar.
-  if (!r) { pthread_mutex_unlock(&trava); return; }
+  if (!r) return;
   if (sinopse && sinopse[0]) snprintf(r->sinopse, sizeof r->sinopse, "%s", sinopse);
   if (tipoEp && tipoEp[0])   snprintf(r->tipoEp, sizeof r->tipoEp, "%s", tipoEp);
   if (rede && rede[0])       snprintf(r->rede, sizeof r->rede, "%s", rede);
@@ -648,22 +666,37 @@ void agenda_registrar_extra(const char *imdb, const char *sinopse,
   if (temporadas > 0) r->temporadas = temporadas;
   cacheSujo = 1;
   gravarCache();
-  pthread_mutex_unlock(&trava);
 }
 
-void agenda_registrar_fundo(const char *imdb, const char *url) {
+void agenda_registrar_extra(const char *imdb, const char *sinopse,
+                            const char *tipoEp, const char *rede,
+                            const char *genero, int duracao, int temporadas) {
   char id[24];
-  AgReg *r;
-  if (!url || !url[0]) return;
   serieDe(id, sizeof id, imdb);
   if (!id[0]) return;
   pthread_mutex_lock(&trava);
+  registrarExtraTrancado(id, sinopse, tipoEp, rede, genero, duracao, temporadas);
+  pthread_mutex_unlock(&trava);
+}
+
+static void registrarFundoTrancado(const char *id, const char *url) {
+  AgReg *r;
+  if (!url || !url[0]) return;
   r = acharTrancado(id);
   if (r && strcmp(r->fundo, url)) {
     snprintf(r->fundo, sizeof r->fundo, "%s", url);
     cacheSujo = 1;
     gravarCache();
   }
+}
+
+void agenda_registrar_fundo(const char *imdb, const char *url) {
+  char id[24];
+  if (!url || !url[0]) return;
+  serieDe(id, sizeof id, imdb);
+  if (!id[0]) return;
+  pthread_mutex_lock(&trava);
+  registrarFundoTrancado(id, url);
   pthread_mutex_unlock(&trava);
 }
 
@@ -1626,16 +1659,30 @@ static void cinemetaBuscar(AgBusca *b, const char *imdb, const char *hoje) {
 // Do AgBusca para o cache. `titulo` de quem chamou (o catalogo) ganha do que a
 // fonte trouxe. Nada util = nada gravado: sem registro, precisaBuscar tenta de
 // novo na proxima abertura em vez de congelar 12 h uma serie vazia.
-static int gravarBusca(const char *imdb, const char *titulo, const AgBusca *b) {
+static int gravarBuscaGer(const char *imdb, const char *titulo, const AgBusca *b,
+                          unsigned ger, uint64_t sessao) {
+  char id[24];
   if (!b->status[0] && !b->dataProx[0] && !b->dataUlt[0] &&
       !b->titulo[0] && !b->poster[0]) return 0;
-  agenda_registrar(imdb, (titulo && titulo[0]) ? titulo : b->titulo,
-                   b->poster[0] ? b->poster : NULL, b->status, b->temp, b->ep,
-                   b->nomeEp, b->dataProx, b->dataUlt);
-  agenda_registrar_extra(imdb, b->sinopse, b->tipoEp, b->rede, b->genero,
+  serieDe(id, sizeof id, imdb);
+  if (!id[0]) return 0;
+  pthread_mutex_lock(&trava);
+  if (!gerOkTrancado(ger, sessao)) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  registrarTrancado(id, (titulo && titulo[0]) ? titulo : b->titulo,
+                    b->poster[0] ? b->poster : NULL, b->status, b->temp, b->ep,
+                    b->nomeEp, b->dataProx, b->dataUlt);
+  registrarExtraTrancado(id, b->sinopse, b->tipoEp, b->rede, b->genero,
                          b->duracao, b->temporadas);
-  agenda_registrar_fundo(imdb, b->fundo);
+  registrarFundoTrancado(id, b->fundo);
+  pthread_mutex_unlock(&trava);
   return 1;
+}
+
+static int gravarBusca(const char *imdb, const char *titulo, const AgBusca *b) {
+  return gravarBuscaGer(imdb, titulo, b, 0, 0);
 }
 
 // O parse do /tv de antes, com a mesma assinatura: tests/agenda.c o chama com
@@ -1648,7 +1695,8 @@ static void lerCorpoTv(const char *imdb, const char *titulo, const char *corpo) 
 
 // Uma serie, pelas tres fontes, e o registro no cache.
 static void buscarSerie(const char *imdb, const char *titulo, const char *poster,
-                        long idT, const char *chave, const char *hoje) {
+                        long idT, const char *chave, const char *hoje,
+                        unsigned ger, uint64_t sessao) {
   AgBusca b;
   memset(&b, 0, sizeof b);
   if (chave && chave[0]) tmdbBuscar(&b, imdb, idT, chave);
@@ -1667,7 +1715,7 @@ static void buscarSerie(const char *imdb, const char *titulo, const char *poster
          b.fonte ? b.fonte : "nenhuma",
          b.dataProx[0] ? b.dataProx : "nenhum",
          b.dataUlt[0] ? b.dataUlt : "nenhum");
-  gravarBusca(imdb, titulo, &b);
+  gravarBuscaGer(imdb, titulo, &b, ger, sessao);
 }
 
 // A FILA E COPIADA NO FIO PRINCIPAL, antes do fio nascer. Ate aqui o fio lia
@@ -1680,10 +1728,12 @@ static char filaPoster[AG_MAX][NV_ARTE_URL_MAX];
 static long filaTmdb[AG_MAX];
 static int  nFila;
 static char filaHoje[12];
+static unsigned filaGer;
+static uint64_t filaSessao;
 static int  versaoFio;
 
 static void *fioAgenda(void *arg) {
-  int i;
+  int i, stale = 0;
   // A AGENDA USA A CHAVE DO TMDB MESMO COM O AJUSTE "TMDB" DESLIGADO (decisao
   // do dono, 22/09). O ajuste existe para o CATALOGO nao virar TMDB para quem
   // veio do app web; aqui o TMDB so enriquece a lista de series seguidas —
@@ -1692,11 +1742,17 @@ static void *fioAgenda(void *arg) {
   // no Cinemeta como antes.
   const char *chave = desc_chave_tmdb_reserva();
   (void)arg;
-  for (i = 0; i < nFila; i++)
-    buscarSerie(filaImdb[i], filaTit[i], filaPoster[i], filaTmdb[i], chave, filaHoje);
+  for (i = 0; i < nFila; i++) {
+    pthread_mutex_lock(&trava);
+    stale = !gerOkTrancado(filaGer, filaSessao);
+    pthread_mutex_unlock(&trava);
+    if (stale) break;
+    buscarSerie(filaImdb[i], filaTit[i], filaPoster[i], filaTmdb[i], chave, filaHoje,
+                filaGer, filaSessao);
+  }
   pthread_mutex_lock(&trava);
   fioVivo = 0;
-  versaoFio++;
+  if (!stale && gerOkTrancado(filaGer, filaSessao)) versaoFio++;
   pthread_mutex_unlock(&trava);
   return NULL;
 }
@@ -1709,6 +1765,8 @@ void agenda_atualizar_seguidas(void) {
   // tocam a rede porque trocam o GET por agenda_rede_teste.
   pthread_mutex_lock(&trava);
   if (fioVivo) { pthread_mutex_unlock(&trava); return; }
+  filaGer = cacheGeracao;
+  filaSessao = nv_perfil_sessao_ler();
   pthread_mutex_unlock(&trava);
   nFila = 0;
   snprintf(filaHoje, sizeof filaHoje, "%s", agenda_hoje());
@@ -1780,6 +1838,13 @@ static int    histN, histEstado;
 static char   histImdb[24];
 static long   histQuando;
 static int    histVoo;
+
+static void limparHistoricoTrancado(void) {
+  histImdb[0] = 0;
+  histN = 0;
+  histEstado = AG_HIST_NADA;
+  histQuando = 0;
+}
 
 // Todos os episodios com data (temporada > 0, como em cinemetaLer: especial de
 // bastidor nao e episodio de ninguem), em ordem de data, depois temporada e
@@ -1872,7 +1937,7 @@ const char *agenda_lembrete_desde(const char *imdb) {
   return d;
 }
 
-typedef struct { char imdb[24]; } HistPedido;
+typedef struct { char imdb[24]; unsigned ger; } HistPedido;
 
 static void *fioHistorico(void *arg) {
   HistPedido *p = arg;
@@ -1880,31 +1945,49 @@ static void *fioHistorico(void *arg) {
   for (;;) {
     char *corpo;
     char feito[24];
-    int n = 0, outra;
+    int n = 0, outra, parar = 0;
     snprintf(feito, sizeof feito, "%s", p->imdb);
     corpo = metaprov_meta_com("series", p->imdb, AG_REDE_S, metaGetAg, NULL, NULL);
     if (corpo) n = lerVideos(corpo, tmp, AG_EPS_MAX);
     pthread_mutex_lock(&trava);
-    outra = strcmp(histImdb, p->imdb) != 0;
-    if (!outra) {
-      memcpy(histTodos, tmp, sizeof(AgEp) * (size_t)n);
-      histN = n;
-      histEstado = corpo ? AG_HIST_PRONTO : AG_HIST_FALHOU;
-      histQuando = (long)time(NULL);
+    if (!histImdb[0] || p->ger != cacheGeracao) {
+      // TROCA DE PERFIL com fio em voo: o dado do perfil antigo morre aqui
+      // (limparHistoricoTrancado zerou o estado) e a geracao nova nunca aceita
+      // resultado buscado antes da troca. Mas agenda_historico_pedir do perfil
+      // novo viu histVoo=1 e confiou neste fio: se ele JA PEDIU outra serie
+      // (BUSCANDO), este mesmo fio adota o pedido; parar deixa o spinner preso
+      // para sempre, porque ninguem mais dispara a busca.
       histVoo = 0;
+      outra = 1;
+      if (histImdb[0] && histEstado == AG_HIST_BUSCANDO) {
+        snprintf(p->imdb, sizeof p->imdb, "%s", histImdb);
+        p->ger = cacheGeracao;
+        histVoo = 1;
+      } else {
+        parar = 1;
+      }
     } else {
-      // O ALVO MUDOU com este fio em voo (o modal fechou e abriu em outra
-      // linha): agenda_historico_pedir so trocou histImdb e confiou neste fio
-      // para buscar a nova. Sem o laco, a segunda serie ficava em BUSCANDO
-      // para sempre — ninguem mais disparava o pedido.
-      snprintf(p->imdb, sizeof p->imdb, "%s", histImdb);
+      outra = strcmp(histImdb, p->imdb) != 0;
+      if (!outra) {
+        memcpy(histTodos, tmp, sizeof(AgEp) * (size_t)n);
+        histN = n;
+        histEstado = corpo ? AG_HIST_PRONTO : AG_HIST_FALHOU;
+        histQuando = (long)time(NULL);
+        histVoo = 0;
+      } else {
+        // O ALVO MUDOU com este fio em voo (o modal fechou e abriu em outra
+        // linha): agenda_historico_pedir so trocou histImdb e confiou neste fio
+        // para buscar a nova. Sem o laco, a segunda serie ficava em BUSCANDO
+        // para sempre — ninguem mais disparava o pedido.
+        snprintf(p->imdb, sizeof p->imdb, "%s", histImdb);
+      }
     }
     pthread_mutex_unlock(&trava);
     printf("[agenda] historico %s: %d episodio(s)%s%s\n", feito, n, corpo ? "" : " (rede falhou)",
            outra ? " (descartado: outra serie pedida)" : "");
     fflush(stdout);
     free(corpo);
-    if (!outra) break;
+    if (!outra || parar) break;
   }
   free(p);
   return NULL;
@@ -1914,6 +1997,7 @@ void agenda_historico_pedir(const char *imdb) {
   char id[24];
   HistPedido *p;
   pthread_t f;
+  unsigned ger;
   serieDe(id, sizeof id, imdb);
   if (!id[0]) return;
   pthread_mutex_lock(&trava);
@@ -1927,12 +2011,14 @@ void agenda_historico_pedir(const char *imdb) {
   // o fio antigo descarta o resultado ao ver que histImdb mudou.
   snprintf(histImdb, sizeof histImdb, "%s", id);
   histN = 0; histEstado = AG_HIST_BUSCANDO;
+  ger = cacheGeracao;
   if (histVoo) { pthread_mutex_unlock(&trava); return; }
   histVoo = 1;
   pthread_mutex_unlock(&trava);
   p = calloc(1, sizeof *p);
   if (!p) { pthread_mutex_lock(&trava); histVoo = 0; histEstado = AG_HIST_FALHOU; pthread_mutex_unlock(&trava); return; }
   snprintf(p->imdb, sizeof p->imdb, "%s", id);
+  p->ger = ger;
   if (pthread_create(&f, NULL, fioHistorico, p) != 0) {
     free(p);
     pthread_mutex_lock(&trava); histVoo = 0; histEstado = AG_HIST_FALHOU; pthread_mutex_unlock(&trava);

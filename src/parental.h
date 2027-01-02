@@ -14,6 +14,15 @@
 // devolve na hora. Chamar de novo com o MESMO id nao refaz o pedido.
 void parental_pedir(const char *imdb);
 
+// Cancela pedido em voo e aguarda o fio terminar antes do processo sair.
+void parental_encerrar(void);
+
+// Gancho de teste (mesmo padrao de agenda_rede_teste): troca a rede por uma
+// funcao do teste. Nulo = rede real. O corpo devolvido (malloc) e consumido
+// pelo modulo; NULL simula falha de rede.
+typedef char *(*ParentalBaixar)(const char *url, int segundos);
+void parental_rede_teste(ParentalBaixar f);
+
 // Quantas linhas ja chegaram (0 enquanto busca, ou quando o titulo nao tem
 // dado). `rotulo` e a categoria traduzida, `gravidade` o nivel.
 int  parental_n(void);
