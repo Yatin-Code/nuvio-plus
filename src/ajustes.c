@@ -836,6 +836,10 @@ typedef enum {
   // do web, traktSettingsStore.js:119, padrao true = 0 em V_LIGA). Sincroniza
   // via show_meta_comments em trakt_settings.
   AJ_META_COMENTARIOS,
+  // S115: sempre usar fundo + clearlogo nos cards horizontais (o
+  // alwaysShowLandscapeClearlogo do web, layoutPreferences.js:36, padrao
+  // falso = 1 em V_LIGA). Sincroniza via always_show_landscape_clearlogo.
+  AJ_LANDSCAPE_CLEARLOGO,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -2076,6 +2080,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Notas nos episódios (exibição)", V_DET_EP_NOTAS_VIS, 3),
   // S252: showMetaComments (default ligado / true).
   ESC("Comentários do Trakt nas fichas", V_LIGA, 2),
+  // S115: alwaysShowLandscapeClearlogo (default desligado / false).
+  ESC("Logo nos pôsteres horizontais", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2436,6 +2442,7 @@ static const char *CHAVE[] = {
   "episodeOptionsOverlayStyle",
   "detailImdbRatingsVisibility",
   "showMetaComments",
+  "alwaysShowLandscapeClearlogo",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3878,6 +3885,8 @@ int ajustes_tex_mb(void) {
   return (i >= 0 && i < 7) ? TEX_MB_DE[i] : 0;
 }
 int ajustes_posteres_deitados(void)   { return lig(AJ_LANDSCAPE); }
+// S115: alwaysShowLandscapeClearlogo (default false = 1 em V_LIGA).
+int ajustes_clearlogo_deitado(void)   { return lig(AJ_LANDSCAPE_CLEARLOGO); }
 int ajustes_gradiente_foco_classico(void) { return lig(AJ_GRAD_CLASSICO); }
 
 
@@ -6579,6 +6588,8 @@ static int somenteDesteAparelho(int op) {
   if (op == AJ_DET_SEASON_POSTERS || op == AJ_DET_EP_OVERLAY) return 0;
   // S252: show_meta_comments em trakt_settings (profileSettingsSyncFeature-trakt-settings.js:20,68).
   if (op == AJ_META_COMENTARIOS) return 0;
+  // S115: always_show_landscape_clearlogo em layout_settings.
+  if (op == AJ_LANDSCAPE_CLEARLOGO) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8623,6 +8634,7 @@ static const char *ajudaOpcaoBase(int op) {
 
     // --- Home
     case AJ_LANDSCAPE: return "Usa a arte deitada (16:9) no lugar do cartaz em pé nas fileiras que têm as duas.";
+    case AJ_LANDSCAPE_CLEARLOGO: return "Nos cartões horizontais, ignora o pôster deitado do catálogo e mostra o fundo do título com o logo por cima (ou o título em texto se não houver logo).";
     case AJ_HERO_GENERO: return "Mostra ou esconde o gênero sob o logo do destaque e dos pôsteres grandes.";
     case AJ_HERO_SINOPSE: return "Mostra ou esconde a sinopse do destaque.";
     case AJ_HERO_ROLA: return "Rola a sinopse grande do destaque quando ela não cabe na caixa, como o app oficial. Desligada, a sinopse fica cortada nas linhas de sempre.";
@@ -11785,6 +11797,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PALCO_FUNDO:
     case AJ_HERO_SINOPSE_TAM:
     case AJ_LANDSCAPE: case AJ_HERO_CHEIO: case AJ_FUNDO_DIN: case AJ_FUNDO_DIN_COR: case AJ_HERO_FUNDO:
+    case AJ_LANDSCAPE_CLEARLOGO:
     case AJ_HERO_ARTE_DIF: case AJ_HERO_TRAILER: case AJ_FIL_LIMITE:
     case AJ_ESPACO_FILEIRAS: case AJ_ESPACO_TITULOS:
     case AJ_HERO_TRAILER_SOM: case AJ_HERO_TRAILER_ESPERA: case AJ_HERO_TRANSICAO: case AJ_LOGO_TRAILER:

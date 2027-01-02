@@ -395,3 +395,4 @@
   0, /* S131: o fundo do menu de episodios (episodeOptionsOverlayStyle): BLUR, padrao do oficial */
   0, /* S132: visibilidade das notas nos episodios (detailImdbRatingsVisibility): SHOW_ALL, padrao do oficial */
   0, /* S252: comentarios do Trakt nas fichas (showMetaComments): Ligado (true), padrao do oficial */
+  1, /* S115: alwaysShowLandscapeClearlogo: Desligado (false), padrao do oficial */

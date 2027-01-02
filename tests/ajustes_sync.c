@@ -302,6 +302,21 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"trakt_settings\":{"
       "\"show_meta_comments\":{\"type\":\"boolean\",\"value\":true}}}}");
     check(ajustes_meta_comentarios(), "S252 show_meta_comments true restores comments");
+    // S115: always_show_landscape_clearlogo (default false = 1 em V_LIGA) syncs both ways.
+    check(!ajustes_clearlogo_deitado(), "S115 default alwaysShowLandscapeClearlogo is false");
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"always_show_landscape_clearlogo\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_clearlogo_deitado(), "S115 always_show_landscape_clearlogo true turns clearlogo mode on");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"layout_settings\":{"
+            "\"always_show_landscape_clearlogo\":{\"type\":\"boolean\",\"value\":false}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"always_show_landscape_clearlogo\":{\"type\":\"boolean\",\"value\":true}"),
+            "S115 uploads always_show_landscape_clearlogo true to account blob");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
+      "\"always_show_landscape_clearlogo\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_clearlogo_deitado(), "S115 always_show_landscape_clearlogo false restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

@@ -371,6 +371,7 @@ int   ajustes_ps_fundo_automatico(void); // #90: fundo da escolha de perfil (psf
 // Teto de memoria para imagens escolhido em Ajustes, em MB; 0 = automatico.
 int   ajustes_tex_mb(void);
 int   ajustes_posteres_deitados(void);  // modernLandscapePostersEnabled
+int   ajustes_clearlogo_deitado(void);  // S115: alwaysShowLandscapeClearlogo (default false)
 int   ajustes_gradiente_foco_classico(void); // classicFocusGradientEnabled
 // #95: 1 = ao reabrir, fileiras comecam no primeiro tile (ignora home-pos.txt).
 // x onde o conteudo comeca. Nao e constante: o recuo e sempre 104 e a rail

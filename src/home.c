@@ -1990,8 +1990,12 @@ static const char *arte_por_formato(const CatItem *item, int deitado) {
   // item->backdrop cru e "Background do hero" nunca chegava nele. Lido a cada
   // quadro, entao trocar o ajuste muda o card na volta a home, sem reiniciar.
   if (deitado) {
-    const char *b = artehero_url_card_fonte(item, ajustes_hero_fonte(),
-                                            ajustes_hero_arte_diferente());
+    // S115: alwaysShowLandscapeClearlogo ignores supplied landscape artwork
+    // overrides and uses the title backdrop for the clearlogo/title overlay.
+    const char *b = ajustes_clearlogo_deitado()
+                    ? artehero_url_card(item)
+                    : artehero_url_card_fonte(item, ajustes_hero_fonte(),
+                                              ajustes_hero_arte_diferente());
     // ARTE EM PE NUM CARD DEITADO: alguns addons (a "AI for you" na C9,
     // 29/09) mandam o cartaz no lugar do fundo, e ele saia como uma faixa
     // estreita no meio do card escuro. Medido pelo arquivo ja decodificado:
@@ -9050,6 +9054,47 @@ static void veusDoCard(const CatItem *cItem, TipoFileira tipo, int deitado, floa
 static void desenhaRotuloCard(const CatItem *cItem, TipoFileira tipo, int deitado,
                               int rotuloFora, float px, float py, float w, float h,
                               float raio) {
+  // S115: alwaysShowLandscapeClearlogo draws the backdrop clearlogo/title
+  // overlay on landscape cards (falling back to the title text when no logo
+  // texture is ready), independent of the regular poster labels toggle.
+  if (deitado && ajustes_clearlogo_deitado() &&
+      tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO && !editorial(tipo) && cItem) {
+    const char *nome = cItem->titulo[0] ? cItem->titulo : NULL;
+    const char *sub  = (layoutHome() == HOME_LAYOUT_MODERNA && cItem->genero[0]) ? cItem->genero : NULL;
+    const int larga = tipo == FILEIRA_LARGA;
+    const float fVeu = larga ? NV_DIN_LARGA_VEU : NV_LAND_VEU;
+    float maxW = w * NV_LAND_COPY_MAXW;
+    float bx = px + (larga ? NV_DIN_LARGA_PAD : NV_LAND_COPY_PAD);
+    float base = larga ? NV_DIN_LARGA_PAD - 4.0f : NV_LAND_COPY_BASE;
+    const char *urlCl = artehero_logo_sessao_larg(cItem, maxW);
+    GLuint tlogo = urlCl ? tex_obter_logo_larg(urlCl, maxW) : 0;
+    float yTop = py + h - base;
+    if (tlogo || nome || sub) {
+      gfx_veu_base((GfxRect){ px, py, w, h }, raio, fVeu, NV_ROTULO_VEU_A);
+      if (sub) {
+        TxtLinha ts = txt_linha_corta(larga ? TXT_CAPTION2 : TXT_MINI, sub,
+                                      200, 202, 210, 255, maxW);
+        txt_desenhar_alpha(ts, bx, yTop - ts.h, 0.85f);
+        yTop -= ts.h + (larga ? 2.0f : 4.0f);
+      }
+      if (tlogo) {
+        float ap = tex_aspecto(urlCl);
+        if (ap <= 0.0f) ap = 4.0f;
+        float hTit = h * 0.24f;
+        float wTit = hTit * ap;
+        if (wTit > maxW) { wTit = maxW; hTit = wTit / ap; }
+        GfxRect rl = { bx, yTop - hTit, wTit, hTit };
+        gfx_tex_aspect_atual = 0.0f;
+        GfxModo m = tex_marca_escura(urlCl) ? GFX_MARCA : GFX_TEXTO;
+        gfx_rect(rl, tlogo, m, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+      } else if (nome) {
+        TxtLinha tn = txt_linha_corta(larga ? TXT_BODY : TXT_CAPTION, nome,
+                                      245, 246, 250, 255, maxW);
+        txt_desenhar_alpha(tn, bx, yTop - tn.h, 0.98f);
+      }
+    }
+    return;
+  }
   if (tipo != FILEIRA_CONTINUE && tipo != FILEIRA_RETORNO && !editorial(tipo) &&
       (ajustes_rotulos_poster_layout(layoutHome() == HOME_LAYOUT_MODERNA) ||
        tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI_DIVIDIDO) && cItem) {
