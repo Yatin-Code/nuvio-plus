@@ -28,6 +28,8 @@ static int ajustePortavel(int op) {
     // S230: a ponte com subtitle_strip_sdh (secao player do blob) fica para
     // o lote T071; por ora a escolha e desta TV.
     case AJ_LEG_SDH:
+    // S202/S203: indices de pct/min ficam locais ate existir ponte numerica float *_v2.
+    case AJ_PROXIMO_LIMIAR_PCT: case AJ_PROXIMO_LIMIAR_MIN:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR:
     case AJ_EPG_MEMORIA:

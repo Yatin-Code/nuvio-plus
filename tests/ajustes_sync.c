@@ -332,6 +332,23 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"layout_settings\":{"
       "\"show_library_badge\":{\"type\":\"boolean\",\"value\":true}}}}");
     check(ajustes_selo_biblioteca(), "S165 show_library_badge true restores default");
+    // S202/S203: next_episode_threshold_mode syncs as string literal; pct/min stay device-local.
+    check(ajustes_proximo_limiar_modo() == 0, "S202 default nextEpisodeThresholdMode is PERCENTAGE");
+    check(ajustes_proximo_limiar_pct() == 99.0, "S202/S203 default percent is 99.0");
+    check(ajustes_proximo_limiar_min() == 2.0, "S202/S203 default minutes before end is 2.0");
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"next_episode_threshold_mode\":{\"type\":\"string\",\"value\":\"MINUTES_BEFORE_END\"}}}}");
+    check(ajustes_proximo_limiar_modo() == 1, "S202 MINUTES_BEFORE_END applies");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"player_settings\":{"
+            "\"next_episode_threshold_mode\":{\"type\":\"string\",\"value\":\"PERCENTAGE\"}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"next_episode_threshold_mode\":{\"type\":\"string\",\"value\":\"MINUTES_BEFORE_END\"}"),
+            "S202 uploads next_episode_threshold_mode MINUTES_BEFORE_END");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"next_episode_threshold_mode\":{\"type\":\"string\",\"value\":\"PERCENTAGE\"}}}}");
+    check(ajustes_proximo_limiar_modo() == 0, "S202 PERCENTAGE restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

@@ -844,6 +844,14 @@ typedef enum {
   // esta salvo e nao esta assistido (watched check vence). Padrao true = 0 em
   // V_LIGA (layoutPreferences.js:76). Sincroniza via show_library_badge.
   AJ_SELO_BIBLIOTECA,
+  // S202/S203: criterio e valor do limiar do proximo episodio
+  // (playerSettingsStore.js:63-65): 0 = PERCENTAGE (97..100%, padrao 99%),
+  // 1 = MINUTES_BEFORE_END (0..3.5 min, padrao 2 min). Modo sincroniza via
+  // player_settings.next_episode_threshold_mode; os dois indices ficam locais
+  // ate existir ponte numerica float para as chaves *_v2 do blob.
+  AJ_PROXIMO_LIMIAR_MODO,
+  AJ_PROXIMO_LIMIAR_PCT,
+  AJ_PROXIMO_LIMIAR_MIN,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1183,6 +1191,10 @@ static const char *V_S_REVER[]    = { "Desligado", "Perguntar", "Automático" };
 static const char *V_DET_OVERLAY[] = { "Desfocado", "Arte", "Nenhum" };
 // S132: detailImdbRatingsVisibility (SHOW_ALL / HIDE_UNWATCHED_EPISODES / HIDE_EPISODES).
 static const char *V_DET_EP_NOTAS_VIS[] = { "Mostrar", "Ocultar não assistidos", "Ocultar" };
+// S202/S203: nextEpisodeThresholdMode + valores (playerSettingsStore.js:63-65).
+static const char *V_PROXIMO_LIMIAR_MODO[] = { "Porcentagem", "Minutos antes do fim" };
+static const char *V_PROXIMO_LIMIAR_PCT[]  = { "97%", "97,5%", "98%", "98,5%", "99%", "99,5%", "100%" };
+static const char *V_PROXIMO_LIMIAR_MIN[]  = { "0 min", "0,5 min", "1 min", "1,5 min", "2 min", "2,5 min", "3 min", "3,5 min" };
 static const char *V_MDB_THRESHOLD[] = {
   "80%", "81%", "82%", "83%", "84%", "85%", "86%", "87%", "88%", "89%", "90%",
   "91%", "92%", "93%", "94%", "95%", "96%", "97%", "98%", "99%", "100%"
@@ -2088,6 +2100,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Logo nos pôsteres horizontais", V_LIGA, 2),
   // S165: showLibraryBadge (default ligado / true).
   ESC("Selo de na biblioteca nos pôsteres", V_LIGA, 2),
+  // S202/S203: nextEpisodeThresholdMode / Percent / MinutesBeforeEnd.
+  ESC("Critério do próximo episódio", V_PROXIMO_LIMIAR_MODO, 2),
+  ESC("Limiar do próximo (%)", V_PROXIMO_LIMIAR_PCT, 7),
+  ESC("Limiar do próximo (minutos)", V_PROXIMO_LIMIAR_MIN, 8),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2450,6 +2466,9 @@ static const char *CHAVE[] = {
   "showMetaComments",
   "alwaysShowLandscapeClearlogo",
   "showLibraryBadge",
+  "nextEpisodeThresholdMode",
+  "nextEpisodeThresholdPercent",
+  "nextEpisodeThresholdMinutesBeforeEnd",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3120,6 +3139,18 @@ int ajustes_pular_abertura(void)      { return lig(AJ_PULAR_ABERTURA); }
 int ajustes_pular_resumo(void)        { return lig(AJ_PULAR_RESUMO); }
 int ajustes_proximo_auto(void)        { return lig(AJ_PROXIMO_AUTO); }
 int ajustes_proximo_contagem(void)    { int n = valor[AJ_PROXIMO_CONTAGEM]; return n < 1 ? 1 : n > 60 ? 60 : n; }
+// S202/S203: nextEpisodeThresholdMode / Percent (97..100 step 0.5) / Minutes (0..3.5 step 0.5).
+int ajustes_proximo_limiar_modo(void) { return valor[AJ_PROXIMO_LIMIAR_MODO] == 1 ? 1 : 0; }
+double ajustes_proximo_limiar_pct(void) {
+  int i = valor[AJ_PROXIMO_LIMIAR_PCT];
+  if (i < 0 || i > 6) i = 4; // default 99.0%
+  return 97.0 + 0.5 * (double)i;
+}
+double ajustes_proximo_limiar_min(void) {
+  int i = valor[AJ_PROXIMO_LIMIAR_MIN];
+  if (i < 0 || i > 7) i = 4; // default 2.0 min
+  return 0.5 * (double)i;
+}
 int ajustes_pular_creditos(void)      { return lig(AJ_PULAR_CREDITOS); }
 int ajustes_medidor_desempenho(void)  { return valor[AJ_MEDIDOR]; }
 int ajustes_fonte_manual(void)        { return lig(AJ_FONTE_MANUAL); }
@@ -4381,6 +4412,7 @@ static const char *W_DESCOBRIR[] = { "in_search", "in_sidebar", "off", NULL };
 static const char *W_NOTAS[]     = { "SHOW_ALL", "HIDE_ALL", NULL };
 static const char *W_DET_EP_NOTAS_VIS[] = { "SHOW_ALL", "HIDE_UNWATCHED_EPISODES", "HIDE_EPISODES", NULL };
 static const char *W_DET_OVERLAY[]      = { "BLUR", "ARTWORK", "NONE", NULL };
+static const char *W_PROXIMO_LIMIAR_MODO[] = { "PERCENTAGE", "MINUTES_BEFORE_END", NULL };
 static const char *W_CW[]        = { "card", "wide", "poster", NULL };
 static const char *W_CW_ORDEM[]  = { "default", "streaming_style", "split_upcoming", NULL };
 // `tmdb_language` chega da conta ja cortado na BASE ("pt", "en" — ver
@@ -4444,6 +4476,7 @@ static const char *const *literaisDe(int op) {
     case AJ_NOTAS_HOME: return W_NOTAS;
     case AJ_DET_EP_NOTAS_VIS: return W_DET_EP_NOTAS_VIS;
     case AJ_DET_EP_OVERLAY:   return W_DET_OVERLAY;
+    case AJ_PROXIMO_LIMIAR_MODO: return W_PROXIMO_LIMIAR_MODO;
     // AJ_CW_FONTE NAO TEM LITERAIS DO WEB, e devolvia W_CW ("card", "wide",
     // "poster") — copia da linha de baixo. Nao mordia porque a chave e local
     // (cwFonteLocal nunca esta no blob) e somenteDesteAparelho a barra na
@@ -6601,6 +6634,9 @@ static int somenteDesteAparelho(int op) {
   if (op == AJ_LANDSCAPE_CLEARLOGO) return 0;
   // S165: show_library_badge em layout_settings.
   if (op == AJ_SELO_BIBLIOTECA) return 0;
+  // S202: next_episode_threshold_mode em player_settings (PCT/MIN ficam locais
+  // ate existir ponte numerica float para as chaves *_v2 do blob).
+  if (op == AJ_PROXIMO_LIMIAR_MODO) return 0;
 #ifdef NV_TPK_NUVIO_HOME
   if (op == AJ_AMOLED_MODE || op == AJ_AMOLED_SURFACES) return 0;
 #endif
@@ -8578,6 +8614,9 @@ static const char *ajudaOpcaoBase(int op) {
       snprintf(b, sizeof b, i18n("Nos créditos, uma contagem de %d s toca o próximo episódio enquanto eles ainda rolam. Voltar cancela e deixa os créditos terminarem. Desligado, o cartão espera você apertar OK."), ajustes_proximo_contagem());
       return b;
     }
+    case AJ_PROXIMO_LIMIAR_MODO: return "Escolhe quando o cartão de próximo episódio aparece quando não há marcador de créditos: por porcentagem assistida ou por minutos antes do fim.";
+    case AJ_PROXIMO_LIMIAR_PCT: return "Porcentagem do episódio para exibir o próximo quando o critério está em Porcentagem (padrão: 99%).";
+    case AJ_PROXIMO_LIMIAR_MIN: return "Minutos restantes para exibir o próximo quando o critério está em Minutos antes do fim (padrão: 2 min).";
     case AJ_PLR_FORMATO: return "A fileira com o formato do vídeo e do áudio. Texto: embaixo do título, em negrito. Pílula: o mesmo texto dentro da pílula da hora. Marcas: Dolby Vision e Atmos com o logo. Selos: os selos do seu pacote, como na lista de fontes. Original: as marcas brancas no canto de cima, com o codec do áudio.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
     case AJ_STALKER_PORTAL: return "Os canais do portal entram no Guia de TV, junto com os dos addons. Endereço sem http:// e sem barra no fim: meu-portal.exemplo.tv:8080";
@@ -11801,6 +11840,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR: case AJ_FONTE_IDIOMA_AUDIO:
     case AJ_SELOS_PACOTE:
     case AJ_REACAO_CREDITOS: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PROXIMO_AUTO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_CONTAGEM:
+    case AJ_PROXIMO_LIMIAR_MODO: case AJ_PROXIMO_LIMIAR_PCT: case AJ_PROXIMO_LIMIAR_MIN:
     case AJ_FONTE_PRAZO: case AJ_TAM_MAX: case AJ_TAM_MIN: case AJ_PROPORCAO_PADRAO: case AJ_DTS_AC3:
     case AJ_FONTE_ESCOPO: case AJ_FONTE_ADDONS_PERM: case AJ_FONTE_PLUGINS_PERM: case AJ_FONTE_OUTROS:
     case AJ_FONTE_REGEX: case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO:

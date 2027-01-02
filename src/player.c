@@ -3693,6 +3693,29 @@ int player_regra_proximo(double posSeg, double durSeg, double cred) {
     return durSeg - posSeg <= fimEst; }
 }
 
+// S202/S203: mirror reference shouldShowNextEpisodeCard threshold modes
+// (playerNextEpisodeRules.js:49-70,96-152).
+int player_regra_proximo_limiar(double posSeg, double durSeg, double cred,
+                                int modo, double pct, double minAntesFim) {
+  if (durSeg <= 1.0 || posSeg < 0.0 || posSeg > durSeg + 1.0) return 0;
+  if (credAceitoProximo(durSeg, cred, credJanelaDe(durSeg)))
+    return posSeg >= cred;
+  if (modo == 1) {
+    double m = minAntesFim;
+    if (!(m == m)) m = 2.0;
+    if (m < 0.0) m = 0.0;
+    if (m > 3.5) m = 3.5;
+    m = (double)((int)(m * 2.0 + 0.5)) / 2.0;
+    return (durSeg - posSeg) <= m * 60.0;
+  }
+  double p = pct;
+  if (!(p == p)) p = 99.0;
+  if (p < 97.0) p = 97.0;
+  if (p > 100.0) p = 100.0;
+  p = (double)((int)(p * 2.0 + 0.5)) / 2.0;
+  return (posSeg / durSeg) >= (p / 100.0);
+}
+
 // A DURACAO INFORMADA NAO E A DO EPISODIO. Log de webOS na 2.0.0: uma fonte MP4
 // informou "duration":536033 num episodio cujo marcador de creditos fica em
 // 1335 s. Com 536 s a estimativa sobe o cartao aos 416 s — o meio do episodio.
@@ -3941,7 +3964,10 @@ int player_janela_proximo(double antecedencia) {
       }
       return 0;
     } }
-  if (player_regra_proximo(posAntecipada, duracaoSeg, 0.0)) {
+  if (player_regra_proximo_limiar(posAntecipada, duracaoSeg, 0.0,
+                                  ajustes_proximo_limiar_modo(),
+                                  ajustes_proximo_limiar_pct(),
+                                  ajustes_proximo_limiar_min())) {
     if (!credFimAvisado && antecedencia <= 0.0) {
       credFimAvisado = 1;
       printf("[posplay] estimativa sem marcador (%.0f s antes do fim): pos %.0fs de %.0fs\n",

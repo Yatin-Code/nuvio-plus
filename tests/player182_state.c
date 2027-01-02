@@ -106,6 +106,29 @@ int main(void) {
   // posSeg is real seconds and can pass a wrong (short) duration.
   assert(!player_regra_proximo(530, 536, 1335));
   assert(player_regra_proximo(1340, 536, 1335));
+  // S202/S203: threshold modes (0=PERCENTAGE 97..100, 1=MINUTES_BEFORE_END 0..3.5).
+  assert(!player_regra_proximo_limiar(1300, 1320, 0, 0, 99.0, 2.0));
+  assert(player_regra_proximo_limiar(1307, 1320, 0, 0, 99.0, 2.0));
+  assert(player_regra_proximo_limiar(1287, 1320, 0, 0, 97.5, 2.0));
+  assert(!player_regra_proximo_limiar(1286, 1320, 0, 0, 97.5, 2.0));
+  // Clamp below 97 -> 97%, above 100 -> 100%.
+  assert(player_regra_proximo_limiar(97.0, 100.0, 0, 0, 50.0, 2.0));
+  assert(!player_regra_proximo_limiar(96.9, 100.0, 0, 0, 50.0, 2.0));
+  assert(!player_regra_proximo_limiar(99.9, 100.0, 0, 0, 105.0, 2.0));
+  assert(player_regra_proximo_limiar(100.0, 100.0, 0, 0, 105.0, 2.0));
+  // MINUTES_BEFORE_END (default 2 min = 120 s; clamp 0..3.5 min = 0..210 s).
+  assert(!player_regra_proximo_limiar(1199, 1320, 0, 1, 99.0, 2.0));
+  assert(player_regra_proximo_limiar(1200, 1320, 0, 1, 99.0, 2.0));
+  assert(player_regra_proximo_limiar(1110, 1320, 0, 1, 99.0, 9.0));
+  assert(!player_regra_proximo_limiar(1109, 1320, 0, 1, 99.0, 9.0));
+  // Zero minutes before end fires only at duration.
+  assert(!player_regra_proximo_limiar(1319.9, 1320, 0, 1, 99.0, -1.0));
+  assert(player_regra_proximo_limiar(1320.0, 1320, 0, 1, 99.0, -1.0));
+  // Accepted credits marker takes precedence; beyond end+epsilon returns 0.
+  assert(!player_regra_proximo_limiar(1260, 1320, 1300, 1, 99.0, 2.0));
+  assert(player_regra_proximo_limiar(1300, 1320, 1300, 1, 99.0, 2.0));
+  assert(!player_regra_proximo_limiar(1322, 1320, 0, 0, 99.0, 2.0));
+  assert(!player_regra_proximo_limiar(-1, 1320, 0, 0, 99.0, 2.0));
   // Duration sanity: pipeline duration < 1/3 of catalog runtime (>= 15 min).
   assert(player_duracao_suspeita(536, 2280));
   assert(!player_duracao_suspeita(1290, 2280));     // catalog rounding

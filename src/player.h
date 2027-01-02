@@ -72,6 +72,10 @@ const CatEp *player_proximo_episodio(void);
 // comecam (0 quando nenhuma das duas fontes tem marcador). Devolve 1 quando o
 // cartao deve estar no ar.
 int player_regra_proximo(double posSeg, double durSeg, double cred);
+// S202/S203: mesma regra com modo do usuario (0=PERCENTAGE, 1=MINUTES_BEFORE_END).
+// pct e normalizado em [97.0, 100.0] (passo 0.5), minAntesFim em [0.0, 3.5] (passo 0.5).
+int player_regra_proximo_limiar(double posSeg, double durSeg, double cred,
+                                int modo, double pct, double minAntesFim);
 // Mesma janela do cartao, antecipada em segundos reais (0 = agora).
 int player_janela_proximo(double antecedencia);
 // Deslocamento vertical da lista de capitulos, em pixels do painel.

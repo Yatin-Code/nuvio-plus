@@ -153,6 +153,9 @@ int ajustes_pular_resumo(void);
 // #331: a contagem do proximo episodio nos creditos (desligado de fabrica; contagem configuravel, padrao 5 s).
 int ajustes_proximo_auto(void);
 int ajustes_proximo_contagem(void);
+int ajustes_proximo_limiar_modo(void);   // S202: 0 = PERCENTAGE, 1 = MINUTES_BEFORE_END
+double ajustes_proximo_limiar_pct(void); // S202/S203: 97.0..100.0 (default 99.0)
+double ajustes_proximo_limiar_min(void); // S202/S203: 0.0..3.5 (default 2.0)
 // Pula os creditos sozinho, so com inicio e fim reais do marcador (desligado de fabrica).
 int ajustes_pular_creditos(void);
 // Medidor de desempenho na ilha do relogio (desempenho.h): Desempenho desta TV,
