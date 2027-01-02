@@ -9,6 +9,6 @@ TMPDIR="${TMPDIR%/}"
 #   bash tests/simklrever.sh
 set -eu
 cd "$(dirname "$0")/.."
-cc src/simklrever.c tests/simklrever.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-simklrever \
+cc src/simklrever.c src/js.c tests/simklrever.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-simklrever \
   -O1 -g -lm
 ${TMPDIR:-/tmp}/nuvio-simklrever

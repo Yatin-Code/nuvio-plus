@@ -828,6 +828,11 @@ static int nPtw;
 static unsigned long assCw, assPtw;
 static char *corpoPlay, *corpoAssist, *corpoAssistAnime,
             *corpoPtwFilmes, *corpoPtwSeries, *corpoPtwAnime;
+// AS CORRIDAS DE REWATCH (T243/T142): os corpos de sessao de rewatch (o
+// pedido com allow_rewatch=yes do web), com o carimbo de activities — o mesmo
+// padrao do acervo. So com o modo ligado e o plano pro/vip.
+static char *corpoReverShows, *corpoReverAnime;
+static unsigned long assRever;
 // O ACERVO DE VISTOS (T142/T243/S260) — o snapshot.entries do web: as listas
 // "completed" dos tres tipos, com o MESMO carimbo de /sync/activities da fila
 // (assAcervo) e o parse POR TITULO na demanda (a consulta do mark e rara e
@@ -862,7 +867,9 @@ void simkl_esquecer(void) {
   assCw = assPtw = 0;
   trocar(&corpoAcervoShows, NULL); trocar(&corpoAcervoFilmes, NULL);
   trocar(&corpoAcervoAnime, NULL);
+  trocar(&corpoReverShows, NULL); trocar(&corpoReverAnime, NULL);
   assAcervo = 0;
+  assRever = 0;
   planoConta[0] = 0;
   trocar(&corpoPlay, NULL); trocar(&corpoAssist, NULL);
   trocar(&corpoAssistAnime, NULL);
@@ -952,6 +959,77 @@ int simkl_e_a_seguir(const char *id) {
 static int mesmaSerie(const char *a, const char *b) {
   size_t la = idbase_len(a), lb = idbase_len(b);
   return la == lb && !strncmp(a, b, la);
+}
+
+// As CORRIDAS de rewatch para a fila (T243): os corpos de sessao com o
+// pedido do web (extended=full_anime_seasons, allow_rewatch=yes...), no
+// carimbo de activities. 1 com os dois corpos em maos.
+static int corridasCarregar(SmkPedido pedido) {
+  unsigned long h = atividades(pedido);
+  int st = 0;
+  char *novoS = NULL, *novoA = NULL;
+  if (!pedidoTravar(pedido)) return 0;
+  if (corpoReverShows && corpoReverAnime && h && h == assRever) {
+    pedidoDestravar();
+    return 1;
+  }
+  pedidoDestravar();
+  novoS = pegar(pedido, "/sync/all-items/shows",
+                "extended=full_anime_seasons&episode_tvdb_id=yes&allow_rewatch=yes"
+                "&episode_watched_at=yes&language=en", &st);
+  novoA = pegar(pedido, "/sync/all-items/anime",
+                "extended=full_anime_seasons&episode_tvdb_id=yes&allow_rewatch=yes"
+                "&episode_watched_at=yes&language=en", &st);
+  if (pedidoTravar(pedido)) {
+    // O trocar TOMA o ponteiro: liberar de novo aqui soltaria o corpo que o
+    // cache acabou de adotar (o mesmo defeito que o acervo ja teve).
+    if (novoS) { trocar(&corpoReverShows, novoS); novoS = NULL; }
+    if (novoA) { trocar(&corpoReverAnime, novoA); novoA = NULL; }
+    if (corpoReverShows && corpoReverAnime) assRever = h;
+    pedidoDestravar();
+  }
+  free(novoS); free(novoA);
+  return corpoReverShows && corpoReverAnime;
+}
+
+// O POSICIONAMENTO das corridas (o applyRewatchRunPositions do web): o seed
+// da serie em rewatch MOVE para a posicao da corrida quando a corrida e mais
+// recente que ele; sem corrida para o seed, ele fica como veio. O id do item
+// leva o episodio ("tt123:2:3") — a mudanca reescreve o sufixo.
+static void corridasPosicionar(CatItem *saida, int n, SmkPedido pedido) {
+  SimklReverRun runs[SR_RUNS_MAX];
+  char *shows, *anime;
+  int nRuns, i;
+  if (ajustes_s_rever() == SR_OFF || !simkl_plano_pode_rever()) return;
+  if (!corridasCarregar(pedido)) return;
+  pthread_mutex_lock(&trava);
+  shows = copiaTxt(corpoReverShows);
+  anime = copiaTxt(corpoReverAnime);
+  pthread_mutex_unlock(&trava);
+  nRuns = simklrever_derivar(shows, anime, runs, SR_RUNS_MAX);
+  free(shows); free(anime);
+  if (!nRuns) return;
+  printf("[simkl] rewatch: %d corrida(s) ativa(s)\n", nRuns);
+  for (i = 0; i < n; i++) {
+    const SimklReverRun *run;
+    char base[24];
+    if (!baseImdb(saida[i].imdb, base, sizeof base)) continue;
+    if (!simklrever_run_de(runs, nRuns, base, &run)) continue;
+    if (run->marcadoMs <= saida[i].retomadoMs) continue;   // o seed e mais novo
+    if (run->temporada <= 0 || run->episodio <= 0) continue;
+    if (saida[i].temporada == (short)run->temporada &&
+        saida[i].episodio == (short)run->episodio) continue;
+    printf("[simkl] rewatch %s: o seed move para S%dE%d\n",
+           saida[i].imdb, run->temporada, run->episodio);
+    saida[i].temporada = (short)run->temporada;
+    saida[i].episodio = (short)run->episodio;
+    saida[i].retomadoMs = run->marcadoMs;
+    saida[i].nomeEpisodio[0] = 0;
+    // O id do item abre o EPISODIO: o sufixo :T:E segue a corrida.
+    if (strchr(saida[i].imdb, ':') || !strcmp(saida[i].tipo, "series"))
+      snprintf(saida[i].imdb, sizeof saida[i].imdb, "%s:%d:%d",
+               base, run->temporada, run->episodio);
+  }
 }
 
 int simkl_continuar(CatItem *saida, int max) {
@@ -1044,6 +1122,7 @@ int simkl_continuar(CatItem *saida, int max) {
   nProx = nProxLocal;
   memcpy(proxIds, proxLocal, sizeof proxIds[0] * (size_t)nProx);
   pedidoDestravar();
+  corridasPosicionar(saida, n, pedido);
   { int a, b;
     for (a = 1; a < n; a++) {
       CatItem t = saida[a];

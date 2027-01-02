@@ -5,6 +5,7 @@
 //
 //   bash tests/simklrever.sh
 #include "../src/simklrever.h"
+#include "../src/js.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -87,6 +88,84 @@ int main(void) {
   assert(simklrever_resultado(3, "too_soon") == 2);    // cedo vence o eco
   assert(simklrever_resultado(0, "") == 0);
   assert(simklrever_resultado(0, NULL) == 0);
+
+  // --- AS CORRIDAS (T243: deriveSimklRewatchRuns) ----------------------------
+  { SimklReverRun runs[4];
+    const char *shows =
+      "{\"shows\":["
+      // Serie A: sessao ativa com S1E5 e S1E6 vistos — a corrida para em S1E6.
+      "{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+      "\"last_watched_at\":\"2024-01-06T10:00:00Z\","
+      "\"show\":{\"title\":\"Serie A\",\"ids\":{\"imdb\":\"tt0000001\",\"tmdb\":11}},"
+      "\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":5,\"watched_at\":\"2024-01-05T10:00:00Z\"},"
+      "{\"number\":6,\"watched_at\":\"2024-01-06T10:00:00Z\"}]}]},"
+      // Sessao TERMINADA (closed): nao vira corrida.
+      "{\"is_rewatch\":true,\"rewatch_status\":\"closed\","
+      "\"show\":{\"title\":\"Serie B\",\"ids\":{\"imdb\":\"tt0000002\"}},"
+      "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":2,"
+      "\"watched_at\":\"2024-02-01T10:00:00Z\"}]}]},"
+      // Serie C: ativa, mas SEM episodio com watched_at: nada deriva.
+      "{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+      "\"show\":{\"title\":\"Serie C\",\"ids\":{\"imdb\":\"tt0000003\"}},"
+      "\"seasons\":[]}"
+      "]}";
+    int n = simklrever_derivar(shows, NULL, runs, 4);
+    assert(n == 1);
+    assert(!strcmp(runs[0].conteudo, "tt0000001"));
+    assert(runs[0].temporada == 1 && runs[0].episodio == 6);
+    assert(runs[0].marcadoMs == (long long)js_ms_iso("2024-01-06T10:00:00Z"));
+    // As chaves de casamento: o canonico + os ids da obra.
+    assert(simklrever_run_de(runs, n, "tt0000001", NULL) == 1);
+    assert(simklrever_run_de(runs, n, "tmdb:11", NULL) == 1);
+    assert(simklrever_run_de(runs, n, "tt0000002", NULL) == 0);
+    assert(simklrever_run_de(runs, n, "", NULL) == 0);
+    // Duas sessoes ativas da MESMA obra: a marca mais recente manda, e o
+    // grupo e um so.
+    { const char *duas =
+        "{\"shows\":["
+        "{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+        "\"show\":{\"ids\":{\"imdb\":\"tt0000001\"}},"
+        "\"seasons\":[{\"number\":2,\"episodes\":[{\"number\":4,"
+        "\"watched_at\":\"2024-03-01T10:00:00Z\"}]}]},"
+        "{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+        "\"show\":{\"ids\":{\"imdb\":\"tt0000001\"}},"
+        "\"seasons\":[{\"number\":2,\"episodes\":[{\"number\":7,"
+        "\"watched_at\":\"2024-03-02T10:00:00Z\"}]}]}]}";
+      n = simklrever_derivar(duas, NULL, runs, 4);
+      assert(n == 1);
+      assert(runs[0].temporada == 2 && runs[0].episodio == 7);
+      assert(runs[0].marcadoMs == (long long)js_ms_iso("2024-03-02T10:00:00Z")); }
+    // Anime com ids do MAL: o canonico e mal:... (a preferencia daqui).
+    { const char *anime =
+        "{\"anime\":[{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+        "\"anime\":{\"title\":\"Frieren\",\"ids\":{\"mal\":52991,\"imdb\":\"tt22248376\"}},"
+        "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":3,"
+        "\"watched_at\":\"2024-04-01T10:00:00Z\"}]}]}]}";
+      n = simklrever_derivar(NULL, anime, runs, 4);
+      assert(n == 1);
+      assert(!strcmp(runs[0].conteudo, "mal:52991"));
+      assert(runs[0].temporada == 1 && runs[0].episodio == 3);
+      // E casa pelo imdb tambem (as chaves).
+      assert(simklrever_run_de(runs, n, "tt22248376", NULL) == 1); }
+    // A ORDEN: a marca mais recente primeiro.
+    { const char *duas =
+        "{\"shows\":["
+        "{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+        "\"show\":{\"ids\":{\"imdb\":\"tt0000001\"}},"
+        "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":2,"
+        "\"watched_at\":\"2024-01-01T10:00:00Z\"}]}]},"
+        "{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+        "\"show\":{\"ids\":{\"imdb\":\"tt0000002\"}},"
+        "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":2,"
+        "\"watched_at\":\"2024-05-01T10:00:00Z\"}]}]}]}";
+      n = simklrever_derivar(duas, NULL, runs, 4);
+      assert(n == 2);
+      assert(!strcmp(runs[0].conteudo, "tt0000002"));
+      assert(!strcmp(runs[1].conteudo, "tt0000001")); }
+    // Sem corridas (modo desligado e as listas vazias do app): zero.
+    assert(simklrever_derivar(NULL, NULL, runs, 4) == 0);
+    assert(simklrever_derivar("{}", "{}", runs, 4) == 0); }
 
   puts("simklrever: ok");
   return 0;

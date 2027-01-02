@@ -125,6 +125,16 @@ static const char *WATCHING_ANIME =
   "{\"status\":\"watching\",\"next_to_watch\":\"S01E01\","
   "\"anime\":{\"title\":\"Sem imdb\",\"ids\":{\"simkl\":8}}}]}";
 
+// T243: as sessoes de rewatch ativas (o pedido com allow_rewatch=yes) — a
+// corrida de Severance parou em S02E07, mais nova que o seed S02E03.
+static const char *REVER_SHOWS =
+  "{\"shows\":[{\"is_rewatch\":true,\"rewatch_status\":\"active\","
+  "\"show\":{\"title\":\"Severance\",\"ids\":{\"imdb\":\"tt11280740\"}},"
+  "\"seasons\":[{\"number\":2,\"episodes\":["
+  "{\"number\":6,\"watched_at\":\"2024-03-01T10:00:00Z\"},"
+  "{\"number\":7,\"watched_at\":\"2024-03-02T10:00:00Z\"}]}]}]}";
+static const char *REVER_ANIME = "{\"anime\":[]}";
+
 static const char *PTW_FILMES =
   "{\"movies\":[{\"added_to_watchlist_at\":\"2024-01-01T00:00:00Z\",\"status\":\"plantowatch\","
   "\"movie\":{\"title\":\"Dune\",\"year\":2021,\"ids\":{\"simkl\":1,\"imdb\":\"tt1160419\"}}}]}";
@@ -201,6 +211,8 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
     *st = perfilHistorySt;
     return perfilHistoryBody ? strdup(perfilHistoryBody) : NULL;
   }
+  if (!strcmp(r, "/sync/all-items/shows"))              return strdup(REVER_SHOWS);
+  if (!strcmp(r, "/sync/all-items/anime"))              return strdup(REVER_ANIME);
   if (!strcmp(r, "/sync/activities"))                   { batidas[0]++; return strdup(atividades); }
   if (!strcmp(r, "/sync/playback"))                     { batidas[1]++; return strdup(PLAYBACK); }
   if (!strcmp(r, "/sync/all-items/shows/watching"))     { batidas[2]++; return strdup(WATCHING); }
@@ -489,6 +501,31 @@ static void reverNoStop(void) {
   OK("reverter: o stop leva a consulta so com modo ligado e plano pro/vip");
 }
 
+// T243: a corrida de rewatch move o seed do Continuar assistindo para a
+// posicao dela (o applyRewatchRunPositions do web) — e o esquecer volta.
+static void corridas(void) {
+  CatItem v[12];
+  int n, i, severance = 0;
+  simkl_esquecer();               // derruba os caches (o plano tambem mora neles)
+  simkl_plano_definir("pro");
+  sReverTeste = 2;
+  n = simkl_continuar(v, 12);
+  for (i = 0; i < n; i++)
+    severance += !strcmp(v[i].imdb, "tt11280740:2:7");
+  assert(severance == 1);
+  // A corrida e mais nova que o seed (S02E03 de 2024-01-20), entao o item
+  // abre o episodio DELA — e ordena pela marca (a mais recente vem primeiro).
+  assert(v[0].temporada == 2 && v[0].episodio == 7);
+  simkl_plano_definir("");
+  sReverTeste = 0;
+  simkl_esquecer();
+  n = simkl_continuar(v, 12);
+  severance = 0;
+  for (i = 0; i < n; i++) severance += !strcmp(v[i].imdb, "tt11280740:2:7");
+  assert(severance == 0);
+  OK("corridas: o seed da serie em rewatch move para a posicao da corrida");
+}
+
 static void perfilRedeCasos(void) {
   PerfilDados d;
   perfilRede = 1;
@@ -607,6 +644,7 @@ int main(int argc, char **argv) {
   perfilFalhas();
   perfilAnimeRanking();
   reverNoStop();
+  corridas();
   perfilRedeCasos();
   simkl_esquecer();
   assert(!simkl_na_plantowatch("tt2788316"));
