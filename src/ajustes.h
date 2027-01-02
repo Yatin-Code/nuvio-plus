@@ -688,6 +688,8 @@ int   ajustes_cw_mostrar_nao_exibidos(void);  // showUnairedNextUp
 int   ajustes_cw_estreias(void);              // S166: showPremieresInCw (default true)
 int   ajustes_plr_status_carga(void);         // S200: showPlayerLoadingStatus (default true)
 int   ajustes_trailer_legendas(void);         // S141: trailerSubtitles (default false)
+int   ajustes_ainda_assistindo(void);         // S220: stillWatchingEnabled (default false)
+int   ajustes_ainda_limiar(void);             // S221: stillWatchingEpisodeThreshold (2..6, default 3)
 // continueWatchingSortMode: 0 default, 1 streaming_style, 2 split_upcoming
 int   ajustes_cw_ordem(void);
 int   ajustes_cw_janela_dias(void); // Trakt next-up seed history; 0 = all history

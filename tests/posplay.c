@@ -244,6 +244,8 @@ int main(void) {
     u.temporada = 5; u.episodio = 2;      // o item ficou para tras
     cat_definir(&u, 1);
     cat_definir_episodios(0, eps, 10); }
+  // Keep offline test free of detached parental-guide HTTP requests racing exit.
+  ajustes_shot_valor("classifPlayerLocal", 1);
   player_abrir(0, NULL);
   player_definir_episodio(5, 8);          // o player esta em T5E8
   aquecer(3600.0, 1);
@@ -541,12 +543,16 @@ int main(void) {
   puts("ok  o still do proximo episodio obedece a desfocar nao assistidos");
 
   // Janela REAL do player antecipada: mesmas guardas/marcadores do cartao.
+  // S202/S203: sem marcador, o padrao e PERCENTAGE 99% (3564 s em 3600 s).
   player_definir_episodio(5, 3);
   intro_shot_definir(NULL, 0);
-  player_shot_estado(1000, 3539, 3600, 1, 0, 0, 0);
+  player_shot_estado(1000, 3553, 3600, 1, 0, 0, 0);
   assert(!player_janela_proximo(10));
-  player_shot_estado(1000, 3540, 3600, 1, 0, 0, 0);
+  player_shot_estado(1000, 3554, 3600, 1, 0, 0, 0);
   assert(player_janela_proximo(10) && !player_janela_proximo(0));
+  // Regressao: lookahead nao pode estourar dur+1 e apagar o prefetch no fim do arquivo.
+  player_shot_estado(1000, 3595, 3600, 1, 0, 0, 0);
+  assert(player_janela_proximo(10) && player_janela_proximo(60));
   intro_definir_duracao(3600, 0);
   { IntroTrecho cred = {3500, 3600, INTRO_CREDITOS};
     intro_shot_definir(&cred, 1);
@@ -636,7 +642,9 @@ int main(void) {
     strcpy(u.imdb, "tt12409194"); strcpy(u.tipo, "series"); u.episodio = 1;
     esp[0].episodio = 1; esp[1].episodio = 2;
     cat_definir(&u, 1); cat_definir_episodios(0, esp, 2);
-    player_abrir(0, NULL); player_definir_episodio(0, 1);
+    // Keep offline test free of detached parental-guide HTTP requests racing exit.
+  ajustes_shot_valor("classifPlayerLocal", 1);
+  player_abrir(0, NULL); player_definir_episodio(0, 1);
     extras_teste_progresso(u.imdb, 0, 21, 0, 2);
     assert(extras_proximo_episodio(&t, &e) && t == 0 && e == 2);
 
@@ -691,6 +699,82 @@ int main(void) {
     player_encerrar(); posplay_fechar();
   }
   puts("ok  #556: S00 Next por OK, contagem, recuo, cena e toque");
+
+  // S220/S221: "Are you still watching?" rule, prompt, continue, exit, timeout.
+  assert(!posplay_deve_perguntar_ainda(0, 1, 1, 5, 3));
+  assert(!posplay_deve_perguntar_ainda(1, 0, 1, 5, 3));
+  assert(!posplay_deve_perguntar_ainda(1, 1, 0, 5, 3));
+  assert(!posplay_deve_perguntar_ainda(1, 1, 1, 2, 3));
+  assert( posplay_deve_perguntar_ainda(1, 1, 1, 3, 3));
+  assert( posplay_deve_perguntar_ainda(1, 1, 1, 6, 6));
+  { CatItem s = {0}; CatEp seps[6] = {{0}};
+    strcpy(s.imdb, "tt9990001"); strcpy(s.tipo, "series");
+    s.temporada = 1; s.episodio = 1;
+    for (i = 0; i < 6; i++) { seps[i].temporada = 1; seps[i].episodio = i + 1; }
+    // E6 future-dated: must not trigger still-watching prompt even at threshold.
+    strcpy(seps[5].dataIso, "2099-01-01");
+    cat_definir(&s, 1); cat_definir_episodios(0, seps, 6);
+    // Keep offline test free of detached parental-guide HTTP requests racing exit.
+  ajustes_shot_valor("classifPlayerLocal", 1);
+  player_abrir(0, NULL); player_definir_episodio(1, 1);
+    ajustes_shot_valor("proximoAutoLocal", 0);
+    ajustes_shot_valor("stillWatchingEnabled", 0);   // V_LIGA: 0 = Ligado
+    ajustes_shot_valor("stillWatchingEpisodeThreshold", 0); // index 0 = 2 episodes
+    posplay_resetar_ainda();
+    // Autoplays #1 and #2 proceed without prompting.
+    for (i = 0; i < 2; i++) {
+      player_definir_episodio(1, i + 1);
+      posplay_fechar(); aquecer(3600, 1);
+      posplay_atualizar(.016f, 1000, 3597, 3600, 1, 0, 1);
+      posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
+      assert(!posplay_ainda_visivel());
+      assert(posplay_pediu_episodio(&t, &e) && t == 1 && e == i + 2);
+    }
+    // At threshold (2 consecutive autoplays), the 3rd countdown enters prompt mode.
+    player_definir_episodio(1, 3);
+    posplay_fechar(); aquecer(3600, 1);
+    posplay_atualizar(.016f, 1000, 3597, 3600, 1, 0, 1);
+    posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
+    assert(posplay_ainda_visivel() && !posplay_pediu_episodio(&t, &e));
+    // Play resets streak and requests the episode.
+    assert(tecla(SDLK_RETURN) == 1);
+    assert(!posplay_ainda_visivel() && posplay_pediu_episodio(&t, &e) && e == 4);
+    assert(autoSeguidos == 0);
+    // Timeout after 60 s exits cleanly.
+    autoSeguidos = 2;
+    player_definir_episodio(1, 4);
+    posplay_fechar(); aquecer(3600, 1);
+    posplay_atualizar(.016f, 1000, 3597, 3600, 1, 0, 1);
+    posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
+    assert(posplay_ainda_visivel());
+    posplay_atualizar(.016f, 64200, 3600, 3600, 1, 0, 1);
+    assert(!posplay_ainda_visivel() && posplay_pediu_sair() && !posplay_pediu_sair());
+    // RIGHT + RETURN selects Exit explicitly.
+    autoSeguidos = 2;
+    player_definir_episodio(1, 4);
+    posplay_fechar(); aquecer(3600, 1);
+    posplay_atualizar(.016f, 1000, 3597, 3600, 1, 0, 1);
+    posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
+    assert(posplay_ainda_visivel());
+    assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1);
+    assert(!posplay_ainda_visivel() && posplay_pediu_sair());
+    // Future next episode (E6) does not trigger still-watching prompt even at threshold.
+    autoSeguidos = 2;
+    player_definir_episodio(1, 5);
+    posplay_fechar(); aquecer(3600, 1);
+    posplay_atualizar(.016f, 1000, 3597, 3600, 1, 0, 1);
+    posplay_atualizar(.016f, 4100, 3600, 3600, 1, 0, 1);
+    assert(!posplay_ainda_visivel() && posplay_pediu_episodio(&t, &e) && e == 6);
+    // Switching title/series resets the autoplay streak.
+    autoSeguidos = 2;
+    posplay_atualizar(.016f, 5000, 10, 3600, 1, 1, 0);
+    assert(autoSeguidos == 0);
+    ajustes_shot_valor("stillWatchingEnabled", 1);
+    ajustes_shot_valor("stillWatchingEpisodeThreshold", 1);
+    posplay_resetar_ainda();
+    player_encerrar(); posplay_fechar();
+  }
+  puts("ok  S220/S221: ainda assistindo (regra, contagem, continuar, sair, timeout)");
   puts("posplay: tudo ok");
   return 0;
 }

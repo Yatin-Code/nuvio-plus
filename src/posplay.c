@@ -98,6 +98,8 @@ static float  anim;
 static Uint32 fecharEm;              // 0 = sem contagem
 static int    pedT, pedE, pedTitulo = -1;
 static int    pedAutomatico, automaticoEntregue, recuou, aguardaBusca;
+static int    autoSeguidos, autoSeguidosIdx = -1, aindaPrompt, aindaFoco, aindaSair;
+static Uint32 aindaPararEm;
 static int    proxT, proxE;          // proximo episodio, quando ha
 static char   proxNome[120];
 // Temporada0 e especial; quem distingue ausencia e o numero do episodio.
@@ -161,6 +163,7 @@ void posplay_fechar(void) {
   durVista = 0.0; durEstavel = 0.0;   // titulo novo: a duracao comeca de novo
   pedT = pedE = 0; pedTitulo = -1;
   pedAutomatico = automaticoEntregue = recuou = aguardaBusca = 0;
+  aindaPrompt = aindaFoco = 0; aindaPararEm = 0;
   dispensado = 0;   // titulo novo: a dispensa do anterior nao vale mais
 #ifdef NV_TOUCH_UI
   scrollPP = 0; memset(&toquePP, 0, sizeof toquePP);
@@ -198,6 +201,7 @@ void posplay_troca_manual(void) {
   cancelarPreparo(0);
   pedT = pedE = 0;
   pedAutomatico = automaticoEntregue = 0;
+  autoSeguidos = 0; aindaPrompt = aindaFoco = 0; aindaPararEm = 0;
   visivel = 0; fecharEm = 0; foco = 0; dispensado = 1;
   // Nao chamar proximopreparo_cancelar: consumir/adotar vem antes de fechar
   // o player. Um pedido de Anterior cancela o alvo diferente no roteador.
@@ -228,6 +232,29 @@ int posplay_pediu_episodio(int *t, int *e) {
   return 1;
 }
 int posplay_pediu_titulo(void) { int v = pedTitulo; pedTitulo = -1; return v; }
+
+// S220/S221: pure rule matching playerNextEpisodeRules.js:154-167.
+int posplay_deve_perguntar_ainda(int enabled, int autoplay, int estreou,
+                                 int seguidos, int limiar) {
+  return enabled && autoplay && estreou && seguidos >= limiar;
+}
+int posplay_ainda_visivel(void) { return visivel && aindaPrompt; }
+int posplay_pediu_sair(void) { int v = aindaSair; aindaSair = 0; return v; }
+void posplay_resetar_ainda(void) {
+  autoSeguidos = 0; autoSeguidosIdx = -1; aindaPrompt = aindaFoco = aindaSair = 0; aindaPararEm = 0;
+}
+
+static int proximoEstreou(void) {
+  int i, n = cat_n_episodios(idx);
+  for (i = 0; i < n; i++) {
+    const CatEp *e = cat_episodio(idx, i);
+    if (e && e->temporada == proxT && e->episodio == proxE) {
+      long long quando = prox_episodio_data_ms(e);
+      return quando == PROX_SEM_DATA || quando <= (long long)time(NULL) * 1000LL;
+    }
+  }
+  return 0;
+}
 
 // Abertura A PEDIDO, pelo botao do player. Existe porque dispensar passou a
 // grudar: sem uma porta de volta, quem apertasse Voltar uma vez nao veria mais
@@ -517,18 +544,37 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
 
   // Arma ao abrir o cartao. Desligado, espera OK.
   // Recuo e busca pendente suspendem a mesma contagem configuravel.
-  if (visivel && serie && janelaSerie && !recuou && !aguardaBusca) {
+  if (visivel && serie && janelaSerie && !recuou && !aguardaBusca && !aindaPrompt) {
     // #202: a 1,5x os segundos do arquivo passam mais depressa que os do relogio.
     double resta = vel_tempo_real(durSeg - posSeg, player_velocidade_efetiva());
     if (aguardaCena) fecharEm = 0;
     else fecharEm = posplay_contagem(agora, fecharEm, resta, ajustes_proximo_auto(), ajustes_proximo_contagem());
   }
 
-  // A contagem so vale para o proximo episodio.
-  if (visivel && fecharEm && agora >= fecharEm) {
-    pedT = proxT; pedE = proxE;
-    pedAutomatico = 1;
+  // S220/S221: prompt timeout exits cleanly after 60 s.
+  if (visivel && aindaPrompt && aindaPararEm && agora >= aindaPararEm) {
+    aindaPrompt = 0; aindaPararEm = 0; autoSeguidos = 0; aindaSair = 1;
     esconder();
+    return;
+  }
+
+  // S220/S221: changing title/series starts a fresh autoplay streak.
+  if (idx != autoSeguidosIdx) {
+    autoSeguidos = 0;
+    autoSeguidosIdx = idx;
+  }
+  // A contagem so vale para o proximo episodio.
+  if (visivel && !aindaPrompt && fecharEm && agora >= fecharEm) {
+    if (posplay_deve_perguntar_ainda(ajustes_ainda_assistindo(), ajustes_proximo_auto(),
+                                     proximoEstreou(), autoSeguidos, ajustes_ainda_limiar())) {
+      aindaPrompt = 1; aindaFoco = 0; aindaPararEm = agora + 60000u; fecharEm = 0;
+      if (!aindaPararEm) aindaPararEm = 1;
+    } else {
+      pedT = proxT; pedE = proxE;
+      pedAutomatico = 1;
+      autoSeguidos++;
+      esconder();
+    }
   }
 }
 
@@ -539,6 +585,23 @@ int posplay_evento(const SDL_Event *e) {
   if (toquerol_navegacao(e)) toquerol_limpar(&toquePP);
 #endif
   k = e->key.keysym.sym;
+  if (aindaPrompt) {
+    if (k == SDLK_RIGHT && aindaFoco == 0) { aindaFoco = 1; return 1; }
+    if (k == SDLK_LEFT && aindaFoco == 1)  { aindaFoco = 0; return 1; }
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+        e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      aindaPrompt = 0; aindaPararEm = 0; autoSeguidos = 0; aindaSair = 1;
+      esconder(); return 1;
+    }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      int sair = aindaFoco != 0;
+      aindaPrompt = 0; aindaPararEm = 0; autoSeguidos = 0;
+      if (sair) aindaSair = 1;
+      else { player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; }
+      esconder(); return 1;
+    }
+    return 1;
+  }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       e->key.keysym.scancode == NV_SCANCODE_BACK) {
     // Dispensar CANCELA a contagem e deixa o video terminar em paz. E GRUDA:
@@ -572,7 +635,7 @@ int posplay_evento(const SDL_Event *e) {
   }
   if (serie) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-      player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; esconder(); return 1;
+      player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; autoSeguidos = 0; esconder(); return 1;
     }
     return 0;
   }
@@ -688,6 +751,29 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     if (visivel && a > 0.99f && a < 1.01f)
       ponteiro_alvo(ilha.x + 28.0f, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
     plrui_dicas_video(k, r, 2, ilha.x + 28.0f + bw + 22.0f, by + 30.0f, 0, a);
+    return;
+  }
+
+  // S220/S221: "Are you still watching?" modal island after N consecutive autoplays.
+  if (serie && aindaPrompt) {
+    float sobe = (1.0f - a) * 20.0f;
+    GfxRect ilha = { x, NV_TELA_H - 300.0f + sobe, 960.0f, 188.0f };
+    int resta = aindaPararEm > agora ? (int)((aindaPararEm - agora + 999) / 1000) : 0;
+    char status[64];
+    float tx, ty, by, b0;
+    if (ilha.x + ilha.w > NV_TELA_W - 40.0f) ilha.x = (NV_TELA_W - ilha.w) * 0.5f;
+    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 440.0f, NV_TELA_W, 440.0f }, 0, GFX_VEU_BAIXO,
+             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.72f * a);
+    plrui_material_video(ilha, 36.0f, a);
+    tx = ilha.x + 32.0f; ty = ilha.y + 26.0f;
+    plrui_kicker(i18n("Ainda está assistindo?"), tx, ty, 243, 242, 239, a * 0.90f);
+    ty += 34.0f;
+    snprintf(status, sizeof status, i18n("Parando em %d s"), resta);
+    { TxtLinha l = txt_linha(TXT_ILHA_SUB, status, 243, 242, 239, 175);
+      txt_desenhar_alpha(l, tx, ty, a); }
+    by = ilha.y + ilha.h - 26.0f - 60.0f;
+    b0 = plrui_botao_video(tx, by, i18n("Reproduzir"), "pl_play-f", aindaFoco == 0 ? 1.0f : 0.0f, a);
+    plrui_botao_video(tx + b0 + 16.0f, by, i18n("Sair"), NULL, aindaFoco == 1 ? 1.0f : 0.0f, a);
     return;
   }
 

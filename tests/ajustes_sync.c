@@ -402,6 +402,22 @@ int main(int argc, char **argv) {
     ajustes_aplicar_blob("{\"features\":{\"trailer_settings\":{"
       "\"trailer_subtitles_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
     check(!ajustes_trailer_legendas(), "S141 trailer_subtitles_enabled false restores default");
+    // S220/S221: still_watching_enabled syncs both ways; threshold (2..6) stays device-local.
+    check(!ajustes_ainda_assistindo(), "S220 default stillWatchingEnabled is false");
+    check(ajustes_ainda_limiar() == 3, "S221 default stillWatchingEpisodeThreshold is 3");
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"still_watching_enabled\":{\"type\":\"boolean\",\"value\":true}}}}");
+    check(ajustes_ainda_assistindo(), "S220 still_watching_enabled true enables prompt");
+    { char *subido = NULL;
+      extern int ajustes_mesclar_blob(const char *, char **);
+      check(ajustes_mesclar_blob("{\"features\":{\"player_settings\":{"
+            "\"still_watching_enabled\":{\"type\":\"boolean\",\"value\":false}}}}", &subido) >= 1 &&
+            subido && strstr(subido, "\"still_watching_enabled\":{\"type\":\"boolean\",\"value\":true}"),
+            "S220 uploads still_watching_enabled true");
+      free(subido); }
+    ajustes_aplicar_blob("{\"features\":{\"player_settings\":{"
+      "\"still_watching_enabled\":{\"type\":\"boolean\",\"value\":false}}}}");
+    check(!ajustes_ainda_assistindo(), "S220 still_watching_enabled false restores default");
     { char *subido = NULL;
       extern int ajustes_mesclar_blob(const char *, char **);
       check(ajustes_mesclar_blob("{\"features\":{\"trailer_settings\":{"

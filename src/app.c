@@ -7408,7 +7408,9 @@ void app_atualizar(float dt, Uint32 agora) {
   // o titulo relacionado sai do player e abre o detalhe, que e onde o dono
   // escolhe se quer mesmo assistir.
   { int t = 0, e = 0;
-    if (aguardandoFonte != 2 && posplay_pediu_episodio(&t, &e) && player_aberto())
+    if (posplay_pediu_sair() && player_aberto())
+      player_encerrar();
+    else if (aguardandoFonte != 2 && posplay_pediu_episodio(&t, &e) && player_aberto())
       abrirProximoEpisodio(t,e,1);
   }
   { int i = posplay_pediu_titulo();

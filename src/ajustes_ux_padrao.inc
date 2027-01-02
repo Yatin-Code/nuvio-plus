@@ -404,3 +404,5 @@
   0, /* S200: showPlayerLoadingStatus: Ligado (true), padrao do oficial */
   1, /* S069: tmdbModernHomeEnabled: Desligado (false), padrao do oficial */
   1, /* S141: trailerSubtitlesEnabled: Desligado (false), padrao do oficial */
+  1, /* S220: stillWatchingEnabled: Desligado (false), padrao do oficial */
+  1, /* S221: stillWatchingEpisodeThreshold: 3 (indice 1), padrao do oficial */

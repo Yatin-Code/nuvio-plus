@@ -73,6 +73,12 @@ int  posplay_indice(void);
 // proximo episodio (temporada/episodio) ou titulo relacionado (indice).
 int  posplay_pediu_episodio(int *temporada, int *episodio);
 int  posplay_pediu_titulo(void);
+// S220/S221: "Are you still watching?" prompt after N consecutive autoplays.
+int  posplay_deve_perguntar_ainda(int enabled, int autoplay, int estreou,
+                                  int seguidos, int limiar);
+int  posplay_ainda_visivel(void);
+int  posplay_pediu_sair(void);
+void posplay_resetar_ainda(void);
 // Contagem desde a abertura do cartao (#470). Instante de disparo, 0 = sem contagem.
 Uint32 posplay_contagem(Uint32 agora, Uint32 fecharEm, double restaReal, int autoplay, int contagemSeg);
 #ifdef NV_SHOT_HOOKS

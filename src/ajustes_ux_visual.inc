@@ -192,7 +192,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_CW_CONCLUIDO: return "aj_circle-play";
     case AJ_CW_MINIMO: return "aj_circle-play";
     case AJ_CW_JANELA: return "aj_circle-play";
-    case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: case AJ_PROXIMO_LIMIAR_MODO: case AJ_PROXIMO_LIMIAR_PCT: case AJ_PROXIMO_LIMIAR_MIN: return "aj_circle-play";
+    case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: case AJ_PROXIMO_LIMIAR_MODO: case AJ_PROXIMO_LIMIAR_PCT: case AJ_PROXIMO_LIMIAR_MIN: case AJ_AINDA_ASSISTINDO: case AJ_AINDA_LIMIAR: return "aj_circle-play";
     case AJ_SAIDA_PLAYER: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: return "aj_circle-play";
     case AJ_SEEKR_LIGADO: return "aj_film";
     case AJ_SEEKR_CHAVE: return "aj_film";

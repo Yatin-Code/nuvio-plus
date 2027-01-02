@@ -30,6 +30,8 @@ static int ajustePortavel(int op) {
     case AJ_LEG_SDH:
     // S202/S203: indices de pct/min ficam locais ate existir ponte numerica float *_v2.
     case AJ_PROXIMO_LIMIAR_PCT: case AJ_PROXIMO_LIMIAR_MIN:
+    // S221: indice 0..4 (2..6) fica local ate existir ponte numerica com offset.
+    case AJ_AINDA_LIMIAR:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR:
     case AJ_EPG_MEMORIA:

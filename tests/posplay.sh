@@ -12,9 +12,15 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 # Liga o app inteiro menos o main, como tests/player.sh: posplay.c fala com
 # catalogo, extras e video. Nenhuma janela e aberta — posplay_atualizar nao
 # desenha, e e so ele e posplay_evento que este teste exercita.
+if [ "$(uname -s)" = Linux ]; then
+  sdlInc=$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf 2>/dev/null || true)
+  sdlLib="$(pkg-config --libs sdl2 SDL2_image SDL2_ttf 2>/dev/null || true) -lGL -lz -lm -lpthread"
+else
+  sdlInc="-I/opt/homebrew/include -I/opt/homebrew/include/SDL2"
+  sdlLib="-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL"
+fi
 cc ${flags[@]+"${flags[@]}"} "${sources[@]}" tests/posplay.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-posplay-tests \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -O1 -g ${sdlInc} ${sdlLib} \
   -Wno-deprecated-declarations -Wno-macro-redefined
 ${TMPDIR:-/tmp}/nuvio-posplay-tests "$@"
 

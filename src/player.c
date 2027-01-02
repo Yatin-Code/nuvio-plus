@@ -3964,10 +3964,12 @@ int player_janela_proximo(double antecedencia) {
       }
       return 0;
     } }
-  if (player_regra_proximo_limiar(posAntecipada, duracaoSeg, 0.0,
-                                  ajustes_proximo_limiar_modo(),
-                                  ajustes_proximo_limiar_pct(),
-                                  ajustes_proximo_limiar_min())) {
+  { double posLimiar = (antecedencia > 0.0 && posSeg <= duracaoSeg + 1.0 &&
+                        posAntecipada > duracaoSeg) ? duracaoSeg : posAntecipada;
+    if (player_regra_proximo_limiar(posLimiar, duracaoSeg, 0.0,
+                                    ajustes_proximo_limiar_modo(),
+                                    ajustes_proximo_limiar_pct(),
+                                    ajustes_proximo_limiar_min())) {
     if (!credFimAvisado && antecedencia <= 0.0) {
       credFimAvisado = 1;
       printf("[posplay] estimativa sem marcador (%.0f s antes do fim): pos %.0fs de %.0fs\n",
@@ -3975,7 +3977,7 @@ int player_janela_proximo(double antecedencia) {
       fflush(stdout);
     }
     return 1;
-  }
+  } }
   return 0;
 }
 
