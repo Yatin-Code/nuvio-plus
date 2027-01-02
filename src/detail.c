@@ -3580,10 +3580,26 @@ static void detail_evento_(const SDL_Event *e) {
           kc == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK))
       carAplicar();
   }
-  // TRAILER EM TELA CHEIA come o teclado: OK pausa, Voltar fecha. O autoplay
-  // no fundo nao passa por aqui — ele nao tem teclado, a pagina continua a
-  // dela, e qualquer coisa que tire a pagina do topo o fecha (detail_atualizar).
-  if (trailer_cheia() && trailer_evento(e)) return;
+  // TRAILER EM TELA CHEIA come o teclado: OK pausa, Voltar fecha — ou, com
+  // autoplay e trailerPlayInBackground ligados (S137), devolve ao fundo sem
+  // reiniciar o player (shouldContinueTrailerInBackgroundOnBack).
+  if (trailer_cheia()) {
+    if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+        ajustes_trailer_auto() && ajustes_trailer_fundo() &&
+        (e->key.keysym.sym == SDLK_AC_BACK || e->key.keysym.sym == SDLK_ESCAPE ||
+         e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE ||
+         e->key.keysym.scancode == NV_SCANCODE_BACK)) {
+      GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+      if (trailer_sair_cheia(tela, ajustes_trailer_som())) {
+#ifdef __EMSCRIPTEN__
+        trailerEtapaCheia = 0;
+#endif
+        trailerTentado = 1;
+        return;
+      }
+    }
+    if (trailer_evento(e)) return;
+  }
   // "TROCAR ARTE" COME TUDO enquanto aberta (#142): e a coisa mais recente na
   // tela, e o Voltar dela fecha so ela.
   if (trocaarte_aberto()) { trocaarte_evento(e); return; }

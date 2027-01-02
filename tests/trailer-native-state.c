@@ -10,21 +10,22 @@
 #include "trailerfonte.h"
 #include <assert.h>
 #include <stdio.h>
-static int pronto,tocando,ativo,falhou,terminou,conflito;
+static int pronto,tocando,ativo,falhou,terminou,conflito,tocarN,pausarUlt=-1;
 static double pos;
 static int recorte, cropN, fonteN;
 static float zoom=1;
 static Uint32 ticks=100;
 Uint32 SDL_GetTicks(void){return ticks;}
+float gfx_escala_tela_txt(void){return 1.0f;}
 int ajustes_trailer_fonte(void){return 0;}
 float ajustes_trailer_zoom(void){return zoom;}
 int video_iniciar_auto(void){return 1;}
 int video_conflito_recurso(void){return conflito;}
-int video_tocar(const char *u){(void)u;ativo=1;pronto=tocando=falhou=terminou=0;pos=0;return 1;}
+int video_tocar(const char *u){(void)u;tocarN++;ativo=1;pronto=tocando=falhou=terminou=0;pos=0;return 1;}
 void video_parar(void){ativo=pronto=tocando=0;}
 static int volN,volUlt=-1;
 void video_volume(int p){volN++;volUlt=p;}
-void video_pausar(int p){tocando=!p;}
+void video_pausar(int p){pausarUlt=p;tocando=!p;}
 int video_ativo(void){return ativo;}
 int video_pronto(void){return pronto;}
 int video_tocando(void){return tocando;}
@@ -127,6 +128,25 @@ int main(void) {
   ticks+=301;assert(trailer_mostra_video());
   trailer_no_cartao(0);cover=0;
   puts("ok P3 card reveal: letterbox at once, cover waits for the crop");
+  trailer_fechar();
+  /* S137: fullscreen-to-background handoff keeps the open player, unpauses
+   * when paused, never bumps generation, and leaves trailer_continuar strict. */
+  assert(!trailer_sair_cheia(r, 0));
+  int prevTocar = tocarN;
+  volN = 0; volUlt = -1; pausarUlt = -1;
+  trailer_abrir("https://fixture.invalid/fs.mp4", (GfxRect){0,0,1920,1080}, 1, 1);
+  assert(trailer_aberto() && trailer_cheia() && tocarN == prevTocar + 1);
+  unsigned genFs = trailer_geracao();
+  assert(!trailer_continuar((GfxRect){0,0,1920,1080}, 0));
+  SDL_Event ev = {0};
+  ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
+  assert(trailer_evento(&ev) && trailer_pausado() && pausarUlt == 1);
+  assert(trailer_sair_cheia((GfxRect){0,0,1920,1080}, 0));
+  assert(trailer_aberto() && !trailer_cheia() && !trailer_pausado());
+  assert(tocarN == prevTocar + 1 && trailer_geracao() == genFs);
+  assert(pausarUlt == 0 && volUlt == 0);
+  assert(!trailer_sair_cheia((GfxRect){0,0,1920,1080}, 0));
+  puts("ok S137 fullscreen-to-background handoff keeps player and unpauses");
   trailer_fechar();
   return 0;
 }

@@ -530,6 +530,29 @@ int trailer_continuar(GfxRect r, int som) {
   return 1;
 }
 
+int trailer_sair_cheia(GfxRect r, int som) {
+  char f[sizeof fonteAtual];
+  int retomar = 0;
+  if (!aberto || !cheia || !fonteAtual[0]) return 0;
+  snprintf(f, sizeof f, "%s", fonteAtual);
+  noCartao = 0;
+#ifdef __EMSCRIPTEN__
+  retomar = trailer_js_pausado();
+#else
+  retomar = pausado;
+  pausado = 0;
+#endif
+  trailer_abrir(f, r, som, 0);
+#ifdef __EMSCRIPTEN__
+  if (retomar) trailer_js_cmd("playVideo");
+#else
+  if (retomar) video_pausar(0);
+#endif
+  printf("[trailer] volta ao fundo %.60s %s\n", strstr(f, "://") ? "video" : f, comSom ? "com som" : "mudo");
+  fflush(stdout);
+  return 1;
+}
+
 int trailer_aberto(void)  { return aberto; }
 unsigned trailer_geracao(void) { return geracao; }
 int trailer_com_som(void) { return aberto && comSom; }

@@ -92,6 +92,9 @@ const char *trailer_dono_imdb(void);
 // Leva o trailer aberto (fora da tela cheia) para `r` com `som`, SEM trocar
 // de fonte nem reabrir o player. 0 quando nao ha o que levar.
 int  trailer_continuar(GfxRect r, int som);
+// S137: sai da tela cheia para o fundo em `r` com `som`, SEM reabrir o player
+// nem perder a posicao (retoma se estava pausado). 0 se fechado ou ja no fundo.
+int  trailer_sair_cheia(GfxRect r, int som);
 // 1 com o trailer aberto e com som (o `som` efetivo do ultimo trailer_abrir).
 int  trailer_com_som(void);
 // Teclado do modo de tela cheia. 1 quando consumiu.
