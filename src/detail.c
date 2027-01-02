@@ -40,6 +40,13 @@
 #include "titulotempo.h"
 static TituloTempo detalheTempo;
 #include "ajustes.h"
+#include "seasonposters.h"
+#define NV_TEMP_POSTER_W   200.0f
+#define NV_TEMP_POSTER_H   300.0f
+#define NV_TEMP_POSTER_LBL  34.0f
+#define NV_TEMP_POSTER_FOLGA 16.0f
+#define NV_TEMP_POSTER_ALTO (NV_TEMP_POSTER_H + NV_TEMP_POSTER_FOLGA + NV_TEMP_POSTER_LBL)
+
 #include "home.h"
 #include "extras.h"
 #include "trailer.h"
@@ -303,6 +310,11 @@ static int  idxTemCopia;
 #ifdef NV_TPK_NUVIO_HOME
 TxtEstilo nuvioRodapeEstilo(void) { return TXT_V3_LN; }
 #endif
+#define NV_TEMP_POSTER_W   200.0f
+#define NV_TEMP_POSTER_H   300.0f
+#define NV_TEMP_POSTER_LBL  34.0f
+#define NV_TEMP_POSTER_FOLGA 16.0f
+#define NV_TEMP_POSTER_ALTO (NV_TEMP_POSTER_H + NV_TEMP_POSTER_FOLGA + NV_TEMP_POSTER_LBL)
 // 06.1 — official 1.4.9 series season tabs at 1920 (components-53.css):
 // 80px tall, 19px/40px padding, radius 40, 32px text, 24px gap. The shared
 // Glass constants are 60px/26px/20px, so the opt-in path uses these instead.
@@ -1148,6 +1160,8 @@ static float serieGrupo(int r);
 static const NotasSecao *notasDados(void);
 static float alturaCabComentarios(void);
 static int temporadaEm(int c);
+static int tempPosterUrl(int c, char *dst, size_t cap);
+static int tempPosterModo(void);
 static int colTemp(int pos);   // coluna da fileira de temporadas (0 = shuffle)
 static int posTemp(int c);
 static int epAbsoluto(int c);
@@ -2854,7 +2868,7 @@ static GfxRect elencoCartao(float x, float y) {
 
 static float alturaSecao(int r) {
   switch (r) {
-    case SEC_TEMPORADAS: return nuvioTempH();
+    case SEC_TEMPORADAS: return tempPosterModo() ? NV_TEMP_POSTER_ALTO : nuvioTempH();
     case SEC_EPISODIOS:  return epCardH();
     case SEC_ABAS_INFO:  return NV_DETP_ABA_H;
     case SEC_ELENCO:     return ajustes_vidro() ? elencoCartao(0, 0).h : NV_DETF_EL_ALT;
@@ -6442,9 +6456,35 @@ static int epsDaTemporada(int c) {
   }
   return q;
 }
+// O poster da temporada da aba c: a porta do layout E a do TMDB, com a URL
+// completa (o w342 dos posteres, o mesmo da agenda).
+static int tempPosterUrl(int c, char *dst, size_t cap) {
+  const CatItem *ci = cat_item(idx);
+  if (!ajustes_det_season_posters() || !ci || ci->tmdb <= 0) return 0;
+  if (!seasonposters_ler(ci->tmdb, temporadaEm(c), dst, cap)) return 0;
+  if (dst[0] == '/') {
+    char cheia[300];
+    snprintf(cheia, sizeof cheia, "https://image.tmdb.org/t/p/w342%s", dst);
+    snprintf(dst, cap, "%s", cheia);
+  }
+  return dst[0] != 0;
+}
+
+// A fileira TEM poster? (a altura dela cresce so nesse caso — o passeio e
+// curto: abas <= 64, consultas <= 24 cada).
+static int tempPosterModo(void) {
+  int c, n = nTemps();
+  char url[300];
+  if (!ajustes_det_season_posters()) return 0;
+  for (c = 0; c <= n; c++) if (tempPosterUrl(c, url, sizeof url)) return 1;
+  return 0;
+}
+
 // Item do SEGMENTADO (.sg do mockup): 19/600 com 20 de cada lado e a
 // contagem de episodios em 16 depois de 9 px.
 static float larguraTemporada(int c) {
+  char url[300];
+  if (tempPosterUrl(c, url, sizeof url)) return NV_TEMP_POSTER_W;
   char rot[32]; rotuloTemporada(c, rot, sizeof rot);
 #ifdef NV_TPK_NUVIO_HOME
   TxtLinha l = txt_linha(nuvioTempFonte(), rot, 255, 255, 255, 255);
@@ -6606,6 +6646,26 @@ static void desenhaShuffle(GfxRect r, float f, float a) {
 static void desenhaTemporada(GfxRect r, int c, float f, float a) {
   char rot[32]; rotuloTemporada(c, rot, sizeof rot);
   int sel = (c == temporada);
+  // S134: o poster da temporada quando a porta do layout e a do TMDB o tem —
+  // a arte de 200x300 com o rotulo embaixo (o series-season-btn-poster do
+  // web: o foco e a borda branca com o brilho de 3px, a escolhida a borda de
+  // 60%). `r` chega com a ALTURA DA FILEIRA: o poster ancora no TOPO.
+  { char url[300];
+    if (tempPosterUrl(c, url, sizeof url)) {
+      GLuint tex = tex_obter_larg(url, NV_TEMP_POSTER_W);
+      GfxRect card = { r.x, r.y, NV_TEMP_POSTER_W, NV_TEMP_POSTER_H };
+      int cor = sel ? 238 : (int)(179 + (238 - 179) * f);
+      foco_anel(card, 12.0f, f, a);
+      if (tex) gfx_rect(card, tex, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, a);
+      else gfx_cor(card, 12.0f, 0.10f, 0.13f, 0.16f, a);
+      { TxtLinha l = txt_linha(nuvioTempFonte(), rot, cor, cor, cor, 255);
+        TxtLinha cortada = txt_linha_corta(nuvioTempFonte(), rot, cor, cor, cor, 255,
+                                           NV_TEMP_POSTER_W);
+        (void)l;
+        txt_desenhar_alpha(cortada, r.x + (NV_TEMP_POSTER_W - cortada.w) * 0.5f,
+                           r.y + NV_TEMP_POSTER_H + NV_TEMP_POSTER_FOLGA, a); }
+      return;
+    } }
   float raio = NV_RAIO_PILL;
   // TODA temporada e um CHIP, escolhida ou nao. Antes so a escolhida tinha
   // container e as outras eram texto solto sobre o fundo — nao liam como um
@@ -8382,7 +8442,7 @@ static void ponteiroDetalhe(int r, int c) {
 // foca por item (desenho unico, lista interna com foco proprio).
 static float alturaAlvo(int r) {
   switch (r) {
-    case SEC_TEMPORADAS: return nuvioTempH();
+    case SEC_TEMPORADAS: return tempPosterModo() ? NV_TEMP_POSTER_ALTO : nuvioTempH();
     case SEC_EPISODIOS:  return epCardH();
     case SEC_ABAS_INFO:  return NV_DETP_ABA_H;
     case SEC_TRAILERS:   return NV_DETF_TR_VIDEO_H;
