@@ -197,7 +197,7 @@ static const Item TELA[] = {
   // conta: ligar uma nota liga o par dela e o MDBList por baixo (notaLigarPar).
   SEC("Página do título", "O que aparece, notas e dados do título", "aj_file-text"),
     ROT("O que aparece"),
-      OPC(AJ_DET_VEU), OPC(AJ_DET_DATA_CHEIA), OPC(AJ_DET_BLUR_NAO_VISTOS), OPC(AJ_EP_TAMANHO),
+      OPC(AJ_DET_VEU), OPC(AJ_DET_DATA_CHEIA), OPC(AJ_DET_BLUR_NAO_VISTOS), OPC(AJ_DET_SEASON_POSTERS), OPC(AJ_EP_TAMANHO),
       OPC(AJ_DET_EPISODIO_ALEATORIO),
     ROT("Notas"),
       OPC(AJ_NT_IMDB), OPC(AJ_NT_TOMATES), OPC(AJ_NT_AUDIENCIA), OPC(AJ_NT_META),
@@ -212,6 +212,7 @@ static const Item TELA[] = {
       OPC(AJ_TMDB_FICHA), OPC(AJ_TMDB_DATAS), OPC(AJ_TMDB_ELENCO),
       OPC(AJ_TMDB_PROD), OPC(AJ_TMDB_REDES), OPC(AJ_TMDB_EPS),
       OPC(AJ_TMDB_TRAILERS), OPC(AJ_TMDB_MAIS), OPC(AJ_TMDB_COL), OPC(AJ_TMDB_CW),
+      OPC(AJ_TMDB_SEASON_POSTERS),
       OPC(AJ_DET_META_EXT), OPC(AJ_DET_SO_CINEMETA),
 
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).

@@ -807,6 +807,20 @@ typedef enum {
   // simkl_rewatch_mode do blob (string, nao numero) fica para o lote de
   // sincronizacao, como a da stripSdh (S230/T071). Append-only.
   AJ_S_REVER,
+  // S073 (Forge, 2027-01-02): o "Season posters" do TMDB (o useSeasonPosters
+  // do web, settingsIntegrationDetailTmdb.js, padrao falso) — guarda o poster
+  // de CADA temporada na resposta de /tv/<id>/season/<n> que o enriquecimento
+  // de episodios ja pede. A EXIBICAO tem porta propria (AJ_DET_SEASON_POSTERS,
+  // o detailSeasonPostersEnabled do layout), como no web. Append-only no FIM:
+  // as familias TMDB/MDBList sao posicionais no blob, entao a opcao nova mora
+  // aqui e aparece na cena do TMDB.
+  AJ_TMDB_SEASON_POSTERS,
+  // S134 (Forge, 2027-01-02): o "Season posters" do LAYOUT (o
+  // detailSeasonPostersEnabled do web, settingsLayoutMarkup.js:503, padrao
+  // falso) — a pagina do titulo mostra o poster da temporada nas abas quando
+  // a porta do TMDB o trouxe. LOCAL por ora (a ponte do blob fica para o
+  // lote de sincronizacao). Append-only.
+  AJ_DET_SEASON_POSTERS,
   AJ_N
 } OpcaoId;
 _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD == 3,
@@ -1667,6 +1681,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Trailers",                   V_LIGA, 2),   // tmdb_use_trailers
   ESC("\"Mais como este\"",         V_LIGA, 2),   // tmdb_use_more_like_this
   ESC("Coleções e sagas",           V_LIGA, 2),   // tmdb_use_collections
+  // S073: o poster de cada temporada (a resposta de temporada que o
+  // enriquecimento ja pede). A exibicao tem a porta do layout (S134).
+  ESC("Posteres de temporada",      V_LIGA, 2),   // tmdb_use_season_posters
   ESC("Enriquecer \"Continuar assistindo\"", V_LIGA, 2), // tmdb_enrich_continue_watching
 
   // Integracoes — MDBList. O master liga/desliga a consulta; os demais
@@ -2384,6 +2401,8 @@ static const char *CHAVE[] = {
   "-limparCwCache",
   "heroDescriptionAutoScrollEnabled",
   "-simklRewatchMode",
+  "useSeasonPosters",
+  "-detailSeasonPostersEnabled",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3884,6 +3903,11 @@ int ajustes_salvos_no_simkl(void)     { return ajustes_fonte_biblioteca() == AJ_
 // oficial), 1 = Perguntar (o semi-automatico), 2 = Automatico. O plano da
 // conta (pro/vip) e a SEGUNDA porta — simkl.h.
 int ajustes_s_rever(void)             { return valor[AJ_S_REVER] < 0 || valor[AJ_S_REVER] > 2 ? 0 : valor[AJ_S_REVER]; }
+// S073/S134: os season posters — a FONTE (TMDB guarda o poster na resposta de
+// temporada) e a EXIBICAO (a pagina do titulo desenha o poster na aba), as
+// duas portas do web, padrao falso.
+int ajustes_tmdb_season_posters(void) { return lig(AJ_TMDB_SEASON_POSTERS); }
+int ajustes_det_season_posters(void)  { return lig(AJ_DET_SEASON_POSTERS); }
 // Setter para o explicador de primeira vez (salvosintro.c), que faz esta
 // pergunta antes de a pessoa chegar em Ajustes. Grava na hora: quem respondeu e
 // desligou a TV nao deve ser perguntado de novo.
@@ -8553,6 +8577,8 @@ static const char *ajudaOpcaoBase(int op) {
     case AJ_HERO_TRAILER: return "Com o foco parado no destaque do topo, o trailer do título toca no lugar da arte, sem som a menos que Som do trailer esteja ligado. Mover o foco volta para a arte.";
     case AJ_HERO_TRAILER_SOM: return "Ligado: os trailers que tocam sozinhos — destaque, cartaz em foco e página do título — saem com som. Desligado: tocam sem som.";
     case AJ_DET_TRAILER_SOM: return "Ligado: o trailer que toca sozinho na página do título sai com som. Desligado: toca sem som; OK abre em tela cheia com som.";
+    case AJ_TMDB_SEASON_POSTERS: return "Guarda o pôster de cada temporada na resposta do TMDB.";
+    case AJ_DET_SEASON_POSTERS: return "As abas de temporada mostram o pôster delas quando o TMDB forneceu.";
     case AJ_HERO_TRAILER_ESPERA: return "Quanto tempo o destaque fica parado num título antes de trocar a arte pelo trailer.";
     case AJ_ADDON_POSTER: return "Com um serviço de pôsteres ligado, o título que veio de um catálogo de addon fica com o pôster que o próprio addon manda, e o serviço só entra nos outros (Continuar assistindo, listas do Trakt, pôster genérico do Cinemeta). Sem o serviço, o pôster já é o do addon.";
     case AJ_ADDON_FUNDO: return "O card deitado, o destaque e a página do título usam o fundo que o addon manda no catálogo, mesmo com outro Background do hero ou com Destaque com outra arte. O addon que não manda fundo cai na fonte escolhida. A arte escolhida à mão em Trocar arte continua valendo mais.";
@@ -11764,7 +11790,8 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TMDB_BASICO: case AJ_TMDB_FICHA: case AJ_TMDB_DATAS:
     case AJ_TMDB_ELENCO: case AJ_TMDB_PROD: case AJ_TMDB_REDES:
     case AJ_TMDB_EPS: case AJ_TMDB_TRAILERS: case AJ_TMDB_MAIS:
-    case AJ_TMDB_COL: case AJ_TMDB_CW:
+    case AJ_TMDB_COL: case AJ_TMDB_CW: case AJ_TMDB_SEASON_POSTERS:
+    case AJ_DET_SEASON_POSTERS:
       return AJPV_TMDB;
     case AJ_MDB_LIGADO: case AJ_MDB_CHAVE: case AJ_MDB_TRAKT:
     case AJ_MDB_IMDB: case AJ_MDB_TMDB: case AJ_MDB_LETTER:

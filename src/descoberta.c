@@ -1,6 +1,7 @@
 #include "tmdb_art.h"
 #include "arteurl.h"
 #include "descoberta.h"
+#include "seasonposters.h"
 #include "dados.h"
 #include "idioma.h"
 #include "ajustes.h"
@@ -9049,6 +9050,14 @@ static void *buscarEps(void *u) {
                 c4 = rede_baixar(u3, 15);
                 if (c4) {
                   preenchidas += desc_tmdb_notas_temporada_ex(c4, tmp, neps, s, textosEp);
+                  // S073: o poster da temporada vem na MESMA resposta (o
+                  // rememberSeasonPoster do web) — so com a porta ligada.
+                  if (ajustes_tmdb_season_posters()) {
+                    char poster[256];
+                    if (js_texto_raiz(c4, "poster_path", poster, sizeof poster) &&
+                        poster[0])
+                      seasonposters_guarda(tmdbId, s, poster);
+                  }
                   free(c4);
                 } }
             }
